@@ -264,3 +264,36 @@ starts no server. Connections: `serverSchemaOf` adds "what its tools count as" t
 (the places offered follow the tool picked, from the tool's own arguments) and `unacceptedClaims` the
 claims to accept; the card: `mappedMcpToolsOf`. Tests: `runtime/test/mcpMapping.test.ts`,
 `app/test/mcpMappingModel.test.ts`, the claim case in `mcpServers.test.ts`.
+
+## Posted input (2026-11-28)
+
+The person: "send a click to an app ... get a handle to the actual hwnd and then send the event rather
+than sending an actual mouse click", then "I dont want to remove the existing method, just add an
+alternative ... the default will be the hwnd approach and we can fall back to the other approach. the llm
+can also pass in an option for emulated: false".
+
+On Windows `control_input` now posts each step to its window by default (`emulated`, default true): the
+messages a click, a wheel notch, a character or a key makes go to the deepest child window under the point
+(`WM_LBUTTONDOWN`/`UP`/`DBLCLK`, `WM_MOUSEWHEEL`, `WM_CHAR`, `WM_KEYDOWN`/`UP`), worked in that window's own
+DPI awareness, and a push button gets `BM_CLICK`. The person's pointer and keyboard are left alone and the
+window need not be in front. After a `screenshot` of one window, the steps go to that window even where
+another covers it. Keys follow the last window a step went to, to that thread's focused control. Without
+one they go to the window in front.
+
+What a message cannot carry goes as the real mouse and keyboard (`SendInput`, unchanged), the window first
+brought to the front: a chord with ctrl, alt, shift or win (a window reads modifiers from the keyboard's
+state, not the message), a click with keys held, a drag and `hold_key`. The answer counts `posted` and
+`real` steps and lists each fallback. `emulated: false` sends every step through `SendInput`, as before.
+macOS keeps the real mouse and keyboard.
+
+Measured on this machine, on a WinForms form and a Chromium page each covered by a topmost window: posted
+clicks and typing reached both, the pointer did not move, and the foreground did not change. A posted ctrl+A
+was seen without ctrl by both. A WinForms button ignores a posted click on a covered button, since it checks
+`WindowFromPoint` on mouse-up, hence `BM_CLICK`. `screenshot` of one window was already `PrintWindow`
+(`PW_RENDERFULLCONTENT`), drawn by the window itself. It shows a covered window, but a Chromium page
+covered whole shows its last frame (Chromium stops painting occluded windows). A minimized window draws a
+title-bar stub, so it is now refused.
+
+The scripts' transport changed with it (`powershell.ts`). The command line carries only the fixed prelude
+and the script follows on stdin ahead of its arguments, because the input script with its posting class
+passed the 32767-character command line once encoded.

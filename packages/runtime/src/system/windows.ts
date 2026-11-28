@@ -18,6 +18,8 @@ import {
   SystemToolRefusal,
   type ClipboardContent,
   type ClipboardWrite,
+  type InputDone,
+  type InputOptions,
   type InputStep,
   type InstallRequest,
   type InstallResult,
@@ -137,6 +139,7 @@ public static class JairaDesk {
 
   public static uint PidOf(long handle) { uint pid; GetWindowThreadProcessId(new IntPtr(handle), out pid); return pid; }
   public static bool Exists(long handle) { return IsWindow(new IntPtr(handle)); }
+  public static bool Minimized(long handle) { return IsIconic(new IntPtr(handle)); }
 
   /** Bring a window forward. Windows lets only the foreground process do that, so an Alt press first makes this one count as having had input. */
   public static bool Focus(long handle) {
@@ -644,6 +647,8 @@ Add-Type -AssemblyName System.Windows.Forms
 $x = 0; $y = 0
 if ($A.windowId) {
   if (-not [JairaDesk]::Exists([long]$A.windowId)) { Out-Refusal "there is no window $($A.windowId) — list_windows lists them"; return }
+  # A minimized window draws only a stub of its title bar.
+  if ([JairaDesk]::Minimized([long]$A.windowId)) { Out-Refusal "window $($A.windowId) is minimized and draws nothing — open_app focus restores it"; return }
   $shot = [JairaDesk]::Window([long]$A.windowId, [ref]$x, [ref]$y)
   if (-not $shot) { Out-Refusal "window $($A.windowId) would not draw itself — take the screen instead"; return }
 } else {
@@ -662,15 +667,151 @@ Out-Result @{ width = $w; height = $h; screen_width = $full.width; screen_height
 `;
 
 /**
- * Input through \`SendInput\`, one step at a time in the order given — the computer-use action set,
- * in the screen's own pixels (the tool has already turned a picture's coordinates into these).
+ * Input, one step at a time in the order given — the computer-use action set, in the screen's own
+ * pixels (the tool has already turned a picture's coordinates into these).
+ *
+ * Two ways a step reaches a window. **Posted** (\`emulated\`, the default): the messages a click or a
+ * key makes are posted to the window under the point — or, when the last screenshot was of one window,
+ * to that window even where another covers it — and the real pointer and keyboard are left alone. A
+ * window reads ctrl, alt, shift and win from the keyboard itself, not from a message, so a chord with
+ * one, a click with one held, a held key and a drag go as the **real** mouse and keyboard
+ * (\`SendInput\`) instead, the window brought forward first; \`emulated: false\` sends every step so.
+ *
+ * Posted input is best effort: a window may check the real pointer (a WinForms button looks at what is
+ * under it on mouse-up, so a push button is sent \`BM_CLICK\`, which it takes as a click), and one that
+ * runs as administrator takes no message from JaiRA, as it takes no \`SendInput\`.
  */
 const INPUT = `
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
+public static class JairaPost {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint flags);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int index);
+  [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr h, ref POINT p);
+
+  public static IntPtr Root(IntPtr h) { if (h == IntPtr.Zero) return h; IntPtr root = GetAncestor(h, 2); return root == IntPtr.Zero ? h : root; }
+  /** The top-level window at a point of the screen, as the person sees it. */
+  public static IntPtr RootAt(int x, int y) { POINT p; p.X = x; p.Y = y; return Root(WindowFromPoint(p)); }
+  public static IntPtr Foreground() { return Root(GetForegroundWindow()); }
+  public static uint PidOf(IntPtr h) { if (h == IntPtr.Zero) return 0; uint pid; GetWindowThreadProcessId(Root(h), out pid); return pid; }
+  /** A window that is there and drawn — a minimized one has nothing at any point. */
+  public static bool Usable(IntPtr h) { return IsWindow(h) && !IsIconic(h); }
+
+  /** Bring a window forward, as JairaDesk.Focus does: an Alt press first lets this process hand the foreground over. */
+  public static void Forward(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); Thread.Sleep(150); }
+
+  /**
+   * The deepest child of \`top\` under a point of the screen, and the point in its client area. Worked
+   * in \`top\`'s own DPI awareness: a window that is not per-monitor aware is told its scaled pixels.
+   */
+  static IntPtr At(IntPtr top, int x, int y, out POINT client, out POINT screen) {
+    IntPtr old = IntPtr.Zero;
+    try { old = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(top)); } catch { }
+    try {
+      POINT s; s.X = x; s.Y = y;
+      try { PhysicalToLogicalPointForPerMonitorDPI(top, ref s); } catch { }
+      IntPtr h = top; POINT c = s; ScreenToClient(top, ref c);
+      for (int depth = 0; depth < 32; depth++) {
+        // CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT
+        IntPtr child = ChildWindowFromPointEx(h, c, 7);
+        if (child == IntPtr.Zero || child == h) break;
+        c = s; ScreenToClient(child, ref c); h = child;
+      }
+      client = c; screen = s;
+      return h;
+    } finally {
+      if (old != IntPtr.Zero) try { SetThreadDpiAwarenessContext(old); } catch { }
+    }
+  }
+
+  static IntPtr Pack(int lo, int hi) { return new IntPtr((int)(((uint)hi << 16) | ((uint)lo & 0xFFFF))); }
+  static void Post(IntPtr h, uint msg, IntPtr w, IntPtr l) {
+    if (!PostMessageW(h, msg, w, l)) throw new Exception("Windows refused the posted input (the window may run as administrator) - try again with emulated: false");
+  }
+  static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassNameW(h, s, 256); return s.ToString(); }
+  /** A push button, check box or radio button — not a group box (style 7), which takes no click. */
+  static bool PushButton(IntPtr h) { return Class(h).IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) >= 0 && (GetWindowLongW(h, -16) & 0xF) != 7; }
+
+  public static void Move(IntPtr top, int x, int y) { POINT c, s; IntPtr h = At(top, x, y, out c, out s); Post(h, 0x0200, IntPtr.Zero, Pack(c.X, c.Y)); }
+
+  /** \`times\` presses of a button, as Windows makes them: down, up, then a double-click message for the second. */
+  public static void Click(IntPtr top, int x, int y, string which, int times) {
+    POINT c, s; IntPtr h = At(top, x, y, out c, out s);
+    if (which == "left" && times == 1 && PushButton(h)) { Post(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); return; }
+    uint down = which == "right" ? 0x0204u : which == "middle" ? 0x0207u : 0x0201u;
+    IntPtr mk = new IntPtr(which == "right" ? 0x02 : which == "middle" ? 0x10 : 0x01);
+    IntPtr at = Pack(c.X, c.Y);
+    Post(h, 0x0200, IntPtr.Zero, at);
+    for (int i = 0; i < times; i++) {
+      Post(h, i == 1 ? down + 2 : down, mk, at);
+      Post(h, down + 1, IntPtr.Zero, at);
+    }
+  }
+
+  public static void Button(IntPtr top, int x, int y, bool press) {
+    POINT c, s; IntPtr h = At(top, x, y, out c, out s);
+    Post(h, press ? 0x0201u : 0x0202u, new IntPtr(press ? 1 : 0), Pack(c.X, c.Y));
+  }
+
+  /** Wheel notches: up and right positive, as Windows counts them. A wheel message carries the screen point. */
+  public static void Wheel(IntPtr top, int x, int y, bool horizontal, int notches) {
+    POINT c, s; IntPtr h = At(top, x, y, out c, out s);
+    Post(h, horizontal ? 0x020Eu : 0x020Au, Pack(0, notches * 120), Pack(s.X, s.Y));
+  }
+
+  /** Where \`top\`'s thread has its keyboard focus, if it is in \`top\`; else \`top\` itself. */
+  public static IntPtr FocusOf(IntPtr top) {
+    uint pid; uint thread = GetWindowThreadProcessId(top, out pid);
+    var info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (GetGUIThreadInfo(thread, ref info) && info.hwndFocus != IntPtr.Zero && Root(info.hwndFocus) == top) return info.hwndFocus;
+    return top;
+  }
+
+  static bool Extended(ushort vk) { return vk == 0x21 || vk == 0x22 || vk == 0x23 || vk == 0x24 || vk == 0x25 || vk == 0x26 || vk == 0x27 || vk == 0x28 || vk == 0x2D || vk == 0x2E || vk == 0x5B || vk == 0x5C || vk == 0xA3 || vk == 0xA5; }
+  static IntPtr KeyData(ushort vk, bool up) {
+    uint scan = MapVirtualKeyW(vk, 0) & 0xFF;
+    uint data = 1u | (scan << 16) | (Extended(vk) ? 1u << 24 : 0u) | (up ? 0xC0000000u : 0u);
+    return new IntPtr(unchecked((int)data));
+  }
+  /** Keys pressed in order and let go in reverse. The window's own message loop makes the characters of those that type one. */
+  public static void Keys(IntPtr target, ushort[] chord) {
+    foreach (var vk in chord) Post(target, 0x0100, new IntPtr(vk), KeyData(vk, false));
+    for (int i = chord.Length - 1; i >= 0; i--) Post(target, 0x0101, new IntPtr(chord[i]), KeyData(chord[i], true));
+  }
+  /** Text as characters; a new line and a tab as their keys, as a person types them. */
+  public static void Type(IntPtr target, string text) {
+    int n = 0;
+    foreach (char ch in text) {
+      if (ch == '\\r') continue;
+      if (ch == '\\n') Keys(target, new ushort[] { 0x0D });
+      else if (ch == '\\t') Keys(target, new ushort[] { 0x09 });
+      else Post(target, 0x0102, new IntPtr(ch), new IntPtr(1));
+      if (++n % 64 == 0) Thread.Sleep(10);
+    }
+  }
+}
 public static class JairaInput {
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }
@@ -755,10 +896,83 @@ function Refused([uint32]$owner, [string]$what) {
   if ($guarded -contains [int]$owner) { Out-Refusal "refused: $what JaiRA's own window — an agent may not click or type into JaiRA. Focus another window first (open_app focus)"; return $true }
   return $false
 }
-function Here() { $p = New-Object JairaInput+POINT; [void][JairaInput]::GetCursorPos([ref]$p); return $p }
+function Here() { $p = New-Object JairaInput+POINT; [void][JairaInput]::GetCursorPos([ref]$p); return @{ x = $p.X; y = $p.Y } }
+$emulated = $A.emulated -ne $false
+# The window the last screenshot showed: posted steps go to it, covered or not.
+$window = [IntPtr]::Zero
+if ($emulated -and $A.windowId) {
+  $window = [IntPtr][long]$A.windowId
+  if (-not [JairaPost]::Usable($window)) { Out-Refusal "window $($A.windowId), the one the last screenshot showed, is closed or minimized - take a new screenshot"; return }
+}
+$modifiers = @(0x10, 0x11, 0x12, 0x5B)
+# Where the pointer is: the real one, until a step is posted somewhere.
+$pointer = Here
+# The window the last posted step went to: where the keyboard's posted steps go next.
+$lastTop = $window
+$posted = 0; $real = 0; $fallbacks = @(); $index = 0
 foreach ($step in @($A.steps)) {
-  $at = if ($null -ne $step.x) { @{ x = [int]$step.x; y = [int]$step.y } } else { $h = Here; @{ x = $h.X; y = $h.Y } }
-  switch -regex ([string]$step.action) {
+  $index++
+  $action = [string]$step.action
+  $at = if ($null -ne $step.x) { @{ x = [int]$step.x; y = [int]$step.y } } else { $pointer }
+  $pointerStep = $action -match '^(mouse_move|left_click|right_click|middle_click|double_click|triple_click|left_mouse_down|left_mouse_up|scroll)$'
+  $keyStep = $action -match '^(type|key)$'
+  $chord = if ($action -eq 'key') { Chord ([string]$step.keys) } else { $null }
+  # Why a step that would be posted goes as the real mouse and keyboard instead.
+  $why = $null
+  if ($emulated) {
+    if ($action -eq 'left_click_drag') { $why = 'a drag needs the real mouse' }
+    elseif ($action -eq 'hold_key') { $why = 'a held key needs the real keyboard' }
+    elseif ($action -eq 'left_click' -and $step.keys) { $why = "a click with $($step.keys) held needs the real keyboard" }
+    elseif ($null -ne $chord -and @($chord | Where-Object { $modifiers -contains [int]$_ }).Count -gt 0) { $why = "$($step.keys) needs the real keyboard: a window reads ctrl, alt, shift and win from the keyboard itself" }
+  }
+  if ($emulated -and $null -eq $why -and $pointerStep) {
+    $top = if ($window -ne [IntPtr]::Zero) { $window } else { [JairaPost]::RootAt($at.x, $at.y) }
+    if (Refused ([JairaPost]::PidOf($top)) 'that point is on') { return }
+    switch ($action) {
+      'mouse_move' { [JairaPost]::Move($top, $at.x, $at.y) }
+      'left_click' { [JairaPost]::Click($top, $at.x, $at.y, 'left', 1) }
+      'right_click' { [JairaPost]::Click($top, $at.x, $at.y, 'right', 1) }
+      'middle_click' { [JairaPost]::Click($top, $at.x, $at.y, 'middle', 1) }
+      'double_click' { [JairaPost]::Click($top, $at.x, $at.y, 'left', 2) }
+      'triple_click' { [JairaPost]::Click($top, $at.x, $at.y, 'left', 3) }
+      'left_mouse_down' { [JairaPost]::Button($top, $at.x, $at.y, $true) }
+      'left_mouse_up' { [JairaPost]::Button($top, $at.x, $at.y, $false) }
+      'scroll' {
+        $n = [int]$step.amount
+        switch ([string]$step.direction) { 'up' { [JairaPost]::Wheel($top, $at.x, $at.y, $false, $n) } 'down' { [JairaPost]::Wheel($top, $at.x, $at.y, $false, -$n) } 'left' { [JairaPost]::Wheel($top, $at.x, $at.y, $true, -$n) } 'right' { [JairaPost]::Wheel($top, $at.x, $at.y, $true, $n) } }
+      }
+    }
+    $pointer = $at; $lastTop = $top; $posted++
+    Start-Sleep -Milliseconds 50
+    continue
+  }
+  if ($emulated -and $null -eq $why -and $keyStep) {
+    $top = if ($lastTop -ne [IntPtr]::Zero) { $lastTop } else { [JairaPost]::Foreground() }
+    if ($top -eq [IntPtr]::Zero) { Out-Refusal "step $($index): no window has the keyboard - click in one first"; return }
+    if (Refused ([JairaPost]::PidOf($top)) 'the keyboard is in') { return }
+    $target = [JairaPost]::FocusOf($top)
+    if ($action -eq 'type') { [JairaPost]::Type($target, [string]$step.text) } else { [JairaPost]::Keys($target, [uint16[]]$chord) }
+    $lastTop = $top; $posted++
+    Start-Sleep -Milliseconds 50
+    continue
+  }
+  if ($null -ne $why) {
+    # The real mouse and keyboard reach what is in front: bring the window this call works in forward first.
+    $note = "step $($index) ($action$(if ($step.keys) { ' ' + $step.keys })): $why, so it went as real input"
+    if ($lastTop -ne [IntPtr]::Zero -and [JairaPost]::Usable($lastTop)) {
+      $from = if ($action -eq 'left_click_drag') { @{ x = [int]$step.from.x; y = [int]$step.from.y } } else { $at }
+      $front = if ($action -eq 'hold_key' -or $action -eq 'key') { [JairaPost]::Foreground() } else { [JairaPost]::RootAt($from.x, $from.y) }
+      if ($front -ne $lastTop) {
+        if (Refused ([JairaPost]::PidOf($lastTop)) 'the window this call works in is') { return }
+        [JairaPost]::Forward($lastTop)
+        $note += ', after bringing its window to the front'
+      }
+    }
+    # A click with no point is at the pointer, which a posted step may have left away from the real one.
+    if ($action -eq 'left_click' -and $null -eq $step.x) { $step | Add-Member -NotePropertyName x -NotePropertyValue $at.x -Force; $step | Add-Member -NotePropertyName y -NotePropertyValue $at.y -Force }
+    $fallbacks += $note
+  }
+  switch -regex ($action) {
     '^(left_click|right_click|middle_click|double_click|triple_click|left_mouse_down|scroll)$' { if (Refused ([JairaInput]::PidAt($at.x, $at.y)) 'that point is on') { return } }
     '^left_click_drag$' { if ((Refused ([JairaInput]::PidAt([int]$step.from.x, [int]$step.from.y)) 'the drag starts on') -or (Refused ([JairaInput]::PidAt([int]$step.x, [int]$step.y)) 'the drag ends on')) { return } }
     '^(type|key|hold_key)$' { if (Refused ([JairaInput]::FocusedPid()) 'the keyboard is in') { return } }
@@ -787,11 +1001,12 @@ foreach ($step in @($A.steps)) {
     'wait' { Start-Sleep -Milliseconds ([int]([double]$step.seconds * 1000)) }
     'cursor_position' { }
   }
+  if ($action -ne 'wait' -and $action -ne 'cursor_position') { $real++; $pointer = Here }
   Start-Sleep -Milliseconds 50
 }
-$p = New-Object JairaInput+POINT
-[void][JairaInput]::GetCursorPos([ref]$p)
-Out-Result @{ cursor = @{ x = $p.X; y = $p.Y } }
+$result = @{ cursor = $pointer; posted = $posted; real = $real }
+if ($fallbacks.Count -gt 0) { $result.fallbacks = @($fallbacks) }
+Out-Result $result
 `;
 
 /** A registry key as the provider reads one: `HKCU\\Software\\X` (or `HKEY_CURRENT_USER\\…`, `HKCU:\\…`) → `Registry::HKEY_CURRENT_USER\\Software\\X`. */
@@ -1275,8 +1490,9 @@ Out-Result @{ exit_code = 0; output = $(if ($now.Count -gt 0) { 'installed now: 
     });
   }
 
-  input(steps: readonly InputStep[], guarded: readonly number[], signal?: AbortSignal): Promise<{ cursor?: { x: number; y: number } }> {
+  input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
-    return ps(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(signal !== undefined ? { signal } : {}) });
+    const { signal, emulated = true, windowId } = options;
+    return ps(INPUT, { steps, protected: guarded, emulated, ...(windowId !== undefined ? { windowId } : {}) }, { timeoutMs: 30_000 + seconds * 1000, ...(signal !== undefined ? { signal } : {}) });
   }
 }

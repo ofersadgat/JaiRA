@@ -62,12 +62,14 @@ function fakeMachine(): SystemBackend & { calls: Array<[string, unknown]> } {
     openApp: (request) => note("openApp", request, { ok: true }),
     // A 3840×2160 screen at (1000, 0), handed over scaled to 1568×882.
     screenshot: (request) => note("screenshot", request, { png: new Uint8Array([9, 9]), width: 1568, height: 882, region: { x: 1000, y: 0, width: 3840, height: 2160 } }),
-    input: (steps, guarded, signal) =>
+    input: (steps, guarded, { signal, ...how } = {}) =>
       new Promise((resolve, reject) => {
-        calls.push(["input", { steps, guarded }]);
+        calls.push(["input", { steps, guarded, ...how }]);
         if (signal?.aborted === true) return reject(new Error("stopped by the person"));
         signal?.addEventListener("abort", () => reject(new Error("stopped by the person")));
-        if (!(steps as InputStep[]).some((s) => s.action === "wait")) resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 } });
+        const keyed = (steps as InputStep[]).filter((s) => s.action === "key" && s.keys.includes("ctrl")).length;
+        if (!(steps as InputStep[]).some((s) => s.action === "wait"))
+          resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 }, ...(how.emulated === false ? {} : { posted: steps.length - keyed, real: keyed, ...(keyed > 0 ? { fallbacks: ["step 2 (key ctrl+s): it needs the real keyboard"] } : {}) }) });
       }),
   };
 }
@@ -191,15 +193,34 @@ describe("screenshot and control_input", () => {
     expect((await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }] }))["error"]).toMatch(/take a screenshot first/);
     await run(tools, "screenshot", {});
     const done = await run(tools, "control_input", { steps: [{ action: "left_click", x: 784, y: 441 }, { action: "type", text: "hi" }] });
-    const input = machine.calls.find(([name]) => name === "input")![1] as { steps: InputStep[]; guarded: number[] };
+    const input = machine.calls.find(([name]) => name === "input")![1] as { steps: InputStep[]; guarded: number[]; emulated: boolean; windowId?: number };
     // The picture's middle is the screen's middle, on a display that starts at x 1000.
     expect(input.steps).toEqual([{ action: "left_click", x: 2920, y: 1080 }, { action: "type", text: "hi" }]);
     // JaiRA's own windows are named to the input, which refuses them step by step.
     expect(input.guarded).toEqual(expect.arrayContaining([100, 20, 21, 111]));
-    // And the pointer comes back in the picture's coordinates.
-    expect(done).toEqual({ done: 2, cursor: { x: 784, y: 441 } });
+    // Posted to the window by default; a picture of the screen names no window.
+    expect(input).toMatchObject({ emulated: true });
+    expect(input.windowId).toBeUndefined();
+    // And the pointer comes back in the picture's coordinates, with how each step went.
+    expect(done).toEqual({ done: 2, posted: 2, real: 0, cursor: { x: 784, y: 441 } });
     // A conversation's picture is its own.
     expect((await run(tools, "control_input", { steps: [{ action: "mouse_move", x: 1, y: 1 }] }, "other"))["error"]).toMatch(/take a screenshot first/);
+  });
+
+  it("posts to the window a window's picture showed, says which steps went as real input, and sends them all as real with emulated: false", async () => {
+    const machine = fakeMachine();
+    const tools = createSystemTools({ backend: machine, enginePid: 100 });
+    await run(tools, "screenshot", { window_id: 42 });
+    const done = await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }, { action: "key", keys: "ctrl+s" }] });
+    expect(machine.calls.filter(([name]) => name === "input").at(-1)![1]).toMatchObject({ emulated: true, windowId: 42 });
+    expect(done).toMatchObject({ done: 2, posted: 1, real: 1, fallbacks: [expect.stringMatching(/ctrl\+s/)] });
+    await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: false });
+    expect(machine.calls.filter(([name]) => name === "input").at(-1)![1]).toMatchObject({ emulated: false, windowId: 42 });
+    expect((await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: "no" }))["error"]).toMatch(/`emulated` is true or false/);
+    // A picture of the screen again: no window is named.
+    await run(tools, "screenshot", {});
+    await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }] });
+    expect((machine.calls.filter(([name]) => name === "input").at(-1)![1] as { windowId?: number }).windowId).toBeUndefined();
   });
 
   it("tells the app while it drives, and the person's Stop ends the call and keeps it off until allowed", async () => {

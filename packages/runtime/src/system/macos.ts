@@ -22,6 +22,8 @@ import {
   SystemToolRefusal,
   type ClipboardContent,
   type ClipboardWrite,
+  type InputDone,
+  type InputOptions,
   type InputStep,
   type InstallRequest,
   type InstallResult,
@@ -699,9 +701,10 @@ export class MacSystem implements SystemBackend {
     if (done.code !== 0 || written === 0) throw new SystemToolRefusal(`macOS did not let JaiRA take the picture — the person grants it in ${GRANT.screen}`);
   }
 
-  input(steps: readonly InputStep[], guarded: readonly number[], signal?: AbortSignal): Promise<{ cursor?: { x: number; y: number } }> {
+  /** Always the real mouse and keyboard: `emulated`, posting to a window, is built for Windows only so far. */
+  input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
-    return jxa(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(signal !== undefined ? { signal } : {}) });
+    return jxa(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(options.signal !== undefined ? { signal: options.signal } : {}) });
   }
 }
 

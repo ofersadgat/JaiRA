@@ -191,6 +191,33 @@ export type InputStep =
   | { action: "wait"; seconds: number }
   | { action: "cursor_position" };
 
+/** How `control_input`'s steps reach the window. */
+export interface InputOptions {
+  /** Ends the call early. */
+  signal?: AbortSignal;
+  /**
+   * Windows: each step is posted to its window as the messages a click or a key would make (the
+   * default) — the real pointer stays where the person left it, the window need not be in front, and a
+   * covered one is reached. A step a window cannot take that way (a held modifier, a drag, a held key)
+   * falls back to the real mouse and keyboard, the window first brought forward. `false`: every step
+   * is the real mouse and keyboard (`SendInput`). macOS always uses the real ones.
+   */
+  emulated?: boolean;
+  /** The window the last screenshot showed, if it showed one: posted steps go to it even where another covers it. */
+  windowId?: number;
+}
+
+/** What `input` did. */
+export interface InputDone {
+  /** Where the pointer is after, on the screen: the real one, or the point the last posted step went to. */
+  cursor?: { x: number; y: number };
+  /** Steps posted to a window, and steps sent as the real mouse and keyboard. */
+  posted?: number;
+  real?: number;
+  /** Each step that was to be posted and went as real input instead, and why. */
+  fallbacks?: string[];
+}
+
 /**
  * Where one of a process's standard streams goes (decision 0032, ruling 6): a regular `file` (read and
  * followed), a Windows `console` (its screen read by attaching), or something JaiRA cannot read — a
@@ -239,7 +266,7 @@ export interface SystemBackend {
   openApp(request: OpenRequest): Promise<JsonValue>;
   screenshot(request: ScreenshotRequest): Promise<ScreenPicture>;
   /** Run the steps in order; a step that would reach a window of one of `guarded` (JaiRA's own) is refused. */
-  input(steps: readonly InputStep[], guarded: readonly number[], signal?: AbortSignal): Promise<{ cursor?: { x: number; y: number } }>;
+  input(steps: readonly InputStep[], guarded: readonly number[], options?: InputOptions): Promise<InputDone>;
 }
 
 /** A refusal a backend or a tool says out loud, rather than a failure: it reaches the model as it is. */

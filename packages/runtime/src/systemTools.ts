@@ -554,9 +554,10 @@ async function otherInScope(backend: SystemBackend | undefined, linux: boolean, 
 
 /**
  * Per conversation, the last picture `screenshot` took: what its pixels map onto, so `control_input`
- * reads a click on it as a place on the screen.
+ * reads a click on it as a place on the screen — and, for a picture of one window, which window, so a
+ * posted click reaches it where another window covers it.
  */
-type Geometry = ScreenPicture["region"] & { width_px: number; height_px: number };
+type Geometry = ScreenPicture["region"] & { width_px: number; height_px: number; window_id?: number };
 
 /** The System tools over `options.backend` (this machine's by default), by name. */
 export function createSystemTools(options: SystemToolOptions = {}): Record<string, Tool> {
@@ -1201,7 +1202,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "screenshot",
       {
         description:
-          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
+          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, though a browser covered whole may show what it last drew, and a minimized one shows nothing) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1215,7 +1216,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         const windowId = typeof args["window_id"] === "number" ? args["window_id"] : undefined;
         const display = typeof args["display"] === "number" ? args["display"] : undefined;
         const shot = await b.screenshot({ ...(windowId !== undefined ? { windowId } : {}), ...(display !== undefined ? { display } : {}), maxSide: SCREENSHOT_MAX_SIDE });
-        geometry.set(sessionOf(ctx), { ...shot.region, width_px: shot.width, height_px: shot.height });
+        geometry.set(sessionOf(ctx), { ...shot.region, width_px: shot.width, height_px: shot.height, ...(windowId !== undefined ? { window_id: windowId } : {}) });
         return picture(ctx, "screenshot", shot.png, { width: shot.width, height: shot.height, ...(shot.width !== shot.region.width ? { scaled_from: { width: shot.region.width, height: shot.region.height } } : {}) });
       },
     ),
@@ -1224,7 +1225,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "control_input",
       {
         description:
-          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened.",
+          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened. On Windows each step is posted straight to its window by default — the person's own pointer and keyboard are left alone, the window need not be in front, and after a screenshot of one window (`window_id`) its steps reach it even while another covers it. A key chord with ctrl, alt, shift or win, a click with keys held, a drag and hold_key go as the real mouse and keyboard instead, the window brought to the front first; the answer lists them under `fallbacks`. Some windows ignore posted input: if a step did nothing, take it again with `emulated: false`, which sends every step as the real mouse and keyboard.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1251,6 +1252,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
                 required: ["action"],
               },
             },
+            emulated: { type: "boolean", description: "Windows: post each step to its window (true, the default); false sends every step as the real mouse and keyboard, to whatever window is in front." },
           },
           required: ["steps"],
         },
@@ -1266,14 +1268,17 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         const steps = raw.map((step, i) => inputStepOf(record(step), i, geo));
         const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
         if (seconds > 60) throw new SystemToolRefusal("the waits and holds of one call come to at most 60 s");
+        if (args["emulated"] !== undefined && typeof args["emulated"] !== "boolean") throw new SystemToolRefusal("`emulated` is true or false");
+        const emulated = args["emulated"] !== false;
         const kept = await guarded();
         const session = sessionOf(ctx);
         const stop = new AbortController();
         options.onDriving?.({ active: true, ...(session !== "" ? { session } : {}), stop: () => stop.abort() });
         try {
-          const done = await b.input(steps, [...kept.keys()], stop.signal);
-          if (done.cursor === undefined || geo === undefined) return { done: steps.length, ...(done.cursor !== undefined ? { cursor_on_screen: done.cursor } : {}) };
-          return { done: steps.length, cursor: toPicture(done.cursor, geo) };
+          const done = await b.input(steps, [...kept.keys()], { signal: stop.signal, emulated, ...(geo?.window_id !== undefined ? { windowId: geo.window_id } : {}) });
+          const how = { ...(done.posted !== undefined ? { posted: done.posted } : {}), ...(done.real !== undefined ? { real: done.real } : {}), ...(done.fallbacks !== undefined && done.fallbacks.length > 0 ? { fallbacks: done.fallbacks } : {}) };
+          if (done.cursor === undefined || geo === undefined) return { done: steps.length, ...how, ...(done.cursor !== undefined ? { cursor_on_screen: done.cursor } : {}) };
+          return { done: steps.length, ...how, cursor: toPicture(done.cursor, geo) };
         } finally {
           options.onDriving?.({ active: false, ...(session !== "" ? { session } : {}) });
         }

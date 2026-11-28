@@ -3,8 +3,11 @@
  *
  * Windows PowerShell 5.1 because every Windows has it, and `-EncodedCommand` because base64 is the one
  * spelling of a script no layer of Windows argument quoting can reinterpret (`killTree.ts` learnt
- * that first). The script is OURS and never holds a value a call supplied: the call's arguments travel
- * on stdin as JSON, read into `$A`, so nothing the model wrote is ever parsed as PowerShell.
+ * that first). The command line carries only the fixed prelude; the script itself comes after it on
+ * stdin, base64 on the first line — a command line holds at most 32767 characters, and a script with
+ * its own C# (the input one) is longer than that once encoded. The script is OURS and never holds a
+ * value a call supplied: the call's arguments follow it on stdin as JSON, read into `$A`, so nothing
+ * the model wrote is ever parsed as PowerShell.
  *
  * The answer is one JSON value on stdout, written by `Out-Result`. A script that throws answers
  * `{ "$error": "<message>" }` instead, which {@link runPowerShell} raises as an `Error` with that
@@ -16,16 +19,25 @@
  */
 import { spawn } from "node:child_process";
 
-/** What every script starts with: `$A`, the call's arguments, and `Out-Result`. */
+/**
+ * What every script runs inside: it reads the script (the first line of stdin) and `$A`, the call's
+ * arguments (the rest), defines `Out-Result`, and runs the script in its own scope.
+ */
 const PRELUDE = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $JairaIn = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))
+$JairaScript = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($JairaIn.ReadLine()))
 $JairaRaw = $JairaIn.ReadToEnd()
 $A = if ($JairaRaw.Length -gt 0) { $JairaRaw | ConvertFrom-Json } else { $null }
 $JairaOut = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object System.Text.UTF8Encoding($false)))
 function Out-Result($value) { $JairaOut.Write((ConvertTo-Json -InputObject $value -Depth 8 -Compress)); $JairaOut.Flush() }
 function Out-Refusal([string]$message) { Out-Result @{ '$refusal' = $message } }
+try {
+  . ([ScriptBlock]::Create($JairaScript))
+} catch {
+  Out-Result @{ '$error' = $_.Exception.Message }
+}
 `;
 
 export interface PowerShellOptions {
@@ -43,9 +55,14 @@ export class PowerShellRefusal extends Error {}
 
 export const DEFAULT_POWERSHELL_TIMEOUT_MS = 30_000;
 
-/** The arguments `powershell.exe` is started with for `script`. */
-export function powershellArgs(script: string, sta = true): string[] {
-  return ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...(sta ? ["-STA"] : ["-MTA"]), "-EncodedCommand", Buffer.from(`${PRELUDE}\ntry {\n${script}\n} catch {\n  Out-Result @{ '$error' = $_.Exception.Message }\n}\n`, "utf16le").toString("base64")];
+/** The arguments `powershell.exe` is started with: the prelude, the same for every script. */
+export function powershellArgs(sta = true): string[] {
+  return ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...(sta ? ["-STA"] : ["-MTA"]), "-EncodedCommand", Buffer.from(PRELUDE, "utf16le").toString("base64")];
+}
+
+/** What the prelude reads on stdin: the script, base64 on one line, then its arguments as JSON. */
+export function powershellInput(script: string, args: unknown): string {
+  return `${Buffer.from(script, "utf8").toString("base64")}\n${JSON.stringify(args ?? null)}`;
 }
 
 /**
@@ -59,7 +76,7 @@ export function runPowerShell<T = unknown>(script: string, args: unknown, option
   return new Promise<T>((resolve, reject) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(options.program ?? "powershell.exe", powershellArgs(script, options.sta ?? true), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(options.program ?? "powershell.exe", powershellArgs(options.sta ?? true), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
       reject(e instanceof Error ? e : new Error(String(e)));
       return;
@@ -117,7 +134,7 @@ export function runPowerShell<T = unknown>(script: string, args: unknown, option
     child.stdin!.on("error", () => {
       // A script that exits before reading its input closes the pipe; what it answered still counts.
     });
-    child.stdin!.end(JSON.stringify(args ?? null), "utf8");
+    child.stdin!.end(powershellInput(script, args), "utf8");
   });
 }
 
