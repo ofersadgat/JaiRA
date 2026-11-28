@@ -4,9 +4,9 @@ import { Text, View, isWeb } from "@tamagui/core";
 import { Pulse } from "../components/chat/Pulse";
 import { MachineIcon } from "../components/MachineIcon";
 import { useTokens } from "../tokens";
-import { nearbySearchWords, nearbyStepWords, sentence, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
+import { nearbySearchWords, nearbyStepWords, phoneTailnetWords, sentence, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
 
-export { elapsedWords, nearbySearchWords, nearbyStepWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
+export { elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, unreachedWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
 
 /**
  * Where a phone or a browser says which machine it is a window onto (decisions 0015, and 0013 as
@@ -62,6 +62,12 @@ export interface ConnectProps {
   kept?: KeptOnDevice | undefined;
   /** Drawn in a page (Settings → Machines' This phone), not as a screen of its own. */
   embedded?: boolean | undefined;
+  /**
+   * The phone's own Tailscale, while any of its machines is reached through it: what it is doing
+   * (`tailnetWords`), its sign-in when it asks for one again (its key expired, or it was signed out), and
+   * its sign-out while it is on the tailnet — asked first: the machines reached through it stop answering.
+   */
+  phoneTailnet?: { detail?: string; signIn?: () => void; signOut?: () => void } | undefined;
 }
 
 /** A phone's mirror, as its Connect screen says it. */
@@ -108,13 +114,19 @@ function useNow(on: boolean): number {
   return now;
 }
 
-export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForget, nearby, onSearchAgain, onPairNearby, pairing, signIn, paired, kept, embedded }: ConnectProps): JSX.Element {
+export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForget, nearby, onSearchAgain, onPairNearby, pairing, signIn, paired, kept, embedded, phoneTailnet }: ConnectProps): JSX.Element {
   const t = useTokens();
   const [address, setAddress] = useState(initial?.address ?? "");
   const [code, setCode] = useState(initial?.code ?? "");
   // A phone starts at the machines nearby; a link with an address, or a browser, at the form.
   const [byAddress, setByAddress] = useState(nearby === undefined || (initial?.address ?? "") !== "");
   const [picked, setPicked] = useState<NearbyChoice | undefined>(undefined);
+  /** Sign out of the phone's Tailscale pressed once: asked before it is done. */
+  const [signingOut, setSigningOut] = useState(false);
+  const canSignOut = phoneTailnet?.signOut !== undefined;
+  useEffect(() => {
+    if (!canSignOut) setSigningOut(false);
+  }, [canSignOut]);
   const now = useNow(nearby !== undefined && !byAddress && picked === undefined);
   const app = { fontFamily: t.v("font-app") as string, color: t.v("text") as string };
   const field = {
@@ -191,6 +203,36 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
           </Pressable>
         </View>
       ))}
+      {phoneTailnet !== undefined ? (
+        <View gap={6} marginTop={6}>
+          {heading("Tailscale on this phone")}
+          {phoneTailnet.detail !== undefined ? words(phoneTailnetWords(phoneTailnet.detail), /failed/i.test(phoneTailnet.detail) ? "bad" : "dim") : null}
+          {phoneTailnet.signIn !== undefined ? (
+            <>
+              {words("Its sign-in has to be approved again before this phone reaches its machines through the tailnet.", "bad")}
+              {button("Sign in to Tailscale", phoneTailnet.signIn, "primary")}
+            </>
+          ) : null}
+          {phoneTailnet.signOut !== undefined ? (
+            signingOut ? (
+              <>
+                {words("Sign out of Tailscale on this phone? The machines it reaches through the tailnet stop answering until it signs in again — here, or by pairing again with a code.", "text")}
+                {button(
+                  "Sign out",
+                  () => {
+                    setSigningOut(false);
+                    phoneTailnet.signOut?.();
+                  },
+                  "primary",
+                )}
+                {button("Cancel", () => setSigningOut(false), "quiet")}
+              </>
+            ) : (
+              button("Sign out of Tailscale", () => setSigningOut(true), "quiet")
+            )
+          ) : null}
+        </View>
+      ) : null}
       {kept !== undefined ? (
         <View gap={6} marginTop={6}>
           {heading("Kept on this phone")}

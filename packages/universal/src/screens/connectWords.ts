@@ -43,6 +43,29 @@ export const sentence = (text: string): string => {
   return /[.!?]$/.test(c) ? c : `${c}.`;
 };
 
+/**
+ * What the phone's own Tailscale is doing, under its own heading in Settings → Machines ("Tailscale on
+ * this phone"): `tailnetWords` without its "Tailscale on this phone:", a sentence — one still going on
+ * ("starting…") keeps its ellipsis.
+ */
+export function phoneTailnetWords(detail: string): string {
+  const rest = detail.replace(/^Tailscale on this phone:?\s*/i, "").trim();
+  const c = rest.charAt(0).toUpperCase() + rest.slice(1);
+  return /[.!?…]$/.test(c) ? c : `${c}.`;
+}
+
+/**
+ * On a phone, Settings → Machines while none of its machines answers (`MachinesPage`): the rest of the
+ * page — this machine, its Tailscale sign-in, the machines on its tailnet, auto pair, pairing a phone —
+ * is a machine's, read through it, so it says where that went rather than nothing.
+ */
+export function unreachedWords(labels: readonly string[]): string {
+  const what = "Tailscale sign-in, the machines on the tailnet, auto pair, and pairing a phone";
+  if (labels.length === 0) return `Pair this phone with a machine above, and that machine's settings show here: ${what}.`;
+  if (labels.length === 1) return `${labels[0]} is not answering yet. Its settings show here once it does: ${what}.`;
+  return `None of this phone's machines is answering yet. Their settings show here once one does: ${what}.`;
+}
+
 /** What a step of pairing nearby says. */
 export function nearbyStepWords(label: string, step: NearbyStep): string {
   switch (step) {

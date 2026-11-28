@@ -37,7 +37,7 @@ import { invoke } from "@jaira/ui/store";
 import { useView } from "@jaira/ui/useView";
 import { PhoneConnectContext, phoneMachines, type PhoneConnect } from "../../app/remoteStatus";
 import { useShell } from "../../app/shell";
-import { Connect } from "../../screens/Connect";
+import { Connect, unreachedWords } from "../../screens/Connect";
 import { copyText } from "../../clipboard";
 import { Press, Txt, edge, lengthToken } from "../../primitives";
 import { useTokens } from "../../tokens";
@@ -72,8 +72,9 @@ import { Words } from "./Words";
  * Unpair and Remove ask first (`AskDialog`).
  *
  * On a phone the page opens with the phone's own machines and the way to pair another (`ThisPhone`, the
- * `Connect` panel its connection gives through `PhoneConnectContext`); the rest is the connected
- * machine's, and is left out while the phone reaches none.
+ * `Connect` panel its connection gives through `PhoneConnectContext`, with the phone's own Tailscale);
+ * the rest is the connected machine's, and while the phone reaches none a line says it shows once one
+ * answers (`unreachedWords`).
  */
 export function MachinesPage(): JSX.Element {
   const { state, actions } = useShell();
@@ -87,8 +88,10 @@ export function MachinesPage(): JSX.Element {
   return (
     <SettingsLayerContext.Provider value={null}>
       {phone !== null ? <ThisPhone phone={phone} /> : null}
-      {/* A phone that reaches no machine has nothing more to show: the rest is read through one. */}
-      {phone !== null && (reached?.connected ?? 0) === 0 ? null : view === undefined ? (
+      {/* A phone that reaches no machine has nothing more to show — the rest is read through one — and says so. */}
+      {phone !== null && (reached?.connected ?? 0) === 0 ? (
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: "dim" }}>{unreachedWords(reached?.labels ?? [])}</Txt>
+      ) : view === undefined ? (
         <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: "dim" }}>{W.reading}</Txt>
       ) : (
         <>

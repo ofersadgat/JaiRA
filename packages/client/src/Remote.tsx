@@ -139,6 +139,8 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
   const [signInUrl, setSignInUrl] = useState<string | undefined>(undefined);
   /** What the phone's Tailscale is doing, said on the screen while it matters. */
   const [tailnetLine, setTailnetLine] = useState<string | undefined>(undefined);
+  /** The phone's Tailscale is on the tailnet: it can be signed out. */
+  const [tailnetRunning, setTailnetRunning] = useState(false);
 
   /** Connect the bridge to a pairing's engine at `url`: its own, or the tailnet proxy's to it. */
   const open = useCallback((pairing: SavedPairing, url: string): void => {
@@ -382,16 +384,27 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
     return () => listener.remove();
   }, [electron]);
 
-  // A pairing through the tailnet: the phone's Tailscale may ask to be signed in again.
-  const viaTailnet = saved?.tailnet === true || nearbyPairing?.step === "joining" || nearbyPairing?.step === "approve";
+  // A pairing through the tailnet: the phone's Tailscale may ask to be signed in again. On a phone
+  // (`shell`), any of its machines reached through the tailnet — Settings → Machines says what the
+  // phone's Tailscale is doing, and offers its sign-in, whether or not a machine answers.
+  const viaTailnet =
+    saved?.tailnet === true || nearbyPairing?.step === "joining" || nearbyPairing?.step === "approve" || (ungated && fleet.links.some((l) => l.pairing.tailnet === true));
   useEffect(() => {
     if (!viaTailnet || tailnet === undefined) return;
     const hear = (state: TailnetState): void => {
       setSignInUrl(state.state === "needs-login" ? state.url : undefined);
       setTailnetLine(tailnetWords(state));
+      setTailnetRunning(state.state === "running");
     };
     hear(tailnet.state());
-    return tailnet.onState(hear);
+    const off = tailnet.onState(hear);
+    return () => {
+      off();
+      // No longer carried through the tailnet (its machines forgotten): nothing stale is said of it.
+      setSignInUrl(undefined);
+      setTailnetLine(undefined);
+      setTailnetRunning(false);
+    };
   }, [viaTailnet]);
 
   useEffect(() => () => bridge.current?.close(), []);
@@ -441,6 +454,24 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
           })),
           ...(phoneMirror !== undefined && kept !== undefined
             ? { kept: { ...kept, onLimit: (limit: number | null) => void phoneMirror?.setLimit(limit), onClear: () => void phoneMirror?.clearViews() } }
+            : {}),
+          // The phone's own Tailscale, while any of its machines is reached through it.
+          ...(viaTailnet && tailnet !== undefined
+            ? {
+                phoneTailnet: {
+                  ...(tailnetLine !== undefined ? { detail: tailnetLine } : {}),
+                  ...(signInUrl !== undefined ? { signIn: () => void Linking.openURL(signInUrl) } : {}),
+                  // Signed out, the node asks for its sign-in again, which the section then offers.
+                  ...(tailnetRunning
+                    ? {
+                        signOut: () => {
+                          setProblem(null);
+                          tailnet?.logout().catch((e: Error) => setProblem(`Tailscale on this phone did not sign out: ${e.message}`));
+                        },
+                      }
+                    : {}),
+                },
+              }
             : {}),
         }
       : {}),
