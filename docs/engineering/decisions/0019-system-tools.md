@@ -297,3 +297,75 @@ title-bar stub, so it is now refused.
 The scripts' transport changed with it (`powershell.ts`). The command line carries only the fixed prelude
 and the script follows on stdin ahead of its arguments, because the input script with its posting class
 passed the 32767-character command line once encoded.
+
+## Posted input, phase A (2026-11-28)
+
+The person, on the abstraction: "attempt to send the same message the system would send if the
+mouse/keyboard were actually doing the things we are attempting to emulate ... if this abstraction fails,
+it may be necessary to be more ui framework specific. in that case though, we should be very cautious about
+what we can guarantee". Then: best effort by default, guarantee "mostly wanted for things like testing";
+no injection into running apps for now; the lock "is correctness, so we should endeavor to share the lock
+with any other running application"; the idle wait a setting; a minimized window drawn off to the side for
+its picture; a browser launched with occlusion off; a harness for what `open_app` starts, with "a stub for
+phase b".
+
+**Modifier state, without injection.** A window reads ctrl, alt and shift from its thread's key state
+(`GetKeyState`), not from the message. A posted step that holds one now joins that thread's input
+(`AttachThreadInput`), marks the keys down in the shared state (`SetKeyboardState`), posts the same
+messages the keyboard would (alt without ctrl as `WM_SYSKEYDOWN` with the context bit), waits for the
+window to take them (a sent `WM_NULL` per message, each answered on a later turn of its loop), and clears
+only the bits it set. Measured: a WinForms text box saw `Control` held on ctrl+A, sent and posted; a
+Chromium page took ctrl+A then X as select-all (`v=[X]`) and saw `shiftKey` on a shift-click, the window
+covered, the foreground untouched. A window that does not answer, or will not share its key state (one
+running as administrator), throws before anything is posted, so its step goes as real input and nothing
+acts twice. What still needs the real ones: a key of Windows itself (win), `hold_key`, a drag from one
+window to another (a drag inside one window is posted: down, ten moves with the button held, up).
+What a message and the thread's own state cannot carry — the real pointer (`GetCursorPos`,
+`WindowFromPoint`, the "mouse left" message), `GetAsyncKeyState`, raw input — is phase B's.
+
+**Modes.** `emulated`: `true`/`"best_effort"` (the default) posts everything it can; `"guarantee"` posts
+only what `VERIFIED_POSTED` lists for the window's class — WinForms: `left_click`, `type`, `key`,
+`key+mods`; Chromium and Electron: those and `left_click+mods`, each measured above — and sends the rest as
+real input from the start, never after a posted try; `false` is the real input for every step.
+
+**The real mouse and keyboard are shared.** Before its first real step a call takes `Local\JairaRealInput`,
+a named mutex in the session's namespace that any program can take by that name (every JaiRA engine on the
+machine does); a holder that dies leaves it abandoned, which the next one takes. Then it waits for no input
+of anyone's (`GetLastInputInfo`) for `desktop.idleSeconds`, both within `desktop.waitSeconds`; when the
+wait runs out, `desktop.whenBusy` refuses the step (default), proceeds past the person (never past the
+lock), or posts it where it can be. While it holds them, a low-level hook watches input; its own carries a
+mark in `dwExtraInfo` (the pointer is moved by marked absolute `SendInput`, not `SetCursorPos`), so input
+without the mark is the person's or another program's, and with `desktop.stopWhenTouched` the call stops
+there, letting go of every key and button it held. Measured: a held mutex refused the call after its wait;
+a second program's `SendInput` stopped a `hold_key` and shift was up after. macOS has no shared lock yet:
+its calls take turns within the engine. Settings → Runs → Desktop.
+
+**A minimized window's picture.** `SetWindowPlacement` brings a window put wholly past the screens back
+onto one, so moving it away does not hide it. Instead the window is made see-through and click-through
+(`WS_EX_LAYERED` alpha 0, `WS_EX_TRANSPARENT`, its animation off), shown in place without activation
+(`SW_SHOWNOACTIVATE`), drawn, minimized again (`SW_SHOWMINNOACTIVE`) and given its style back. Measured on
+WinForms and Chromium: the screen at its place showed what was behind it, the picture was current (a page
+changed while minimized showed the change), it was minimized after, and the foreground did not move. A
+window that is layered already is refused (its own see-through would be lost).
+
+**A covered Chromium window** cannot be made to draw unseen: moved off the screens it counts as occluded,
+made see-through on top it counts itself hidden, and minimizing and restoring it — which does draw it —
+activated it and left it on top of the person's work. So its picture is labelled: when no part of it can
+be seen (by Chromium's own rule: off the screens or under shown, uncloaked, opaque windows above it) and
+its program was not started with occlusion off, the answer says it may show what it last drew.
+
+**The harness** (`system/harness.ts`). One long-lived helper per engine, a plain child of the engine. It
+holds a Job Object with `KILL_ON_JOB_CLOSE` and no breakaway; libuv keeps the engine's children in a
+kill-on-close job, so the engine ending, by quit or crash, ends the helper and with it every app it started
+(measured: `taskkill /F` of the engine ended its app). On a quit `closeAppHarness` first posts `WM_CLOSE`
+to their windows and waits three seconds. `open_app` launch and open go through it by default
+(`harness`): the program is resolved as the shell would (a path, PATH, App Paths; a file or a link by its
+association's command), started suspended, put in the job, and let run; between the two is where phase B's
+hooks load (`HarnessHooks`, only `"none"`). A Chromium browser gets a profile of its own under
+`<base>/system/browsers` (a second instance; a browser already running takes a new window into itself),
+occlusion off, and `--remote-debugging-pipe` on descriptors 3 and 4 passed by the C runtime's inherited
+handle block, only those two handles inherited; the helper relays its messages (`AppHarness.devtools`;
+measured: `Browser.getVersion`, `Target.getTargets` saw the page). An Electron app gets occlusion off.
+`harness: false` starts it through the shell; a new process still joins the job. What cannot be harnessed
+says so and stays open after JaiRA quits: a Store app (Windows keeps it in a job of its own — Windows 11's
+Notepad), and a program that ends at once having handed off to a copy already running.

@@ -393,6 +393,8 @@ export interface JairaConfig {
   limits: JairaLimitsConfig;
   /** When finished tasks are archived by themselves (see {@link JairaArchiveConfig}). */
   archive: JairaArchiveConfig;
+  /** When an agent may take the real mouse and keyboard (see {@link JairaDesktopConfig}). */
+  desktop: JairaDesktopConfig;
   /** Which workflow a conversation runs (decision 0021, see {@link JairaConversationsConfig}). */
   conversations: JairaConversationsConfig;
   /** The app's own updates (decision 0011 §5): the machine's to decide, so read from the base and personal layers. */
@@ -588,6 +590,48 @@ export interface JairaArchiveConfig {
 }
 
 export const DEFAULT_ARCHIVE: JairaArchiveConfig = { auto: true, keepLatest: 5, failedAfterDays: 2, succeededAfterDays: 1 };
+
+/**
+ * The real mouse and keyboard, shared with the person (decision 0019 §Posted input; the person,
+ * 2026-11-28: "it can be a setting in the app (potentially with \"wait at most for x seconds for idle\")").
+ * An agent's `control_input` posts to windows where it can; a step that needs the real mouse and
+ * keyboard waits for the machine-wide lock and for the person to leave them alone.
+ */
+export interface JairaDesktopConfig {
+  /** How long the mouse and keyboard must have been left alone before an agent takes them, seconds; 0 no wait. */
+  idleSeconds: number;
+  /** The longest an agent waits for that, seconds. */
+  waitSeconds: number;
+  /** When the wait runs out: refuse the step, take them anyway (never past another program's hold), or post the step to its window where it can be. */
+  whenBusy: "refuse" | "proceed" | "post";
+  /** Stop an agent where it stands when the person uses the mouse or keyboard while it holds them. */
+  stopWhenTouched: boolean;
+}
+
+export const DESKTOP_WHEN_BUSY = ["refuse", "proceed", "post"] as const;
+export const DEFAULT_DESKTOP: JairaDesktopConfig = { idleSeconds: 1.5, waitSeconds: 30, whenBusy: "refuse", stopWhenTouched: true };
+
+function parseDesktop(raw: unknown): JairaDesktopConfig {
+  if (raw === undefined) return { ...DEFAULT_DESKTOP };
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("config.desktop must be an object");
+  const doc = raw as Record<string, unknown>;
+  const out = { ...DEFAULT_DESKTOP };
+  for (const key of ["idleSeconds", "waitSeconds"] as const) {
+    const value = doc[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 600) throw new Error(`config.desktop.${key} must be a number of seconds, 0 to 600`);
+    out[key] = value;
+  }
+  if (doc["whenBusy"] !== undefined) {
+    if (typeof doc["whenBusy"] !== "string" || !(DESKTOP_WHEN_BUSY as readonly string[]).includes(doc["whenBusy"])) throw new Error(`config.desktop.whenBusy must be one of ${DESKTOP_WHEN_BUSY.join(", ")}`);
+    out.whenBusy = doc["whenBusy"] as JairaDesktopConfig["whenBusy"];
+  }
+  if (doc["stopWhenTouched"] !== undefined) {
+    if (typeof doc["stopWhenTouched"] !== "boolean") throw new Error("config.desktop.stopWhenTouched must be true or false");
+    out.stopWhenTouched = doc["stopWhenTouched"];
+  }
+  return out;
+}
 
 /**
  * Which workflow a conversation runs (decision 0021; the person, 2026-10-26: "What does make sense as a
@@ -890,6 +934,7 @@ export function defaultConfig(): JairaConfig {
     autopilot: { askBelow: DEFAULT_ASK_BELOW },
     limits: { retryOnReset: true },
     archive: { ...DEFAULT_ARCHIVE },
+    desktop: { ...DEFAULT_DESKTOP },
     conversations: { ...DEFAULT_CONVERSATIONS },
     updates: {},
     engine: {},
@@ -1604,6 +1649,7 @@ export function parseConfig(raw: unknown): JairaConfig {
     autopilot: parseAutopilot(cfg["autopilot"]),
     limits: parseLimits(cfg["limits"]),
     archive: parseArchive(cfg["archive"]),
+    desktop: parseDesktop(cfg["desktop"]),
     conversations: parseConversations(cfg["conversations"]),
     updates: parseUpdates(cfg["updates"]),
     engine: parseEngineConfig(cfg["engine"]),

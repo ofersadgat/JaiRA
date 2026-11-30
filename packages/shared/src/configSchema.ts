@@ -232,6 +232,42 @@ export const CONFIG_SECTIONS: ConfigSectionSpec[] = [
     },
   },
   {
+    key: "desktop",
+    title: "Desktop",
+    hint: "When an agent may take the real mouse and keyboard. Most of what an agent does on the desktop goes straight to a window and leaves them alone; what cannot waits for you here.",
+    schema: {
+      $type: "desktop",
+      type: "object",
+      properties: {
+        idleSeconds: {
+          type: "number",
+          minimum: 0,
+          maximum: 600,
+          title: "after I stop for (seconds)",
+          description: "How long the mouse and keyboard must have been left alone before an agent takes them. 0 takes them at once.",
+        },
+        waitSeconds: {
+          type: "number",
+          minimum: 0,
+          maximum: 600,
+          title: "wait at most (seconds)",
+          description: "How long an agent waits for that quiet — and for another program that holds the mouse and keyboard to let them go.",
+        },
+        whenBusy: {
+          type: "string",
+          enum: ["refuse", "proceed", "post"],
+          title: "when the wait runs out",
+          description: "refuse: the agent is told you are busy and stops there. proceed: it takes them anyway — never while another program holds them. post: it sends the step straight to its window where it can, as it does most steps, and stops where it cannot.",
+        },
+        stopWhenTouched: {
+          type: "boolean",
+          title: "stop when I touch them",
+          description: "Moving the mouse or pressing a key while an agent is using them stops it where it stands, and lets go of any key or button it held.",
+        },
+      },
+    },
+  },
+  {
     key: "updates",
     title: "Updates",
     hint: "Which releases this machine follows (decision 0011).",

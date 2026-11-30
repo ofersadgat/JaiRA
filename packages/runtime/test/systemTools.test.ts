@@ -67,9 +67,10 @@ function fakeMachine(): SystemBackend & { calls: Array<[string, unknown]> } {
         calls.push(["input", { steps, guarded, ...how }]);
         if (signal?.aborted === true) return reject(new Error("stopped by the person"));
         signal?.addEventListener("abort", () => reject(new Error("stopped by the person")));
-        const keyed = (steps as InputStep[]).filter((s) => s.action === "key" && s.keys.includes("ctrl")).length;
+        // A key of Windows itself is one no window takes posted; the real input waited for the person.
+        const keyed = (steps as InputStep[]).filter((s) => s.action === "key" && s.keys.includes("win")).length;
         if (!(steps as InputStep[]).some((s) => s.action === "wait"))
-          resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 }, ...(how.emulated === false ? {} : { posted: steps.length - keyed, real: keyed, ...(keyed > 0 ? { fallbacks: ["step 2 (key ctrl+s): it needs the real keyboard"] } : {}) }) });
+          resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 }, ...(how.mode === "real" ? {} : { posted: steps.length - keyed, real: keyed, ...(keyed > 0 ? { fallbacks: ["step 2 (key win+r): it is a key of Windows itself"], waited_ms: 1240 } : {}) }) });
       }),
   };
 }
@@ -171,6 +172,35 @@ describe("open_app runs nothing the shell should judge", () => {
   it("does not close JaiRA's own window", async () => {
     expect((await run(tools, "open_app", { action: "close", window_id: 7 }))["error"]).toMatch(/JaiRA's own window/);
   });
+
+  it("launches under the harness unless told `harness: false`", async () => {
+    const machine = fakeMachine();
+    const open = createSystemTools({ backend: machine, enginePid: 100, cwd: "C:/work" });
+    await run(open, "open_app", { action: "launch", app: "notepad", harness: false });
+    await run(open, "open_app", { action: "open", target: "https://example.com", harness: false });
+    expect(machine.calls.filter(([name]) => name === "openApp").map(([, args]) => args)).toEqual([
+      { action: "launch", app: "notepad", harness: false },
+      { action: "open", target: "https://example.com", harness: false },
+    ]);
+    expect((await run(open, "open_app", { action: "launch", app: "notepad", harness: "no" }))["error"]).toMatch(/`harness` is true or false/);
+  });
+});
+
+describe("a picture of a window that was not drawing", () => {
+  const shooting = (extra: Record<string, unknown>) => {
+    const machine = fakeMachine();
+    machine.screenshot = async () => ({ png: new Uint8Array([1]), width: 10, height: 10, region: { x: 0, y: 0, width: 10, height: 10 }, ...extra });
+    return createSystemTools({ backend: machine, enginePid: 100 });
+  };
+
+  it("says a minimized window was shown unseen and needs restoring before input", async () => {
+    expect((await run(shooting({ parked: "minimized" }), "screenshot", { window_id: 5 }))["note"]).toMatch(/minimized.*unseen.*open_app focus/);
+  });
+
+  it("says a covered browser's picture may be what it last drew", async () => {
+    expect((await run(shooting({ stale: true }), "screenshot", { window_id: 5 }))["note"]).toMatch(/may show what it last drew/);
+    expect((await run(shooting({}), "screenshot", { window_id: 5 }))["note"]).toBeUndefined();
+  });
 });
 
 describe("screenshot and control_input", () => {
@@ -193,13 +223,13 @@ describe("screenshot and control_input", () => {
     expect((await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }] }))["error"]).toMatch(/take a screenshot first/);
     await run(tools, "screenshot", {});
     const done = await run(tools, "control_input", { steps: [{ action: "left_click", x: 784, y: 441 }, { action: "type", text: "hi" }] });
-    const input = machine.calls.find(([name]) => name === "input")![1] as { steps: InputStep[]; guarded: number[]; emulated: boolean; windowId?: number };
+    const input = machine.calls.find(([name]) => name === "input")![1] as { steps: InputStep[]; guarded: number[]; mode: string; windowId?: number };
     // The picture's middle is the screen's middle, on a display that starts at x 1000.
     expect(input.steps).toEqual([{ action: "left_click", x: 2920, y: 1080 }, { action: "type", text: "hi" }]);
     // JaiRA's own windows are named to the input, which refuses them step by step.
     expect(input.guarded).toEqual(expect.arrayContaining([100, 20, 21, 111]));
     // Posted to the window by default; a picture of the screen names no window.
-    expect(input).toMatchObject({ emulated: true });
+    expect(input).toMatchObject({ mode: "best_effort" });
     expect(input.windowId).toBeUndefined();
     // And the pointer comes back in the picture's coordinates, with how each step went.
     expect(done).toEqual({ done: 2, posted: 2, real: 0, cursor: { x: 784, y: 441 } });
@@ -207,16 +237,21 @@ describe("screenshot and control_input", () => {
     expect((await run(tools, "control_input", { steps: [{ action: "mouse_move", x: 1, y: 1 }] }, "other"))["error"]).toMatch(/take a screenshot first/);
   });
 
-  it("posts to the window a window's picture showed, says which steps went as real input, and sends them all as real with emulated: false", async () => {
+  it("posts to the window a window's picture showed, says which steps went as real input and how long it waited, and takes guarantee and emulated: false", async () => {
     const machine = fakeMachine();
-    const tools = createSystemTools({ backend: machine, enginePid: 100 });
+    const policy = { idleMs: 500, waitMs: 9000, whenBusy: "post" as const, stopWhenTouched: true };
+    const tools = createSystemTools({ backend: machine, enginePid: 100, realInput: () => policy });
     await run(tools, "screenshot", { window_id: 42 });
-    const done = await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }, { action: "key", keys: "ctrl+s" }] });
-    expect(machine.calls.filter(([name]) => name === "input").at(-1)![1]).toMatchObject({ emulated: true, windowId: 42 });
-    expect(done).toMatchObject({ done: 2, posted: 1, real: 1, fallbacks: [expect.stringMatching(/ctrl\+s/)] });
+    const last = () => machine.calls.filter(([name]) => name === "input").at(-1)![1];
+    const done = await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }, { action: "key", keys: "win+r" }] });
+    // The person's settings go with the call.
+    expect(last()).toMatchObject({ mode: "best_effort", windowId: 42, realInput: policy });
+    expect(done).toMatchObject({ done: 2, posted: 1, real: 1, fallbacks: [expect.stringMatching(/win\+r/)], waited_for_input_s: 1.2 });
+    await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: "guarantee" });
+    expect(last()).toMatchObject({ mode: "guarantee", windowId: 42 });
     await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: false });
-    expect(machine.calls.filter(([name]) => name === "input").at(-1)![1]).toMatchObject({ emulated: false, windowId: 42 });
-    expect((await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: "no" }))["error"]).toMatch(/`emulated` is true or false/);
+    expect(last()).toMatchObject({ mode: "real", windowId: 42 });
+    expect((await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }], emulated: "no" }))["error"]).toMatch(/`emulated` is true, false, "best_effort" or "guarantee"/);
     // A picture of the screen again: no window is named.
     await run(tools, "screenshot", {});
     await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }] });

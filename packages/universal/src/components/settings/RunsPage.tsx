@@ -55,6 +55,7 @@ export function RunsPage(): JSX.Element {
       <ConfigBlockSection writer={writer} block="autopilot" />
       <ConfigBlockSection writer={writer} block="limits" />
       <ConfigBlockSection writer={writer} block="archive" />
+      <ConfigBlockSection writer={writer} block="desktop" />
       <ConfigBlockSection writer={writer} block="conversations" schemaOf={(schema) => conversationsSchemaOf(schema, state.workflows, writer.effective["conversations"])} />
       <ConfigBlockSection writer={writer} block="workflows" />
     </>

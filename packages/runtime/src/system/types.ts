@@ -157,6 +157,13 @@ export interface OpenRequest {
   target?: string;
   /** A window from `list_windows` (focus, close). */
   windowId?: number;
+  /**
+   * Launch and open: run the app as a child of JaiRA's harness (Windows; the default) — in a job that
+   * ends with JaiRA, with what the harness knows to give its kind of app (a Chromium browser its own
+   * profile, rendering while covered, and a DevTools pipe only the harness holds). `false`: started
+   * through the shell as before, and still ended with JaiRA when it is a new process.
+   */
+  harness?: boolean;
 }
 
 /** A picture of the screen as PNG, perhaps scaled down, and the part of the screen it shows. */
@@ -167,6 +174,16 @@ export interface ScreenPicture {
   height: number;
   /** What it shows, in the screen's own pixels on the virtual desktop — what a click on the picture maps back onto. */
   region: { x: number; y: number; width: number; height: number };
+  /**
+   * `minimized` (Windows): the window was minimized, so it was shown where it opens — unseen,
+   * see-through and not activated — for the picture, and minimized again. Its region is where it opens.
+   */
+  parked?: "minimized";
+  /**
+   * The picture may show what the window last drew rather than what it shows now: a Chromium window
+   * nothing of which can be seen, which Chromium stops drawing (unless JaiRA's harness started it).
+   */
+  stale?: boolean;
 }
 
 export interface ScreenshotRequest {
@@ -191,20 +208,68 @@ export type InputStep =
   | { action: "wait"; seconds: number }
   | { action: "cursor_position" };
 
+/**
+ * How `control_input`'s steps reach a window (Windows; macOS always uses the real mouse and keyboard).
+ *
+ * - `best_effort` (the default): each step is posted to its window as the messages the real mouse or
+ *   keyboard would make, with ctrl, alt and shift held in the key state that window's thread reads —
+ *   the person's pointer and keyboard are left alone, the window need not be in front, and a covered
+ *   one is reached. What no message can carry (a key of Windows itself, a held key, a drag between
+ *   windows) goes as the real mouse and keyboard.
+ * - `guarantee`: posted only where a window of that kind is known to take that step so
+ *   ({@link VERIFIED_POSTED}); everything else goes as the real mouse and keyboard from the start —
+ *   never after a posted try, which could act twice.
+ * - `real`: every step is the real mouse and keyboard (`SendInput`).
+ */
+export type InputMode = "best_effort" | "guarantee" | "real";
+export const INPUT_MODES: readonly InputMode[] = ["best_effort", "guarantee", "real"];
+
+/**
+ * What a posted step is known to do in a kind of window — a window whose top-level class starts with
+ * `classPrefix` — checked against a real one (decision 0019 §Posted input). `guarantee` posts only
+ * these; a kind or a step not here goes as the real mouse and keyboard. The step kinds: `left_click`,
+ * `left_click+mods` (ctrl or shift held), `type`, `key`, `key+mods` (with ctrl or shift).
+ */
+export const VERIFIED_POSTED: readonly { classPrefix: string; what: string; steps: readonly string[] }[] = [
+  { classPrefix: "WindowsForms10.", what: "WinForms", steps: ["left_click", "type", "key", "key+mods"] },
+  { classPrefix: "Chrome_WidgetWin_", what: "Chromium and Electron", steps: ["left_click", "left_click+mods", "type", "key", "key+mods"] },
+];
+
+/**
+ * The real mouse and keyboard, shared (Windows): an agent takes them only while no one else is using
+ * them — the person, or another program that holds the machine-wide lock ({@link REAL_INPUT_LOCK}).
+ * The person's settings (`desktop` in settings.json).
+ */
+export interface RealInputPolicy {
+  /** How long the mouse and keyboard must have been left alone before an agent takes them, ms; 0: no wait. */
+  idleMs: number;
+  /** The longest an agent waits for the lock and for that quiet, ms. */
+  waitMs: number;
+  /** When the wait runs out: refuse the step, use the real input anyway (never past the lock), or post it where it can be. */
+  whenBusy: "refuse" | "proceed" | "post";
+  /** Stop a call where it stands when the person (or a program not holding the lock) uses the mouse or keyboard. */
+  stopWhenTouched: boolean;
+}
+
+export const DEFAULT_REAL_INPUT: RealInputPolicy = { idleMs: 1500, waitMs: 30_000, whenBusy: "refuse", stopWhenTouched: true };
+
+/**
+ * The machine-wide lock on the real mouse and keyboard (Windows): a named mutex in the session's
+ * namespace, held by whoever is sending real input — every JaiRA engine on the machine, and any other
+ * program that takes it by this name. A holder that dies leaves it abandoned, which the next one takes.
+ */
+export const REAL_INPUT_LOCK = "Local\\JairaRealInput";
+
 /** How `control_input`'s steps reach the window. */
 export interface InputOptions {
   /** Ends the call early. */
   signal?: AbortSignal;
-  /**
-   * Windows: each step is posted to its window as the messages a click or a key would make (the
-   * default) — the real pointer stays where the person left it, the window need not be in front, and a
-   * covered one is reached. A step a window cannot take that way (a held modifier, a drag, a held key)
-   * falls back to the real mouse and keyboard, the window first brought forward. `false`: every step
-   * is the real mouse and keyboard (`SendInput`). macOS always uses the real ones.
-   */
-  emulated?: boolean;
+  /** {@link InputMode}; default `best_effort`. */
+  mode?: InputMode;
   /** The window the last screenshot showed, if it showed one: posted steps go to it even where another covers it. */
   windowId?: number;
+  /** When an agent may take the real mouse and keyboard; default {@link DEFAULT_REAL_INPUT}. */
+  realInput?: RealInputPolicy;
 }
 
 /** What `input` did. */
@@ -214,8 +279,10 @@ export interface InputDone {
   /** Steps posted to a window, and steps sent as the real mouse and keyboard. */
   posted?: number;
   real?: number;
-  /** Each step that was to be posted and went as real input instead, and why. */
+  /** Each step that was to be posted and went as real input instead (or the other way), and why. */
   fallbacks?: string[];
+  /** How long the call waited for the real mouse and keyboard, ms — the lock and the person's quiet. */
+  waited_ms?: number;
 }
 
 /**

@@ -300,6 +300,8 @@ import {
   registerRemoteFunctions,
   registerGitTools,
   registerSystemTools,
+  closeAppHarness,
+  configureAppHarness,
   type DrivingEvent,
   workspaceGitHost,
   centralArtifactSink,
@@ -1755,6 +1757,8 @@ export class AppService {
   constructor(private readonly options: AppServiceOptions = {}) {
     this.baseDir = jairaBasePaths(options.baseDir ?? settingsBaseDir()).baseDir;
     const basePaths = jairaBasePaths(this.baseDir);
+    // A browser `open_app` starts gets a profile of its own, under JaiRA's (decision 0019 §The harness).
+    configureAppHarness({ profilesDir: join(this.baseDir, "system", "browsers") });
     // The machines this one is paired with (decision 0013). It only links and publishes once a host
     // that listens for other machines attaches it (`hostEngine`).
     this.fleet = new Fleet({
@@ -4985,6 +4989,8 @@ export class AppService {
     // Live shells are their own process groups: they would outlive the engine.
     clearInterval(this.shellReaper);
     this.shells.closeAll("was closed when the app quit");
+    // What `open_app` started closes with the app: each window asked, the rest ended (decision 0019 §The harness).
+    await closeAppHarness();
     // A session's background processes are stopped with the app (decision 0032, ruling 9).
     clearInterval(this.processReaper);
     for (const taskId of new Set([...this.sessionProcesses.keys(), ...this.processGroups.keys()])) this.letProcessesGo(taskId, "the app quit");
@@ -7276,7 +7282,14 @@ export class AppService {
     );
     // The System tools (decision 0019): this machine. A screenshot is the task's artifact, as a CI download is.
     // The process tools' default scope is this task's own processes (decision 0032, ruling 4).
-    registerSystemTools(registry, { keep: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }), ...this.systemHooksFor(open, taskId), processes: this.processesOf(taskId, open, config) });
+    // The real mouse and keyboard wait for the person as their `desktop` settings say (decision 0019 §Posted input).
+    const desktop = config.desktop;
+    registerSystemTools(registry, {
+      keep: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }),
+      ...this.systemHooksFor(open, taskId),
+      processes: this.processesOf(taskId, open, config),
+      realInput: () => ({ idleMs: Math.round(desktop.idleSeconds * 1000), waitMs: Math.round(desktop.waitSeconds * 1000), whenBusy: desktop.whenBusy, stopWhenTouched: desktop.stopWhenTouched }),
+    });
     // Every process a tool call other than `shell` starts is a terminal too, linked to that call
     // (decision 0028, amended 2026-11-21): `git_push`'s `git push`, a merge request tool's `gh`.
     // `shell` keeps its own, which can be typed into.

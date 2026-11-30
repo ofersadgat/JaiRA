@@ -281,8 +281,9 @@ export function initProject(projectDir: string, baseDir?: string): JairaPaths {
     //
     // `limits` likewise: whether a refused message tries again when the allowance resets is yours.
     // `archive` too: when finished work leaves the board is a habit of yours, not of a checkout.
+    // `desktop` too: when an agent may take your mouse and keyboard is yours.
     // `conversations` too: a starter spelling out the built-in defaults would override what Shared picks.
-    const { integrations: _machineWide, autopilot: _yours, functions: _alsoYours, appearance: _yourLook, limits: _yourLimits, archive: _yourArchive, conversations: _none, ...starter } = defaultConfig();
+    const { integrations: _machineWide, autopilot: _yours, functions: _alsoYours, appearance: _yourLook, limits: _yourLimits, archive: _yourArchive, desktop: _yourDesktop, conversations: _none, ...starter } = defaultConfig();
     writeFileSync(paths.settingsFile, JSON.stringify(starter, null, 2) + "\n", "utf8");
   }
   const ignoreFile = join(paths.jairaDir, ".gitignore");

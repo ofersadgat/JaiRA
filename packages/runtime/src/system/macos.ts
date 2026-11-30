@@ -701,12 +701,25 @@ export class MacSystem implements SystemBackend {
     if (done.code !== 0 || written === 0) throw new SystemToolRefusal(`macOS did not let JaiRA take the picture — the person grants it in ${GRANT.screen}`);
   }
 
-  /** Always the real mouse and keyboard: `emulated`, posting to a window, is built for Windows only so far. */
+  /**
+   * Always the real mouse and keyboard: posting to a window (`mode`) is built for Windows only so far.
+   * One call at a time across this engine's agents ({@link MAC_REAL_INPUT}); the machine-wide lock other
+   * programs share, and the wait for the person's quiet, are Windows' so far.
+   */
   input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
-    return jxa(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(options.signal !== undefined ? { signal: options.signal } : {}) });
+    const run = (): Promise<InputDone> => jxa(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(options.signal !== undefined ? { signal: options.signal } : {}) });
+    const turn = MAC_REAL_INPUT.then(run, run);
+    MAC_REAL_INPUT = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    return turn;
   }
 }
+
+/** The engine's agents take the real mouse and keyboard one call at a time: each waits for the one before. */
+let MAC_REAL_INPUT: Promise<unknown> = Promise.resolve();
 
 /** Is a process still there? */
 function alive(pid: number): boolean {

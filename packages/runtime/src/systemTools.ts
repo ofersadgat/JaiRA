@@ -31,6 +31,7 @@ import type { ToolGate } from "@declarative-ai/permissions";
 import { askToShow, judgeResources } from "./resourceJudges";
 import type { CiArtifactSink } from "./ciArtifacts";
 import {
+  INPUT_MODES,
   INSTALL_ACTIONS,
   LOG_LEVELS,
   OPEN_ACTIONS,
@@ -43,10 +44,12 @@ import {
   SystemToolRefusal,
   VALUE_TYPES,
   WRITE_AREAS,
+  type InputMode,
   type InputStep,
   type InstallManager,
   type LogLevel,
   type ProcessRow,
+  type RealInputPolicy,
   type ScreenPicture,
   type SystemBackend,
 } from "./system/types";
@@ -56,8 +59,9 @@ import { isAlive } from "./leftRunning";
 import { MacSystem } from "./system/macos";
 import { ProcessOutputRefusal, ProcessOutputs, outputSourceFor, procOwner } from "./processOutput";
 
-export { SystemToolRefusal } from "./system/types";
-export type { SystemBackend } from "./system/types";
+export { SystemToolRefusal, DEFAULT_REAL_INPUT, REAL_INPUT_LOCK } from "./system/types";
+export type { SystemBackend, RealInputPolicy } from "./system/types";
+export { closeAppHarness, configureAppHarness } from "./system/harness";
 
 /** The sixteen, in the order the vocabulary lists them. */
 export const SYSTEM_TOOL_NAMES = [
@@ -108,6 +112,8 @@ export interface SystemToolOptions {
   onDriving?: (event: DrivingEvent) => void;
   /** Why this call may not drive the mouse and keyboard — the person stopped it — or `undefined`. */
   mayDrive?: (ctx: ExecServices | undefined) => string | undefined;
+  /** When an agent may take the real mouse and keyboard — the person's `desktop` settings. Default {@link DEFAULT_REAL_INPUT}. */
+  realInput?: () => RealInputPolicy | undefined;
 }
 
 /** An agent's hands on the desktop: a `control_input` call starting, or done. */
@@ -558,6 +564,12 @@ async function otherInScope(backend: SystemBackend | undefined, linux: boolean, 
  * posted click reaches it where another window covers it.
  */
 type Geometry = ScreenPicture["region"] & { width_px: number; height_px: number; window_id?: number };
+
+/** What a picture of a window drawn past the screens' edge says to the model (decision 0019 §Posted input). */
+const PARKED_NOTE = {
+  minimized: "the window is minimized: it was shown where it opens for this picture — unseen, see-through and not activated — and minimized again. control_input cannot reach it while it is minimized: restore it with open_app focus first.",
+  stale: "nothing of this window can be seen, and a browser stops drawing a window then: the picture may show what it last drew rather than what it shows now. To see it as it is, bring it forward (open_app focus), or launch it with open_app, whose harness keeps it drawing.",
+} as const;
 
 /** The System tools over `options.backend` (this machine's by default), by name. */
 export function createSystemTools(options: SystemToolOptions = {}): Record<string, Tool> {
@@ -1156,7 +1168,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "open_app",
       {
         description:
-          "`launch` an app by its name or path (`app`: 'notepad', 'Safari', 'C:\\Program Files\\…\\app.exe'); `open` a file or a link in its app (`target`; `app` to open it in a particular one); `focus` a window (`window_id`, from list_windows) or `close` one — politely, as its close button does. A program that runs code (a shell, an interpreter) or a file that would run as one is not opened here: run it through `shell`.",
+          "`launch` an app by its name or path (`app`: 'notepad', 'Safari', 'C:\\Program Files\\…\\app.exe'); `open` a file or a link in its app (`target`; `app` to open it in a particular one); `focus` a window (`window_id`, from list_windows) or `close` one — politely, as its close button does. A program that runs code (a shell, an interpreter) or a file that would run as one is not opened here: run it through `shell`. On Windows what launch and open start runs under JaiRA's harness and closes when JaiRA quits; a browser gets a profile of its own (not the person's, so not signed in) and keeps drawing while covered. The answer says when something could not be harnessed — a Store app, or one that handed off to a copy already running — and so stays open.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1164,6 +1176,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
             app: { type: "string" },
             target: { type: "string", description: "open: a file (in the workspace or absolute) or a link." },
             window_id: { type: "integer", description: "focus and close: a window from list_windows." },
+            harness: { type: "boolean", description: "Windows, launch and open: false starts it through the shell as a person would (a browser in the person's own profile); it still closes when JaiRA quits when it is a new process. Default true." },
           },
           required: ["action"],
         },
@@ -1177,16 +1190,18 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
             const why = launchRefusal(app);
             if (why !== undefined) throw new SystemToolRefusal(why);
           }
+          if (args["harness"] !== undefined && typeof args["harness"] !== "boolean") throw new SystemToolRefusal("`harness` is true or false");
+          const harness = args["harness"] === false ? { harness: false } : {};
           if (action === "launch") {
             if (app === undefined) throw new SystemToolRefusal("name the app: `app`");
-            return b.openApp({ action, app });
+            return b.openApp({ action, app, ...harness });
           }
           const target = text(args["target"]);
           if (target === undefined) throw new SystemToolRefusal("name what to open: `target`, a file or a link");
           const link = /^[a-z][a-z0-9+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target);
           if (link && !/^(https?|mailto|file|ms-settings):/i.test(target)) throw new SystemToolRefusal(`'${target}' is a link to another program — open_app opens web links (http, https), mail links, Windows' settings pages (ms-settings:) and files`);
           if (!link && openerTool([target], b.os === "windows" ? "powershell" : "posix") === "script") throw new SystemToolRefusal(`'${target}' would run as a program when opened — that is the shell's \`script\``);
-          return b.openApp({ action, target: link ? target : placeOf(target, ctx, options.cwd), ...(app !== undefined ? { app } : {}) });
+          return b.openApp({ action, target: link ? target : placeOf(target, ctx, options.cwd), ...(app !== undefined ? { app } : {}), ...harness });
         }
         const windowId = args["window_id"];
         if (typeof windowId !== "number" || !Number.isInteger(windowId)) throw new SystemToolRefusal("name the window: `window_id`, from list_windows");
@@ -1202,7 +1217,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "screenshot",
       {
         description:
-          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, though a browser covered whole may show what it last drew, and a minimized one shows nothing) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
+          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, and a minimized one is shown unseen for the picture and minimized again — though a browser covered whole may show what it last drew, which the answer says) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1217,7 +1232,12 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         const display = typeof args["display"] === "number" ? args["display"] : undefined;
         const shot = await b.screenshot({ ...(windowId !== undefined ? { windowId } : {}), ...(display !== undefined ? { display } : {}), maxSide: SCREENSHOT_MAX_SIDE });
         geometry.set(sessionOf(ctx), { ...shot.region, width_px: shot.width, height_px: shot.height, ...(windowId !== undefined ? { window_id: windowId } : {}) });
-        return picture(ctx, "screenshot", shot.png, { width: shot.width, height: shot.height, ...(shot.width !== shot.region.width ? { scaled_from: { width: shot.region.width, height: shot.region.height } } : {}) });
+        return picture(ctx, "screenshot", shot.png, {
+          width: shot.width,
+          height: shot.height,
+          ...(shot.width !== shot.region.width ? { scaled_from: { width: shot.region.width, height: shot.region.height } } : {}),
+          ...(shot.parked !== undefined ? { note: PARKED_NOTE[shot.parked] } : shot.stale === true ? { note: PARKED_NOTE.stale } : {}),
+        });
       },
     ),
 
@@ -1225,7 +1245,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "control_input",
       {
         description:
-          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened. On Windows each step is posted straight to its window by default — the person's own pointer and keyboard are left alone, the window need not be in front, and after a screenshot of one window (`window_id`) its steps reach it even while another covers it. A key chord with ctrl, alt, shift or win, a click with keys held, a drag and hold_key go as the real mouse and keyboard instead, the window brought to the front first; the answer lists them under `fallbacks`. Some windows ignore posted input: if a step did nothing, take it again with `emulated: false`, which sends every step as the real mouse and keyboard.",
+          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened. On Windows each step is posted straight to its window by default (`emulated`: true, best effort) — the person's own pointer and keyboard are left alone, the window need not be in front, and after a screenshot of one window (`window_id`) its steps reach it even while another covers it; ctrl, alt and shift are held for the window as it takes the step. What no window takes that way — a key of Windows itself (win), hold_key, a drag from one window to another — goes as the real mouse and keyboard, the window brought to the front first; the answer lists those under `fallbacks`. The real mouse and keyboard are shared: a call waits until the person has left them alone and no other program holds them, and stops where it stands if the person takes them back. Some windows ignore posted input: if a step did nothing, take it again with `emulated: false`, which sends every step as the real mouse and keyboard. `emulated: \"guarantee\"` posts only steps known to work in that kind of window and sends the rest as the real mouse and keyboard — for when a step must not silently do nothing, as in a test.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1252,7 +1272,11 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
                 required: ["action"],
               },
             },
-            emulated: { type: "boolean", description: "Windows: post each step to its window (true, the default); false sends every step as the real mouse and keyboard, to whatever window is in front." },
+            emulated: {
+              description:
+                "Windows: true or \"best_effort\" (the default) posts each step to its window where it can; \"guarantee\" posts only what is known to work in that kind of window and sends the rest as the real mouse and keyboard; false sends every step as the real mouse and keyboard, to whatever window is in front.",
+              oneOf: [{ type: "boolean" }, { type: "string", enum: ["best_effort", "guarantee"] }],
+            },
           },
           required: ["steps"],
         },
@@ -1268,15 +1292,25 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         const steps = raw.map((step, i) => inputStepOf(record(step), i, geo));
         const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
         if (seconds > 60) throw new SystemToolRefusal("the waits and holds of one call come to at most 60 s");
-        if (args["emulated"] !== undefined && typeof args["emulated"] !== "boolean") throw new SystemToolRefusal("`emulated` is true or false");
-        const emulated = args["emulated"] !== false;
+        const mode = inputModeOf(args["emulated"]);
         const kept = await guarded();
         const session = sessionOf(ctx);
         const stop = new AbortController();
         options.onDriving?.({ active: true, ...(session !== "" ? { session } : {}), stop: () => stop.abort() });
         try {
-          const done = await b.input(steps, [...kept.keys()], { signal: stop.signal, emulated, ...(geo?.window_id !== undefined ? { windowId: geo.window_id } : {}) });
-          const how = { ...(done.posted !== undefined ? { posted: done.posted } : {}), ...(done.real !== undefined ? { real: done.real } : {}), ...(done.fallbacks !== undefined && done.fallbacks.length > 0 ? { fallbacks: done.fallbacks } : {}) };
+          const realInput = options.realInput?.();
+          const done = await b.input(steps, [...kept.keys()], {
+            signal: stop.signal,
+            mode,
+            ...(geo?.window_id !== undefined ? { windowId: geo.window_id } : {}),
+            ...(realInput !== undefined ? { realInput } : {}),
+          });
+          const how = {
+            ...(done.posted !== undefined ? { posted: done.posted } : {}),
+            ...(done.real !== undefined ? { real: done.real } : {}),
+            ...(done.fallbacks !== undefined && done.fallbacks.length > 0 ? { fallbacks: done.fallbacks } : {}),
+            ...(done.waited_ms !== undefined && done.waited_ms > 0 ? { waited_for_input_s: Math.round(done.waited_ms / 100) / 10 } : {}),
+          };
           if (done.cursor === undefined || geo === undefined) return { done: steps.length, ...how, ...(done.cursor !== undefined ? { cursor_on_screen: done.cursor } : {}) };
           return { done: steps.length, ...how, cursor: toPicture(done.cursor, geo) };
         } finally {
@@ -1285,6 +1319,14 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       },
     ),
   };
+}
+
+/** `control_input`'s `emulated`, as an {@link InputMode}: true and absent are best effort, false the real input. */
+export function inputModeOf(value: unknown): InputMode {
+  if (value === undefined || value === true) return "best_effort";
+  if (value === false) return "real";
+  if (typeof value === "string" && (INPUT_MODES as readonly string[]).includes(value) && value !== "real") return value as InputMode;
+  throw new SystemToolRefusal('`emulated` is true, false, "best_effort" or "guarantee"');
 }
 
 /** A point of the last picture, as a place on the screen. */
