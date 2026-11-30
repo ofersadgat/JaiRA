@@ -1,4 +1,5 @@
 import { useMemo, useRef, type JSX, type ReactNode } from "react";
+import type { LiftProps } from "./liftProps";
 import { View, type View as HostView } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
@@ -18,23 +19,11 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
  */
 export const HOLD = 350;
 
+export type { LiftProps };
+
 /** How far the finger must travel before a lift is a drag rather than a long press held. */
 const MOVED = 8;
 
-export interface LiftProps {
-  /** Whether it can be picked up at all. */
-  enabled: boolean;
-  /** Picked up: the view that was, and where the finger is. */
-  onLift: (node: HostView | null, x: number, y: number) => void;
-  onMove: (x: number, y: number) => void;
-  /** Let go after moving, at this point. */
-  onLand: (x: number, y: number) => void;
-  /** Let go without moving: the long press it stood in for, at this point. */
-  onHold?: ((x: number, y: number) => void) | undefined;
-  /** The lift ended some other way (a second finger, the system): nothing lands. */
-  onCancel: () => void;
-  children: ReactNode;
-}
 
 export function Lift(props: LiftProps): JSX.Element {
   const latest = useRef(props);

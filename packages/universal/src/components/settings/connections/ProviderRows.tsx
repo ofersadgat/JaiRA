@@ -382,7 +382,7 @@ function ProviderRow(
     if (one.kind === "key") setKeyOpen(true);
   };
   // Closed, the one thing beside the switch; opened, the row's body has it whole.
-  const slot = open ? null : action !== undefined ? <ActionSlot action={action} waiting={undefined} disabled={locked} onPress={() => act(action)} /> : chip !== undefined ? <RunsAs chip={chip} /> : null;
+  const slot = open ? null : action !== undefined ? <ActionSlot key="action" action={action} waiting={undefined} disabled={locked} onPress={() => act(action)} /> : chip !== undefined ? <RunsAs key="chip" chip={chip} /> : null;
   const keyBoxes = KeyBoxes({ spec, probe, merged, busy: locked, open: keyOpen, warn: false, onOpen: () => setKeyOpen(true) });
 
   const wide = open

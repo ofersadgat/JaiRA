@@ -13,6 +13,7 @@ import { Paper } from "../chat/Paper";
 import { Transcript } from "../panel/SessionTranscript";
 import { SidechainConversation } from "../run/SidechainConversation";
 import { Button } from "../settings/Button";
+import { tip } from "../../desktop";
 
 /**
  * A leaf state opened in the Files room — the tasks in it down the side, and what the selected one
@@ -165,7 +166,7 @@ function LeafRow({ card, status, sel, onPress, t }: { card: BoardCard; status: s
         flex={1}
         minWidth={0}
         ellip
-        {...(isWeb && note !== undefined ? { title: note } : {})}
+        {...((note !== undefined ? tip(note) : {}))}
         {...(fallback ? { style: { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: t.v("dim"), textUnderlineOffset: 3 } } : {})}
       >
         {taskNameOf(card)}
@@ -191,7 +192,7 @@ const BADGE_INK: Record<string, string> = {
 function Badge({ status, spec }: { status: string; spec: FontSpec }): JSX.Element {
   const ink = BADGE_INK[status];
   return (
-    <Txt spec={{ ...spec, ...(ink !== undefined ? { color: ink } : {}) }} width={16} textAlign="center" flexShrink={0} {...(isWeb ? { title: status } : {})}>
+    <Txt spec={{ ...spec, ...(ink !== undefined ? { color: ink } : {}) }} width={16} textAlign="center" flexShrink={0} {...(tip(status))}>
       {BADGE[status] ?? "·"}
     </Txt>
   );

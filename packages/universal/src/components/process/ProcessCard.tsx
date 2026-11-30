@@ -17,9 +17,10 @@ import { usePhone } from "../../app/phone";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { Icon } from "../panel/Icon";
 import { PlaceButtons } from "../panel/PlaceButtons";
-import { CopyButton, Following, ScreenLine, WRAP_WEB } from "../terminal/TermParts";
+import { CopyButton, Following, ScreenLine, ScreenLines, WRAP_WEB } from "../terminal/TermParts";
 import { MoreButton, StopButton, TerminalView, pressedAt } from "../terminal/TerminalView";
 import { PortChip, StatsLine, StatusText, TellClaude, useSampling } from "./ProcessParts";
+import { tip } from "../../desktop";
 
 /**
  * THE SEAM (decision 0032, "The view", ruling 1; round 1, board 7): the card a process is drawn as,
@@ -154,13 +155,13 @@ function Verbs({ process, project, text }: { process: ProcessSummary; project: s
   return (
     <>
       {why !== null ? (
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "bad" }} ellip flexShrink={1} minWidth={0} {...((isWeb ? { title: why } : {}) as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "bad" }} ellip flexShrink={1} minWidth={0} {...((tip(why)) as object)}>
           {why}
         </Txt>
       ) : null}
       {live && process.protected === undefined ? <StopButton onPress={stop} /> : null}
       {live && process.protected !== undefined ? (
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip flexShrink={1} minWidth={0} {...((isWeb ? { title: `Stop is refused: ${process.protected}` } : {}) as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip flexShrink={1} minWidth={0} {...((tip(`Stop is refused: ${process.protected}`)) as object)}>
           protected
         </Txt>
       ) : null}
@@ -299,7 +300,7 @@ function ProcessFollowCard({ process, project, fill, bare, onFold }: { process: 
           {plain()}
         </Txt>
       ) : (
-        lines.map((line, i) => <ScreenLine key={i} line={line} t={t} />)
+        <ScreenLines lines={lines} first={Math.max(0, followed.screen.count - lines.length)} t={t} />
       )}
       {followed.screen.count === 0 && followed.why === null ? <Txt spec={{ voice: "app", scale: 11.5 / 12.5, italic: true, color: TERM_INK.dim }}>Nothing printed since it was followed.</Txt> : null}
     </View>
@@ -316,7 +317,7 @@ function ProcessFollowCard({ process, project, fill, bare, onFold }: { process: 
                 </View>
               ) : null}
               <Glyph process={process} />
-              <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} numberOfLines={1} flexShrink={0} maxWidth="60%" {...((isWeb ? { title: `${process.command} · pid ${process.pid}` } : {}) as object)}>
+              <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} numberOfLines={1} flexShrink={0} maxWidth="60%" {...((tip(`${process.command} · pid ${process.pid}`)) as object)}>
                 {process.name}
               </Txt>
               {below ? (

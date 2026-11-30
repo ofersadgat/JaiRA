@@ -10,6 +10,7 @@ import { Button } from "../settings/Button";
 import { anchorRectOf } from "./anchor";
 import { HINT, Hint, Rule, Segments, widthSegments } from "./AnswerMenu";
 import { Float } from "./Float";
+import { tip, hoverProps } from "../../desktop";
 
 /**
  * One row's own answer (decision 0023 ruling 7, design 4D), opened by the row's `asks ⌄`: choices that
@@ -230,7 +231,7 @@ function ReachRadio({ item, on, onPress, layer, onPicker }: { item: RowReachItem
   // The layer pill is a button of its own, so it sits BESIDE the radio's button, never inside it (a
   // button in a button is no HTML); the hint under them presses the radio too.
   const [hovered, setHovered] = useState(false);
-  const hover = isWeb && !disabled ? { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } : {};
+  const hover = !disabled ? hoverProps(() => setHovered(true), () => setHovered(false)) : {};
   return (
     <View
       {...(hover as object)}
@@ -240,7 +241,7 @@ function ReachRadio({ item, on, onPress, layer, onPicker }: { item: RowReachItem
       paddingHorizontal={8}
       borderRadius={7}
       backgroundColor={(hovered ? t.mix(t.v("text"), 7, "transparent") : "transparent") as never}
-      {...(disabled ? { opacity: 0.5, ...(isWeb ? { title: item.disabled } : {}) } : {})}
+      {...(disabled ? { opacity: 0.5, ...(tip(item.disabled)) } : {})}
     >
       <View flexDirection="row" alignItems="center" gap={6} flexWrap="wrap">
         <Press

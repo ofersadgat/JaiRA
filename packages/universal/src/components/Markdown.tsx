@@ -5,6 +5,7 @@ import { HREF_SCHEMES, SRC_SCHEMES, attr, parseMarkdown, safeUrl, splitFrontMatt
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
 import { InkContext, Press, Txt, edge, type FontSpec } from "../primitives";
 import { useTokens } from "../tokens";
+import { SELECTABLE } from "../desktop";
 import { LongText } from "./LongText";
 import { Picture } from "./Picture";
 import { Virtual } from "./Virtual";
@@ -449,7 +450,7 @@ function fenceBlock(block: FenceBlock, ctx: Ctx): Block {
 function Line({ ctx, children_, marginTop, marginBottom, upper, ls }: { ctx: Ctx; children_: readonly Child[]; marginTop: number; marginBottom: number; upper?: boolean; ls?: number }): JSX.Element {
   const spec = { voice: "app" as const, ...ctx.ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) };
   return (
-    <Txt spec={spec} marginTop={marginTop} marginBottom={marginBottom} {...unitless(ctx.ink)}>
+    <Txt spec={spec} marginTop={marginTop} marginBottom={marginBottom} {...unitless(ctx.ink)} {...SELECTABLE}>
       {inlines(children_, { ...ctx.ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) })}
     </Txt>
   );
@@ -627,7 +628,7 @@ function Table({ node, ctx, marginTop, marginBottom }: { node: Extract<Node, { a
               return (
                 <View key={col} paddingVertical={3} paddingHorizontal={7} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} style={{ display: "table-cell", verticalAlign: "middle" } as never}>
                   {/* A block, so the cell's lines are of this font and not of the page's own. */}
-                  <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} display="block" textAlign={(cell?.attrs["align"] as never) ?? "left"}>
+                  <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} display="block" textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
                     {cell === undefined ? "" : inlines(cell.children, ink)}
                   </Txt>
                 </View>
@@ -647,7 +648,7 @@ function Table({ node, ctx, marginTop, marginBottom }: { node: Extract<Node, { a
             const ink = { ...ctx.ink, ...(row.head ? { weight: 700 } : {}) };
             return (
               <View key={r} paddingVertical={3} paddingHorizontal={7} {...(edge(t, { right: 1, bottom: 1 }) as object)}>
-                <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} textAlign={(cell?.attrs["align"] as never) ?? "left"}>
+                <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
                   {cell === undefined ? "" : inlines(cell.children, ink)}
                 </Txt>
               </View>

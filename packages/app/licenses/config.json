@@ -189,6 +189,46 @@
           "@react-native/normalize-colors (a dependency of react-native-web, in the window's bundle) declares the MIT license in package.json; the package ships no LICENSE file, so the text below is the MIT template with the copyright line of its repository, github.com/facebook/react-native."
         ]
       }
+    },
+    {
+      "repositoryUrl": "https://github.com/facebook/react-native",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": [
+          "Copyright (c) Meta Platforms, Inc. and affiliates."
+        ],
+        "preamble": [
+          "The @react-native/* packages JaiRA for Windows bundles (js-polyfills, assets-registry, virtualized-lists, normalize-color) declare the MIT license in package.json and ship no LICENSE file; github.com/facebook/react-native is MIT, copyright Meta Platforms."
+        ]
+      }
+    },
+    {
+      "repositoryUrl": "https://github.com/react/metro",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": [
+          "Copyright (c) Meta Platforms, Inc. and affiliates."
+        ],
+        "preamble": [
+          "metro-runtime (the module system JaiRA for Windows bundles) declares the MIT license in package.json and ships no LICENSE file; github.com/facebook/metro is MIT, copyright Meta Platforms."
+        ]
+      }
+    },
+    {
+      "name": "@tamagui/native",
+      "license": "MIT"
+    },
+    {
+      "name": "@tamagui/timer",
+      "license": "MIT"
+    },
+    {
+      "name": "@tamagui/normalize-css-color",
+      "license": "MIT"
+    },
+    {
+      "name": "@tamagui/use-event",
+      "license": "MIT"
     }
   ]
 }

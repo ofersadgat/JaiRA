@@ -3,6 +3,7 @@ import { Platform, Pressable, type GestureResponderEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { useTokens, type Tokens } from "./tokens";
 import { steadyMemo } from "./steady";
+import { CAPTION_GUTTER, MENU_PROP, cursorStyle, hoverProps, isDesktop, keyHandler, keyboardFocusVisible, pointerPressed, tip, useMenuPress, usePassthroughOf } from "./desktop";
 
 /**
  * What every component of this tree stands on (decision 0015). The tree is drawn by react-native-web in a
@@ -168,7 +169,7 @@ const OUTER = new Set(["flex", "flexGrow", "flexShrink", "flexBasis", "alignSelf
  * it a tab's `aria-selected` described a `div` nobody can reach, and a key handler heard nothing. A phone
  * keeps them on the box: React Native reads its own accessibility props there, and has no keyboard.
  */
-const onControl = (k: string): boolean => isWeb && (k === "role" || k.startsWith("aria-") || k === "onKeyDown" || k === "onFocus" || k === "onBlur");
+const onControl = (k: string): boolean => isDesktop && (k === "role" || k.startsWith("aria-") || k === "onKeyDown" || k === "onFocus" || k === "onBlur");
 
 /** The box's corners, which the `Pressable` takes too on web: `:focus-visible`'s outline follows the radius of the element it rings. */
 const CORNERS = ["borderRadius", "borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"] as const;
@@ -232,11 +233,46 @@ export function Press({
   const outer: Record<string, unknown> = {};
   const inner: Record<string, unknown> = {};
   const control: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(props)) (onControl(k) ? control : OUTER.has(k) ? outer : inner)[k] = v;
+  const menu: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props)) (k === MENU_PROP ? menu : onControl(k) ? control : OUTER.has(k) ? outer : inner)[k] = v;
+  // The press and the right-click's menu (`contextMenuProps`), as the platform's mouse says them.
+  const pressing = useMenuPress(onPress, menu);
   if (isWeb) for (const k of CORNERS) if (inner[k] !== undefined) outer[k] = inner[k];
   const { role, ...said } = control;
+  if (typeof said["onKeyDown"] === "function") said["onKeyDown"] = keyHandler(said["onKeyDown"] as (e: unknown) => void);
   const host = useRef<unknown>(null);
   const noDrag = useNoDrag();
+  // In a drag strip of a title row the app draws itself off the DOM (JaiRA for Windows): where it
+  // stands, so a press reaches it instead of dragging the window (`NO_DRAG` on web).
+  const passthrough = usePassthroughOf(host, useContext(InDragStrip));
+  // React Native for Windows says a pointer over a `Pressable` by its hover events, not in the state it
+  // hands the children (react-native-web's `hovered`): kept here, for the same `box(state)`.
+  const [pointed, setPointed] = useState(false);
+  const pointer = isDesktop && !isWeb ? { onHoverIn: () => setPointed(true), onHoverOut: () => setPointed(false) } : {};
+  // Off the DOM (JaiRA for Windows) the focus ring is drawn here, when focus came by the keyboard
+  // (web's `:focus-visible`): the platform's own is off (`desktop.windows.ts`, `keyboardFocusVisible`).
+  const [ringed, setRinged] = useState(false);
+  const t = useTokens();
+  type Handler = ((e: unknown) => void) | undefined;
+  const ring =
+    isDesktop && !isWeb
+      ? {
+          onFocus: (e: unknown) => {
+            setRinged(keyboardFocusVisible());
+            (said["onFocus"] as Handler)?.(e);
+          },
+          onBlur: (e: unknown) => {
+            setRinged(false);
+            (said["onBlur"] as Handler)?.(e);
+          },
+          onPressIn: (e: unknown) => {
+            pointerPressed();
+            setRinged(false);
+            (said["onPressIn"] as Handler)?.(e);
+          },
+        }
+      : {};
+  const corner = Number(inner["borderRadius"] ?? outer["borderRadius"] ?? 0) || 0;
   useLayoutEffect(() => {
     const el = host.current as { setAttribute?: (name: string, value: string) => void } | null;
     if (isWeb && typeof el?.setAttribute === "function") el.setAttribute("role", typeof role === "string" ? role : "button");
@@ -244,22 +280,40 @@ export function Press({
   return (
     <Pressable
       ref={host as never}
-      {...(onPress !== undefined ? { onPress } : {})}
+      {...(pressing as object)}
       {...(onLongPress !== undefined ? { onLongPress } : {})}
       {...(disabled !== undefined ? { disabled } : {})}
       {...(focusable !== undefined ? (isWeb ? { tabIndex: focusable ? 0 : -1 } : { focusable }) : {})}
       role="button"
       {...(label !== undefined ? { accessibilityLabel: label } : {})}
       {...(said as object)}
-      style={{ ...PLAIN_PRESS, ...(outer as object), ...noDrag, ...(isWeb ? { cursor: disabled === true ? "default" : "pointer" } : {}) } as never}
+      {...pointer}
+      {...ring}
+      {...(passthrough !== undefined
+        ? {
+            onLayout: (e: unknown) => {
+              passthrough();
+              (outer["onLayout"] as ((e: unknown) => void) | undefined)?.(e);
+            },
+          }
+        : {})}
+      style={{ ...PLAIN_PRESS, ...(outer as object), ...noDrag, ...cursorStyle(disabled === true ? "default" : "pointer") } as never}
     >
       {(s: { hovered?: boolean; pressed: boolean }) => {
-        const state = { hovered: s.hovered === true, pressed: s.pressed };
-        return (
+        const state = { hovered: s.hovered === true || (pointed && disabled !== true), pressed: s.pressed };
+        const content = (
           // The tooltip on the box: react-native-web's Pressable drops a `title`, and Tamagui hands one to the element.
-          <View flexGrow={fill ? 1 : 0} flexShrink={1} {...((isWeb && title !== undefined ? { title } : {}) as object)} {...(inner as object)} {...((box?.(state) ?? {}) as object)}>
+          <View flexGrow={fill ? 1 : 0} flexShrink={1} {...(tip(title) as object)} {...(inner as object)} {...((box?.(state) ?? {}) as object)}>
             {typeof children === "function" ? children(state) : children}
           </View>
+        );
+        if (!ringed) return content;
+        return (
+          <>
+            {content}
+            {/* web's 2px `--focus-ring` outline, 1 outside the box */}
+            <View position="absolute" top={-3} left={-3} right={-3} bottom={-3} borderWidth={2} borderStyle="solid" borderColor={t.v("focus-ring") as never} borderRadius={corner > 0 ? corner + 3 : 0} pointerEvents="none" />
+          </>
         );
       }}
     </Pressable>
@@ -273,7 +327,7 @@ export function Press({
  */
 export function useHover(): [boolean, Record<string, unknown>] {
   const [hovered, setHovered] = useState(false);
-  return [hovered, isWeb ? { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } : {}];
+  return [hovered, hoverProps(() => setHovered(true), () => setHovered(false))];
 }
 
 /**
@@ -358,7 +412,9 @@ export const WINDOW_GUTTER: { left: (pad: number) => number | string; right: (pa
       left: (pad) => `calc(${pad}px + env(titlebar-area-x, 0px))`,
       right: (pad) => `calc(${pad}px + (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)))`,
     }
-  : { left: (pad) => pad, right: (pad) => pad };
+  : // Off the DOM: the caption buttons' width where the window draws its own title row (JaiRA for
+    // Windows, `desktop.windows.ts`), else none (a phone).
+    { left: (pad) => pad, right: (pad) => pad + CAPTION_GUTTER };
 
 /**
  * The app's ONE scrollbar (`::-webkit-scrollbar`: a 10px gutter, a rounded thumb inset 2px, drawn

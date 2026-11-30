@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap4="http://schemas.microsoft.com/appx/manifest/uap/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  IgnorableNamespaces="uap uap4 rescap desktop6">
+
+  <Identity
+    Name="JaiRA"
+    Publisher="CN=Ofer"
+    Version="1.0.0.0" />
+
+  <Properties>
+    <DisplayName>JaiRA</DisplayName>
+    <PublisherDisplayName>Ofer</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+    <!-- The engine this app starts writes where every JaiRA does (the profile, ~/.jaira, the tools'
+         own folders), not into a copy only this package sees (decision 0034 §2). -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.0.0" MaxVersionTested="10.0.0.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="JaiRA"
+        Description="JaiRA"
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Images\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Images\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- The app's faces, for DirectWrite (JaiRA.vcxproj, InjectFonts). -->
+        <uap4:Extension Category="windows.sharedFonts">
+          <uap4:SharedFonts>
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_400_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_450_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_500_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_550_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_600_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_650_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_700_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_10.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_11.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_12.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_13.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_14.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_16.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_18.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_20.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_24.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_32.ttf" />
+            <uap4:Font File="JaiRA\Fonts\DMSans_800_9.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_400.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_450.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_500.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_550.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_600.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_650.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_700.ttf" />
+            <uap4:Font File="JaiRA\Fonts\JetBrainsMono_800.ttf" />
+          </uap4:SharedFonts>
+        </uap4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>

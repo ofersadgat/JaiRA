@@ -6,6 +6,7 @@ import type { JsonValue } from "@declarative-ai/json";
 import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "../../primitives";
 import { useTokens, type Tokens } from "../../tokens";
 import { Breathing, Caret } from "./motion";
+import { tip } from "../../desktop";
 
 /**
  * The conversation a state actually ran, as the Debug room's "What was actually said" draws it — the
@@ -85,7 +86,7 @@ export function SessionPanel({ history, session, showing, live, onShow }: Sessio
           ) : null}
           {/* The agent's OWN handle, when it had one — what makes its native transcript findable. */}
           {session.providerSessionId !== undefined ? (
-            <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip minWidth={0} flexShrink={1} {...(isWeb ? { title: session.providerSessionId } : {})}>
+            <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip minWidth={0} flexShrink={1} {...(tip(session.providerSessionId))}>
               {session.providerSessionId}
             </Txt>
           ) : null}

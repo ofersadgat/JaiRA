@@ -120,7 +120,8 @@ export interface EngineBridgeOptions {
    * kept left the phone saying "nothing answers" until it was restarted (2026-11-06).
    */
   resolveUrl?: () => Promise<string>;
-  token: string;
+  /** What `hello` carries; a function is asked at every attempt (a local engine's token is its host's, and a new host has a new one). */
+  token: string | (() => string);
   /** Who is connecting, for the machine's log: the device's name. */
   client: string;
   version: string;
@@ -133,6 +134,28 @@ export interface EngineBridgeOptions {
   protocol?: number;
   /** How the machine is named in what the bridge says, when the URL does not say it (a loopback proxy). */
   where?: string;
+  /**
+   * What carries the frames, when not the platform's `WebSocket`: one message per frame, the same
+   * events. The Windows app reaches its own machine's engine over the local pipe this way
+   * (`packages/windows/src/pipeSocket.ts`), with `engine.json`'s token in the `hello`.
+   */
+  socket?: (url: string) => FrameSocket;
+  /**
+   * Where a granted artifact is loaded from, when not the engine's HTTP route ({@link artifactAddress}):
+   * the Windows app reaches no HTTP over its pipe, and its web views answer an address of their own
+   * from the engine's grants (`packages/windows/src/artifacts.ts`).
+   */
+  artifactAddress?: (served: string) => string;
+}
+
+/** The part of `WebSocket` the bridge uses. */
+export interface FrameSocket {
+  send(data: string): void;
+  close(): void;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: unknown) => void) | null;
+  onerror: ((event: unknown) => void) | null;
 }
 
 /**
@@ -173,7 +196,7 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   const listeners = new Set<(message: PushMessage) => void>();
   const stateListeners = new Set<(state: BridgeState) => void>();
-  let socket: WebSocket | undefined;
+  let socket: FrameSocket | undefined;
   let admitted = false;
   let everConnected = false;
   let stopped = false;
@@ -294,9 +317,9 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
   }
 
   function connect(address: string): void {
-    let mine: WebSocket;
+    let mine: FrameSocket;
     try {
-      mine = new WebSocket(address);
+      mine = options.socket !== undefined ? options.socket(address) : (new WebSocket(address) as FrameSocket);
     } catch (e) {
       return later(`could not reach ${where}: ${(e as Error).message}`);
     }
@@ -314,7 +337,7 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
     mine.onopen = () => {
       if (socket !== mine) return;
       opened = true;
-      send({ t: "hello", token: options.token, protocol: options.protocol ?? ENGINE_PROTOCOL, version: options.version, client: options.client });
+      send({ t: "hello", token: typeof options.token === "function" ? options.token() : options.token, protocol: options.protocol ?? ENGINE_PROTOCOL, version: options.version, client: options.client });
     };
     mine.onmessage = (event) => {
       if (socket !== mine) return;
@@ -326,9 +349,13 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
       }
       receive(frame);
     };
-    const gone = (): void => {
+    const gone = (event?: unknown): void => {
       if (socket !== mine) return;
-      later(admitted ? `the connection to ${where} dropped` : opened ? `${where} closed the connection` : `nothing answers at ${where}`);
+      // A carrier other than WebSocket may say why it could not open (`FrameSocket`); a WebSocket's
+      // error event says nothing useful.
+      const why = options.socket !== undefined ? (event as { message?: unknown; reason?: unknown } | undefined) : undefined;
+      const said = typeof why?.message === "string" ? why.message : undefined;
+      later(admitted ? `the connection to ${where} dropped` : opened ? `${where} closed the connection` : said !== undefined ? `could not reach ${where}: ${said}` : `nothing answers at ${where}`);
     };
     mine.onclose = gone;
     mine.onerror = gone;
@@ -378,7 +405,7 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
       if (channel !== "artifact:serve") return answered;
       return answered.then((served) => {
         const it = served as { url?: unknown };
-        return (typeof it.url === "string" ? { ...it, url: artifactAddress(it.url, url) } : served) as IpcResponse<C>;
+        return (typeof it.url === "string" ? { ...it, url: options.artifactAddress?.(it.url) ?? artifactAddress(it.url, url) } : served) as IpcResponse<C>;
       });
     },
     subscribe(listener) {

@@ -10,6 +10,7 @@ import { Range } from "./form/Range";
 import { Img, naturalSizeOf } from "./Img";
 import { SCALE_MAX, SCALE_MIN, choiceOf, dragScale, fitScale, openingScale, percentOf, stepScale, usePictureSize, type Natural } from "./pictureSize";
 import { useViewCarry } from "./viewCarry";
+import { isDesktop } from "../desktop";
 
 /**
  * A picture the person can size (the person's pick, 2026-11-14: round 2's board 4). At rest it is the
@@ -167,7 +168,7 @@ export function SizedPicture({ src, alt, alone = false }: { src: string; alt?: s
                   ) : null}
                 </Bar>
               ) : (
-                <RNView {...((isWeb && hovers ? { onMouseEnter: () => setBarOpen(true) } : {}) as object)}>
+                <RNView {...((isDesktop && hovers ? { onMouseEnter: () => setBarOpen(true) } : {}) as object)}>
                   <Press
                     onPress={() => setBarOpen(true)}
                     label={`Picture size ${percentOf(scale)}: open its controls`}

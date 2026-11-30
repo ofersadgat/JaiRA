@@ -1,4 +1,5 @@
 import { Children, useRef, useState, type JSX, type ReactNode } from "react";
+import { tip } from "../../desktop";
 import { ScrollView, Text as RNText, View as RNView } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import {
@@ -501,7 +502,7 @@ function FilePath({ path, title }: { path: string; title: string }): JSX.Element
   const t = useTokens();
   const style = font(t, { voice: "app", scale: 11 / 12.5, color: "dim" });
   return (
-    <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={80} {...(isWeb ? { title } : {})}>
+    <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={80} {...(tip(title) as object)}>
       <RNText
         numberOfLines={1}
         ellipsizeMode="head"

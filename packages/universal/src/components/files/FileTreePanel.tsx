@@ -23,6 +23,7 @@ import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { AskDialog } from "./AskDialog";
 import { Chip } from "./Chip";
 import { disabledChipTitle } from "@jaira/ui/workflowSwitch";
+import { contextMenuProps, tip } from "../../desktop";
 
 /**
  * The Files drawer under the sidebar's Files row — every root's tree, folded as the person left it,
@@ -185,7 +186,7 @@ export function FileTreePanel({
                 flexDirection="column"
                 marginBottom={10}
                 {...(rightClick((x, y) => setMenu({ x, y, items: rootItems(root, writable) })) as object)}
-                {...((isWeb && !named ? { title: root.dir } : {}) as object)}
+                {...(((!named ? tip(root.dir) : {})) as object)}
               >
                 {named ? <RootRow root={root} writable={writable} onNew={(x, y) => openNew(root, "", x, y)} onMenu={(x, y) => setMenu({ x, y, items: rootItems(root, writable) })} /> : null}
                 {draftIn(root, null)}
@@ -233,7 +234,7 @@ function RootRow({ root, writable, onNew, onMenu }: { root: FileRoot; writable: 
   // The root row's letter spacing (0.08em of its 10.5/12.5), which its name keeps at its own smaller size.
   const spacing = t.replayed ? Number(t.scaled("size-app", 10.5 / 12.5)) * 0.08 : "calc(var(--size-app) * 10.5 / 12.5 * 0.08)";
   return (
-    <View {...(hover as object)} {...(rightClick(onMenu) as object)} {...((isWeb ? { title: root.dir } : {}) as object)} flexDirection="row" alignItems="center" gap={5} paddingTop={8} paddingHorizontal={6} paddingBottom={4}>
+    <View {...(hover as object)} {...(rightClick(onMenu) as object)} {...((tip(root.dir)) as object)} flexDirection="row" alignItems="center" gap={5} paddingTop={8} paddingHorizontal={6} paddingBottom={4}>
       <Txt register="data-secondary" spec={{ upper: true }} letterSpacing={spacing as never} ellip {...(writable ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : { flexShrink: 0 })} minWidth={0}>
         {root.label}
       </Txt>
@@ -391,7 +392,7 @@ function TreeNode({
               {node.name}
             </Txt>
             {row.unsaved ? (
-              <Txt spec={{ voice: "app", scale: 8 / 12.5, color: "accent", weight, lineHeight: 1 }} flexShrink={0} {...((isWeb ? { title: row.isDir ? "unsaved edits below here" : "unsaved edits" } : {}) as object)}>
+              <Txt spec={{ voice: "app", scale: 8 / 12.5, color: "accent", weight, lineHeight: 1 }} flexShrink={0} {...((tip(row.isDir ? "unsaved edits below here" : "unsaved edits")) as object)}>
                 ●
               </Txt>
             ) : null}
@@ -552,12 +553,9 @@ function FindField({ value, onChange }: { value: string; onChange: (value: strin
  * long press instead (a root row's menu is web only).
  */
 function rightClick(onMenu: (x: number, y: number) => void): Record<string, unknown> {
-  if (!isWeb) return {};
-  return {
-    onContextMenu: (e: { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number }) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onMenu(e.clientX, e.clientY);
-    },
-  };
+  return contextMenuProps((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onMenu(e.clientX, e.clientY);
+  });
 }

@@ -35,8 +35,9 @@ import { colorOf } from "../Sidebar";
 import { Icon } from "../panel/Icon";
 import { PlaceButtons } from "../panel/PlaceButtons";
 import { PortChip, StatsLine, StatusText, TellClaude, useSampling } from "../process/ProcessParts";
-import { CommandLine, CopyButton, Following, ScreenLine, WRAP_WEB } from "./TermParts";
+import { CommandLine, CopyButton, Following, ScreenLine, ScreenLines, WRAP_WEB } from "./TermParts";
 import { useTerminal } from "./useTerminal";
+import { tip } from "../../desktop";
 
 /**
  * A shell command as a terminal (decision 0028), drawn like an artifact: in the conversation a card
@@ -188,9 +189,9 @@ export function TerminalView({ taskId, project, callId, command, dialect, fill =
             <View width={18} height={18} borderRadius={5} alignItems="center" justifyContent="center" flexShrink={0} backgroundColor={(waiting ? t.mix(t.v("warn"), 14, "transparent") : t.v("panel-3")) as never}>
               <Icon name="terminal" size={12} color={String(t.v(waiting ? "warn" : "accent"))} />
             </View>
-            <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} numberOfLines={1} flexShrink={0} maxWidth="60%" {...((isWeb ? { title: process !== undefined ? `${commandLinesOf(process.command, dialect)}
+            <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} numberOfLines={1} flexShrink={0} maxWidth="60%" {...((tip(process !== undefined ? `${commandLinesOf(process.command, dialect)}
 
-pid ${process.pid}` : commandLinesOf(command, dialect) } : {}) as object)}>
+pid ${process.pid}` : commandLinesOf(command, dialect))) as object)}>
               {title}
             </Txt>
             {below ? (
@@ -271,9 +272,7 @@ pid ${process.pid}` : commandLinesOf(command, dialect) } : {}) as object)}>
                 <Txt spec={{ voice: "app", scale: 11 / 12.5, color: TERM_INK.dim }}>{more ? "↓ fewer lines" : `↑ ${earlier} earlier line${earlier === 1 ? "" : "s"}`}</Txt>
               </Press>
             ) : null}
-            {lines.map((line, i) => (
-              <ScreenLine key={i} line={line} t={t} />
-            ))}
+            <ScreenLines lines={lines} first={kept === undefined ? 0 : Math.max(0, kept.count - lines.length)} t={t} />
             {kept === undefined ? (
               <Txt spec={{ voice: "app", scale: 11.5 / 12.5, italic: true, color: TERM_INK.dim }}>{running ? "starting…" : "The engine no longer keeps this command's output."}</Txt>
             ) : null}

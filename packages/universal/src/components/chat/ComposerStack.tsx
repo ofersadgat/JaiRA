@@ -55,6 +55,7 @@ import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { arriveMotion, columnMotion, morphMotion, turnMotion } from "./stackMotion";
 import { PermissionBoard } from "./PermissionBoard";
 import type { PermissionBoardHost } from "@jaira/ui/permissionBoardHost";
+import { onWindowKey } from "../../desktop";
 
 /**
  * The composer's permission STACK (decision 0023 §4.1, design 6 of round 8): the Permissions chip as one
@@ -479,7 +480,9 @@ export function StackPanel({
     }
   };
   useEffect(() => {
-    if (!isWeb || typeof window === "undefined") return;
+    // Off the DOM (JaiRA for Windows) the window's root hears the keys (`onWindowKey`).
+    if (!isWeb) return onWindowKey((e) => keys.current(e as unknown as KeyboardEvent), { capture: true });
+    if (typeof window === "undefined") return;
     const listen = (e: KeyboardEvent): void => keys.current(e);
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);

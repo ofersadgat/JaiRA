@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Keyboard, Modal, Platform, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import {
   REASONING_EFFORTS,
@@ -43,6 +43,7 @@ import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { figureOf } from "@jaira/ui/usageFigure";
 import { NO_STACK, PLAIN_SCROLLER, Press, Txt, edge, font } from "../../primitives";
+import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone } from "../../desktop";
 import { useTokens, type Tokens } from "../../tokens";
 import { MenuLayer } from "../MenuLayer";
 import { Float } from "../floats/Float";
@@ -59,6 +60,26 @@ import { BrandIcon } from "../settings/bits";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
 import { useKeyboardShown } from "../floats/keyboard";
+
+/** The box's height from a text measured beside it, not from the box (JaiRA for Windows: see the box's `onLayout`). */
+const MEASURED = Platform.OS === "windows";
+
+/**
+ * Where the box is measured, it is always its tallest and this cuts it to the draft's height. React
+ * Native for Windows does not tell the box's text a new size, so a box that grows keeps scrolling its
+ * text within the height it was made at, lifting the first lines out of sight.
+ */
+/**
+ * The box's face where it is measured. React Native for Windows lays a box's lines out 2.7 of the size
+ * apart in the app's bundled faces (DM Sans, JetBrains Mono - the same files lay out at 1.3 in a GDI
+ * RichEdit), and it ignores a line height: the system's face at its own line, there.
+ */
+const BOX_FACE = MEASURED ? { fontFamily: "Segoe UI", fontWeight: "400", lineHeight: undefined } : {};
+
+function Clip({ height, children }: { height: number; children: ReactNode }): JSX.Element {
+  if (!MEASURED) return <>{children}</>;
+  return <RNView style={{ height, overflow: "hidden" }}>{children}</RNView>;
+}
 
 /**
  * The composer: the box a message is typed into, what it will run as, and the button that sends it.
@@ -175,6 +196,7 @@ export function Composer({
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
   const [focused, setFocused] = useState(false);
   const [height, setHeight] = useState(54);
+  const [boxWidth, setBoxWidth] = useState(0);
   /** What is going with the message: dropped files, and mentioned ones — part of the draft. */
   const [files, setFiles] = useState<ComposerFile[]>([]);
   /** The `@` completion: what is being typed after it, where it started, and what matched. */
@@ -245,6 +267,11 @@ export function Composer({
       (e: unknown) => setFiles((was) => [...was, { name: path, note: e instanceof Error ? e.message : "could not be read" }]),
     );
   };
+  /** Enter on a keyboard: the `@` list's first path while it is open, else the send. */
+  const enter = (): void => {
+    if (mention !== null && mention.paths.length > 0) pick(mention.paths[0]!);
+    else send();
+  };
   /** Take files in (web: the File API reads them in the page). */
   const take = (list: FileList | null): void => {
     if (list === null) return;
@@ -252,6 +279,11 @@ export function Composer({
   };
   /** From the picker. */
   const attach = (): void => {
+    // The window's own picker, where it has one (JaiRA for Windows): the same reading as web's.
+    if (pickFiles !== undefined) {
+      void pickFiles(200_000).then((picked) => setFiles((was) => [...was, ...picked.map((f) => fileFromText(f.name, f.size, f.type, f.text))]));
+      return;
+    }
     if (!isWeb || typeof document === "undefined") return;
     const input = document.createElement("input");
     input.type = "file";
@@ -261,6 +293,8 @@ export function Composer({
   };
   /** Dropped on the composer: the frame is --accent while a file is over it. */
   const [dropping, setDropping] = useState(false);
+  // Off the DOM (JaiRA for Windows) the window hears the drag, and the composer says where it stands.
+  const fileDrop = useFileDropZone(setDropping, (dropped) => setFiles((was) => [...was, ...dropped.map((f) => fileFromText(f.name, f.size, f.type, f.text))]), off);
   // The WHOLE composer is the drop target: a file aimed at the box and dropped on the page behind it
   // is one Electron answers by navigating the window to it. `dragover` must be prevented or the drop
   // never fires.
@@ -279,7 +313,7 @@ export function Composer({
           take(e.dataTransfer?.files ?? null);
         },
       }
-    : {};
+    : fileDrop;
 
   const set = (patch: ChatSettings): void => onOverrides({ ...overrides, ...patch });
   const clear = (key: keyof ChatSettings): void => {
@@ -474,6 +508,7 @@ export function Composer({
               ))}
             </View>
           ) : null}
+          <Clip height={Math.max(54, Math.min(height, win.height * 0.4))}>
           <TextInput
             ref={box}
             multiline
@@ -491,33 +526,37 @@ export function Composer({
             }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            onContentSizeChange={(e) => setHeight(e.nativeEvent.contentSize.height)}
+            // React Native for Windows says a box's content as at least the box (web's `scrollHeight`), so
+            // fed back it only grows: there the draft is measured as a text of the same font and width
+            // (`MEASURED` below) instead.
+            {...(MEASURED
+              ? {
+                  onLayout: (e: LayoutChangeEvent) => setBoxWidth(e.nativeEvent.layout.width),
+                }
+              : { onContentSizeChange: (e: { nativeEvent: { contentSize: { height: number } } }) => setHeight(e.nativeEvent.contentSize.height) })}
             // Enter sends and Shift+Enter breaks the line, as every chat client does — on a keyboard. A
             // phone's return key is a newline, and the button sends. While the `@` list is open, Enter
             // takes its first path and Escape closes it.
+            // In JaiRA for Windows Enter is the box's own submit (`enterSubmits`): its newline cannot be
+            // cancelled from a key handler, as web's is.
             onKeyPress={(e) => {
               const key = e.nativeEvent as unknown as { key: string; shiftKey?: boolean };
-              if (Platform.OS !== "web") return;
-              if (mention !== null && mention.paths.length > 0) {
-                if (key.key === "Escape") {
-                  (e as unknown as { preventDefault: () => void }).preventDefault();
-                  setMention(null);
-                  return;
-                }
-                if (key.key === "Enter" && key.shiftKey !== true) {
-                  (e as unknown as { preventDefault: () => void }).preventDefault();
-                  pick(mention.paths[0]!);
-                  return;
-                }
+              if (!isDesktop) return;
+              if (mention !== null && mention.paths.length > 0 && key.key === "Escape") {
+                (e as unknown as { preventDefault?: () => void }).preventDefault?.();
+                setMention(null);
+                return;
               }
-              if (key.key === "Enter" && key.shiftKey !== true) {
+              if (enterByKeyHandler && key.key === "Enter" && key.shiftKey !== true) {
                 (e as unknown as { preventDefault: () => void }).preventDefault();
-                send();
+                enter();
               }
             }}
+            {...enterSubmits(() => enter())}
             {...(Platform.OS === "web" ? {} : { textAlignVertical: "top" as const })}
             style={{
               ...(font(t, { voice: "app", scale: 13.5 / 12.5, color: "text", lineHeight: 1.55 }) as object),
+              ...BOX_FACE,
               // Under a first line, closer to it.
               paddingTop: has(head) ? 6 : 13,
               paddingHorizontal: 15,
@@ -526,12 +565,36 @@ export function Composer({
               maxHeight: win.height * 0.4,
               // As tall as what is typed (`field-sizing: content`). On web the property itself: a textarea's
               // `scrollHeight` is never less than its own height, so a height fed back from it only grows.
-              ...(isWeb ? {} : { height: Math.max(54, Math.min(height, win.height * 0.4)) }),
+              // In JaiRA for Windows the box is always its tallest, cut to the draft's height by `Clip`.
+              ...(isWeb ? {} : { height: MEASURED ? win.height * 0.4 : Math.max(54, Math.min(height, win.height * 0.4)) }),
               backgroundColor: "transparent",
               borderWidth: 0,
               ...(isWeb ? { outlineStyle: "none", resize: "none", fieldSizing: "content" } : {}),
             } as never}
           />
+          </Clip>
+          {MEASURED && boxWidth > 0 ? (
+            // The draft as a text the box's width, unseen: its height is the box's.
+            <RNText
+              aria-hidden
+              pointerEvents="none"
+              onLayout={(e) => setHeight(Math.ceil(e.nativeEvent.layout.height))}
+              style={{
+                ...(font(t, { voice: "app", scale: 13.5 / 12.5, color: "text", lineHeight: 1.55 }) as object),
+                ...BOX_FACE,
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: boxWidth,
+                opacity: 0,
+                paddingTop: has(head) ? 6 : 13,
+                paddingHorizontal: 15,
+                paddingBottom: 6,
+              } as never}
+            >
+              {draft === "" || draft.endsWith("\n") ? `${draft} ` : draft}
+            </RNText>
+          ) : null}
           {/* One line at every width: the chips' words drop in steps as the room narrows (`chipStepOf`).
               Folded, the model's chip and ⋯, the model's chip giving way. */}
           <View flexDirection="row" alignItems="center" gap={5} paddingTop={5} paddingRight={7} paddingBottom={7} paddingLeft={8} minWidth={0} onLayout={(e) => setFootWidth(e.nativeEvent.layout.width)}>

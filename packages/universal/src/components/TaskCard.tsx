@@ -15,6 +15,7 @@ import { Svg } from "./panel/Svg";
 import { RING_INK } from "./StatusRing";
 import { CountChip, useProcessIndexHere } from "./process/ProcessBits";
 import { ProcessCardFace } from "./process/ProcessCardFace";
+import { contextMenuProps, pressWasLift, tip as tipProps, useMenuPress } from "../desktop";
 
 /**
  * A task's card on a board: its name and its status pill, the moves out of where it stands (`NextChips`),
@@ -235,12 +236,12 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
       <>
       <View flexDirection="row" alignItems="center" gap={6}>
         {/* Not looked at since it moved: the Chat ring's colour for it, and the title 600 (`unseenKindOf`). */}
-        {unseen !== null ? <View width={7} height={7} borderRadius={4} flexShrink={0} backgroundColor={t.v(RING_INK[unseen]) as never} {...((isWeb ? { title: "not seen since it moved" } : {}) as object)} /> : null}
+        {unseen !== null ? <View width={7} height={7} borderRadius={4} flexShrink={0} backgroundColor={t.v(RING_INK[unseen]) as never} {...((tipProps("not seen since it moved")) as object)} /> : null}
         <Text
           {...(line(0.96, strong ? 600 : 400) as object)}
           {...(oneLine as object)}
           {...(clip as object)}
-          {...((isWeb && note !== undefined ? { title: note } : {}) as object)}
+          {...(((note !== undefined ? tipProps(note) : {})) as object)}
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
@@ -267,7 +268,7 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
           {...(line(0.84) as object)}
           {...(oneLine as object)}
           {...(clip as object)}
-          {...((isWeb && whereTitle !== undefined ? { title: whereTitle } : {}) as object)}
+          {...(((whereTitle !== undefined ? tipProps(whereTitle) : {})) as object)}
           color={t.v("dim") as never}
           flexGrow={1}
           flexShrink={1}
@@ -278,14 +279,14 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
         </Text>
         {onUndo !== undefined ? (
           // The far end, holding the link in place of the far words; a finished card's still titled when it ended.
-          <View flexShrink={0} {...((isWeb && card.endedAt !== undefined ? { title: new Date(card.endedAt).toLocaleString() } : {}) as object)}>
+          <View flexShrink={0} {...(((card.endedAt !== undefined ? tipProps(new Date(card.endedAt).toLocaleString()) : {})) as object)}>
             <UndoLink onUndo={onUndo} />
           </View>
         ) : far !== undefined ? (
           <Text
             {...(line(0.84) as object)}
             {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}
-            {...((isWeb && far.title !== undefined ? { title: far.title } : {}) as object)}
+            {...(((far.title !== undefined ? tipProps(far.title) : {})) as object)}
             color={t.v("dim") as never}
             flexShrink={0}
           >
@@ -303,16 +304,24 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
   // A phone: React Native's Pressable, since Tamagui's `onPress` never fires on Android. A tap selects,
   // a second tap within `DOUBLE_TAP` opens the run (the desktop's double-click), and a long press opens
   // the card's menu (its right-click), or with none the run.
-  const long = onMenu !== undefined ? (e: unknown) => onMenu(e as never) : onDrill;
+  // A press that became a lift (JaiRA for Windows) is neither: the press never heard the drag.
+  const long = onMenu !== undefined ? (e: unknown) => !pressWasLift() && onMenu(e as never) : onDrill !== undefined ? () => !pressWasLift() && onDrill() : undefined;
   const tapped = (): void => {
+    if (pressWasLift()) return;
     const now = Date.now();
     const again = onDrill !== undefined && now - lastTap.current < DOUBLE_TAP;
     lastTap.current = again ? 0 : now;
     if (again) onDrill();
     else onSelect(undefined as never);
   };
+  // A desktop off the DOM (JaiRA for Windows) right-clicks for the menu, and shows the card's tooltip,
+  // as web does; `contextMenuProps` and `tipProps` give nothing on a phone.
+  const menu = onMenu !== undefined ? contextMenuProps((e) => {
+    e.stopPropagation();
+    onMenu(e as never);
+  }) : {};
   return (
-    <Pressable onPress={tapped} {...(long !== undefined ? { onLongPress: long } : {})}>
+    <Pressable {...(useMenuPress(tapped, menu) as object)} {...(long !== undefined ? { onLongPress: long } : {})} {...(tipProps(tip) as object)}>
       {drawn}
     </Pressable>
   );

@@ -6,6 +6,7 @@ import { copyText } from "../../clipboard";
 import { Txt, scrollbarProps, viewScrollbarProps } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Button } from "../settings/Button";
+import { tip } from "../../desktop";
 
 /**
  * The two nets under an interface that stops working, which would otherwise be a blank window with no
@@ -134,7 +135,7 @@ export function LooseErrorBanner({ staged = false }: { staged?: boolean }): JSX.
           { position: staged ? "absolute" : "fixed", left: "50%", bottom: 16, zIndex: 1000, maxWidth: "min(720px, calc(100vw - 32px))", transform: [{ translateX: "-50%" }] }
         : { maxWidth: 720 })}
     >
-      <Txt spec={{ voice: "app", scale: 13 / 12.5 }} ellip flex={1} minWidth={0} {...((isWeb ? { title: latest.text } : {}) as object)}>
+      <Txt spec={{ voice: "app", scale: 13 / 12.5 }} ellip flex={1} minWidth={0} {...((tip(latest.text)) as object)}>
         {"Something failed in the interface: "}
         {latest.text.split("\n")[0]}
       </Txt>

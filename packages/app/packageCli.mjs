@@ -96,27 +96,32 @@ export function commandFiles(stage, platform = process.platform) {
         "",
       ].join("\r\n"),
     );
-    // electron-builder's NSIS hooks. The forwarding script names the install directory, so a second
-    // install elsewhere repoints it; the uninstaller removes it only while it still points here.
-    const include = join(dir, "installer.nsh");
+    // The forwarding script's rules, shared with JaiRA for Windows' installer (decision 0034 §2): it
+    // points at one install. Installing writes it when there is none, or when the install it names is
+    // gone or is this one; uninstalling removes it only while it points here.
     writeFileSync(
-      include,
+      join(bin, "jaira-shim.ps1"),
       [
-        "!macro customInstall",
-        '  CreateDirectory "$LOCALAPPDATA\\Microsoft\\WindowsApps"',
-        '  FileOpen $0 "$LOCALAPPDATA\\Microsoft\\WindowsApps\\jaira.cmd" w',
-        '  FileWrite $0 "@echo off$\\r$\\n"',
-        '  FileWrite $0 "rem Installed by JaiRA: the jaira command.$\\r$\\n"',
-        '  FileWrite $0 "$\\"$INSTDIR\\resources\\bin\\jaira.cmd$\\" %*$\\r$\\n"',
-        "  FileClose $0",
-        "!macroend",
-        "",
-        "!macro customUnInstall",
-        '  Delete "$LOCALAPPDATA\\Microsoft\\WindowsApps\\jaira.cmd"',
-        "!macroend",
+        "param([ValidateSet('install', 'remove')][string]$Action, [string]$Target)",
+        "$shim = Join-Path $env:LOCALAPPDATA 'Microsoft\\WindowsApps\\jaira.cmd'",
+        "if ($Action -eq 'remove') {",
+        "  if ((Test-Path $shim) -and (Get-Content $shim -Raw).Contains($Target)) { Remove-Item $shim -Force }",
+        "  exit 0",
+        "}",
+        "if (Test-Path $shim) {",
+        "  $text = Get-Content $shim -Raw",
+        "  if ($text -match '\"([^\"]+\\.cmd)\"' -and (Test-Path $Matches[1]) -and $Matches[1] -ne $Target) { exit 0 }",
+        "}",
+        "New-Item -ItemType Directory -Force (Split-Path $shim) | Out-Null",
+        "Set-Content -Path $shim -Encoding ASCII -Value \"@echo off`r`nrem Installed by JaiRA: the jaira command.`r`n`\"$Target`\" %*\"",
         "",
       ].join("\r\n"),
     );
+    // electron-builder's NSIS hooks, through that script.
+    const include = join(dir, "installer.nsh");
+    const shim = (action) =>
+      `  nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\\resources\\bin\\jaira-shim.ps1" -Action ${action} -Target "$INSTDIR\\resources\\bin\\jaira.cmd"'`;
+    writeFileSync(include, ["!macro customInstall", shim("install"), "  Pop $0", "!macroend", "", "!macro customUnInstall", shim("remove"), "  Pop $0", "!macroend", ""].join("\r\n"));
     return { bin, nsisInclude: include };
   }
   // POSIX: follow the link /usr/bin/jaira (or /usr/local/bin/jaira) back to where the app is.

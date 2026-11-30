@@ -9,6 +9,7 @@ import { useTokens, type Tokens } from "../../tokens";
 import { SizedPicture } from "../SizedPicture";
 import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
 import { Icon } from "./Icon";
+import { tip } from "../../desktop";
 
 /**
  * The value view's readings that are more than a run of text: `Stats`, `ChangesView`, `PatchView`,
@@ -417,12 +418,12 @@ function ChangeRow({ change, outcome, layout, onLayout, action }: { change: Chan
               {change.action}
             </Txt>
           </View>
-          <Txt spec={{ voice: "data", scale: 11.5 / 12 }} flex={1} minWidth={0} ellip {...(isWeb ? { title: change.path } : {})}>
+          <Txt spec={{ voice: "data", scale: 11.5 / 12 }} flex={1} minWidth={0} ellip {...(tip(change.path))}>
             {change.path}
           </Txt>
           <Stats {...stats} />
           {outcome === undefined ? null : (
-            <View width={14} height={14} flexShrink={0} {...(isWeb ? { title: outcome.ok ? "applied" : (outcome.note ?? "not applied") } : {})}>
+            <View width={14} height={14} flexShrink={0} {...(tip(outcome.ok ? "applied" : (outcome.note ?? "not applied")))}>
               <Icon name={outcome.ok ? "check" : "cross"} size={14} color={String(t.v(outcome.ok ? "ok" : "bad"))} />
             </View>
           )}

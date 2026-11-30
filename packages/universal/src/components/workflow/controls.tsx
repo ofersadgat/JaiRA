@@ -11,6 +11,7 @@ import { Checkbox } from "../form/inputs";
 import { selectKeyProps } from "../form/selectKeys";
 import { AUTOFILLED, ListIndicator, SuggestLayer, laidOut, useSuggest, type Suggestion } from "../form/Suggest";
 import { Svg } from "../panel/Svg";
+import { hoverProps, tip } from "../../desktop";
 
 /**
  * The plain controls the workflow editor is made of — a box, a text area, a select, the small and the
@@ -171,7 +172,7 @@ export function Box({
         list.onBlur();
       }}
       {...(list.listed ? { onKeyPress: list.onKeyPress, ...list.input } : {})}
-      {...((isWeb ? { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false), ...(title !== undefined ? { title } : {}) } : {}) as object)}
+      {...({ ...hoverProps(() => setHovered(true), () => setHovered(false)), ...tip(title) } as object)}
       style={{ ...text, minWidth: 0, ...(isWeb && off ? { cursor: reading ? "text" : "not-allowed" } : {}), ...style, ...(list.filled ? { color: AUTOFILLED.text } : {}) } as never}
     />
   );
@@ -253,7 +254,7 @@ export function Area({
       spellCheck={false}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      {...((isWeb ? { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false), rows, ...(title !== undefined ? { title } : {}) } : {}) as object)}
+      {...({ ...hoverProps(() => setHovered(true), () => setHovered(false)), ...tip(title), ...(isWeb ? { rows } : {}) } as object)}
       style={
         {
           ...(font(t, { ...spec, color: disabled ? "dim" : "text" }) as object),

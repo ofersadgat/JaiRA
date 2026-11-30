@@ -12,6 +12,7 @@ import { Button } from "../settings/Button";
 import { ConfigPanel } from "./ConfigPanel";
 import { BODY, BarInput } from "./Field";
 import { Select, SourceSelect } from "./Select";
+import { tip } from "../../desktop";
 
 /**
  * The Logs room: the bar of filters, the column heads, the list of entries (newest first, one line each,
@@ -253,13 +254,13 @@ function LogLine({
           >
             {entry.level}
           </Txt>
-          <Txt spec={{ ...row, color: "dim" }} width={widths[cells.length + 1] as number} {...cell({})} {...((isWeb ? { title: entry.source } : {}) as object)}>
+          <Txt spec={{ ...row, color: "dim" }} width={widths[cells.length + 1] as number} {...cell({})} {...((tip(entry.source)) as object)}>
             {entry.source}
           </Txt>
           <Txt spec={row} flex={1} minWidth={0} {...cell({ flexShrink: 1 })} {...(open && isWeb ? { style: { overflowWrap: "anywhere" } } : {})}>
             {fresh ? (
               // An inline span with a margin: on native a nested text has none, and the dot sits against the words.
-              <Txt spec={{ voice: "data", scale: (11.5 / 12) * 0.8, color: LEVEL_INK[entry.level] ?? "text" }} marginRight={6} {...((isWeb ? { title: "Not seen yet" } : {}) as object)} aria-label="not seen yet">
+              <Txt spec={{ voice: "data", scale: (11.5 / 12) * 0.8, color: LEVEL_INK[entry.level] ?? "text" }} marginRight={6} {...((tip("Not seen yet")) as object)} aria-label="not seen yet">
                 {"●"}
               </Txt>
             ) : null}

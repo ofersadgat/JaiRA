@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from "react";
+import { memo, useEffect, useMemo, useState, type JSX } from "react";
 import { Platform } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { CommandDialect } from "@jaira/shared/browser";
@@ -46,6 +46,61 @@ export function CommandLine({ command, dialect, t }: { command: string; dialect:
 export const WRAP_WEB = { whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-word" } as const;
 
 /** One line of the screen, its spans in their colours, wrapped as a terminal wraps a line longer than it is wide — or (`clip`) cut at the edge. */
+/** How many lines one native text holds (`ScreenLines`): 100 lines of 19 are far inside a surface's largest size. */
+const CHUNK = 100;
+
+export function ScreenLines({ lines, t, first = 0 }: { lines: readonly TermLine[]; t: Tokens; first?: number }): JSX.Element {
+  // The lines of a screen, wrapped. On web each is its own `ScreenLine`, as ever. Natively they are drawn
+  // a hundred to a text, the lines its runs with a newline between: every `Text` there is a layout and a
+  // surface of its own, and a followed process's screen is up to 3,000 lines, each shifting up a place
+  // with every line printed — in JaiRA for Windows that redrew thousands of surfaces per printed line and
+  // left the window unanswering for minutes (2026-11-27, a dev server's log). One text for all of them
+  // was taller than a surface can be, and drew nothing. A chunk is the hundred lines from a multiple of a
+  // hundred (`first` is the absolute number of `lines[0]`), so printing redraws only the last.
+  if (isWeb) {
+    return (
+      <>
+        {lines.map((line, i) => (
+          <ScreenLine key={i} line={line} t={t} />
+        ))}
+      </>
+    );
+  }
+  const chunks: { start: number; lines: readonly TermLine[] }[] = [];
+  let at = 0;
+  while (at < lines.length) {
+    const absolute = first + at;
+    const end = Math.min(lines.length, at + (CHUNK - (absolute % CHUNK)));
+    chunks.push({ start: absolute, lines: lines.slice(at, end) });
+    at = end;
+  }
+  return (
+    <>
+      {chunks.map((chunk, i) => (
+        <ScreenChunk key={chunk.start - (chunk.start % CHUNK)} lines={chunk.lines} last={i === chunks.length - 1} t={t} />
+      ))}
+    </>
+  );
+}
+
+/** A hundred lines as one native text; drawn again only when one of its lines is another. */
+const ScreenChunk = memo(
+  function ScreenChunk({ lines, t }: { lines: readonly TermLine[]; last: boolean; t: Tokens }): JSX.Element {
+    const base = font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
+    return (
+      <Text {...base} color={TERM_INK.text} minWidth={0}>
+        {lines.map((line, i) => (
+          <Text key={i}>
+            {line.length === 0 ? " " : line.map((span, j) => <ScreenSpan key={j} span={span} />)}
+            {i < lines.length - 1 ? "\n" : ""}
+          </Text>
+        ))}
+      </Text>
+    );
+  },
+  (a, b) => a.t === b.t && a.lines.length === b.lines.length && a.lines.every((line, i) => line === b.lines[i]),
+);
+
 export function ScreenLine({ line, t, clip = false }: { line: TermLine; t: Tokens; clip?: boolean }): JSX.Element {
   const base = font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
   const shape = !clip ? (isWeb ? { style: WRAP_WEB } : {}) : isWeb ? { style: { whiteSpace: "pre", overflow: "hidden" } } : { numberOfLines: 1 };

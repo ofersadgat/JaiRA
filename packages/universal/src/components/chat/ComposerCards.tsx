@@ -13,6 +13,7 @@ import { Float } from "../floats/Float";
 import { Icon, type IconName } from "../panel/Icon";
 import { BrandIcon } from "../settings/bits";
 import { ModelWindow, RouteLeft } from "./UsageCards";
+import { isDesktop } from "../../desktop";
 
 /**
  * The composer's cards: what each chip opens — the route → model cascade, the thinking levels, the
@@ -218,7 +219,7 @@ function ColRow({ on, live, onPress, onHover, title, children }: { on: boolean; 
     <Press
       onPress={onPress}
       {...(title !== undefined ? { title } : {})}
-      {...(isWeb && onHover !== undefined ? { onMouseEnter: onHover } : {})}
+      {...(isDesktop && onHover !== undefined ? { onMouseEnter: onHover } : {})}
       flexDirection="row"
       alignItems="center"
       gap={8}

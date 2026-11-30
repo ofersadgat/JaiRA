@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
-import { View, type ScrollView } from "react-native";
+import { Platform, View, type ScrollView } from "react-native";
 
 /**
  * What a phone keeps drawn of a long scroll: the part in view and three screens either side of it.
@@ -113,21 +113,37 @@ export function ScrollWindowProvider({ window, children }: { window: ScrollWindo
 }
 
 /**
+ * JaiRA for Windows draws as a browser does (`Virtual.web.tsx`), not as a phone: a piece that may be put
+ * off (`lazy`) is an empty box until it comes near what shows, and once drawn stays drawn. Drawing every
+ * piece first and letting the far ones go — the phone's way, which keeps its text bitmaps down — mounted
+ * and then destroyed thousands of views for a long conversation, each a composition visual there, and
+ * left the window unanswering for minutes (2026-11-27).
+ */
+const PUT_OFF = Platform.OS === ("windows" as typeof Platform.OS);
+/** The height a put-off piece stands at until drawn, as on web. */
+const GUESS = 160;
+
+/**
  * A piece of a long scroll a phone draws only near what shows. Drawn whole at first, and measured, so
  * the box it leaves is its own height and the scroll never jumps. Outside a scroll window it is simply
  * drawn. `lazy` and `stamp` are the browser's (`Virtual.web.tsx`): a phone draws every piece first.
  */
-export function Virtual({ children }: { children: ReactNode; lazy?: boolean; stamp?: Record<string, string | number> }): JSX.Element {
+export function Virtual({ children, lazy = false }: { children: ReactNode; lazy?: boolean; stamp?: Record<string, string | number> }): JSX.Element {
   const scroll = useContext(ScrollWindowContext);
   const ref = useRef<View>(null);
   const box = useRef<{ y: number; height: number } | null>(null);
   // The height of the box left in its place, or `null`: drawn.
-  const [left, setLeft] = useState<number | null>(null);
+  const [left, setLeft] = useState<number | null>(() => (lazy && PUT_OFF && scroll !== null ? GUESS : null));
   const judge = useCallback(() => {
     const at = box.current;
     if (at === null || scroll === null) return;
     const { top, bottom } = scroll.band();
     const away = at.y + at.height < top || at.y > bottom;
+    if (PUT_OFF) {
+      // Drawn once near, and kept: see `PUT_OFF`.
+      if (!away) setLeft(null);
+      return;
+    }
     setLeft((was) => (away ? (was === at.height ? was : at.height) : null));
   }, [scroll]);
   const measure = useCallback(() => {

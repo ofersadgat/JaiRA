@@ -8,6 +8,7 @@ import { useTokens } from "../../tokens";
 import { FocusRing } from "./FocusRing";
 import { Button } from "../settings/Button";
 import { ModalBox } from "./Modal";
+import { tip } from "../../desktop";
 
 /**
  * Quitting with work going (the person, 2026-11-12): the dialog while main holds the quit, then the strip
@@ -70,7 +71,7 @@ export function QuitAsk({
             paddingHorizontal={10}
             {...(i > 0 ? { borderTopWidth: 1, borderStyle: "solid", borderTopColor: t.v("line") as never } : {})}
           >
-            <Txt spec={{ voice: "app", scale: 1 }} numberOfLines={1} {...(isWeb ? { title: row.title } : {})}>
+            <Txt spec={{ voice: "app", scale: 1 }} numberOfLines={1} {...(tip(row.title))}>
               {row.title}
             </Txt>
             <Txt spec={SUB} numberOfLines={1}>

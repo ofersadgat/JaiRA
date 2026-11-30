@@ -35,7 +35,19 @@ export async function publishedReleases(token) {
   return all.filter((r) => !r.draft).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
 }
 
-export const versionOf = (release) => release.tag_name.replace(/^v/, "");
+/**
+ * Which line a release script works on (decision 0034 §4): JaiRA (Electron), tagged `vX.Y.Z`, or JaiRA
+ * for Windows, tagged `windows-vX.Y.Z`, with `RELEASE_LINE=windows`. The same numbers, released on their
+ * own: a tag of the other line is no version of this one, so neither line's plan, nightly numbering or
+ * promotion ever sees the other's releases.
+ */
+export const isWindowsLine = () => process.env.RELEASE_LINE === "windows";
+export const tagPrefix = () => (isWindowsLine() ? "windows-v" : "v");
+/** What the line calls itself in a release's name and notes. */
+export const productName = () => (isWindowsLine() ? "JaiRA for Windows" : "JaiRA");
+
+/** A release's version on this line, or "" for a release of the other line (which no version pattern matches). */
+export const versionOf = (release) => (release.tag_name.startsWith(tagPrefix()) ? release.tag_name.slice(tagPrefix().length) : "");
 export const commitOf = (release) => COMMIT_LINE.exec(release.body ?? "")?.[1];
 /** The declarative-ai commit a release was built against, which the plan writes into its notes too. */
 export const upstreamOf = (release) => UPSTREAM_LINE.exec(release.body ?? "")?.[1];
@@ -92,5 +104,6 @@ export function appleVersionOf(version, now = new Date()) {
 export async function releasedVersions() {
   const { execFileSync } = await import("node:child_process");
   const out = execFileSync("git", ["ls-remote", "--tags", `https://github.com/${RELEASES_REPO}.git`], { encoding: "utf8" });
-  return [...out.matchAll(/refs\/tags\/v([^\s^]+)$/gm)].map((m) => m[1]);
+  const prefix = tagPrefix().replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  return [...out.matchAll(new RegExp(`refs/tags/${prefix}([^\\s^]+)$`, "gm"))].map((m) => m[1]);
 }

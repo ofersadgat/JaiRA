@@ -11,6 +11,7 @@ import { usePhone } from "../../app/phone";
 import { MachineChip } from "../MachineChip";
 import { PlaceButtons } from "../panel/PlaceButtons";
 import { ExitChip, FromLine, OriginChip, PortChip, ProcessBadge, ProcessGlyph, useProcessIndexHere } from "./ProcessBits";
+import { tip } from "../../desktop";
 
 /**
  * A process task's card on a board (decision 0032, "The view", round 2's boards 6 and 7): an ordinary
@@ -46,7 +47,7 @@ export function ProcessCardFace({
     <View {...(hover as object)} position="relative">
       <View flexDirection="row" alignItems="center" gap={6}>
         <ProcessGlyph />
-        <Txt spec={{ voice: "data", scale: 0.96, color: "text" }} ellip flex={1} minWidth={0} {...((isWeb ? { title: `${card.title} · pid ${facts.pid}` } : {}) as object)}>
+        <Txt spec={{ voice: "data", scale: 0.96, color: "text" }} ellip flex={1} minWidth={0} {...((tip(`${card.title} · pid ${facts.pid}`)) as object)}>
           {card.title}
         </Txt>
         {inLane ? null : <ProcessBadge facts={facts} title={facts.state} />}
@@ -65,7 +66,7 @@ export function ProcessCardFace({
         <View flex={1} minWidth={0} flexDirection="row">
           <FromLine words={fromLabelOf(facts, index.titleOf)} onGo={parent !== undefined && onParent !== undefined ? () => onParent(parent, undefined) : undefined} />
         </View>
-        <Txt spec={{ voice: "data", scale: 0.84, color: "dim" }} flexShrink={0} {...((isWeb ? { title: new Date(since).toLocaleString() } : {}) as object)}>
+        <Txt spec={{ voice: "data", scale: 0.84, color: "dim" }} flexShrink={0} {...((tip(new Date(since).toLocaleString())) as object)}>
           {shortAge(Date.now() - since)}
         </Txt>
       </View>

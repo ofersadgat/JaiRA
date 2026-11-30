@@ -41,7 +41,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NIGHTLY, RELEASES_REPO, STABLE, appleVersionOf, commitOf, github, nextNightly, nightliesOf, publishedReleases, stablesOf, upstreamOf, versionOf } from "./versions.mjs";
+import { NIGHTLY, RELEASES_REPO, STABLE, appleVersionOf, commitOf, github, nextNightly, nightliesOf, productName, publishedReleases, stablesOf, tagPrefix, upstreamOf, versionOf } from "./versions.mjs";
 import { allReleases, recordName } from "./github.mjs";
 
 const env = process.env;
@@ -103,7 +103,7 @@ async function plan() {
   const all = await allReleases();
   const stables = stablesOf(published);
   const nightlies = nightliesOf(published);
-  const pushedTag = (env.REF_NAME ?? "").replace(/^v/, "");
+  const pushedTag = (env.REF_NAME ?? "").startsWith(tagPrefix()) ? env.REF_NAME.slice(tagPrefix().length) : "";
   const channel =
     env.EVENT === "push" ? (NIGHTLY.test(pushedTag) ? "nightly" : "stable") : env.EVENT === "schedule" ? "nightly" : env.INPUT_CHANNEL || "nightly";
 
@@ -118,7 +118,7 @@ async function plan() {
   if (env.EVENT === "push") {
     // `npm run release-*-version` pushes the tag: a stable one after bumping, a nightly one as it is.
     version = pushedTag;
-    if (!STABLE.test(version) && !NIGHTLY.test(version)) throw new Error(`tag '${env.REF_NAME}' is neither vX.Y.Z nor vX.Y.Z-nightly.YYYYMMDD.N`);
+    if (!STABLE.test(version) && !NIGHTLY.test(version)) throw new Error(`tag '${env.REF_NAME}' is neither ${tagPrefix()}X.Y.Z nor ${tagPrefix()}X.Y.Z-nightly.YYYYMMDD.N`);
     commit = env.GITHUB_SHA;
   } else if (channel === "stable") {
     promoted = nightlies[0];
@@ -155,7 +155,7 @@ async function plan() {
     }
   }
 
-  const tag = `v${version}`;
+  const tag = `${tagPrefix()}${version}`;
   // A release already there is filled in: only the builds it lacks are made (each job checks again, in
   // case the other system finishes one meanwhile). With every build this pipeline makes in it, nothing is.
   const release = all.filter((r) => r.tag_name === tag).sort((a, b) => a.id - b.id)[0];
@@ -173,7 +173,7 @@ async function plan() {
     (env.UPSTREAM_COMMIT || (await github(`/repos/${UPSTREAM_REPO}/commits/main`)).sha);
   const previous = (channel === "stable" ? stables : nightlies).find((r) => r.tag_name !== tag);
   const notes = [
-    channel === "stable" ? `JaiRA ${version}.` : `JaiRA nightly ${version}. Nightly builds are what the next stable release is promoted from.`,
+    channel === "stable" ? `${productName()} ${version}.` : `${productName()} nightly ${version}. Nightly builds are what the next stable release is promoted from.`,
     "",
     `jaira-commit: ${commit}`,
     `declarative-ai-commit: ${upstream}`,

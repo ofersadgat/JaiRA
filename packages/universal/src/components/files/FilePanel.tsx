@@ -10,6 +10,7 @@ import { useTokens } from "../../tokens";
 import { DirectoryPanel } from "./DirectoryPanel";
 import { Splitter } from "./Splitter";
 import { SURFACES } from "./surfaces";
+import { tip } from "../../desktop";
 
 /** How tall the viewer opens, and what a double-press on the divider restores. */
 const VIEWER_HEIGHT = paneDefault(PANE.filesViewer);
@@ -135,7 +136,7 @@ export function FilePanel({
             </Txt>
             <View flex={1} minWidth={0} />
             {shut && context.drafts?.[`${doc.layer}:${doc.path}`] !== undefined ? (
-              <Txt spec={{ voice: "app", scale: 8 / 12.5, color: "accent", lineHeight: 1 }} flexShrink={0} {...((isWeb ? { title: "unsaved edits" } : {}) as object)}>
+              <Txt spec={{ voice: "app", scale: 8 / 12.5, color: "accent", lineHeight: 1 }} flexShrink={0} {...((tip("unsaved edits")) as object)}>
                 ●
               </Txt>
             ) : null}

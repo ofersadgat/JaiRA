@@ -8,6 +8,7 @@ import { processes } from "@jaira/ui/processStore";
 import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Icon } from "../panel/Icon";
+import { tip } from "../../desktop";
 
 /**
  * The process card's own parts (decision 0032, "The view", ruling 1; round 1, board 7), shared by the
@@ -97,7 +98,7 @@ export function LoadTrace({ load, colour }: { load: readonly number[]; colour: s
   const top = Math.max(5, ...load);
   const bars = load.slice(-30);
   return (
-    <View flexDirection="row" alignItems="flex-end" gap={1} width={60} height={14} flexShrink={0} {...((isWeb ? { title: `CPU over the last ${bars.length} readings` } : {}) as object)}>
+    <View flexDirection="row" alignItems="flex-end" gap={1} width={60} height={14} flexShrink={0} {...((tip(`CPU over the last ${bars.length} readings`)) as object)}>
       {bars.map((v, i) => (
         <View key={i} width={1} flexGrow={1} height={Math.max(1, Math.round((v / top) * 14))} backgroundColor={colour as never} />
       ))}
@@ -140,7 +141,7 @@ export function TellClaude({ process, project }: { process: ProcessSummary; proj
   };
   const told =
     tell.told !== undefined ? (
-      <View height={20} paddingHorizontal={7} borderRadius={999} justifyContent="center" flexShrink={0} backgroundColor={t.v("tint-bad") as never} {...((isWeb ? { title: `matched /${tell.told.pattern}/: ${tell.told.line}` } : {}) as object)}>
+      <View height={20} paddingHorizontal={7} borderRadius={999} justifyContent="center" flexShrink={0} backgroundColor={t.v("tint-bad") as never} {...((tip(`matched /${tell.told.pattern}/: ${tell.told.line}`)) as object)}>
         <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: 600, color: "bad" }}>told Claude</Txt>
       </View>
     ) : null;
@@ -188,7 +189,7 @@ export function TellClaude({ process, project }: { process: ProcessSummary; proj
           />
         </View>
         {why !== null ? (
-          <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "bad" }} ellip flexShrink={1} minWidth={0} {...((isWeb ? { title: why } : {}) as object)}>
+          <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "bad" }} ellip flexShrink={1} minWidth={0} {...((tip(why)) as object)}>
             {why}
           </Txt>
         ) : null}

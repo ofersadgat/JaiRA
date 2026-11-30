@@ -13,6 +13,7 @@ import { ContextMenu, type MenuAt } from "../Menu";
 import { Icon } from "./Icon";
 import { RailedRows, cssColour } from "./Rail";
 import { PanelEmpty } from "./PanelViews";
+import { contextMenuProps } from "../../desktop";
 
 /**
  * The run's instances on the conversation's own rail, one row per state — the letterheads stacked. Its
@@ -302,13 +303,11 @@ const StepRow = memo(function StepRow({
   });
   return (
     <View
-      {...((cuttable && isWeb
-        ? {
-            onContextMenu: (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
-              e.preventDefault();
-              onMenu(node, name, e.clientX, e.clientY);
-            },
-          }
+      {...((cuttable
+        ? contextMenuProps((e) => {
+            e.preventDefault();
+            onMenu(node, name, e.clientX, e.clientY);
+          })
         : {}) as object)}
       flexDirection="row"
       alignItems="center"

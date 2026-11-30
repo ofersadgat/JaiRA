@@ -13,6 +13,7 @@ import { useTokens } from "../../tokens";
 import { ListHead, type SortHead } from "../ListHead";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { pressWasDrag } from "../../app/placeDrag";
+import { contextMenuProps, tip } from "../../desktop";
 
 /** No task read yet: what a list given no marks reads them from. */
 const NO_SEEN: Readonly<Record<string, number>> = {};
@@ -235,14 +236,10 @@ function TaskRow({
       <Press
         onPress={onOpen}
         onLongPress={(e) => !pressWasDrag() && onMenu(e.nativeEvent.pageX, e.nativeEvent.pageY)}
-        {...((isWeb
-          ? {
-              onContextMenu: (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
-                e.preventDefault();
-                onMenu(e.clientX, e.clientY);
-              },
-            }
-          : {}) as object)}
+        {...(contextMenuProps((e) => {
+          e.preventDefault();
+          onMenu(e.clientX, e.clientY);
+        }) as object)}
         label={`${card.title}, ${word.toLowerCase()}${unseen !== null ? ", not seen yet" : ""}`}
         flexDirection="row"
         alignItems="center"
@@ -269,7 +266,7 @@ function TaskRow({
         <Txt spec={{ voice: "app", scale: 11 / 12.5, color: tone === "ok" ? "dim" : tone }} flexShrink={0} whiteSpace="nowrap">
           {word}
         </Txt>
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} flexShrink={0} minWidth={22} textAlign="right" {...((isWeb ? { title: `${TASK_WHEN_LABELS[when]} ${new Date(cardWhenOf(card, when)).toLocaleString()}` } : {}) as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} flexShrink={0} minWidth={22} textAlign="right" {...((tip(`${TASK_WHEN_LABELS[when]} ${new Date(cardWhenOf(card, when)).toLocaleString()}`)) as object)}>
           {agoOf(cardWhenOf(card, when))}
         </Txt>
       </Press>

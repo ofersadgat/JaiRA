@@ -12,6 +12,7 @@ import { useTokens } from "../../tokens";
 import { Button } from "../settings/Button";
 import { Conversation } from "./Conversation";
 import { SessionPanel } from "./SessionPanel";
+import { tip } from "../../desktop";
 
 /**
  * The Debug room's page: the self-test — what it runs, where its state files come from, the buttons that
@@ -318,7 +319,7 @@ function FileRow({ file, onOpen }: { file: DebugFile; onOpen: () => void }): JSX
   return (
     <View flexDirection="row" gap={8} alignItems="center" paddingVertical={4} paddingHorizontal={6} borderRadius={4} backgroundColor={(hovered ? t.v("panel-2") : "transparent") as never} {...hover}>
       <View width={7} height={7} borderRadius={999} flexShrink={0} backgroundColor={t.v(DOT[status.tone]!) as never} />
-      <Txt spec={{ voice: "data", scale: 11 / 12 }} flex={1} minWidth={0} ellip {...((isWeb ? { title: file.file || file.stateId } : {}) as object)}>
+      <Txt spec={{ voice: "data", scale: 11 / 12 }} flex={1} minWidth={0} ellip {...((tip(file.file || file.stateId)) as object)}>
         {file.stateId}
       </Txt>
       <Chip>{status.word}</Chip>

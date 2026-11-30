@@ -15,6 +15,7 @@ import { Icon, type IconName } from "./Icon";
 import { TurnContext } from "./TurnContext";
 import { InNoteContext } from "./noteContext";
 import { useValuePanel } from "@jaira/ui/valuePanel";
+import { tip } from "../../desktop";
 
 /**
  * A message's rail: what can be done to a message, what it is, and when it was said — invisible at
@@ -206,7 +207,7 @@ export function MessageRail({
       ) : null}
       <View flex={1} minWidth={0} />
       {entry.context !== undefined ? <TurnContext context={entry.context} before={contextBefore} /> : null}
-      <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={4} numberOfLines={1} {...((isWeb && fullClockOf(entry.at) !== undefined ? { title: fullClockOf(entry.at) } : {}) as object)}>
+      <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={4} numberOfLines={1} {...(((fullClockOf(entry.at) !== undefined ? tip(fullClockOf(entry.at)) : {})) as object)}>
         {stampOf(entry.at)}
       </Txt>
       {/* "What else can be done with this": open it in the context panel (`valuePanel.ts`) — only where

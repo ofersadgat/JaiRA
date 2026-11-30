@@ -53,6 +53,7 @@ import { Svg, type Shape } from "../panel/Svg";
 import { Reason, Sub, hairline } from "./controls";
 import { StatePanel } from "./StatePanel";
 import { Chip, SegTabs } from "./WorkflowEditor";
+import { hoverProps } from "../../desktop";
 
 /**
  * The workflow editor's graph tab — the state's children as boxes, the values between them as wires and
@@ -160,7 +161,7 @@ const tierOpacity = (tier: Tier, lit: number, near: number, dim: number, rest = 
 /** A web tooltip on a box. */
 const tip = (title: string | undefined): Record<string, unknown> => (isWeb && title !== undefined ? { title } : {});
 /** Hover handlers on web (a phone has no pointer). */
-const hover = (enter: () => void, leave: () => void): Record<string, unknown> => (isWeb ? { onMouseEnter: enter, onMouseLeave: leave } : {});
+const hover = (enter: () => void, leave: () => void): Record<string, unknown> => hoverProps(enter, leave);
 
 /** One legend entry's swatch, 20 × 2 (the session's 20 × 11 frame). */
 function Swatch({ kind, inks }: { kind: LegendKey["swatch"]; inks: Inks }): JSX.Element {

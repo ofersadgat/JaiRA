@@ -6,6 +6,13 @@
  *   npm run release-patch-version      # X.Y.Z → X.Y.(Z+1)
  *   npm run release-nightly-version    # a nightly of this commit, X.Y.(Z+1)-nightly.YYYYMMDD.N
  *
+ * and JaiRA for Windows' line (decision 0034 §4), the same numbers released on their own, tagged
+ * `windows-v…`:
+ *
+ *   npm run release-windows-stable-version     # the app's version as it is, X.Y.Z: no file changes
+ *   npm run release-windows-<major|minor|patch>-version   # bumped as above, tagged for Windows only
+ *   npm run release-windows-nightly-version    # a Windows nightly of this commit
+ *
  * append `-- --gitlab` to release through GitLab's pipeline instead of GitHub's, and `-- --dry-run`
  * to see what would happen without changing anything.
  *
@@ -25,14 +32,17 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { bump, nextNightly, releasedVersions } from "./versions.mjs";
+import { bump, nextNightly, productName, releasedVersions, tagPrefix } from "./versions.mjs";
 
 const [kind, ...flags] = process.argv.slice(2);
 const dryRun = flags.includes("--dry-run");
 const onGitLab = flags.includes("--gitlab");
 const remote = onGitLab ? "gitlab" : "origin";
-if (!["major", "minor", "patch", "nightly"].includes(kind ?? "")) {
-  console.error("usage: node scripts/release/bump.mjs <major|minor|patch|nightly> [--gitlab] [--dry-run]");
+// JaiRA for Windows' line: its own tags (`versions.mjs` reads RELEASE_LINE).
+if (flags.includes("--windows")) process.env.RELEASE_LINE = "windows";
+const windows = process.env.RELEASE_LINE === "windows";
+if (!["major", "minor", "patch", "nightly", ...(windows ? ["stable"] : [])].includes(kind ?? "")) {
+  console.error("usage: node scripts/release/bump.mjs <major|minor|patch|nightly> [--gitlab] [--dry-run], or <stable|major|minor|patch|nightly> --windows");
   process.exit(2);
 }
 
@@ -57,16 +67,18 @@ try {
 const manifests = ["package.json", ...readdirSync("packages").map((p) => join("packages", p, "package.json")).filter((f) => existsSync(f))];
 const appVersion = JSON.parse(readFileSync("packages/app/package.json", "utf8")).version;
 const released = await releasedVersions();
-const version = kind === "nightly" ? nextNightly(appVersion, released) : bump(appVersion, kind);
-const tag = `v${version}`;
+const version = kind === "nightly" ? nextNightly(appVersion, released) : kind === "stable" ? appVersion : bump(appVersion, kind);
+const tag = `${tagPrefix()}${version}`;
+// A nightly, or a Windows stable of the version the files already say, changes no file.
+const changesFiles = kind !== "nightly" && kind !== "stable";
 
 if (released.includes(version)) fail(`${tag} is already released`);
 if (git("tag", "--list", tag) !== "") fail(`${tag} already exists here — delete it or pick another version`);
 
 const where = onGitLab ? "GitLab (gitlab.com/mistlabs/jaira → Build → Pipelines)" : "GitHub (github.com/ofersadgat/JaiRA/actions)";
-console.log(`${kind === "nightly" ? "nightly" : "stable"} ${version} from ${git("rev-parse", "--short", "HEAD")}, released through ${where}`);
+console.log(`${productName()} ${kind === "nightly" ? "nightly" : "stable"} ${version} from ${git("rev-parse", "--short", "HEAD")}, released through ${where}`);
 if (dryRun) {
-  if (kind !== "nightly") console.log(`would set ${version} in ${manifests.join(", ")} and package-lock.json, and commit`);
+  if (changesFiles) console.log(`would set ${version} in ${manifests.join(", ")} and package-lock.json, and commit`);
   console.log(`would tag ${tag} and push main and ${tag} to ${remote}`);
   process.exit(0);
 }
@@ -81,7 +93,7 @@ function repin(deps) {
   }
 }
 
-if (kind !== "nightly") {
+if (changesFiles) {
   for (const file of manifests) {
     const json = JSON.parse(readFileSync(file, "utf8"));
     if (typeof json.version !== "string") continue;
@@ -106,7 +118,7 @@ if (kind !== "nightly") {
   git("add", ...manifests, "package-lock.json");
   git("commit", "--quiet", "-m", `release: ${version}`);
 }
-git("tag", "-a", tag, "-m", `JaiRA ${version}`);
+git("tag", "-a", tag, "-m", `${productName()} ${version}`);
 // One push for the commit and the tag: either both land or neither does, so a tag never names a
 // commit the remote lacks.
 execFileSync("git", ["push", "--atomic", remote, "HEAD:main", tag], { stdio: "inherit" });

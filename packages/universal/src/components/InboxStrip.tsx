@@ -1,4 +1,5 @@
 import { useMemo, type JSX } from "react";
+import { tip } from "../desktop";
 import { View, isWeb } from "@tamagui/core";
 import type { PendingApproval, PendingInteraction, PendingQuestion, ProjectSummary, ProjectTask } from "@jaira/shared/browser";
 import { SHARED_SESSION } from "@jaira/shared/browser";
@@ -125,7 +126,7 @@ function LaneView({ lane, mode, titleMax, chip, onOpen }: { lane: Lane; mode: La
     >
       {/* The hued edge: drawn, not a border, so no other side of the lane takes one. */}
       <View position="absolute" left={0} top={0} bottom={0} width={m.laneEdge} backgroundColor={t.mix(hue, 70, "transparent") as never} />
-      <View flexDirection="row" alignItems="center" gap={5} flexShrink={0} {...((isWeb ? { title: `${chip.label}: ${lane.asks} waiting` } : {}) as object)}>
+      <View flexDirection="row" alignItems="center" gap={5} flexShrink={0} {...((tip(`${chip.label}: ${lane.asks} waiting`)) as object)}>
         <View width={7} height={7} borderRadius={999} backgroundColor={hue as never} />
         <Txt spec={{ voice: "data", scale: 11 / 12, weight: 600, color: String(t.mix(hue, 85, t.v("text"))), lineHeight: { px: 14 } }} whiteSpace="nowrap">
           {chip.label}

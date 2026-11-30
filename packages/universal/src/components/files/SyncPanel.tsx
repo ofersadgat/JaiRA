@@ -10,6 +10,7 @@ import { useTokens, type Tokens } from "../../tokens";
 import { ChangesView, type ChangeOutcome } from "../panel/ValueReadings";
 import { Button } from "../settings/Button";
 import { LinkButton } from "../workflow/controls";
+import { tip } from "../../desktop";
 
 /**
  * A workflow description's viewer — whether the description and the workflows still agree, the two
@@ -78,7 +79,7 @@ export function WorkflowSyncPanel({ doc, busy, context, preview }: FileSurfacePr
             {syncSentence(status, drift)}
           </Txt>
           {status?.synced && status.at !== undefined ? (
-            <Txt spec={SUB} {...(isWeb ? { title: new Date(status.at).toLocaleString() } : {})}>
+            <Txt spec={SUB} {...(tip(new Date(status.at).toLocaleString()))}>
               last synced {agoOf(status.at, Date.now())}
             </Txt>
           ) : null}

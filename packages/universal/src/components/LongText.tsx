@@ -2,6 +2,7 @@ import { useMemo, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { textRuns } from "@jaira/ui/textRuns";
 import { Txt } from "../primitives";
+import { SELECTABLE } from "../desktop";
 import { Virtual } from "./Virtual";
 
 /**
@@ -12,12 +13,12 @@ import { Virtual } from "./Virtual";
  */
 export function LongText({ text, ...txt }: { text: string } & Record<string, unknown>): JSX.Element {
   const runs = useMemo(() => textRuns(text), [text]);
-  if (runs.length === 1) return <Txt {...txt}>{text}</Txt>;
+  if (runs.length === 1) return <Txt {...txt} {...SELECTABLE}>{text}</Txt>;
   return (
     <View flexDirection="column" minWidth={0}>
       {runs.map((run, i) => (
         <Virtual key={i}>
-          <Txt {...txt}>{run}</Txt>
+          <Txt {...txt} {...SELECTABLE}>{run}</Txt>
         </Virtual>
       ))}
     </View>

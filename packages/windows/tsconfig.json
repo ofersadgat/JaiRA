@@ -1,0 +1,19 @@
+﻿{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // JaiRA for Windows' own script: the bridge, the engine's pipe, the updater (decision 0034).
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "baseUrl": ".",
+    // Metro's platform files: `desktop.windows.ts` before `desktop.ts`.
+    "moduleSuffixes": [".windows", ""],
+    "paths": {
+      "@jaira/ui/*": ["../app/src/renderer/*"],
+      "@jaira/universal": ["../universal/src/index.ts"],
+      "@jaira/shared/browser": ["../shared/src/browser.ts"],
+      "@jaira/shared": ["../shared/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../app/src/renderer/*.d.ts"]
+}

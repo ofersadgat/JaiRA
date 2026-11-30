@@ -11,6 +11,7 @@ import { MenuLayer } from "../MenuLayer";
 import { Icon } from "../panel/Icon";
 import { RunModeToggle } from "../RunModeToggle";
 import { Chip } from "./Chip";
+import { tip } from "../../desktop";
 
 /**
  * The address of whatever the Files room has open, as the top row of the window — the folders, the
@@ -88,13 +89,13 @@ function DocBar({
   // Pressed, it inspects the file: out of the title bar's drag strip, as a `Press` is.
   const noDrag = useNoDrag();
   return (
-    <Pressable onPress={onInspect} {...((isWeb ? { title: LAYER_LABEL[input.layer] } : {}) as object)} style={{ flexGrow: 0, flexShrink: 1, minWidth: 0, flexDirection: "row", ...PLAIN_SCROLLER, ...noDrag, ...(isWeb ? ({ cursor: "default" } as object) : {}) } as never}>
+    <Pressable onPress={onInspect} {...((tip(LAYER_LABEL[input.layer])) as object)} style={{ flexGrow: 0, flexShrink: 1, minWidth: 0, flexDirection: "row", ...PLAIN_SCROLLER, ...noDrag, ...(isWeb ? ({ cursor: "default" } as object) : {}) } as never}>
       <CrumbBar
         crumbs={crumbsOf(input)}
         trailing={
           <>
             {label ? (
-              <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip flexGrow={0} flexShrink={1} minWidth={0} marginLeft={6} {...((isWeb ? { title: label } : {}) as object)}>
+              <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip flexGrow={0} flexShrink={1} minWidth={0} marginLeft={6} {...((tip(label)) as object)}>
                 {label}
               </Txt>
             ) : null}

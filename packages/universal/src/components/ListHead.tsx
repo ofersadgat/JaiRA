@@ -3,6 +3,7 @@ import { View, isWeb } from "@tamagui/core";
 import { Press, Txt, edge } from "../primitives";
 import { useTokens } from "../tokens";
 import type { MenuAt } from "./Menu";
+import { contextMenuProps } from "../desktop";
 
 /** One of a list's sorts: what it is called on the head, and which way it runs when first pressed. */
 export interface SortHead {
@@ -76,14 +77,10 @@ export function ListHead({
         {...(choose !== undefined
           ? {
               onLongPress: choose,
-              ...((isWeb
-                ? {
-                    onContextMenu: (e: { preventDefault: () => void }) => {
-                      e.preventDefault();
-                      choose(e);
-                    },
-                  }
-                : {}) as object),
+              ...(contextMenuProps((e) => {
+                e.preventDefault();
+                choose(e);
+              }) as object),
             }
           : {})}
         label={`Sort by ${name}`}

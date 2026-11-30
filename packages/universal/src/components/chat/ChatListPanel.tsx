@@ -16,6 +16,7 @@ import { ListHead, type SortHead } from "../ListHead";
 import { Spinner } from "./Spinner";
 import { RowRing, RowRingClock } from "../StatusRing";
 import { chatRingItems } from "@jaira/ui/ringModel";
+import { contextMenuProps, tip } from "../../desktop";
 
 /** What the list needs from the shell — `ChatSurface`'s list half (`chatSurface.ts`). */
 export interface ChatListSurface {
@@ -303,19 +304,15 @@ function Row({
       onPress={onOpen}
       // A phone has no right button: a long press opens the row's menu where the finger is.
       onLongPress={(e) => !pressWasDrag() && onMenu(e.nativeEvent.pageX, e.nativeEvent.pageY)}
-      {...((isWeb
-        ? {
-            onContextMenu: (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
-              e.preventDefault();
-              onMenu(e.clientX, e.clientY);
-            },
-          }
-        : {}) as object)}
+      {...(contextMenuProps((e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }) as object)}
       {...row}
       box={({ hovered }) => ({ backgroundColor: ground(hovered) })}
     >
       <RowRing items={ring} />
-      <Txt spec={{ voice: "app", scale: 1, color: "text" }} ellip flex={1} minWidth={0} {...((isWeb && fork !== undefined ? { title: fork } : {}) as object)}>
+      <Txt spec={{ voice: "app", scale: 1, color: "text" }} ellip flex={1} minWidth={0} {...(((fork !== undefined ? tip(fork) : {})) as object)}>
         {task.origin !== undefined ? (
           <View display={"inline-flex" as never} width={11} height={11} marginRight={4} {...((isWeb ? { verticalAlign: -1 } : {}) as object)}>
             <Icon name="choice" size={11} color={String(t.mix(t.v("accent"), 70, t.v("dim")))} />
@@ -330,11 +327,11 @@ function Row({
         </Txt>
       ) : null}
       {surface.unplaced?.[task.taskId] === "waiting" ? (
-        <View flexShrink={0} flexDirection="row" alignItems="center" {...((isWeb ? { title: "Waiting for a workspace with room" } : {}) as object)}>
+        <View flexShrink={0} flexDirection="row" alignItems="center" {...((tip("Waiting for a workspace with room")) as object)}>
           <Icon name="clock" size={12} color={String(t.v("warn"))} />
         </View>
       ) : surface.unplaced?.[task.taskId] === "placing" ? (
-        <View flexShrink={0} flexDirection="row" alignItems="center" {...((isWeb ? { title: "Finding somewhere for it to run" } : {}) as object)}>
+        <View flexShrink={0} flexDirection="row" alignItems="center" {...((tip("Finding somewhere for it to run")) as object)}>
           <Spinner size={12} color={String(t.v("dim"))} />
         </View>
       ) : (
@@ -344,7 +341,7 @@ function Row({
           <Txt
             spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}
             flexShrink={0}
-            {...((isWeb ? { title: [`${CHAT_WHEN_LABELS[when]} ${new Date(whenOf(task, when)).toLocaleString()}`, controls].filter(Boolean).join(" · ") } : {}) as object)}
+            {...((tip([`${CHAT_WHEN_LABELS[when]} ${new Date(whenOf(task, when)).toLocaleString()}`, controls].filter(Boolean).join(" · "))) as object)}
           >
             {agoOf(whenOf(task, when))}
           </Txt>

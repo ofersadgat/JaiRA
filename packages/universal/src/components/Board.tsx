@@ -18,6 +18,7 @@ import { Button } from "./settings/Button";
 import { Lift } from "./Lift";
 import { ghostAt, ghostOf, ghostScrolled, useEdgeScroll, useLiftTargets, type EdgeScroller, type Ghost } from "./liftTargets";
 import { claimed, TaskCard } from "./TaskCard";
+import { contextMenuProps, tip as desktopTip, useMenuPress } from "../desktop";
 
 /**
  * A board level (DESIGN §11.1): child states as columns, the tasks in them as cards (`TaskCard`), split
@@ -944,8 +945,11 @@ export function Column({
   // A phone: a tap anywhere not on a card describes the column, a long press opens its menu (or, with
   // none, walks in — the menu's Open).
   const long = onMenu !== undefined ? (e: unknown) => onMenu(menuPointOf(e)) : onOpen;
+  // A desktop off the DOM (JaiRA for Windows): a right-click opens the menu, unless a card in the
+  // column took it first (`contextMenuProps` stands down for a claimed click), and the tooltip shows.
+  const menu = onMenu !== undefined ? contextMenuProps((e) => onMenu(menuPointOf(e))) : {};
   return (
-    <Pressable ref={host} {...(onSelect !== undefined ? { onPress: onSelect } : {})} {...(long !== undefined ? { onLongPress: long } : {})} style={box as never}>
+    <Pressable ref={host} {...(useMenuPress(onSelect, menu) as object)} {...(long !== undefined ? { onLongPress: long } : {})} {...(desktopTip(tip) as object)} style={box as never}>
       {contents}
     </Pressable>
   );

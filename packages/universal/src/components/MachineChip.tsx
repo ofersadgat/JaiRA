@@ -3,6 +3,7 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { MachineChipState } from "@jaira/ui/machinesModel";
 import { faceOf } from "../primitives";
 import { useTokens } from "../tokens";
+import { tip } from "../desktop";
 
 /**
  * Where something runs (decision 0013): a machine's name after a dot that says its state. How it looks:
@@ -47,7 +48,7 @@ export function MachineChip({
   return (
     <View
       render="span"
-      {...((isWeb ? { title: title ?? label } : {}) as object)}
+      {...((tip(title ?? label)) as object)}
       display={isWeb ? ("inline-flex" as "flex") : "flex"}
       flexDirection="row"
       alignItems="center"

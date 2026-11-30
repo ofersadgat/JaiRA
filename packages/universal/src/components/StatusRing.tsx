@@ -6,6 +6,7 @@ import { Txt } from "../primitives";
 import { useTokens } from "../tokens";
 import { Breathe } from "./Breathe";
 import { Svg, type Shape } from "./panel/Svg";
+import { tip } from "../desktop";
 
 /** Each kind's colour, as the pills and the rail's badge colour it. */
 export const RING_INK: Record<PillKind, string> = { running: "accent", waiting: "warn", error: "bad", warning: "warn", success: "ok" };
@@ -115,7 +116,7 @@ export function TileRing({ items, size, tile, letters, on }: { items: readonly R
       </View>
     );
   return (
-    <View width={size} height={size} position="relative" {...((isWeb && items.length > 0 ? { title: ringLabel(items, now) } : {}) as object)}>
+    <View width={size} height={size} position="relative" {...(((items.length > 0 ? tip(ringLabel(items, now)) : {})) as object)}>
       {/* Always drawn: an empty ring is the tile saying nothing is going on (the mockup, board 11). */}
       <RingDrawing ring={ring} size={size} radius={13} stroke={2.5} />
       <Middle>{tile(body, tintOf(t, ring))}</Middle>
@@ -132,7 +133,7 @@ export function RowRing({ items, size = 22 }: { items: readonly RingItem[]; size
   const ring = useMemo(() => ringOf(items, now), [items, now]);
   const middle = ring.center !== null ? { kind: ring.center.kind, text: ring.center.text } : ring.done ? { kind: "success" as const, text: "✓" } : null;
   return (
-    <View width={size} height={size} flexShrink={0} position="relative" {...((isWeb && items.length > 0 ? { title: ringLabel(items, now) } : {}) as object)}>
+    <View width={size} height={size} flexShrink={0} position="relative" {...(((items.length > 0 ? tip(ringLabel(items, now)) : {})) as object)}>
       <RingDrawing ring={ring} size={size} radius={size / 2} stroke={2.2} fill />
       {middle !== null ? (
         <Middle>

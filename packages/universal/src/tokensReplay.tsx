@@ -41,6 +41,18 @@ export function ReplayRoot({ palette, scheme, wash = false, buckets = "box", lan
   return <WhereContext.Provider value={where}>{children}</WhereContext.Provider>;
 }
 
+/**
+ * Where a subtree stands in the replayed cascade, and the means to stand another subtree there: for
+ * what is drawn away from where it is declared (JaiRA for Windows' overlay, `floats/overlay.tsx`, which
+ * has no portal to keep its context).
+ */
+export function useReplayWhere(): ReplayWhere {
+  return useContext(WhereContext);
+}
+export function ReplayWhereProvider({ where, children }: { where: ReplayWhere; children: ReactNode }): JSX.Element {
+  return <WhereContext.Provider value={where}>{children}</WhereContext.Provider>;
+}
+
 export function useReplayLook(): Look {
   const { palette, scheme, wash, buckets, lanes } = useContext(WhereContext);
   return { palette, scheme, wash, buckets, lanes };

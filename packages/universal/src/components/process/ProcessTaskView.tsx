@@ -9,6 +9,7 @@ import { MachineChip } from "../MachineChip";
 import { ProcessCard } from "./ProcessCard";
 import { ProcessPlaces } from "./ProcessCardFace";
 import { FromLine, OriginChip, ProcessBadge, ProcessGlyph, useProcess, useProcessIndex } from "./ProcessBits";
+import { tip } from "../../desktop";
 
 /**
  * A process task, opened (decision 0032, "The view", ruling 5; round 2's board 8): its task view, which
@@ -63,7 +64,7 @@ function ProcessHead({ process, taskId, project, onParent }: { process: ProcessS
     <View paddingTop={12} paddingHorizontal={16} paddingBottom={10} {...(edge(t, { bottom: 1 }) as object)}>
       <View flexDirection="row" alignItems="center" gap={8} minWidth={0}>
         <ProcessGlyph size={20} />
-        <Txt spec={{ voice: "app", scale: 15 / 12.5, weight: 600 }} ellip flexShrink={1} minWidth={0} {...((isWeb ? { title: process.command } : {}) as object)}>
+        <Txt spec={{ voice: "app", scale: 15 / 12.5, weight: 600 }} ellip flexShrink={1} minWidth={0} {...((tip(process.command)) as object)}>
           {process.name}
         </Txt>
         <ProcessBadge facts={process} />
@@ -93,7 +94,7 @@ function ProcessHead({ process, taskId, project, onParent }: { process: ProcessS
         <ProcessPlaces taskId={taskId} project={project} />
       </View>
       <View flexDirection="row" alignItems="center" gap={8} marginTop={4} minWidth={0} overflow="hidden">
-        <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim" }} flexShrink={0} {...((isWeb ? { title: `${taskId} · pid ${process.pid}` } : {}) as object)}>
+        <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim" }} flexShrink={0} {...((tip(`${taskId} · pid ${process.pid}`)) as object)}>
           {`${taskId} · process`}
         </Txt>
         {process.origin !== undefined ? <OriginChip origin={process.origin} why={process.why} /> : null}

@@ -4,7 +4,7 @@ import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
 import type { SidebarAct, SidebarProject, SidebarView } from "@jaira/ui/sidebarTypes";
 import { SIDEBAR_RAIL } from "@jaira/ui/uiState";
 import { addTargetsOf, addWorkspaceQuestion, crumbFit, machinesWithout, type Scope, type ScopeMachine } from "@jaira/ui/scopeModel";
-import { DRAG_REGION, Glyph, NO_DRAG, Press, Txt, edge, landmark, useHover, viewScrollbarProps } from "../primitives";
+import { DRAG_REGION, DragStrip, Glyph, NO_DRAG, Press, Txt, edge, landmark, useHover, viewScrollbarProps } from "../primitives";
 import { TokenScope, useLook, useTokens, type Tokens } from "../tokens";
 import { ContextMenu, type MenuAt } from "./Menu";
 import type { MenuItem } from "@jaira/ui/crumbModel";
@@ -12,6 +12,7 @@ import { usePhone } from "../app/phone";
 import { Pills } from "./Pills";
 import { Icon } from "./panel/Icon";
 import { TileRing } from "./StatusRing";
+import { contextMenuProps, tip } from "../desktop";
 
 /**
  * The one left column (SHELL.md §5.1), a RAIL beside a PANEL (the sidebar mockups, 2026-11-11: the
@@ -408,14 +409,10 @@ function menuProps(onMenu: ((at: { x: number; y: number }) => void) | undefined)
   if (onMenu === undefined) return {};
   return {
     onLongPress: (e: { nativeEvent: { pageX: number; pageY: number } }) => onMenu({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }),
-    ...(isWeb
-      ? {
-          onContextMenu: (e: { preventDefault: () => void; clientX: number; clientY: number }) => {
-            e.preventDefault();
-            onMenu({ x: e.clientX, y: e.clientY });
-          },
-        }
-      : {}),
+    ...contextMenuProps((e) => {
+      e.preventDefault();
+      onMenu({ x: e.clientX, y: e.clientY });
+    }),
   };
 }
 
@@ -544,7 +541,7 @@ function Badge({ counts }: { counts: PillCounts | undefined }): JSX.Element | nu
       justifyContent="center"
       backgroundColor={t.v(INK[worst.kind] ?? "dim") as never}
       pointerEvents="none"
-      {...((isWeb ? { title: `${worst.n ?? ""} ${worst.kind}`.trim() } : {}) as object)}
+      {...((tip(`${worst.n ?? ""} ${worst.kind}`.trim())) as object)}
     >
       <Txt spec={{ voice: "data", scale: 0.7, weight: 700, color: "panel", lineHeight: { px: 12 }, tabular: true }}>{worst.n !== undefined ? String(worst.n) : "•"}</Txt>
     </View>
@@ -556,14 +553,17 @@ function PaneHead({ children, acts = [] }: { children: ReactNode; acts?: readonl
   const phone = usePhone();
   return (
     <View flexDirection="row" alignItems="center" gap={4} flexShrink={0} height={phone ? 48 : 40} paddingLeft={12} paddingRight={8} style={DRAG_REGION as never}>
-      <View flex={1} minWidth={0} flexDirection="row" alignItems="baseline" gap={6}>
-        {children}
-      </View>
-      <View flexDirection="row" alignItems="center" gap={2} style={NO_DRAG as never}>
-        {acts.map((act) => (
-          <ActButton key={act.id} act={act} />
-        ))}
-      </View>
+      {/* A strip (`DragStrip`): what is pressed in it says where it stands, for a window that draws its own title row. */}
+      <DragStrip>
+        <View flex={1} minWidth={0} flexDirection="row" alignItems="baseline" gap={6}>
+          {children}
+        </View>
+        <View flexDirection="row" alignItems="center" gap={2} style={NO_DRAG as never}>
+          {acts.map((act) => (
+            <ActButton key={act.id} act={act} />
+          ))}
+        </View>
+      </DragStrip>
     </View>
   );
 }
@@ -1029,6 +1029,7 @@ function SettingsPane({
   return (
     <>
       <View flexDirection="row" alignItems="center" gap={6} flexShrink={0} minHeight={40} paddingVertical={settings.crumb !== undefined ? 6 : 0} paddingHorizontal={8} style={DRAG_REGION as never}>
+        <DragStrip>
         <Press
           onPress={onLeave}
           label="Back"
@@ -1054,6 +1055,7 @@ function SettingsPane({
             <Pills counts={settings.counts} budget={90} onClear={settings.onSeen === undefined ? undefined : (from) => settings.onSeen!(from as never)} {...(settings.seenTitle !== undefined ? { clearTitle: settings.seenTitle } : {})} />
           </View>
         ) : null}
+        </DragStrip>
       </View>
       <View flexGrow={0} flexShrink={1} flexBasis="auto" minHeight={0} paddingHorizontal={6} {...((isWeb ? { overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } : { overflow: "hidden" }) as object)}>
         {settings.panel}

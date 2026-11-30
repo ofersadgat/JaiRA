@@ -12,7 +12,7 @@
  *
  * Environment: RELEASES_REPO, GH_TOKEN. Node 22, no dependencies.
  */
-import { RELEASES_REPO } from "./versions.mjs";
+import { RELEASES_REPO, productName } from "./versions.mjs";
 
 const token = () => {
   if (!process.env.GH_TOKEN) throw new Error("GH_TOKEN is not set (a token with Contents read/write on the releases repository)");
@@ -101,7 +101,7 @@ export async function ensureRelease({ tag, version, notes, prerelease }) {
   const mine = await api(
     "POST",
     `/repos/${RELEASES_REPO}/releases`,
-    JSON.stringify({ tag_name: tag, name: `JaiRA ${version}`, body: notes, draft: true, prerelease }),
+    JSON.stringify({ tag_name: tag, name: `${productName()} ${version}`, body: notes, draft: true, prerelease }),
   );
   // The list catches up with a new release a moment later (seen on GitHub, 2026-10-04: not listed yet).
   let kept;

@@ -453,7 +453,17 @@ export function Panes({ here = ROOM, at: where, room, roomBox = {}, onFollow }: 
   // while it stands open; else the last pane's head does (less the folded panel's rail under them).
   const fit = useColumnsFit();
   const panelWidth = panelOpenWidth.use();
-  const gutter = panelWidth > 0 && fit.panel ? 0 : isWeb ? (panelWidth > 0 ? `max(0px, ${String(WINDOW_GUTTER.right(-PANEL_RAIL))})` : WINDOW_GUTTER.right(0)) : 0;
+  const gutter =
+    panelWidth > 0 && fit.panel
+      ? 0
+      : isWeb
+        ? panelWidth > 0
+          ? `max(0px, ${String(WINDOW_GUTTER.right(-PANEL_RAIL))})`
+          : WINDOW_GUTTER.right(0)
+        : // Off the DOM a number: the caption buttons' width (JaiRA for Windows), or none (a phone).
+          panelWidth > 0
+          ? Math.max(0, WINDOW_GUTTER.right(-PANEL_RAIL) as number)
+          : WINDOW_GUTTER.right(0);
   if (phone) {
     return (
       <View flex={1} minWidth={0} minHeight={0} position="relative" {...((isWeb ? { "data-place": "main" } : {}) as object)} {...roomBox}>

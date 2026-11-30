@@ -12,14 +12,15 @@
  *   any already there; the update manifests are merged with the release's own copies across
  *   architectures (`manifests.mjs`) and replaced; then each build's record; and only then is a draft
  *   published. A run that fails halfway leaves its build without a record, so the next run redoes it.
- * - A nightly is a prerelease and never latest; a stable release is latest.
+ * - A nightly is a prerelease and never latest; a stable release is latest, but for JaiRA for Windows'
+ *   (`RELEASE_LINE=windows`), which is never latest.
  *
  * Environment: RELEASES_REPO, GH_TOKEN, PLAN_TAG, PLAN_VERSION, PLAN_PRERELEASE ("true" | "false").
  * Node 22, no dependencies.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { RELEASES_REPO } from "./versions.mjs";
+import { RELEASES_REPO, isWindowsLine } from "./versions.mjs";
 import { api, download, ensureRelease, recordName, reread, replace, upload } from "./github.mjs";
 import { mergeManifests, parseManifest, serializeManifest } from "./manifests.mjs";
 
@@ -81,7 +82,10 @@ for (const [name, copies] of manifests) {
 for (const build of fresh) await upload(release, recordName(build.record.build), Buffer.from(`${JSON.stringify(build.record, null, 2)}\n`));
 
 if (release.draft) {
-  const published = await api("PATCH", `/repos/${RELEASES_REPO}/releases/${release.id}`, JSON.stringify({ draft: false, make_latest: prerelease ? "false" : "true" }));
+  // Only Electron's stable is latest: electron-updater's stable feed is `/releases/latest`, which a JaiRA
+  // for Windows release must never become (decision 0034 §4).
+  const latest = !prerelease && !isWindowsLine();
+  const published = await api("PATCH", `/repos/${RELEASES_REPO}/releases/${release.id}`, JSON.stringify({ draft: false, make_latest: latest ? "true" : "false" }));
   console.log(`published ${published.html_url}`);
 } else {
   console.log(`added ${fresh.map((b) => b.record.build).join(", ") || "nothing"} to ${release.html_url}`);

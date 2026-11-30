@@ -9,6 +9,7 @@ import { Press, Txt, edge, lengthToken, padToken, useHover } from "../../primiti
 import { TokenScope, useTokens } from "../../tokens";
 import { MenuLayer } from "../MenuLayer";
 import { Float } from "./Float";
+import { tip } from "../../desktop";
 
 /**
  * Everything that needs attention, grouped by page — the card the sidebar's Settings and Logs pills
@@ -91,7 +92,7 @@ function Row({ item, onFix }: { item: HealthItem; onFix: (item: HealthItem) => v
       backgroundColor={(hovered ? t.v("fill-ghost-hover") : "transparent") as never}
     >
       <Mark item={item} />
-      <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} flexDirection="column" {...((isWeb ? { title: `${item.title}: ${item.detail}` } : {}) as object)}>
+      <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} flexDirection="column" {...((tip(`${item.title}: ${item.detail}`)) as object)}>
         {/* Three text nodes, as the JSX writes them: Chromium shapes each apart. */}
         <Txt spec={{ voice: "app", scale: 12 / 12.5 }} ellip>
           {item.title}: {item.detail}

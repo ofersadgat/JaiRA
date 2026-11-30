@@ -13,6 +13,7 @@ import { BrandIcon } from "../bits";
 import { Button } from "../Button";
 import { useDrawnRow } from "../SettingsPage";
 import { SmallButton, Spin, Tag } from "./Row";
+import { isDesktop } from "../../../desktop";
 
 /**
  * The shelf under a Connections card: what is not set up yet — an agent or a forge CLI not installed,
@@ -257,7 +258,7 @@ export function WaysMenu({
     // One row: pressed, it installs; its chevron — part of it, lit with it — opens the ways to customize
     // the step after, as hovering it does.
     return (
-      <View key={way.key} {...((isWeb ? { onMouseEnter: () => openAfter(depth, way, id) } : {}) as object)}>
+      <View key={way.key} {...((isDesktop ? { onMouseEnter: () => openAfter(depth, way, id) } : {}) as object)}>
         <RNView ref={(el) => void rows.current.set(id, el)} collapsable={false}>
           <Press
             onPress={() => press(way.onPress)}

@@ -14,6 +14,7 @@ import { Icon } from "../panel/Icon";
 import { Button } from "../settings/Button";
 import { KEEPS_SELECTION, type PendingSelection } from "./noteSelection";
 import { SourceMark } from "./SourceMark";
+import { hoverProps } from "../../desktop";
 
 /**
  * A review's notes: the composer that floats at a selected passage, and the notes on an artifact as
@@ -213,7 +214,7 @@ function NoteThread({
       paddingHorizontal={10}
       {...(edge(t, { top: 1 }) as object)}
       {...(hot ? { backgroundColor: t.v("fill-ghost-hover") as never } : {})}
-      {...((isWeb ? { onMouseEnter: onEnter, onMouseLeave: onLeave } : {}) as object)}
+      {...(hoverProps(onEnter, onLeave) as object)}
     >
       <View flexDirection="row" alignItems="baseline" gap={8}>
         {/* The quote is a BUTTON, which centres its words — squeezed, they overflow both sides and are

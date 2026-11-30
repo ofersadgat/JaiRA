@@ -36,6 +36,10 @@ export interface SvgProps {
 /** Drawn again only when its shapes or box move in content (`steady.ts`). */
 export const Svg = steadyMemo(function Svg({ width, height, viewBox = "0 0 24 24", color = "#000", fill = "none", strokeWidth = 1.7, linecap = "round", linejoin = "round", shapes, box }: SvgProps): JSX.Element {
   const paint = (value: string | undefined): string | undefined => (value === "currentColor" ? color : value);
+  // Each shape is given the drawing's paint itself, not left to inherit it from the root: React Native
+  // for Windows' react-native-svg does not pass a root's `fill`/`stroke` down (measured 2026-11-27: an
+  // icon's lines were not drawn, and a ring's `fill="none"` path was filled black). Elsewhere the same.
+  const inherited = { fill: paint(fill), stroke: color, strokeWidth, strokeLinecap: linecap, strokeLinejoin: linejoin };
   return (
     <View width={width} height={height} flexShrink={0} {...(box as object)}>
       <NativeSvg width={width} height={height} viewBox={viewBox} preserveAspectRatio="none" fill={paint(fill)} stroke={color} strokeWidth={strokeWidth} strokeLinecap={linecap} strokeLinejoin={linejoin}>
@@ -43,6 +47,7 @@ export const Svg = steadyMemo(function Svg({ width, height, viewBox = "0 0 24 24
           s.kind === "path" ? (
             <Path
               key={i}
+              {...inherited}
               d={s.d}
               {...(s.fill !== undefined ? { fill: paint(s.fill) } : {})}
               {...(s.stroke !== undefined ? { stroke: paint(s.stroke) } : {})}
@@ -55,6 +60,7 @@ export const Svg = steadyMemo(function Svg({ width, height, viewBox = "0 0 24 24
           ) : (
             <Circle
               key={i}
+              {...inherited}
               cx={s.cx}
               cy={s.cy}
               r={s.r}

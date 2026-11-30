@@ -5,10 +5,11 @@ import { ScrollView, type GestureResponderEvent, type LayoutChangeEvent } from "
 import type { PanelTabSpec, PanelVerb } from "@jaira/ui/panelFaceModel";
 import { acceptOffer, close, crumbOf, forward, historyButton, historyKey, kindWordOf, pin, pop, popTo, setKey, setPlaceOf, setTab, topOf, type PanelEntry, type PanelStack } from "@jaira/ui/panelStack";
 import { labelPlan } from "@jaira/ui/panelTabs";
-import { DRAG_REGION, PLAIN_SCROLLER, Press, Txt, WINDOW_GUTTER, edge, scrollbarProps } from "../../primitives";
+import { DRAG_REGION, DragStrip, PLAIN_SCROLLER, Press, Txt, WINDOW_GUTTER, edge, scrollbarProps } from "../../primitives";
 import { useTokens, type Tokens } from "../../tokens";
 import { Icon } from "./Icon";
 import { bodyMotion } from "./panelMotion";
+import { isDesktop, tip, onWindowButton, onWindowKey } from "../../desktop";
 
 /**
  * The frame every panel entry is drawn in — the head, the offer bar, the tabs, the body, and the folded
@@ -282,7 +283,7 @@ function PanelRail({ stack, face, onStack, onUnfold, top = false }: { stack: Pan
       <View flexDirection="column" alignItems="center" gap={4}>
         {face?.glyph !== undefined ? (
           // What the panel is of, named on hover: folded, the glyph is all there is of its head.
-          <View paddingTop={4} paddingBottom={8} {...((isWeb ? { title: face.titleText } : {}) as object)}>
+          <View paddingTop={4} paddingBottom={8} {...((tip(face.titleText)) as object)}>
             <GlyphSizeContext.Provider value={13}>{face.glyph}</GlyphSizeContext.Provider>
           </View>
         ) : null}
@@ -369,8 +370,28 @@ export function SidePanel({
   live.current = onStack;
   const framed = !folded && topOf(stack) !== undefined;
   useEffect(() => {
+    // Off the DOM (JaiRA for Windows) the window's root hears the keys and the buttons, wherever the
+    // pointer or the focus is: there they walk the panel's history while it shows something.
+    if (!isWeb) {
+      if (!framed) return undefined;
+      const offKey = onWindowKey((key) => {
+        if (key.defaultPrevented) return;
+        const step = historyKey(key);
+        if (step === undefined) return;
+        key.preventDefault();
+        live.current(step);
+      });
+      const offButton = onWindowButton((button) => {
+        const step = historyButton(button);
+        if (step !== undefined) live.current(step);
+      });
+      return () => {
+        offKey();
+        offButton();
+      };
+    }
     const el = frame.current as HTMLElement | null;
-    if (!isWeb || el === null || typeof el.addEventListener !== "function") return undefined;
+    if (el === null || typeof el.addEventListener !== "function") return undefined;
     const take = (event: Event, step: ((stack: PanelStack) => PanelStack) | undefined): void => {
       if (step === undefined) return;
       event.preventDefault();
@@ -396,7 +417,19 @@ export function SidePanel({
   shownNow.current = stack;
   const inSet = framed && setPlaceOf(stack) !== undefined;
   useEffect(() => {
-    if (!isWeb || !inSet || typeof document === "undefined") return undefined;
+    if (!inSet) return undefined;
+    // Off the DOM (JaiRA for Windows) the window's root hears the keys (`onWindowKey`); a key typed in a
+    // box is the box's there too.
+    if (!isWeb) {
+      return onWindowKey((key) => {
+        if (key.defaultPrevented || key.typing) return;
+        const step = setKey(key as unknown as KeyboardEvent, shownNow.current);
+        if (step === undefined) return;
+        key.preventDefault();
+        live.current(step);
+      });
+    }
+    if (typeof document === "undefined") return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || typedInBox(event.target)) return;
       if (document.querySelector('[role="menu"], [role="dialog"]') !== null) return;
@@ -445,6 +478,12 @@ export function SidePanel({
   );
   return (
     <View ref={frame as never} flex={1} flexDirection="column" minHeight={0}>
+      {/*
+        At the window's top the head stands in the band the window is moved by: a window that draws its
+        own title row (JaiRA for Windows) moves by the whole band but for the controls a strip names, so
+        its buttons say they stand in one (`DragStrip`); on web they say `no-drag`, which changes nothing.
+      */}
+      <DragStrip on={atTop && isDesktop}>
       <View flexDirection="row" alignItems="center" gap={8} minHeight={44} paddingTop={7} paddingRight={8} paddingBottom={7} paddingLeft={12} flexShrink={0} {...(edge(t, { bottom: 1 }) as object)}>
         {pushed ? (
           <>
@@ -491,8 +530,9 @@ export function SidePanel({
           </View>
         ) : null}
         <FrameControls stack={stack} onStack={onStack} onFold={() => onFold(true)} closeFolds={closeFolds} />
-        {atTop && isWeb ? <View width={WINDOW_GUTTER.right(0) as never} alignSelf="stretch" flexShrink={0} marginVertical={-7} marginRight={-8} style={DRAG_REGION as never} /> : null}
+        {atTop && isDesktop ? <View width={WINDOW_GUTTER.right(0) as never} alignSelf="stretch" flexShrink={0} marginVertical={-7} marginRight={-8} style={DRAG_REGION as never} /> : null}
       </View>
+      </DragStrip>
 
       {pushed && topFace.sub !== undefined ? sub(topFace.sub, { flexShrink: 0, paddingVertical: 4, paddingHorizontal: 12, ...edge(t, { bottom: 1 }) }) : null}
 

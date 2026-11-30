@@ -100,7 +100,12 @@ async function downloadedGo() {
   if (file === undefined) throw new Error(`no Go release for ${GOOS}/${GOARCH}`);
   const root = join(tmpdir(), "jaira-go", release.version);
   const go = join(root, "go", "bin", process.platform === "win32" ? "go.exe" : "go");
-  if (existsSync(go)) return go;
+  // Written once the archive is wholly unpacked. A temporary folder is pruned file by file (Windows'
+  // Storage Sense, 2026-11-30: `go.exe` was there and `src\unsafe` empty, and every build failed with
+  // "package unsafe is not in std"), so a toolchain without it is unpacked again.
+  const complete = join(root, ".complete");
+  if (existsSync(go) && existsSync(complete)) return go;
+  rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
   const archive = join(root, file.filename);
   console.log(`buildTailnet: downloading ${file.filename}`);
@@ -110,6 +115,7 @@ async function downloadedGo() {
   const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
   execFileSync(tar, ["-xf", archive, "-C", root], { stdio: "inherit" });
   rmSync(archive, { force: true });
+  writeFileSync(complete, `${release.version}\n`);
   return go;
 }
 

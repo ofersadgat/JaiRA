@@ -27,7 +27,7 @@ import {
   type HostedEngine,
 } from "@jaira/service";
 import type { JsonValue } from "@declarative-ai/exec";
-import type { McpBridgeHost } from "@jaira/runtime";
+import { sharedSecretStore, type McpBridgeHost } from "@jaira/runtime";
 import type {
   MachinesView,
   BoardView,
@@ -495,15 +495,33 @@ export async function serveCommand(options: { detach: boolean; home?: string }, 
     version: cliVersion(),
     eager: true,
     network: {},
-    service: (publish) => new AppService({ baseDir, publish, version: cliVersion(), bridgeHost: bridgeHost(), probeOnStart: true, refreshCatalog: true }),
+    // As the app's windowless main (`serve.ts`): the machine's one secret store (`sharedSecretStore`, which
+    // plain Node opens too), and the forges' own command lines and SSH. JaiRA for Windows, which has no
+    // Electron, hosts its engine this way (decision 0034 §2).
+    service: (publish) =>
+      new AppService({
+        baseDir,
+        publish,
+        version: cliVersion(),
+        bridgeHost: bridgeHost(),
+        keychain: sharedSecretStore({ baseDir }),
+        forgeCli: true,
+        forgeSsh: true,
+        probeOnStart: true,
+        refreshCatalog: true,
+      }),
     stop,
-    log: (_level, message) => io.stderr(`${message}\n`),
+    onFailure: (channel, error) => hosted?.built()?.recordIpcFailure(channel, error),
+    log: (level, message) => {
+      io.stderr(`${message}\n`);
+      hosted?.built()?.recordApp(level, message);
+    },
   });
   if (hosted === undefined) {
     io.stderr("error: another process claimed the engine at the same moment\n");
     return 3;
   }
-  io.stderr(`serving the engine for ${baseDir} (pid ${process.pid}); no keychain on plain Node — secrets come from .env files\n`);
+  io.stderr(`serving the engine for ${baseDir} (pid ${process.pid})\n`);
   const onSignal = (): void => void stop();
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
@@ -533,7 +551,11 @@ export async function serverCommand(sub: string | undefined, io: EngineIo): Prom
   const client = await connectEngine({ baseDir, client: `jaira server ${sub ?? "status"}`, version: cliVersion(), address: found.address });
   try {
     if (sub === "stop") {
-      await client.invoke("engine:stop");
+      // An engine hosted on Node in a `jaira serve` (JaiRA for Windows', the npm command's) can end before
+      // its answer is written: its going is the answer, and whether it went is checked below.
+      await client.invoke("engine:stop").catch((e: unknown) => {
+        if (!/went away|closed/i.test((e as Error).message)) throw e;
+      });
       const deadline = Date.now() + 120_000;
       while (pidAlive(found.host.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
       io.stdout(json({ stopped: !pidAlive(found.host.pid), pid: found.host.pid }));

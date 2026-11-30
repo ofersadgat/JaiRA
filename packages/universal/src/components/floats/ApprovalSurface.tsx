@@ -34,6 +34,7 @@ import { anchorRectOf } from "./anchor";
 import { AnswerMenuCard } from "./AnswerMenu";
 import { GateTitle } from "./GateTitle";
 import { RowAnswerPanel } from "./RowAnswerPanel";
+import { tip, hoverProps } from "../../desktop";
 
 /**
  * A command awaiting approval, as the requests its line is made of — the line in its parts' colours, a
@@ -102,7 +103,7 @@ export function ApprovalSurface({ pending, error, onDecide, initialMenu, initial
   const approval = pending.parts;
   const drawn = approval !== undefined && approval.parts.length > 0 && pending.command !== undefined;
   const rows = drawn ? partRows(approval) : [];
-  const hover = (index: number): Record<string, unknown> => (isWeb ? { onMouseEnter: () => setHot(index), onMouseLeave: () => setHot(null) } : {});
+  const hover = (index: number): Record<string, unknown> => hoverProps(() => setHot(index), () => setHot(null));
   const em = Number(t.scaled("size-data", 12 / 12)) || 12;
   const reasons = saysWhy ? reasonLines(pending) : [];
   // A function's question is answered for this call alone: no row of it is answered on its own.
@@ -114,7 +115,7 @@ export function ApprovalSurface({ pending, error, onDecide, initialMenu, initial
   return (
     <View testID="approval" flexDirection="column">
       {heading ? <GateTitle icon="shield">Approve this command?</GateTitle> : null}
-      <View flexDirection="row" flexWrap="wrap" alignItems="baseline" {...((isWeb ? { title: pending.tool } : {}) as object)}>
+      <View flexDirection="row" flexWrap="wrap" alignItems="baseline" {...((tip(pending.tool)) as object)}>
         <Txt spec={SUB}>
           {toolDisplayOf(pending.tool).title}
           {pending.asker !== undefined ? " · asked by " : null}
@@ -333,7 +334,7 @@ function PartRowView({
       {/* Measured again when the row itself changes (web: its elements are read, so either event will do). */}
       <View ref={line as never} {...((isWeb ? { onLayout: measure } : {}) as object)} flexDirection="row" alignItems="baseline" gap={8}>
         <View width={9} height={9} borderRadius={3} backgroundColor={hue as never} alignSelf="center" flexShrink={0} />
-        <Txt ref={words as never} spec={{ voice: "data", scale: 11 / 12 }} ellip flexGrow={1.2} flexShrink={1} flexBasis={0} minWidth={0} {...((isWeb ? { title: row.pieces.map((p) => p.text).join("") } : {}) as object)}>
+        <Txt ref={words as never} spec={{ voice: "data", scale: 11 / 12 }} ellip flexGrow={1.2} flexShrink={1} flexBasis={0} minWidth={0} {...((tip(row.pieces.map((p) => p.text).join(""))) as object)}>
           <Pieces t={t} pieces={row.pieces} hue={hue} />
         </Txt>
         <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "tok-hint" }} flexShrink={0}>
@@ -474,7 +475,7 @@ export function FunctionBy({ name, inVerdict = false, spec }: { name: string; in
   const size = Number(t.scaled("size-app", inVerdict ? 10.5 / 12.5 : 11 / 12.5)) || 11;
   const ink = String(t.v(inVerdict ? (spec?.color ?? "dim") : "dim"));
   return (
-    <View flexDirection="row" alignItems={inVerdict ? "center" : "baseline"} {...(inVerdict ? { gap: 3, marginRight: 6 } : {})} {...((isWeb ? { title: `decided by the function ${name}` } : {}) as object)}>
+    <View flexDirection="row" alignItems={inVerdict ? "center" : "baseline"} {...(inVerdict ? { gap: 3, marginRight: 6 } : {})} {...((tip(`decided by the function ${name}`)) as object)}>
       <Icon name="star" size={size} color={ink} />
       {inVerdict ? null : <Txt spec={SUB}> </Txt>}
       {/* In the pill the name inherits the verdict's line of 1.6. */}
