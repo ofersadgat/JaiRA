@@ -65,19 +65,21 @@ export function isElectron(program: string, exists: (path: string) => boolean = 
 /** What the harness adds for a program's kind, before the arguments it was given (a browser's `--single-argument` must stay last). */
 export function planLaunch(program: string, args: readonly string[], profilesDir: string, exists: (path: string) => boolean = existsSync): LaunchPlan {
   const name = basename(program).toLowerCase();
-  if (CHROMIUM_BROWSERS.has(name)) {
-    const own = args.some((a) => a.startsWith("--user-data-dir"));
-    const profile = join(profilesDir, name.replace(/\.exe$/, ""));
-    return {
-      program,
-      args: [...(own ? [] : [`--user-data-dir=${profile}`]), "--no-first-run", "--no-default-browser-check", ...DRAW_COVERED, "--remote-debugging-pipe", ...args],
-      kind: "chromium",
-      devtools: true,
-      ...(own ? {} : { profile }),
-    };
-  }
+  if (CHROMIUM_BROWSERS.has(name)) return chromiumPlan(program, args, join(profilesDir, name.replace(/\.exe$/, "")));
   if (isElectron(program, exists)) return { program, args: [...DRAW_COVERED, ...args], kind: "electron", devtools: false };
   return { program, args: [...args], kind: "app", devtools: false };
+}
+
+/** A Chromium browser's launch, on any system: its own profile (unless its arguments name one), drawing while covered, a DevTools pipe. */
+export function chromiumPlan(program: string, args: readonly string[], profile: string): LaunchPlan {
+  const own = args.some((a) => a.startsWith("--user-data-dir"));
+  return {
+    program,
+    args: [...(own ? [] : [`--user-data-dir=${profile}`]), "--no-first-run", "--no-default-browser-check", ...DRAW_COVERED, "--remote-debugging-pipe", ...args],
+    kind: "chromium",
+    devtools: true,
+    ...(own ? {} : { profile }),
+  };
 }
 
 /** Windows' own splitting of a command line into arguments (CommandLineToArgvW's rules, for what an association says). */
@@ -718,20 +720,35 @@ export class AppHarness {
 }
 
 let shared: AppHarness | undefined;
+let configured: AppHarnessOptions = {};
+/** Other systems' harnesses (macOS), closed with this one. */
+const closers = new Set<(graceMs: number) => Promise<void>>();
 
 /** The engine's harness, made on first use. */
 export function appHarness(): AppHarness {
-  shared ??= new AppHarness();
+  shared ??= new AppHarness(configured);
   return shared;
 }
 
 /** Where browsers' own profiles go — the service's base folder's (before the first launch). */
 export function configureAppHarness(options: AppHarnessOptions): void {
+  configured = options;
   if (shared === undefined) shared = new AppHarness(options);
+}
+
+/** Where a browser the harness starts keeps its own profile, on any system. */
+export function harnessProfilesDir(): string {
+  return configured.profilesDir ?? join(homedir(), ".jaira", "system", "browsers");
+}
+
+/** Another system's harness, closed when {@link closeAppHarness} is; the answer forgets it. */
+export function onAppHarnessClose(close: (graceMs: number) => Promise<void>): () => void {
+  closers.add(close);
+  return () => closers.delete(close);
 }
 
 /** Close the apps JaiRA started, as the engine quits. */
 export async function closeAppHarness(graceMs = 3000): Promise<void> {
-  await shared?.quit(graceMs);
+  await Promise.all([shared?.quit(graceMs), ...[...closers].map((close) => close(graceMs))]);
   shared = undefined;
 }

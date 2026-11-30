@@ -236,8 +236,9 @@ export const VERIFIED_POSTED: readonly { classPrefix: string; what: string; step
 ];
 
 /**
- * The real mouse and keyboard, shared (Windows): an agent takes them only while no one else is using
- * them — the person, or another program that holds the machine-wide lock ({@link REAL_INPUT_LOCK}).
+ * The real mouse and keyboard, shared: an agent takes them only while no one else is using them — the
+ * person, or another program that holds the machine-wide lock ({@link REAL_INPUT_LOCK} on Windows,
+ * {@link REAL_INPUT_LOCK_FILE} on macOS).
  * The person's settings (`desktop` in settings.json).
  */
 export interface RealInputPolicy {
@@ -259,6 +260,12 @@ export const DEFAULT_REAL_INPUT: RealInputPolicy = { idleMs: 1500, waitMs: 30_00
  * program that takes it by this name. A holder that dies leaves it abandoned, which the next one takes.
  */
 export const REAL_INPUT_LOCK = "Local\\JairaRealInput";
+
+/**
+ * The same lock on macOS: an exclusive `flock` on this file, which any program takes the same way
+ * (`flock(fd, LOCK_EX)`, or `open` with `O_EXLOCK`). The kernel lets go of it when its holder ends.
+ */
+export const REAL_INPUT_LOCK_FILE = "/tmp/JairaRealInput.lock";
 
 /** How `control_input`'s steps reach the window. */
 export interface InputOptions {

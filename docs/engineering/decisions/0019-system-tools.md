@@ -337,8 +337,8 @@ lock), or posts it where it can be. While it holds them, a low-level hook watche
 mark in `dwExtraInfo` (the pointer is moved by marked absolute `SendInput`, not `SetCursorPos`), so input
 without the mark is the person's or another program's, and with `desktop.stopWhenTouched` the call stops
 there, letting go of every key and button it held. Measured: a held mutex refused the call after its wait;
-a second program's `SendInput` stopped a `hold_key` and shift was up after. macOS has no shared lock yet:
-its calls take turns within the engine. Settings → Runs → Desktop.
+a second program's `SendInput` stopped a `hold_key` and shift was up after. macOS: see below.
+Settings → Runs → Desktop.
 
 **A minimized window's picture.** `SetWindowPlacement` brings a window put wholly past the screens back
 onto one, so moving it away does not hide it. Instead the window is made see-through and click-through
@@ -369,3 +369,40 @@ measured: `Browser.getVersion`, `Target.getTargets` saw the page). An Electron a
 `harness: false` starts it through the shell; a new process still joins the job. What cannot be harnessed
 says so and stays open after JaiRA quits: a Store app (Windows keeps it in a job of its own — Windows 11's
 Notepad), and a program that ends at once having handed off to a copy already running.
+
+## Posted input, phase A on macOS (2026-11-29)
+
+The person, after phase A was committed: "finish the implementation". What Windows had and macOS did not:
+the shared lock, the idle wait, the stop when touched, and the harness.
+
+**The lock** is an exclusive BSD `flock` on `/tmp/JairaRealInput.lock` (`REAL_INPUT_LOCK_FILE`), taken by
+opening the file with `O_EXLOCK | O_NONBLOCK` and asking again every 100 ms (`system/fileLock.ts`), so a
+wait holds no libuv thread and sees an abort. Any program shares it by taking the same lock on the same
+file; the kernel lets go when the descriptor closes, so a holder that dies leaves nothing behind. Every
+macOS step is real input, so the whole call holds it (the engine-local turn-taking it replaces is gone).
+Not taken within `desktop.waitSeconds`: refused, whatever `whenBusy` says.
+
+**The idle wait and the stop** are in the input script. The quiet is
+`CGEventSourceSecondsSinceLastEventType` (combined session state, any input event), waited for within what
+the lock left of the wait; `whenBusy` `post` refuses as `refuse` does, saying so, since nothing is posted
+on macOS. CoreGraphics gives a script no hook to watch input, and the events the agent posts count as
+input there too, so between events the script compares: the pointer away from where its last event put it,
+or an event newer than its own last one by more than 100 ms, is someone else's — the call stops, letting go
+of the button or the keys it held. Measured only against a stand-in for CoreGraphics with a clock of its
+own (`macInput.test.ts`): not yet on a Mac.
+
+**The harness** (`system/macHarness.ts`). A Chromium browser (by bundle identifier) or an Electron app (its
+`Contents/Resources/app.asar`) starts as the engine's own child from its bundle's executable, with the same
+plan as on Windows (`chromiumPlan`: its own profile under `<base>/system/browsers`, occlusion off, the
+DevTools pipe on descriptors 3 and 4, which Node gives a child directly; `DevtoolsPipe` relays it —
+measured against Edge 158 on Windows through Node's own descriptors: `Browser.getVersion`,
+`Target.getTargets`, `Browser.close`). Any other app starts through Launch Services (`open -a`), since a
+second copy of a Mac app started by hand is not one it expects; it is JaiRA's when a process of its bundle
+appears that was not there before, and stays the person's when the app was running already and only took
+the request. On a quit each is asked as Command-Q asks (`NSRunningApplication.terminate`), and what is left
+after three seconds is killed. macOS has no job that ends with its holder, so a watchdog — `/bin/sh`,
+detached from the engine's process group, reading a pid a line from the engine's pipe — sends what is left
+`TERM`, then `KILL`, when that pipe closes without the engine having stopped it first: the engine crashed or
+was killed. No event says an app started through Launch Services ended, so every 30 s the harness forgets
+those that have, and the watchdog never signals a pid reused since. Still macOS's own: the picture of a minimized window (`screencapture -l` draws what the window server kept), and
+posting input to a window.

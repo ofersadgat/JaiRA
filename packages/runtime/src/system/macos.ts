@@ -18,7 +18,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { homedir, networkInterfaces, tmpdir, userInfo } from "node:os";
 import { basename, join } from "node:path";
 import type { JsonValue } from "@declarative-ai/exec";
+import { releaseFileLock, takeFileLock } from "./fileLock";
+import { harnessProfilesDir, onAppHarnessClose } from "./harness";
+import { MacAppHarness, type MacApp } from "./macHarness";
 import {
+  DEFAULT_REAL_INPUT,
+  REAL_INPUT_LOCK_FILE,
   SystemToolRefusal,
   type ClipboardContent,
   type ClipboardWrite,
@@ -247,12 +252,34 @@ return { focused: app.activateWithOptions($.NSApplicationActivateIgnoringOtherAp
 /**
  * Input through CoreGraphics events, in points — the computer-use action set. macOS drops posted events
  * from a process it has not been told to trust, so trust is checked first.
+ *
+ * The real mouse and keyboard are the person's (decision 0019 §Posted input): the engine holds the
+ * machine-wide lock ({@link REAL_INPUT_LOCK_FILE}) around the whole call, and the script waits until
+ * the mouse and keyboard have been left alone for `$A.realInput.idleMs` — all within `waitMs` from
+ * `$A.since`, when the call began — else `whenBusy` says what happens (nothing is posted to a window
+ * on macOS, so `post` refuses as `refuse` does). With `stopWhenTouched`, input the agent did not send
+ * — the pointer away from where it left it, or any event newer than its own last one — stops the call
+ * where it stands, and it lets go of what it held.
  */
 const INPUT = `
 ${REFUSE}
 ObjC.import("ApplicationServices");
 if (!$.AXIsProcessTrusted()) refuse("macOS has not let JaiRA use the mouse and keyboard — the person grants it in ${GRANT.input}");
 const guarded = $A.protected || [];
+const policy = $A.realInput;
+// Any input event, as the session sees it: the person's, another program's, and ours.
+function quietS() { return $.CGEventSourceSecondsSinceLastEventType(0, 4294967295); }
+let ours = Date.now();
+let expect = null;
+const held = { button: false, chord: null };
+function stopped(why) { throw new Error("STOPPED: " + why); }
+function check() {
+  if (!policy.stopWhenTouched) return;
+  if (expect !== null) { const p = here(); if (Math.abs(p.x - expect.x) > 2 || Math.abs(p.y - expect.y) > 2) stopped("the pointer was moved while the agent held it"); }
+  // An event newer than our own last one by more than the system takes to note ours is someone else's.
+  if (quietS() + 0.1 < (Date.now() - ours) / 1000) stopped("the mouse or keyboard was used while the agent held them");
+}
+function pause(seconds) { let left = seconds; while (left > 0) { const d = Math.min(left, 0.1); delay(d); left -= d; check(); } }
 function pidAt(x, y) {
   const list = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || [];
   const w = list.find(w => w.kCGWindowLayer === 0 && w.kCGWindowBounds && x >= w.kCGWindowBounds.X && y >= w.kCGWindowBounds.Y && x < w.kCGWindowBounds.X + w.kCGWindowBounds.Width && y < w.kCGWindowBounds.Y + w.kCGWindowBounds.Height);
@@ -261,8 +288,15 @@ function pidAt(x, y) {
 function focusedPid() { const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? a.processIdentifier : -1; }
 function guard(pid, what) { if (guarded.indexOf(pid) >= 0) refuse("refused: " + what + " JaiRA's own window — an agent may not click or type into JaiRA. Focus another window first (open_app focus)"); }
 function here() { const e = $.CGEventCreate(null); const p = $.CGEventGetLocation(e); return { x: p.x, y: p.y }; }
-function post(e) { $.CGEventPost($.kCGHIDEventTap, e); delay(0.02); }
-function mouse(type, x, y, button, clicks) { const e = $.CGEventCreateMouseEvent(null, type, $.CGPointMake(x, y), button); if (clicks) $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, clicks); post(e); }
+function post(e) { $.CGEventPost($.kCGHIDEventTap, e); ours = Date.now(); delay(0.02); }
+function mouse(type, x, y, button, clicks) {
+  const e = $.CGEventCreateMouseEvent(null, type, $.CGPointMake(x, y), button);
+  if (clicks) $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, clicks);
+  post(e);
+  expect = { x: x, y: y };
+  if (button === $.kCGMouseButtonLeft && type === $.kCGEventLeftMouseDown) held.button = true;
+  if (button === $.kCGMouseButtonLeft && type === $.kCGEventLeftMouseUp) held.button = false;
+}
 const BUTTONS = { left: [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp, $.kCGMouseButtonLeft], right: [$.kCGEventRightMouseDown, $.kCGEventRightMouseUp, $.kCGMouseButtonRight], middle: [$.kCGEventOtherMouseDown, $.kCGEventOtherMouseUp, $.kCGMouseButtonCenter] };
 function click(which, times, x, y) {
   const b = BUTTONS[which];
@@ -286,47 +320,86 @@ function key(c, down) { const e = $.CGEventCreateKeyboardEvent(null, c.code, dow
 function press(keys) { const c = chord(keys); if (c.code < 0) refuse("'" + keys + "' names no key to press, only modifiers"); key(c, true); key(c, false); }
 function type(text) {
   for (const ch of Array.from(text)) {
-    if (ch === "\\n") { press("enter"); continue; }
+    if (ch === "\\n") { press("enter"); check(); continue; }
     const e = $.CGEventCreateKeyboardEvent(null, 0, true);
     $.CGEventKeyboardSetUnicodeString(e, ch.length, ch);
     post(e);
     const u = $.CGEventCreateKeyboardEvent(null, 0, false);
     $.CGEventKeyboardSetUnicodeString(u, ch.length, ch);
     post(u);
+    check();
   }
 }
-for (const step of $A.steps) {
-  const at = step.x !== undefined ? { x: step.x, y: step.y } : here();
-  if (["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_mouse_down", "scroll"].indexOf(step.action) >= 0) guard(pidAt(at.x, at.y), "that point is on");
-  if (step.action === "left_click_drag") { guard(pidAt(step.from.x, step.from.y), "the drag starts on"); guard(pidAt(step.x, step.y), "the drag ends on"); }
-  if (["type", "key", "hold_key"].indexOf(step.action) >= 0) guard(focusedPid(), "the keyboard is in");
-  switch (step.action) {
-    case "mouse_move": mouse($.kCGEventMouseMoved, step.x, step.y, $.kCGMouseButtonLeft, 0); break;
-    case "left_click": { const c = step.keys ? chord(step.keys) : null; if (c) { const d = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(d, c.flags); post(d); const u = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(u, c.flags); post(u); } else click("left", 1, at.x, at.y); break; }
-    case "right_click": click("right", 1, at.x, at.y); break;
-    case "middle_click": click("middle", 1, at.x, at.y); break;
-    case "double_click": click("left", 2, at.x, at.y); break;
-    case "triple_click": click("left", 3, at.x, at.y); break;
-    case "left_mouse_down": mouse($.kCGEventLeftMouseDown, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
-    case "left_mouse_up": mouse($.kCGEventLeftMouseUp, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
-    case "left_click_drag":
-      mouse($.kCGEventLeftMouseDown, step.from.x, step.from.y, $.kCGMouseButtonLeft, 1); delay(0.08);
-      mouse($.kCGEventLeftMouseDragged, step.x, step.y, $.kCGMouseButtonLeft, 1); delay(0.08);
-      mouse($.kCGEventLeftMouseUp, step.x, step.y, $.kCGMouseButtonLeft, 1); break;
-    case "scroll": {
-      if (step.x !== undefined) mouse($.kCGEventMouseMoved, at.x, at.y, $.kCGMouseButtonLeft, 0);
-      const n = step.amount; const dy = step.direction === "up" ? n : step.direction === "down" ? -n : 0; const dx = step.direction === "left" ? n : step.direction === "right" ? -n : 0;
-      post($.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 2, dy * 3, dx * 3)); break;
+function letGo() {
+  try {
+    if (held.chord !== null) { key(held.chord, false); held.chord = null; }
+    if (held.button) { const p = here(); mouse($.kCGEventLeftMouseUp, p.x, p.y, $.kCGMouseButtonLeft, 1); }
+  } catch (e) { }
+}
+// The person's quiet, waited for within what is left of the call's wait (the lock took the rest).
+let waited = 0;
+if (policy.idleMs > 0 && quietS() * 1000 < policy.idleMs) {
+  const from = Date.now();
+  while (quietS() * 1000 < policy.idleMs) {
+    if (Date.now() - $A.since >= policy.waitMs) {
+      if (policy.whenBusy === "proceed") break;
+      refuse("the mouse and keyboard were in use - waited " + Math.round(policy.waitMs / 1000) + " s for " + (policy.idleMs / 1000) + " s of quiet, and nothing was done" + (policy.whenBusy === "post" ? " (on macOS no step is posted to a window instead)" : "") + ". Settings > Runs > Desktop says how long to wait and what to do then");
     }
-    case "type": type(step.text); break;
-    case "key": press(step.keys); break;
-    case "hold_key": { const c = chord(step.keys); key(c, true); delay(step.seconds); key(c, false); break; }
-    case "wait": delay(step.seconds); break;
-    case "cursor_position": break;
+    delay(0.1);
   }
-  delay(0.05);
+  waited = Date.now() - from;
 }
-return { cursor: here() };
+ours = Date.now();
+expect = here();
+let index = 0;
+let real = 0;
+try {
+  for (const step of $A.steps) {
+    index++;
+    const at = step.x !== undefined ? { x: step.x, y: step.y } : here();
+    if (["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_mouse_down", "scroll"].indexOf(step.action) >= 0) guard(pidAt(at.x, at.y), "that point is on");
+    if (step.action === "left_click_drag") { guard(pidAt(step.from.x, step.from.y), "the drag starts on"); guard(pidAt(step.x, step.y), "the drag ends on"); }
+    if (["type", "key", "hold_key"].indexOf(step.action) >= 0) guard(focusedPid(), "the keyboard is in");
+    switch (step.action) {
+      case "mouse_move": mouse($.kCGEventMouseMoved, step.x, step.y, $.kCGMouseButtonLeft, 0); break;
+      case "left_click": { const c = step.keys ? chord(step.keys) : null; if (c) { const d = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(d, c.flags); post(d); const u = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(u, c.flags); post(u); expect = at; } else click("left", 1, at.x, at.y); break; }
+      case "right_click": click("right", 1, at.x, at.y); break;
+      case "middle_click": click("middle", 1, at.x, at.y); break;
+      case "double_click": click("left", 2, at.x, at.y); break;
+      case "triple_click": click("left", 3, at.x, at.y); break;
+      case "left_mouse_down": mouse($.kCGEventLeftMouseDown, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
+      case "left_mouse_up": mouse($.kCGEventLeftMouseUp, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
+      case "left_click_drag":
+        mouse($.kCGEventLeftMouseDown, step.from.x, step.from.y, $.kCGMouseButtonLeft, 1); delay(0.08);
+        mouse($.kCGEventLeftMouseDragged, step.x, step.y, $.kCGMouseButtonLeft, 1); delay(0.08);
+        mouse($.kCGEventLeftMouseUp, step.x, step.y, $.kCGMouseButtonLeft, 1); break;
+      case "scroll": {
+        if (step.x !== undefined) mouse($.kCGEventMouseMoved, at.x, at.y, $.kCGMouseButtonLeft, 0);
+        const n = step.amount; const dy = step.direction === "up" ? n : step.direction === "down" ? -n : 0; const dx = step.direction === "left" ? n : step.direction === "right" ? -n : 0;
+        post($.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 2, dy * 3, dx * 3)); break;
+      }
+      case "type": type(step.text); break;
+      case "key": press(step.keys); break;
+      case "hold_key": { const c = chord(step.keys); key(c, true); held.chord = c; pause(step.seconds); key(c, false); held.chord = null; break; }
+      case "wait": pause(step.seconds); break;
+      case "cursor_position": break;
+    }
+    if (step.action !== "wait" && step.action !== "cursor_position") real++;
+    delay(0.05);
+    check();
+  }
+} catch (e) {
+  letGo();
+  const m = String(e && e.message || e);
+  if (m.indexOf("STOPPED: ") === 0) refuse("step " + index + ": " + m.slice(9) + ", so the agent let go of the mouse and keyboard there - " + (index - 1) + " steps were done before it");
+  if (m.indexOf("REFUSED: ") === 0) refuse(m.slice(9));
+  throw e;
+}
+const answer = { cursor: here(), posted: 0, real: real };
+const waitedMs = Date.now() - $A.since;
+if (waitedMs >= 1000 || waited > 0) answer.waited_ms = Math.max(waited, waitedMs - 300);
+if ($A.mode !== "real" && real > 0) answer.fallbacks = ["on macOS every step goes as the real mouse and keyboard: posting to a window is built for Windows only so far"];
+return answer;
 `;
 
 // --- the backend ---------------------------------------------------------------------------------
@@ -648,11 +721,12 @@ export class MacSystem implements SystemBackend {
   async openApp(request: OpenRequest): Promise<JsonValue> {
     switch (request.action) {
       case "launch":
-        await out("/usr/bin/open", ["-a", request.app!]);
-        return { launched: request.app! };
-      case "open":
-        await out("/usr/bin/open", [...(request.app !== undefined ? ["-a", request.app] : []), request.target!]);
-        return { opened: request.target!, ...(request.app !== undefined ? { with: request.app } : {}) };
+      case "open": {
+        // Through the harness (decision 0019 §The harness, macOS): JaiRA's, and quit when JaiRA quits.
+        const started = await macHarness().open(request);
+        const what = request.action === "launch" ? { launched: request.app ?? "" } : { opened: request.target ?? "", ...(request.app !== undefined ? { with: request.app } : {}) };
+        return { ...what, ...started } as unknown as JsonValue;
+      }
       case "focus":
         return jxa<JsonValue>(FOCUS, { windowId: request.windowId });
       case "close": {
@@ -703,23 +777,105 @@ export class MacSystem implements SystemBackend {
 
   /**
    * Always the real mouse and keyboard: posting to a window (`mode`) is built for Windows only so far.
-   * One call at a time across this engine's agents ({@link MAC_REAL_INPUT}); the machine-wide lock other
-   * programs share, and the wait for the person's quiet, are Windows' so far.
+   * The whole call holds the machine-wide lock ({@link REAL_INPUT_LOCK_FILE}) — every JaiRA engine on
+   * this Mac, and any program that takes it — and the script waits for the person's quiet within what
+   * is left of `waitMs` (decision 0019 §Posted input).
    */
-  input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
+  async input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
+    const { signal, mode = "best_effort", realInput = DEFAULT_REAL_INPUT } = options;
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
-    const run = (): Promise<InputDone> => jxa(INPUT, { steps, protected: guarded }, { timeoutMs: 30_000 + seconds * 1000, ...(options.signal !== undefined ? { signal: options.signal } : {}) });
-    const turn = MAC_REAL_INPUT.then(run, run);
-    MAC_REAL_INPUT = turn.then(
-      () => undefined,
-      () => undefined,
-    );
-    return turn;
+    const since = Date.now();
+    const lock = await takeFileLock(REAL_INPUT_LOCK_FILE, realInput.waitMs, signal);
+    if (lock === undefined) {
+      throw new SystemToolRefusal(
+        `step 1: another program held the real mouse and keyboard (${REAL_INPUT_LOCK_FILE}) — waited ${Math.round(realInput.waitMs / 1000)} s and nothing was done. Settings → Runs → Desktop says how long to wait`,
+      );
+    }
+    try {
+      return await jxa<InputDone>(INPUT, { steps, protected: guarded, mode, realInput, since }, { timeoutMs: 30_000 + seconds * 1000 + realInput.waitMs, ...(signal !== undefined ? { signal } : {}) });
+    } finally {
+      releaseFileLock(lock);
+    }
   }
 }
 
-/** The engine's agents take the real mouse and keyboard one call at a time: each waits for the one before. */
-let MAC_REAL_INPUT: Promise<unknown> = Promise.resolve();
+/** An app's bundle as JXA reads it: from a bundle's path, its identifier and executable. */
+const BUNDLE_OF = `
+function bundleOf(path) {
+  if (!path) return null;
+  const b = $.NSBundle.bundleWithPath(path);
+  if (!b || b.isNil()) return { path: path };
+  const id = ObjC.unwrap(b.bundleIdentifier);
+  const exe = ObjC.unwrap(b.executablePath);
+  const out = { path: path };
+  if (id) out.bundleId = id;
+  if (exe) out.executable = exe;
+  return out;
+}
+const ws = $.NSWorkspace.sharedWorkspace;
+`;
+
+/** An app by its path, bundle identifier or name (as Finder names it). */
+const RESOLVE_APP = `
+${BUNDLE_OF}
+const a = $A.app;
+if (a.indexOf("/") === 0) return $.NSFileManager.defaultManager.fileExistsAtPath(a) ? bundleOf(a) : null;
+const byId = ws.URLForApplicationWithBundleIdentifier(a);
+if (byId && !byId.isNil()) return bundleOf(ObjC.unwrap(byId.path));
+const byName = ws.fullPathForApplication(a);
+return byName && !byName.isNil() ? bundleOf(ObjC.unwrap(byName)) : null;
+`;
+
+/** The app that opens a file or a link. */
+const APP_FOR = `
+${BUNDLE_OF}
+const t = $A.target;
+const url = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(t) ? $.NSURL.URLWithString(t) : $.NSURL.fileURLWithPath(t);
+if (!url || url.isNil()) return null;
+const app = ws.URLForApplicationToOpenURL(url);
+return app && !app.isNil() ? bundleOf(ObjC.unwrap(app.path)) : null;
+`;
+
+/** The processes of a bundle running now. */
+const RUNNING_OF = `
+const list = ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier($A.bundleId)) || [];
+return list.map(a => a.processIdentifier);
+`;
+
+/** Ask apps to quit, as Command-Q does. */
+const TERMINATE = `
+for (const pid of $A.pids) { const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid); if (a && !a.isNil()) a.terminate; }
+return true;
+`;
+
+let sharedMacHarness: MacAppHarness | undefined;
+
+/** The engine's macOS harness, made on first use and closed with the Windows one ({@link onAppHarnessClose}). */
+function macHarness(): MacAppHarness {
+  if (sharedMacHarness === undefined) {
+    const harness = new MacAppHarness(
+      {
+        resolve: (app) => jxa<MacApp | null>(RESOLVE_APP, { app }),
+        appFor: (target) => jxa<MacApp | null>(APP_FOR, { target }),
+        running: async (bundleId) => (await jxa<number[] | null>(RUNNING_OF, { bundleId })) ?? [],
+        terminate: async (pids) => {
+          await jxa<boolean>(TERMINATE, { pids });
+        },
+        open: async (args) => {
+          await out("/usr/bin/open", args);
+        },
+      },
+      harnessProfilesDir,
+    );
+    const forget = onAppHarnessClose(async (graceMs) => {
+      forget();
+      sharedMacHarness = undefined;
+      await harness.quit(graceMs);
+    });
+    sharedMacHarness = harness;
+  }
+  return sharedMacHarness;
+}
 
 /** Is a process still there? */
 function alive(pid: number): boolean {
@@ -737,3 +893,6 @@ export function scratchFile(dir: string, name: string, text: string): string {
   writeFileSync(file, text);
   return file;
 }
+
+/** For a test: the JXA scripts, to parse and to run against a stand-in for macOS. */
+export const MAC_JXA = { INPUT, RESOLVE_APP, APP_FOR, RUNNING_OF, TERMINATE };
