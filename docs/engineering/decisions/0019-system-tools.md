@@ -320,6 +320,12 @@ covered, the foreground untouched. A window that does not answer, or will not sh
 running as administrator), throws before anything is posted, so its step goes as real input and nothing
 acts twice. What still needs the real ones: a key of Windows itself (win), `hold_key`, a drag from one
 window to another (a drag inside one window is posted: down, ten moves with the button held, up).
+The key state is the thread's, shared by all who send it input (2026-11-29): one call at a time holds
+keys for a thread, by a named mutex `LocalJairaHeldKeys.<thread id>` every engine takes (waited for five
+seconds, then the step goes as real input), and the window the person is in is used only once they have
+left the keyboard alone for 0.7 s, else a key of theirs would arrive with ctrl down. Measured: two calls
+posting ctrl+A to one WinForms window at once both landed, posted; with the turn held by another program
+the step was not posted and went to real input; with the holder gone it posted again.
 What a message and the thread's own state cannot carry — the real pointer (`GetCursorPos`,
 `WindowFromPoint`, the "mouse left" message), `GetAsyncKeyState`, raw input — is phase B's.
 

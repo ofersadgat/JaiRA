@@ -865,6 +865,11 @@ public static class JairaReal {
     }
     return CallNextHookEx(IntPtr.Zero, code, w, l);
   }
+  /** How long since anyone's last input, ms. */
+  public static uint IdleMs() {
+    var info = new LASTINPUTINFO(); info.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+    return GetLastInputInfo(ref info) ? unchecked(GetTickCount() - info.dwTime) : uint.MaxValue;
+  }
   /** Throws once someone else has used the mouse or keyboard since Watch. */
   public static void Check() { string why = touched; if (why != null) throw new Exception("stopped: " + why); }
   public static void Done() {
@@ -966,15 +971,38 @@ public static class JairaPost {
   /** The virtual keys that stand for ctrl, alt or shift in the key state: the key and its left one. */
   static int[] Sides(ushort vk) { return vk == 0x11 ? new[] { 0x11, 0xA2 } : vk == 0x12 ? new[] { 0x12, 0xA4 } : vk == 0x10 ? new[] { 0x10, 0xA0 } : new[] { (int)vk }; }
 
+  /** How long the person must have left the keyboard alone before keys are held for the window they are in, ms. */
+  public const int QuietForForeground = 700;
+
   /**
    * Run \`act\` (which posts \`posted\` messages) with \`mods\` down in the key state \`top\`'s thread reads,
    * then wait for the window to take the messages and let the keys go again — only those this set, so a
    * key someone pressed meanwhile stays as it is. Throws JairaNotPosted before anything is posted.
+   *
+   * The key state is the thread's, shared by everyone who sends it input: one call at a time holds keys
+   * for a thread (\`Local\\JairaHeldKeys.<thread>\`, which every engine takes), and the window the person
+   * is in is used only while they have left the keyboard alone, else a key of theirs would arrive with
+   * ctrl down.
    */
   static void Held(IntPtr top, ushort[] mods, int posted, Action act) {
     if (mods.Length == 0) { act(); return; }
     uint pid;
     uint them = GetWindowThreadProcessId(top, out pid), me = GetCurrentThreadId();
+    uint fgPid;
+    if (GetWindowThreadProcessId(GetForegroundWindow(), out fgPid) == them && JairaReal.IdleMs() < QuietForForeground) throw new JairaNotPosted("the window has the person's keyboard and they are typing, so holding keys for it would reach their keys too");
+    var turn = new Mutex(false, "Local\\\\JairaHeldKeys." + them);
+    bool mine;
+    try { mine = turn.WaitOne(5000); } catch (AbandonedMutexException) { mine = true; }
+    if (!mine) { turn.Dispose(); throw new JairaNotPosted("another call is holding keys for that window"); }
+    try {
+      HeldTurn(top, them, me, mods, posted, act);
+    } finally {
+      turn.ReleaseMutex();
+      turn.Dispose();
+    }
+  }
+
+  static void HeldTurn(IntPtr top, uint them, uint me, ushort[] mods, int posted, Action act) {
     IntPtr r;
     if (SendMessageTimeoutW(top, 0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out r) == IntPtr.Zero) throw new JairaNotPosted("the window is not answering");
     if (!AttachThreadInput(me, them, true)) throw new JairaNotPosted("Windows would not share the window's key state (it may run as administrator)");
