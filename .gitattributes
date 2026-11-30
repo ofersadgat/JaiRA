@@ -1,5 +1,12 @@
 # Normalize line endings: LF in the repo, regardless of contributor OS.
 * text=auto eol=lf
+
+# React Native for Windows' Visual Studio tree is checked out CRLF: its generators (autolink-windows,
+# codegen) write CRLF and compare byte for byte, so an LF checkout failed their --check on every fresh clone
+# (CI, 2026-11-30: NeedAutolinking with nothing but line endings changed). Stored LF, as everything is.
+packages/windows/windows/** text eol=crlf
+
+# Binary everywhere, after every text rule above (a later line wins).
 *.png binary
 *.jpg binary
 *.ico binary
