@@ -384,7 +384,8 @@ try {
   }
 
   const local = envLocal();
-  const secrets = { pfx: process.env.WINDOWS_MSIX_PFX || local.WINDOWS_MSIX_PFX, password: process.env.WINDOWS_MSIX_PASSWORD || local.WINDOWS_MSIX_PASSWORD };
+  // Trimmed: a secret set from a pipe may end in a line break, which signtool would take as part of the password.
+  const secrets = { pfx: (process.env.WINDOWS_MSIX_PFX || local.WINDOWS_MSIX_PFX || "").trim(), password: (process.env.WINDOWS_MSIX_PASSWORD || local.WINDOWS_MSIX_PASSWORD || "").trim() };
   if (args.has("--skip-msix")) say("no MSIX: --skip-msix");
   else if (!secrets.pfx || !secrets.password) console.warn("windows:dist: warning: no MSIX: WINDOWS_MSIX_PFX and WINDOWS_MSIX_PASSWORD are not set");
   else {
