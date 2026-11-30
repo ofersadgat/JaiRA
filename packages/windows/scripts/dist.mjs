@@ -137,7 +137,10 @@ async function nodeExe() {
   if (got !== want) throw new Error(`${name}.zip does not match Node's SHASUMS256.txt`);
   const scratch = mkdtempSync(join(tmpdir(), "jaira-node-"));
   writeFileSync(join(scratch, "node.zip"), zip);
-  run("tar", ["-xf", join(scratch, "node.zip"), "-C", scratch, `${name}/node.exe`, `${name}/LICENSE`]);
+  // Windows' own tar (bsdtar) reads a zip, and by its full path: a Git Bash GNU tar earlier on the PATH (as
+  // on GitHub's machines) takes `C:` for a remote host (as buildTailnet.mjs found).
+  const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+  run(tar, ["-xf", join(scratch, "node.zip"), "-C", scratch, `${name}/node.exe`, `${name}/LICENSE`]);
   mkdirSync(cache, { recursive: true });
   copyFileSync(join(scratch, name, "node.exe"), exe);
   copyFileSync(join(scratch, name, "LICENSE"), join(cache, "LICENSE"));
