@@ -48,6 +48,8 @@ export interface AskSpec {
   /** Standing context: what this will affect, or what it will break. */
   note?: string;
   confirmLabel: string;
+  /** The other answer, where letting the question go is a choice of its own. Absent: "Cancel". */
+  cancelLabel?: string;
   danger?: boolean;
   onConfirm: (value: string) => void;
 }

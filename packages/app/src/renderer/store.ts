@@ -80,6 +80,7 @@ import type {
   EventsNotice,
   SchemaFormat,
   QueuedPlacement,
+  HeldByChanges,
   RunTarget,
 } from "@jaira/shared/browser";
 import { withNoticeRead } from "./noticesModel";
@@ -368,6 +369,13 @@ export interface AppState {
    * no such question outstanding.
    */
   initPrompt: string | null;
+  /**
+   * A start this window made that waits only because the one workspace it may run in has uncommitted
+   * changes, nothing JaiRA can see working in it (decision 0013, amended 2026-11-30): held until the
+   * person says to start it there anyway or to let it wait. It already waits in the queue, so letting
+   * the question go is waiting. `project` is where the task waits, `held` the workspace.
+   */
+  heldByChanges: { taskId: string; project: string; held: HeldByChanges } | null;
   busy: boolean;
 
   // --- settings, executors and workflow authoring ---------------------------
@@ -999,6 +1007,7 @@ const EMPTY: AppState = {
   notice: null,
   queue: [],
   initPrompt: null,
+  heldByChanges: null,
   busy: false,
   // The layout starts EMPTY rather than at the defaults: an absent id means "whatever this control
   // opens at", so the first paint is the default layout without this having to restate what those
@@ -5378,6 +5387,13 @@ export function useApp() {
         const request: StartTaskRequest = filtered !== undefined ? { ...asked, runOn: filtered } : asked;
         try {
           const started = await invoke("task:start", request);
+          // Waiting only for the uncommitted changes of the one workspace it may run in (amended
+          // 2026-11-30): asked whether to start there anyway — for a conversation and a task alike.
+          const waitsIn = request.project ?? ref.current.at;
+          if (started.heldByChanges !== undefined && waitsIn !== null) {
+            patch({ heldByChanges: { taskId: started.taskId, project: waitsIn, held: started.heldByChanges } });
+            return started;
+          }
           // Placed (decision 0013 §5): said where it went, or that it waits — unless the caller says it
           // itself (a conversation does, in its thread).
           if (!say) return started;
@@ -5399,6 +5415,18 @@ export function useApp() {
 
       /** Dismiss the module-approval prompt without approving. Nothing has run, so there is nothing to undo. */
       dismissModuleApproval: () => patch({ moduleApproval: null }),
+
+      /**
+       * The answer to {@link AppState.heldByChanges}: start it in that workspace now, changes and all
+       * (`placement:runOn`, as "Run on…" does), or let it wait for the workspace to be free. Either
+       * way the question goes; if it has started meanwhile, starting it here is refused and said.
+       */
+      answerHeldByChanges: async (startHere: boolean) => {
+        const held = ref.current.heldByChanges;
+        patch({ heldByChanges: null });
+        if (held === null || !startHere) return;
+        await actionsRef.current.runQueuedOn(held.taskId, held.project, held.held.project);
+      },
 
       /**
        * Approve the files this task stopped on, then start it again.

@@ -93,7 +93,7 @@ export function AskDialog({ spec, onCancel }: { spec: AskSpec; onCancel: () => v
               )}
             </FocusRing>
             <Button kind="ghost" onPress={onCancel}>
-              Cancel
+              {spec.cancelLabel ?? "Cancel"}
             </Button>
           </View>
         </View>

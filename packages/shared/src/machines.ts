@@ -402,6 +402,28 @@ export interface PlacementNote {
   steps?: StartStep[];
 }
 
+/**
+ * A start that waits only because the one workspace it may run in has uncommitted changes — nothing
+ * JaiRA can see works in it (decision 0013, amended 2026-11-30). It waits in the queue like any other;
+ * the window that started it asks the person whether to start it there anyway (`placement:runOn` with
+ * `project` as the target) or let it wait.
+ */
+export interface HeldByChanges {
+  /** The workspace, keyed as the engine that placed it keys it. */
+  project: string;
+  label: string;
+  dir: string;
+}
+
+/** What `task:start` answers: where a task went, or that it waits, and when only for uncommitted changes. */
+export interface StartedTask {
+  taskId: string;
+  project?: string;
+  placedOn?: string;
+  queued?: true;
+  heldByChanges?: HeldByChanges;
+}
+
 /** A task that has not started because nothing it may run on has room — or that is being placed now. */
 export interface QueuedPlacement {
   taskId: string;

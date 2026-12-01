@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initProject } from "@jaira/persistence";
 import { AppService, candidatesOf, queuedView, serviceHandlers, waitsForWords, workspaceKey, type QueuedTask } from "@jaira/service";
-import type { ProjectSummary, PushMessage, QueuedPlacement, TaskDetail } from "@jaira/shared";
+import type { ProjectSummary, PushMessage, QueuedPlacement, StartedTask, TaskDetail } from "@jaira/shared";
 import { eventually } from "@jaira/testing";
 
 const dirs: string[] = [];
@@ -240,7 +240,12 @@ describe("a task sent somewhere", () => {
     writeFileSync(join(dir, "work.txt"), "half done");
     const task = r.service.createTask({ title: "sent", workflow: "t/hi", project: r.first });
     await new Promise((done) => setTimeout(done, 2_100));
-    expect(await r.call("task:start", { taskId: task.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })).toEqual({ taskId: task.taskId, queued: true });
+    // Nothing works in it, so only its changes hold it: the window that started it asks (2026-11-30).
+    expect(await r.call("task:start", { taskId: task.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })).toEqual({
+      taskId: task.taskId,
+      queued: true,
+      heldByChanges: { project: r.second, label: expect.any(String), dir: r.second },
+    });
     expect((await queue(r))[0]!.asks.map((ask) => ask.why)).toEqual(["uncommitted changes"]);
     execFileSync("git", ["add", "-A"], { cwd: dir });
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "done"], { cwd: dir });
@@ -269,12 +274,43 @@ describe("a task sent somewhere", () => {
     writeFileSync(join(dir, "work.txt"), "half done");
     const task = service.createTask({ title: "alone", workflow: "t/hi", project });
     await new Promise((done) => setTimeout(done, 2_100));
-    expect(await handlers["task:start"]!({ taskId: task.taskId, project, fake: FAKE })).toEqual({ taskId: task.taskId, queued: true });
+    expect(await handlers["task:start"]!({ taskId: task.taskId, project, fake: FAKE })).toEqual({ taskId: task.taskId, queued: true, heldByChanges: { project, label: expect.any(String), dir: project } });
     execFileSync("git", ["add", "-A"], { cwd: dir });
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "done"], { cwd: dir });
     await new Promise((done) => setTimeout(done, 2_100));
     await service.tryQueue();
     await eventually(() => pushes.some((m) => m.type === "run:finished" && m.taskId === task.taskId), "the run to finish");
+  });
+
+  it("starts beside the changes when the person says so, as the one place it may run (2026-11-30)", async () => {
+    const r = await rig();
+    await r.caps({});
+    const dir = r.service.listProjects().find((p) => p.project === r.second)!.project;
+    writeFileSync(join(dir, "work.txt"), "half done");
+    const chat = r.service.createTask({ title: "a chat", workflow: "t/hi", project: r.first, conversation: true });
+    await new Promise((done) => setTimeout(done, 2_100));
+    const answer = (await r.call("task:start", { taskId: chat.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })) as StartedTask;
+    expect(answer.heldByChanges?.project).toBe(r.second);
+    // "Start here": what the window sends, the workspace as the engine named it.
+    const sent = (await r.call("placement:runOn", { taskId: chat.taskId, project: r.first, target: answer.heldByChanges!.project })) as { taskId: string; project: string };
+    expect(sent.project).toBe(r.second);
+    await r.finished(sent.taskId);
+    expect(r.service.taskDetail(sent.taskId, r.second).placed).toMatchObject({ byHand: true, on: { project: r.second } });
+    expect(await queue(r)).toEqual([]);
+  });
+
+  it("is not held by changes alone where something works in the workspace, or where it may run in more than one", async () => {
+    const r = await rig();
+    // Its cap full stands in for something working in it: not only the changes hold it.
+    await r.caps({ second: 0 });
+    for (const dir of [r.first, r.second]) writeFileSync(join(r.service.listProjects().find((p) => p.project === dir)!.project, "work.txt"), "half done");
+    await new Promise((done) => setTimeout(done, 2_100));
+    const capped = r.service.createTask({ title: "capped", workflow: "t/hi", project: r.first });
+    expect(await r.call("task:start", { taskId: capped.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })).toEqual({ taskId: capped.taskId, queued: true });
+    // Both dirty, and it may run in either: it waits for the first to be free, and nobody is asked.
+    await r.caps({});
+    const either = r.service.createTask({ title: "either", workflow: "t/hi", project: r.first });
+    expect(await r.call("task:start", { taskId: either.taskId, project: r.first, fake: FAKE, runOn: {} })).toEqual({ taskId: either.taskId, queued: true });
   });
 
   it("can be sent somewhere else, or anywhere, before it starts", async () => {

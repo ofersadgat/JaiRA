@@ -572,6 +572,8 @@ import {
   type MachineOrderView,
   type PlacementWorkspace,
   type QueuedPlacement,
+  type HeldByChanges,
+  type StartedTask,
   type RunTarget,
   type StartStep,
   type FolderListing,
@@ -3526,7 +3528,7 @@ export class AppService {
    * than the one chosen was not refused, so it is not told as an ask.) The item comes back with the
    * round counted into it.
    */
-  private async askRound(item: QueuedTask): Promise<{ item: QueuedTask; chosen?: ProjectSummary }> {
+  private async askRound(item: QueuedTask): Promise<{ item: QueuedTask; chosen?: ProjectSummary; heldByChanges?: HeldByChanges }> {
     const selfId = this.fleet.identity().id;
     const candidates = candidatesOf(this.workspacesOf(item.identity), item.target, selfId);
     const at = Date.now();
@@ -3547,7 +3549,11 @@ export class AppService {
       asks,
       askedAt: at,
     };
-    return { item: counted, ...(chosen !== undefined ? { chosen } : {}) };
+    // The one workspace it may run in — picked, or the only one the filter shows — held by nothing but
+    // its uncommitted changes (amended 2026-11-30): the person is asked whether to start there anyway.
+    const only = candidates.length === 1 && chosen === undefined ? considered[0] : undefined;
+    const held: HeldByChanges | undefined = only?.heldByChanges === true ? { project: only.project, label: only.label, dir: parseRemoteProjectKey(only.project)?.dir ?? only.project } : undefined;
+    return { item: counted, ...(chosen !== undefined ? { chosen } : {}), ...(held !== undefined ? { heldByChanges: held } : {}) };
   }
 
   /**
@@ -3559,7 +3565,7 @@ export class AppService {
    * `runOn` narrows where it may go to one machine or one workspace. None of those having room is not
    * a reason to go anywhere else: it waits for what it was sent to.
    */
-  async placeAndStart(request: StartRunRequest): Promise<{ taskId: string; project?: string; placedOn?: string; queued?: true }> {
+  async placeAndStart(request: StartRunRequest): Promise<StartedTask> {
     // `placed` is the engine's to say, never a window's.
     const { runOn, placed: _never, ...plain } = request;
     const dir = plain.project;
@@ -3583,7 +3589,7 @@ export class AppService {
     };
     this.placing.set(taskId, first);
     this.placementChanged();
-    let round: { item: QueuedTask; chosen?: ProjectSummary };
+    let round: { item: QueuedTask; chosen?: ProjectSummary; heldByChanges?: HeldByChanges };
     try {
       round = await this.askRound(first);
     } finally {
@@ -3594,7 +3600,7 @@ export class AppService {
       this.log({ level: "info", source: "machines", message: `'${detail.title}' waits for ${waitsForWords(round.item)}`, project: sessionKey(dir), taskId });
       this.publish({ type: "store:invalidate", scope: "tasks" });
       this.placementChanged();
-      return { taskId, queued: true };
+      return { taskId, queued: true, ...(round.heldByChanges !== undefined ? { heldByChanges: round.heldByChanges } : {}) };
     }
     try {
       return await this.startPlaced(round.item, round.chosen);

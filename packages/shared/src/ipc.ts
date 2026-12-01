@@ -42,7 +42,7 @@ import type { InputProvenance, InputSourcesRequest, InputSourcesResponse, TaskAd
 import type { ModuleApproval } from "./refusal";
 import type { ChatPlanView, ChatSettings } from "./operationVocabulary";
 import type { LimitsView, WaitingItem } from "./usage";
-import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, MachineOrderView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
+import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, MachineOrderView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, StartedTask, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
 import type { CliCommandStatus, EngineStatus, QuitChoice, QuitState, UpdateBusy, UpdateRestartAnswer, UpdateRestartChoice, UpdateState } from "./updates";
 import type { PluginId, PluginStatus } from "./plugins";
 import type { HealthItem } from "./health";
@@ -1897,9 +1897,10 @@ export interface IpcContract {
   /**
    * Start a task. In a project with several workspaces it is PLACED first (decision 0013 §5): the answer
    * says where it went — `project` and `placedOn` when it went to another workspace, as a new task
-   * there — or that it waits in the queue for one to free up.
+   * there — or that it waits in the queue for one to free up (`heldByChanges` when only the uncommitted
+   * changes of the one workspace it may run in hold it).
    */
-  "task:start": { request: StartTaskRequest; response: { taskId: string; project?: string; placedOn?: string; queued?: true } };
+  "task:start": { request: StartTaskRequest; response: StartedTask };
   "task:cancel": { request: { taskId: string; project?: ProjectRef }; response: { taskId: string } };
   /**
    * Run a task again. A startable task (queued / interrupted / failed) simply starts; a finished one

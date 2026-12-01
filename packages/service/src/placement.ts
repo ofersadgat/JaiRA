@@ -75,6 +75,9 @@ export const DEFAULT_THRESHOLDS: PlacementThresholds = { cpuLimit: 0.9, memoryFl
 /** A reading older than this is no reading: the machine is not considered. */
 const FRESH_MS = 15_000;
 
+/** `whyNot`'s word for a workspace whose checkout has uncommitted changes. */
+export const UNCOMMITTED = "uncommitted changes";
+
 /** Two machines whose room differs by less than this share are level: their priority order decides. */
 export const ROOM_TIE = 0.05;
 
@@ -149,6 +152,12 @@ export interface Considered {
   machineId: string;
   label: string;
   why?: string;
+  /**
+   * Passed over for its uncommitted changes and nothing else: nothing JaiRA can see works in it, and it
+   * would take the task but for them — what the person is asked about when it is the one place a task
+   * may run (amended 2026-11-30).
+   */
+  heldByChanges?: true;
 }
 
 export interface PlacementOptions {
@@ -315,8 +324,10 @@ export class Placement {
       const dir = parseRemoteProjectKey(member.project)?.dir ?? member.project;
       if (!capacities.has(machineId)) capacities.set(machineId, await this.capacityOf(machineId, selfId));
       const capacity = capacities.get(machineId);
-      const why = whyNot(capacity, dir, requires, caps[workspaceKey(machineId, dir)], thresholds, Date.now(), needs);
-      considered.push({ project: member.project, machineId, label, ...(why !== undefined ? { why } : {}) });
+      const cap = caps[workspaceKey(machineId, dir)];
+      const why = whyNot(capacity, dir, requires, cap, thresholds, Date.now(), needs);
+      const heldByChanges = why === UNCOMMITTED && capacity !== undefined && whyNot({ ...capacity, dirty: {} }, dir, requires, cap, thresholds, Date.now(), needs) === undefined;
+      considered.push({ project: member.project, machineId, label, ...(why !== undefined ? { why } : {}), ...(heldByChanges ? { heldByChanges: true as const } : {}) });
       if (why === undefined && capacity !== undefined && !firstFree.some((f) => f.machineId === machineId)) firstFree.push({ member, machineId, room: roomOf(capacity, thresholds) });
     }
     // Spread across machines (2026-11-27): the one with the most room; an earlier one keeps it when level.
@@ -405,7 +416,7 @@ export function whyNot(
   if (cap !== undefined && running >= cap) return `${running} of ${cap} running`;
   // In use (2026-11-27): a task working in it, or uncommitted changes in its checkout.
   if (running > 0) return `in use (${running} working)`;
-  if (capacity.dirty?.[dir] === true) return "uncommitted changes";
+  if (capacity.dirty?.[dir] === true) return UNCOMMITTED;
   if (capacity.resources.cpu >= thresholds.cpuLimit) return `busy (${Math.round(capacity.resources.cpu * 100)}% CPU)`;
   const free = capacity.resources.totalMemory > 0 ? capacity.resources.freeMemory / capacity.resources.totalMemory : 1;
   if (free <= thresholds.memoryFloor) return `low on memory (${Math.round(free * 100)}% free)`;

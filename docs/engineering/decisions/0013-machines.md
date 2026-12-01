@@ -960,6 +960,16 @@ person ruled how placement is to work:
   of one workspace keyed by its own path (`placementKeyOf`, `workspacesOf`). Since a dirty checkout holds
   its only workspace, a conversation meant to commit that checkout waits too; it can be started there by
   hand from its menu (`placement:runQueuedOn`), room or none.
+- **Held by changes alone, the person is asked** (2026-11-30, the person: "if you've selected a
+  workspace either deliberately or because there is only one workspace in the filter and that workspace
+  is dirty but not in active use by another session (that jaira can tell) the user should be prompted"):
+  when a task may run in one workspace only, and that workspace would take it but for its uncommitted
+  changes (`Considered.heldByChanges`: nothing working in it, under its cap, room and usage left), the
+  start still waits, and `task:start` says so (`StartedTask.heldByChanges`). The window that started it —
+  a conversation or a task — asks "This workspace has uncommitted changes. Do you want to start a session
+  here or wait for another session to finish?" (`heldByChangesSpec`): **Start here** sends it there by
+  hand (`placement:runOn`, `byHand`), **Wait** — or dismissing — leaves it waiting. Where it may run in
+  several workspaces, or something else holds the one, nobody is asked.
 
 **Not built.**
 

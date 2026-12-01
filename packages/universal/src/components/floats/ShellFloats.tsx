@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { initPromptSpec, orphanApprovalOf } from "@jaira/ui/appDialogs";
+import { heldByChangesSpec, initPromptSpec, orphanApprovalOf } from "@jaira/ui/appDialogs";
 import { useShell } from "../../app/shell";
 import { AskDialog } from "../files/AskDialog";
 import { SuggestHost } from "../form/SuggestLayer";
@@ -25,6 +25,9 @@ export function ShellFloats(): JSX.Element {
         <ModuleApprovalDialog files={state.moduleApproval.files} error={state.error} onApprove={actions.approveModulesAndStart} onCancel={actions.dismissModuleApproval} />
       ) : orphan !== null ? (
         <ApprovalDialog pending={orphan} error={state.error} onDecide={(decision, scope, extras) => actions.decideApproval(orphan.requestId, decision, scope, extras)} />
+      ) : null}
+      {state.heldByChanges !== null ? (
+        <AskDialog spec={heldByChangesSpec(state.heldByChanges.held, () => void actions.answerHeldByChanges(true))} onCancel={() => void actions.answerHeldByChanges(false)} />
       ) : null}
       {state.initPrompt !== null ? <AskDialog spec={initPromptSpec(state.initPrompt, () => void actions.initProject())} onCancel={actions.dismissInit} /> : null}
       <PairCodeDialog />

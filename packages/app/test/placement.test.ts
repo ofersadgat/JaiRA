@@ -111,6 +111,17 @@ describe("choosing among free workspaces", () => {
     const busy = rig({ me: at(0.1, { "/a": 1 }, { "/b": true }) }, []);
     expect((await busy.choose("id", here, [], "me")).chosen).toBeUndefined();
   });
+  it("marks a workspace passed over for its uncommitted changes and nothing else (2026-11-30)", async () => {
+    const p = rig({ me: at(0.1, { "/a": 1 }, { "/a": true, "/b": true }) }, []);
+    expect((await p.choose("id", here, [], "me")).considered.map((c) => [c.why, c.heldByChanges])).toEqual([
+      ["in use (1 working)", undefined],
+      ["uncommitted changes", true],
+    ]);
+    // Dirty and short of room besides: not the changes alone.
+    const busy = rig({ me: at(0.95, {}, { "/b": true }) }, []);
+    expect((await busy.choose("id", [member("/b")], [], "me")).considered[0]).toMatchObject({ why: "uncommitted changes" });
+    expect((await busy.choose("id", [member("/b")], [], "me")).considered[0]?.heldByChanges).toBeUndefined();
+  });
 });
 
 interface Machine {
