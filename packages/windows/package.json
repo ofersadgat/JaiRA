@@ -4,6 +4,7 @@
   "description": "JaiRA for Windows: the universal tree in a native window (react-native-windows), a client of this machine's engine as Electron's window is.",
   "private": true,
   "scripts": {
+    "dev": "node scripts/dev.mjs",
     "start": "react-native start",
     "windows": "react-native run-windows --arch x64 --no-packager --msbuildprops RunCodegenWindows=false,PlatformToolset=v145,WindowsTargetPlatformVersion=10.0.22621.0",
     "codegen": "react-native codegen-windows",
