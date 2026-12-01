@@ -113,42 +113,40 @@ export function ScrollWindowProvider({ window, children }: { window: ScrollWindo
 }
 
 /**
- * JaiRA for Windows draws as a browser does (`Virtual.web.tsx`), not as a phone: a piece that may be put
- * off (`lazy`) is an empty box until it comes near what shows, and once drawn stays drawn. Drawing every
- * piece first and letting the far ones go — the phone's way, which keeps its text bitmaps down — mounted
- * and then destroyed thousands of views for a long conversation, each a composition visual there, and
- * left the window unanswering for minutes (2026-11-27).
+ * JaiRA for Windows draws as a browser does (`Virtual.web.tsx`), not as a phone: what is drawn stays
+ * drawn. Drawing every piece first and letting the far ones go — the phone's way, which keeps its text
+ * bitmaps down — mounted and then destroyed thousands of views for a long conversation, each a
+ * composition visual there, and left the window unanswering for minutes (2026-11-27). What keeps a long
+ * conversation small there is drawing it from its end (`chat/earlier.ts`).
  */
-const PUT_OFF = Platform.OS === ("windows" as typeof Platform.OS);
-/** The height a put-off piece stands at until drawn, as on web. */
-const GUESS = 160;
+const KEPT = Platform.OS === ("windows" as typeof Platform.OS);
 
 /**
  * A piece of a long scroll a phone draws only near what shows. Drawn whole at first, and measured, so
- * the box it leaves is its own height and the scroll never jumps. Outside a scroll window it is simply
- * drawn. `lazy` and `stamp` are the browser's (`Virtual.web.tsx`): a phone draws every piece first.
+ * the box it leaves is its own height and the scroll never jumps. Outside a scroll window, and on
+ * Windows (`KEPT`), it is simply drawn.
  */
-export function Virtual({ children, lazy = false }: { children: ReactNode; lazy?: boolean; stamp?: Record<string, string | number> }): JSX.Element {
+export function Virtual({ children }: { children: ReactNode }): JSX.Element {
   const scroll = useContext(ScrollWindowContext);
+  if (scroll === null || KEPT) return <>{children}</>;
+  return <LetGo scroll={scroll}>{children}</LetGo>;
+}
+
+function LetGo({ scroll, children }: { scroll: ScrollWindow; children: ReactNode }): JSX.Element {
   const ref = useRef<View>(null);
   const box = useRef<{ y: number; height: number } | null>(null);
   // The height of the box left in its place, or `null`: drawn.
-  const [left, setLeft] = useState<number | null>(() => (lazy && PUT_OFF && scroll !== null ? GUESS : null));
+  const [left, setLeft] = useState<number | null>(null);
   const judge = useCallback(() => {
     const at = box.current;
-    if (at === null || scroll === null) return;
+    if (at === null) return;
     const { top, bottom } = scroll.band();
     const away = at.y + at.height < top || at.y > bottom;
-    if (PUT_OFF) {
-      // Drawn once near, and kept: see `PUT_OFF`.
-      if (!away) setLeft(null);
-      return;
-    }
     setLeft((was) => (away ? (was === at.height ? was : at.height) : null));
   }, [scroll]);
   const measure = useCallback(() => {
-    const content = scroll?.content();
-    if (content === null || content === undefined || ref.current === null) return;
+    const content = scroll.content();
+    if (content === null || ref.current === null) return;
     ref.current.measureLayout(
       content,
       (_x, y, _width, height) => {
@@ -158,11 +156,51 @@ export function Virtual({ children, lazy = false }: { children: ReactNode; lazy?
       () => undefined,
     );
   }, [scroll, judge]);
-  useEffect(() => scroll?.subscribe((why) => (why === "moved" ? measure() : judge())), [scroll, measure, judge]);
-  if (scroll === null) return <>{children}</>;
+  useEffect(() => scroll.subscribe((why) => (why === "moved" ? measure() : judge())), [scroll, measure, judge]);
   return (
     <View ref={ref} collapsable={false} onLayout={measure} {...(left !== null ? { style: { height: left } } : {})}>
       {left === null ? children : null}
+    </View>
+  );
+}
+
+/**
+ * A mark that says when it comes near what shows — within the band a phone keeps drawn, three screens
+ * either side — once (`onNear`): the "Load earlier" over a thread drawn from its end (`chat/earlier.ts`).
+ * Looked at after the scroll view has had its say (a frame later), so a thread opening at its end is
+ * judged where it ends up, not at the top it is first laid out at. Outside a scroll window it is near.
+ */
+export function Near({ onNear, children }: { onNear: () => void; children: ReactNode }): JSX.Element {
+  const scroll = useContext(ScrollWindowContext);
+  const ref = useRef<View>(null);
+  const told = useRef(false);
+  const tell = useRef(onNear);
+  tell.current = onNear;
+  const look = useCallback(() => {
+    if (told.current) return;
+    if (scroll === null) {
+      told.current = true;
+      tell.current();
+      return;
+    }
+    const content = scroll.content();
+    if (content === null || ref.current === null) return;
+    ref.current.measureLayout(
+      content,
+      (_x, y, _width, height) => {
+        const { top, bottom } = scroll.band();
+        if (told.current || y + height < top || y > bottom) return;
+        told.current = true;
+        tell.current();
+      },
+      () => undefined,
+    );
+  }, [scroll]);
+  const later = useCallback(() => void requestAnimationFrame(look), [look]);
+  useEffect(() => scroll?.subscribe(later), [scroll, later]);
+  return (
+    <View ref={ref} collapsable={false} onLayout={later}>
+      {children}
     </View>
   );
 }

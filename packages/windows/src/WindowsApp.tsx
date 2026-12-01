@@ -15,6 +15,7 @@ import { SvgTest } from "./SvgTest";
 import { FloatsTest } from "./FloatsTest";
 import { SelfTest } from "./SelfTest";
 import { SelectTest } from "./SelectTest";
+import { TranscriptTest } from "./TranscriptTest";
 
 /**
  * A test screen instead of the app, for a development check that needs no clicking: the island
@@ -46,6 +47,19 @@ export function WindowsApp(): JSX.Element {
   if (test === "svg") return <SvgTest />;
   if (test === "selftest") return <SelfTest />;
   if (test === "select") return <SelectTest />;
+  if (test?.startsWith("transcript") === true) {
+    return (
+      <View style={{ flex: 1 }} onLayout={laidOut}>
+        <TamaguiProvider config={config} defaultTheme="light">
+          <Replayed>
+            <TokenRoot palette="ink" scheme="light">
+              <TranscriptTest mode={test.slice("transcript:".length)} />
+            </TokenRoot>
+          </Replayed>
+        </TamaguiProvider>
+      </View>
+    );
+  }
   if (test === "floats") {
     return (
       <TamaguiProvider config={config} defaultTheme="light">

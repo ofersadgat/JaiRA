@@ -278,6 +278,8 @@ export function ChatThread({
                   </ChatFork>
                   <Paper minHeight={viewport}>
                     <AgentTranscript
+                      // Each side is drawn from its own end (`earlier.ts`), not from where the last one stood.
+                      key={m.shown.key}
                       session={m.thread?.session ?? null}
                       entries={m.shown.entries}
                       artifacts={m.artifacts}

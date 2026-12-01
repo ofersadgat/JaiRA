@@ -45,6 +45,11 @@ export function useStepBookmarks(
   letGo: () => void,
   following: () => boolean,
   accent: string,
+  /**
+   * The thread is drawn from its end (`earlier.ts`): a step above what is drawn is drawn down to first
+   * (`to`, which says whether it had to), and found once it is (`at`, the moment drawn down to).
+   */
+  reveal?: { at: number | undefined; to: (at: number) => boolean },
 ): { track: () => void } {
   const rootRef = useRef(root);
   rootRef.current = root;
@@ -108,6 +113,8 @@ export function useStepBookmarks(
     const node = stepOf(root, focus.instance);
     const box = boxOf(scroller);
     if (node === undefined || box === undefined) return;
+    // The run's root is the thread's start: all of it drawn.
+    if (reveal?.to(node === root ? -Infinity : node.startedAt) === true) return;
     if (node === root) {
       served.current = focus.at;
       letGo();
@@ -125,7 +132,7 @@ export function useStepBookmarks(
     // Lit for 1.2s, as a run's sheet is when a bookmark lands on it.
     block.el.animate?.([{ boxShadow: `0 0 0 2px ${accent}` }, { boxShadow: `0 0 0 2px ${accent}`, offset: 0.6 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200, easing: "ease-out" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus?.instance, focus?.at, entries, root]);
+  }, [focus?.instance, focus?.at, entries, root, reveal?.at]);
 
   return { track };
 }

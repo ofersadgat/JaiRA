@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type JSX, type MutableRefObject, type ReactNode, type SetStateAction } from "react";
 import { Platform, Pressable } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { MessageAuthor, SessionView, ViewId } from "@jaira/shared/browser";
@@ -12,7 +12,8 @@ import { keptUnderSummary, publishSuccessorsOf, replacedPublishes, type CallSurf
 import { followPublishes } from "../../app/places";
 import { openBlockOf, writingOf } from "@jaira/ui/stillRunning";
 import { isIdle } from "@jaira/ui/workSummary";
-import { WorkLookContext } from "@jaira/ui/workSummaryContext";
+import { ApprovalAskContext, WorkLookContext } from "@jaira/ui/workSummaryContext";
+import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { contextDropped, type ContextReading } from "@jaira/shared/browser";
 import { Press, Txt, edge, useHover } from "../../primitives";
@@ -27,7 +28,8 @@ import { useTokens } from "../../tokens";
 import { ValueView } from "./ValueView";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
-import { Virtual } from "../Virtual";
+import { Near, Virtual } from "../Virtual";
+import { EarlierContext, earlierThan, firstDrawn, opening, type Start } from "../chat/earlier";
 import { Icon } from "./Icon";
 import { Empty } from "./RunTranscript";
 import { MessageRail } from "./MessageRail";
@@ -123,8 +125,9 @@ export const Transcript = memo(function Transcript({
   /** That lane is lit under the pointer in the conversation this one is nested in. */
   laneLit?: boolean | undefined;
   /**
-   * A conversation's own thread (`ChatThread.tsx`): what it holds when first drawn, but for its last
-   * blocks, is drawn as it comes near the view (`Virtual.web.tsx`'s `lazy`, web only).
+   * An agent's own page (`AgentPage`): drawn from its end — its last blocks, and a "Load earlier" mark
+   * over them that draws more above as it comes near the view (`chat/earlier.ts`). Laid out side by side
+   * with a background agent (⧉), the whole of it is drawn.
    */
   deferFar?: boolean | undefined;
 }): JSX.Element {
@@ -175,20 +178,27 @@ export const Transcript = memo(function Transcript({
   // A view opened from a publish's card goes on to a later publish in the same run, as the card does
   // (`publishSuccessorsOf`): told whenever a publish lands that replaces another.
   const successors = publishSuccessorsOf(shown);
-  // Whether this render is the first with anything in it: then the blocks far above the end may wait.
-  const opening = useRef(true);
-  useEffect(() => {
-    if (shown.length > 0) opening.current = false;
-  });
+  // Drawn from its end (`deferFar`): where the drawing starts, on this page.
+  const earlier = useContext(EarlierContext);
+  // What asks the person at its call's row — a gate, an approval — is drawn however far above it is.
+  const gateAt = useContext(CallGateContext);
+  const ask = useContext(ApprovalAskContext);
+  const [start, setStart] = useState<Start | null>(null);
+  // The mark the page keeps in place as blocks are drawn above (`Earlier.keep`): in the block it was
+  // pinned to when more was last loaded, else the first drawn.
+  const anchor = useRef<unknown>(null);
+  const [anchorAt, setAnchorAt] = useState<number | null>(null);
   const followed = [...successors].map(([call, ref]) => `${call}>${String(ref.version)}`).join(" ");
   useEffect(() => followPublishes(successors), [followed]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (shown.length === 0) return <Empty>{empty ?? session?.empty ?? "Nothing has been said here yet."}</Empty>;
-  const chains = session !== null && session !== undefined ? session.sidechains : undefined;
-  const sidechainOf = chains !== undefined || live?.sidechains !== undefined ? (call: string) => sidechainEntriesOf(session ?? null, call, live?.sidechains?.[call], live?.sidechains) : undefined;
-  const blocks = blocksOf(shown);
+  // The blocks, each the same object while what it holds is (`useSteadyBlocks`), and what they are drawn
+  // with, the same while it means the same: a block drawn already is not drawn again when more are drawn
+  // above it, or when the one at the end grows (`BlockRow`'s `memo`).
+  const blocks = useSteadyBlocks(blocksOf(shown));
   // Across the whole conversation, not per block: the agent's words between two publishes end a block.
-  const replaced = replacedPublishes(shown);
-  const callsHere: CallSurface | undefined = replaced.size > 0 ? { ...calls, replaced } : calls;
+  const replaced = useSteady(replacedPublishes(shown), sameMembers);
+  const callsHere = useMemo<CallSurface | undefined>(() => (replaced.size > 0 ? { ...calls, replaced } : calls), [calls, replaced]);
+  if (shown.length === 0) return <Empty>{empty ?? session?.empty ?? "Nothing has been said here yet."}</Empty>;
+  const sidechainOf = railSidechainOf;
   // Whether anything here may be called live is `stillRunning.ts`'s to say, and only of the last block.
   const writing = writingOf(working, session);
   // What an armed cut takes, counted once: the messages at or past the turn, replies included.
@@ -198,6 +208,32 @@ export const Transcript = memo(function Transcript({
   // drawn since — a reading that DROPS with none between gets a line of its own anyway.
   let lastContext: ContextReading | undefined;
   let compactedSince = false;
+  // A background agent laid out side by side (⧉): the conversation from its start to where its lane
+  // ends drawn by time beside it, in place of those rows.
+  const together = frame.on && frame.ctx.sideBySide !== null ? frame.ctx.rail.lanes.find((one) => one.key === frame.ctx.sideBySide && one.column > 0) : undefined;
+  // The first block drawn: from the end on an agent's page, less what was loaded above, and down from a
+  // moment the page was sent to.
+  const windowed = deferFar && earlier !== null && together === undefined;
+  const starts = windowed ? blocks.map(startOfBlock) : [];
+  let from = 0;
+  if (windowed) {
+    const here = start !== null && start.page === earlier.page ? start : opening(starts, earlier.page);
+    if (here !== start) setStart(here);
+    from = Math.min(firstDrawn(starts, here, earlier.revealAt), heldFrom(blocks, approvalAtOf(shown, ask?.pending.requestId), gateAt, doomedFrom));
+  }
+  // The first entry drawn, for the rail: a lane started above it is drawn from the top (`AgentRail.tsx`).
+  let drawnFrom = 0;
+  for (let i = 0; i < from; i++) {
+    const block = blocks[i]!;
+    drawnFrom += block.kind === "work" ? block.entries.length : 1;
+  }
+  const anchorIndex = windowed ?(anchorAt !== null && anchorAt >= from && anchorAt < blocks.length ? anchorAt : from) : -1;
+  const more = (): void => {
+    if (earlier === null || from === 0) return;
+    earlier.keep(anchor.current);
+    setAnchorAt(anchorIndex);
+    setStart(earlierThan(starts, from, earlier.page));
+  };
   // The blocks of a stretch of the conversation, numbered from `offset` of `total`.
   const marks = frame.on && frame.ctx.rail.columns > 0;
   const drawBlocks = (list: typeof blocks, offset: number, total: number): ReactNode[] =>
@@ -206,84 +242,61 @@ export const Transcript = memo(function Transcript({
         // Once a doomed message has gone by, everything under it goes too.
         const crossed = !doomed && doomedFrom !== undefined && block.kind === "message" && block.turn !== undefined && block.turn >= doomedFrom;
         if (crossed) doomed = true;
-        const cutLine = crossed ? <CutLine key={`cut-${i}`} count={doomedCount} /> : null;
-        const fade = doomed ? { opacity: 0.38 } : {};
-        const gap = gapBetween(endOfBlock(list[j - 1]), startOfBlock(block));
-        const marker = marks ? <View ref={frame.ctx.register(`block:${i}`, { at: startOfBlock(block) ?? 0 }) as never} height={0} /> : null;
-        // When the block happened (web): what a step picked in the Steps index is found by (`stepBlockOf`).
-        const span = isWeb ? spanOf(block) : {};
-        // Far above the end when the thread is first drawn: put off until it comes near the view (web).
-        const putOff = deferFar && opening.current && i < total - DRAWN_AT_ONCE;
-        const before = (
-          <>
-            {marker}
-            {gap === undefined ? null : <GapMark gap={gap} />}
-          </>
-        );
+        // Above what is drawn: only what the blocks under it read of it (the last context reading).
+        if (i < from) {
+          if (block.kind === "compaction") compactedSince = true;
+          else if (block.kind === "message" && block.context !== undefined) {
+            lastContext = block.context;
+            compactedSince = false;
+          }
+          return null;
+        }
+        const shared = {
+          block,
+          index: i,
+          cut: crossed ? doomedCount : 0,
+          doomed,
+          // The pause before it, by the moments either side (the gap itself is made anew each time).
+          after: endOfBlock(list[j - 1]),
+          register: marks ? frame.ctx.register : undefined,
+          // Its own slot, so it stays the same view while blocks are drawn above it.
+          anchor: i === anchorIndex ? anchor : undefined,
+        };
         if (block.kind === "work") {
-          return (
-            <Fragment key={i}>
-              {before}
-              {cutLine}
-              <Virtual lazy={putOff} stamp={span}>
-                <View minWidth={0} {...fade} {...span}>
-                  <WorkBlockView entries={block.entries} working={openBlockOf(writing, i, total)} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} narrated={narrated} calls={callsHere} />
-                </View>
-              </Virtual>
-            </Fragment>
-          );
+          return <BlockRow key={i} {...shared} open={openBlockOf(writing, i, total)} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} narrated={narrated} calls={callsHere} />;
         }
         if (block.kind === "compaction") {
+          const window = lastContext?.window;
           compactedSince = true;
-          return (
-            <Fragment key={i}>
-              {before}
-              {cutLine}
-              <CompactionLine trigger={block.trigger} before={block.before} after={block.after} durationMs={block.durationMs} window={lastContext?.window} />
-            </Fragment>
-          );
+          return <BlockRow key={i} {...shared} window={window} />;
         }
         if (block.kind === "message") {
           const prior = lastContext;
           const context = block.context;
           // A reading far below the one before, with no compaction drawn between.
-          const dropped =
-            context !== undefined && prior !== undefined && !compactedSince && contextDropped(prior.used, context.used) ? (
-              <CompactionLine derived before={prior.used} after={context.used} window={context.window ?? prior.window} />
-            ) : null;
+          const dropped = context !== undefined && prior !== undefined && !compactedSince && contextDropped(prior.used, context.used);
           if (context !== undefined) {
             lastContext = context;
             compactedSince = false;
           }
           return (
-            <Fragment key={i}>
-              {before}
-              {cutLine}
-              {dropped}
-              <Virtual lazy={putOff} stamp={{ ...span, ...dayStampOf(block.at) }}>
-                <View minWidth={0} {...(block.role === "user" ? { alignSelf: "flex-end", maxWidth: "78%" } : {})} {...span}>
-                  <Message
-                    entry={block}
-                    {...(session?.stateId !== undefined ? { workflow: session.stateId } : {})}
-                    {...(rails
-                      ? {
-                          rails: {
-                            onEdit,
-                            scope,
-                            ...(pressed
-                              ? { press: { held: railAt === i, toggle: () => setRailAt((was) => (was === i ? null : i)), touch: () => void (touched.current = i) } }
-                              : {}),
-                          },
-                        }
-                      : {})}
-                    {...(context !== undefined && prior !== undefined ? { contextBefore: prior } : {})}
-                    doomed={doomed}
-                  />
-                </View>
-              </Virtual>
-            </Fragment>
+            <BlockRow
+              key={i}
+              {...shared}
+              workflow={session?.stateId}
+              rails={rails}
+              onEdit={onEdit}
+              scope={scope}
+              pressed={pressed}
+              held={railAt === i}
+              setRailAt={setRailAt}
+              touched={touched}
+              contextBefore={context !== undefined ? prior : undefined}
+              dropped={dropped ? prior : undefined}
+            />
           );
         }
+        const fade = doomed ? { opacity: 0.38 } : {};
         return (
           <View key={i} minWidth={0} marginTop={10} marginBottom={14} {...fade}>
             {/* Markdown as it arrives, drawn as the answer it becomes will be (`Message`): the same
@@ -302,9 +315,6 @@ export const Transcript = memo(function Transcript({
           </View>
         );
     });
-  // A background agent laid out side by side (⧉): the conversation from its start to where its lane
-  // ends drawn by time beside it, in place of those rows.
-  const together = frame.on && frame.ctx.sideBySide !== null ? frame.ctx.rail.lanes.find((one) => one.key === frame.ctx.sideBySide && one.column > 0) : undefined;
   const drawn: ReactNode = ((): ReactNode => {
     if (together === undefined) return drawBlocks(blocks, 0, blocks.length);
     const to = together.cross ?? together.back ?? shown.length;
@@ -329,23 +339,190 @@ export const Transcript = memo(function Transcript({
   return (
     <View flexDirection="column" width="100%" paddingTop={padding[0]} paddingRight={padding[1]} paddingBottom={padding[2]} paddingLeft={frame.on ? frame.gutter + 6 : padding[3]} minWidth={0} {...frame.columnProps}>
       <RailProvider ctx={frame.ctx}>
+      {/* Keyed by where the drawing starts: each mark says once that it came near. */}
+      {from > 0 ? (
+        <Near key={from} onNear={more}>
+          <LoadEarlier onPress={more} />
+        </Near>
+      ) : null}
       {drawn}
       </RailProvider>
-      {frame.overlay}
+      {frame.overlay(drawnFrom)}
     </View>
   );
 });
 
 const NO_ENTRIES: TranscriptEntry[] = [];
 
-/** How many blocks at a thread's end are drawn at once when it opens: enough to fill the view (`deferFar`). */
-const DRAWN_AT_ONCE = 10;
+type Block = ReturnType<typeof blocksOf>[number];
 
-/** A message's day, as its `data-day` (`Message`), for the box that stands in for it until drawn. */
-const dayStampOf = (at: number | undefined): Record<string, string> => {
-  const day = isWeb ? dayLabelOf(at) : undefined;
-  return day !== undefined ? { "data-day": day } : {};
-};
+/**
+ * One block of the thread, with what it is drawn with, as plain values the thread works out as it
+ * goes (the cut, the context reading before it): drawn again only when one of them changes (`memo`).
+ * Drawing more above (`chat/earlier.ts`) and the last block growing leave the rest as they were — each
+ * load had drawn every block again, 436 messages to draw 60 more (2026-12-01).
+ */
+interface BlockRowProps {
+  block: Block;
+  index: number;
+  /** The armed cut begins here: how many messages it takes; 0 where it does not. */
+  cut: number;
+  doomed: boolean;
+  /** When the block before it ended: the pause between is marked (`GapMark`). */
+  after: number | undefined;
+  /** The rail's marker for where the block starts, when the rail has lanes down the gutter. */
+  register: ReturnType<typeof useRailFrame>["ctx"]["register"] | undefined;
+  /** The page's anchor (`Earlier.keep`), when it is this block's. */
+  anchor: MutableRefObject<unknown> | undefined;
+  // A stretch of work.
+  open?: boolean;
+  sidechainOf?: ((call: string) => TranscriptEntry[]) | undefined;
+  onOpenSidechain?: ((call: string, name: string) => void) | undefined;
+  artifacts?: ArtifactSurface | undefined;
+  narrated?: boolean | undefined;
+  calls?: CallSurface | undefined;
+  // A compaction: the window the last reading named.
+  window?: number | null | undefined;
+  // A message.
+  workflow?: string | undefined;
+  rails?: boolean;
+  onEdit?: EditMessage | undefined;
+  scope?: string | undefined;
+  pressed?: boolean;
+  held?: boolean;
+  setRailAt?: Dispatch<SetStateAction<number | null>>;
+  touched?: MutableRefObject<number | null>;
+  contextBefore?: ContextReading | undefined;
+  /** The reading before, when this message's reading dropped far below it with no compaction between. */
+  dropped?: ContextReading | undefined;
+}
+
+const BlockRow = memo(function BlockRow(p: BlockRowProps): JSX.Element | null {
+  const { block, index: i } = p;
+  const cutLine = p.cut > 0 ? <CutLine count={p.cut} /> : null;
+  // When the block happened (web): what a step picked in the Steps index is found by (`stepBlockOf`).
+  const span = isWeb ? spanOf(block) : {};
+  const gap = gapBetween(p.after, startOfBlock(block));
+  const before = (
+    <>
+      {p.anchor !== undefined ? <View ref={p.anchor as never} height={0} collapsable={false} /> : null}
+      {p.register !== undefined ? <View ref={p.register(`block:${i}`, { at: startOfBlock(block) ?? 0 }) as never} height={0} /> : null}
+      {gap === undefined ? null : <GapMark gap={gap} />}
+    </>
+  );
+  if (block.kind === "work") {
+    return (
+      <>
+        {before}
+        {cutLine}
+        <Virtual>
+          <View minWidth={0} {...(p.doomed ? { opacity: 0.38 } : {})} {...span}>
+            <WorkBlockView entries={block.entries} working={p.open === true} sidechainOf={p.sidechainOf} onOpenSidechain={p.onOpenSidechain} artifacts={p.artifacts} narrated={p.narrated} calls={p.calls} />
+          </View>
+        </Virtual>
+      </>
+    );
+  }
+  if (block.kind === "compaction") {
+    return (
+      <>
+        {before}
+        {cutLine}
+        <CompactionLine trigger={block.trigger} before={block.before} after={block.after} durationMs={block.durationMs} window={p.window} />
+      </>
+    );
+  }
+  if (block.kind !== "message") return null;
+  const { setRailAt, touched } = p;
+  const press = p.pressed === true && setRailAt !== undefined && touched !== undefined ? { held: p.held === true, toggle: () => setRailAt((was) => (was === i ? null : i)), touch: () => void (touched.current = i) } : undefined;
+  const context = block.context;
+  return (
+    <>
+      {before}
+      {cutLine}
+      {p.dropped !== undefined && context !== undefined ? <CompactionLine derived before={p.dropped.used} after={context.used} window={context.window ?? p.dropped.window} /> : null}
+      <Virtual>
+        <View minWidth={0} {...(block.role === "user" ? { alignSelf: "flex-end", maxWidth: "78%" } : {})} {...span}>
+          <Message
+            entry={block}
+            {...(p.workflow !== undefined ? { workflow: p.workflow } : {})}
+            {...(p.rails === true ? { rails: { onEdit: p.onEdit, scope: p.scope, ...(press !== undefined ? { press } : {}) } } : {})}
+            {...(p.contextBefore !== undefined ? { contextBefore: p.contextBefore } : {})}
+            doomed={p.doomed}
+          />
+        </View>
+      </Virtual>
+    </>
+  );
+});
+
+/** `value`, or the one before it while the two are the same (`same`): what a `memo` below compares by identity. */
+function useSteady<T>(value: T, same: (a: T, b: T) => boolean): T {
+  const kept = useRef(value);
+  if (kept.current !== value && !same(kept.current, value)) kept.current = value;
+  return kept.current;
+}
+
+const sameMembers = <T,>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean => a.size === b.size && [...a].every((one) => b.has(one));
+
+/**
+ * The thread's blocks, a stretch of work the same object as before while it holds the same entries:
+ * `blocksOf` makes every stretch anew, and a message is its own entry already.
+ */
+function useSteadyBlocks(blocks: Block[]): Block[] {
+  const was = useRef<Block[]>([]);
+  const steady = blocks.map((block, i) => {
+    const old = was.current[i];
+    if (old === undefined || old.kind !== "work" || block.kind !== "work" || old.entries.length !== block.entries.length) return block;
+    return old.entries.every((entry, k) => entry === block.entries[k]) ? old : block;
+  });
+  was.current = steady;
+  return steady;
+}
+
+/** The entry of the call a pending approval asks at (`approve_tool_call`), or -1. */
+const approvalAtOf = (shown: readonly TranscriptEntry[], requestId: string | undefined): number => (requestId === undefined ? -1 : approvalCallIndex(shown, requestId));
+
+/**
+ * The first block a thread drawn from its end must draw, wherever it would start: the one holding a
+ * call that asks the person something at its row — a gate (`CallGateContext`), the approval's call
+ * (`approvalAt`) — and the one an armed cut begins at, whose line says what it takes. Each is drawn
+ * only there (a gate whose call the conversation holds is not drawn under the page), so above what is
+ * drawn it would be nowhere. `Infinity` when nothing is held.
+ */
+function heldFrom(blocks: readonly ReturnType<typeof blocksOf>[number][], approvalAt: number, gateAt: ((callId: string) => ReactNode | undefined) | undefined, doomedFrom: number | undefined): number {
+  let entry = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    if (block.kind === "work") {
+      for (const one of block.entries) {
+        if (entry === approvalAt || (gateAt !== undefined && one.kind === "tool" && one.callId !== undefined && gateAt(one.callId) !== undefined)) return i;
+        entry++;
+      }
+      continue;
+    }
+    if (entry === approvalAt) return i;
+    if (doomedFrom !== undefined && block.kind === "message" && block.turn !== undefined && block.turn >= doomedFrom) return i;
+    entry++;
+  }
+  return Infinity;
+}
+
+/**
+ * The mark over a thread drawn from its end (`chat/earlier.ts`): coming near the view draws more above,
+ * and it is a button for when that is not seen. Centred, 10 under; a pill, padding 4 12, app 11/12.5
+ * --dim; hovered, --text on --panel-2.
+ */
+function LoadEarlier({ onPress }: { onPress: () => void }): JSX.Element {
+  const t = useTokens();
+  return (
+    <View flexDirection="row" justifyContent="center" marginBottom={10} minWidth={0}>
+      <Press onPress={onPress} fill={false} label="Load earlier" box={({ hovered }) => ({ paddingVertical: 4, paddingHorizontal: 12, borderRadius: 999, ...(hovered ? { backgroundColor: t.v("panel-2") } : {}) })}>
+        {({ hovered }) => <Txt spec={{ voice: "app", scale: 11 / 12.5, color: hovered ? "text" : "dim" }}>Load earlier</Txt>}
+      </Press>
+    </View>
+  );
+}
 
 /** A block's first and last moments, stamped on its element (`data-from`, `data-to`); none for a block with no time. */
 function spanOf(block: Parameters<typeof startOfBlock>[0]): Record<string, number> {

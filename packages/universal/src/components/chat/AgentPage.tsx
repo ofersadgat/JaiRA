@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { InstanceNode, SessionView } from "@jaira/shared/browser";
@@ -16,6 +16,7 @@ import { AgentHostContext } from "../panel/AgentRail";
 import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
 import { EDGE_START, UP_KEYS, dragging, pressed, readerUp, repin, resized, scrolled, settled, type EdgeState } from "./liveEdge";
 import { useStepBookmarks } from "./stepBookmarks";
+import { EarlierContext, KEEP_WINDOW, type Earlier } from "./earlier";
 import type { useChildRunHost } from "./childRunHost";
 
 /** What a page's rows reach for — the lines of the runs, tasks and subagents its agent started, and its rail. */
@@ -28,8 +29,8 @@ const NO_ENTRIES: readonly TranscriptEntry[] = [];
  * conversation's own, or a subagent it started, however deep) and wherever it stands (the main view, a
  * split's pane, the side panel; the person, 2026-11-25: "a subagent should render the same way a normal
  * agent renders … no matter where it appears"). The scroller that follows the live edge while the reader
- * is on it, the day over it (web), the steps it marks, what is drawn far above deferred until it comes
- * near, and the hosts its rows reach for; what is ON the page is `children` (`AgentTranscript` on a
+ * is on it, the day over it (web), the steps it marks, the thread drawn from its end with more drawn
+ * above as the reader reaches it (`earlier.ts`), and the hosts its rows reach for; what is ON the page is `children` (`AgentTranscript` on a
  * `Paper`, with what the host adds around it). How it looks:
  *
  *   the scroller     flex 1, scrolls, follows the live edge while the reader is on it (`liveEdge.ts`)
@@ -98,8 +99,9 @@ export function AgentPage({
     toEnd();
   };
   if (jumpRef !== undefined) jumpRef.current = jump;
-  // Another page opens at its end.
+  // Another page opens at its end, keeping nothing of the last one in place.
   useEffect(() => {
+    kept.current = null;
     settle(repin(edge.current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
@@ -137,7 +139,87 @@ export function AgentPage({
   useEffect(() => () => {
     if (idle.current !== null) clearTimeout(idle.current);
   }, []);
-  const marks = useStepBookmarks(scroller, steps?.root, steps?.entries ?? NO_ENTRIES, steps?.focus, steps?.onHere, () => settle(readerUp(edge.current)), () => edge.current.pinned, String(t.v("accent")));
+  // The thread on the page is drawn from its end (`earlier.ts`). What shows when blocks are drawn above
+  // it is kept where it stands, while the reader is off the live edge: as the page grows, it scrolls as
+  // far as the thread's anchor moved (`Earlier.keep`), every growth until the drawing settles — a page
+  // of blocks lays out over several, slowly in a development build. What grows below (a reply streaming
+  // in) does not move the anchor, and the reader's own scrolling, still going as the blocks come, is
+  // theirs: in a browser the anchor is read where it shows, again after every scroll (so the browser's
+  // own scroll anchoring, having moved it back already, leaves nothing to do); elsewhere where it stands
+  // in the content, which a scroll does not change, and the page goes from the scroll it last asked for
+  // until the scroll view reports it.
+  const kept = useRef<{ anchor: unknown; last: number; until: number; asked: number | null } | null>(null);
+  const scrollNode = (): HTMLElement | null => (scroller.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.() ?? null;
+  /** Where `anchor` is: in a browser, below the scroller's top as it shows; elsewhere, down the page's content. */
+  const whereIs = (anchor: unknown, found: (y: number) => void): void => {
+    if (isWeb) {
+      const node = scrollNode();
+      // An anchor gone from the page (another conversation opened in it) stands nowhere: not at its top.
+      if (node === null || !(anchor instanceof Element) || !anchor.isConnected) return;
+      found(anchor.getBoundingClientRect().top - node.getBoundingClientRect().top);
+      return;
+    }
+    const content = scrollWindow.window.content();
+    const view = anchor as { measureLayout?: (to: unknown, ok: (x: number, y: number) => void, fail: () => void) => void } | null;
+    if (content === null || typeof view?.measureLayout !== "function") return;
+    view.measureLayout(content, (_x, y) => found(y), () => undefined);
+  };
+  const keepInPlace = (): void => {
+    const keep = kept.current;
+    if (keep === null) return;
+    if (Date.now() > keep.until || edge.current.pinned) {
+      kept.current = null;
+      return;
+    }
+    whereIs(keep.anchor, (y) => {
+      if (kept.current !== keep) return;
+      const moved = y - keep.last;
+      if (Math.abs(moved) <= 0.5) return;
+      // Kept until the drawing has settled: however long the first growth takes to come, then a while
+      // after the last.
+      keep.until = Date.now() + KEEP_WINDOW;
+      if (isWeb) {
+        const node = scrollNode();
+        if (node !== null) node.scrollTop += moved;
+        return;
+      }
+      keep.last = y;
+      const to = Math.max(0, (keep.asked ?? edge.current.y) + moved);
+      keep.asked = to;
+      scroller.current?.scrollTo({ y: to, animated: false });
+    });
+  };
+  /** A scroll, the reader's or the page's: in a browser, the anchor is read again where it now shows. */
+  const keptScrolled = (y: number): void => {
+    const keep = kept.current;
+    if (keep === null) return;
+    if (isWeb) whereIs(keep.anchor, (at) => void (keep.last = at));
+    else if (keep.asked !== null && Math.abs(y - keep.asked) < 1) keep.asked = null;
+  };
+  // A moment the page was sent to (a step picked): drawn down from the block it happened in, on this page.
+  const [revealed, setRevealed] = useState<{ page: string; at: number } | null>(null);
+  const revealAt = revealed !== null && revealed.page === page ? revealed.at : undefined;
+  const earlier = useMemo<Earlier>(
+    () => ({
+      page,
+      revealAt,
+      keep: (anchor) => {
+        kept.current = null;
+        if (edge.current.pinned || anchor === null || anchor === undefined) return;
+        whereIs(anchor, (last) => {
+          kept.current = { anchor, last, until: Infinity, asked: null };
+        });
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [page, revealAt],
+  );
+  const reveal = (at: number): boolean => {
+    if (revealAt !== undefined && revealAt <= at) return false;
+    setRevealed({ page, at });
+    return true;
+  };
+  const marks = useStepBookmarks(scroller, steps?.root, steps?.entries ?? NO_ENTRIES, steps?.focus, steps?.onHere, () => settle(readerUp(edge.current)), () => edge.current.pinned, String(t.v("accent")), { at: revealAt, to: reveal });
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
     if (isWeb) {
       setMoving(true);
@@ -147,6 +229,7 @@ export function AgentPage({
       idle.current = setTimeout(() => setMoving(false), 900);
     }
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    keptScrolled(contentOffset.y);
     scrollWindow.scrolled(contentOffset.y);
     settle(scrolled(edge.current, { y: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }, Date.now()));
   };
@@ -230,6 +313,8 @@ export function AgentPage({
         const { state, follow } = resized(edge.current, height, Date.now());
         settle(state);
         if (follow) toEnd();
+        // Blocks drawn above what shows: what shows stays where it stood.
+        else keepInPlace();
         if (isWeb) {
           readDay();
           marks.track();
@@ -237,6 +322,7 @@ export function AgentPage({
       }}
     >
       <ScrollWindowProvider window={scrollWindow.window}>
+       <EarlierContext.Provider value={earlier}>
         {/* Which day you are reading, floating over the page (sticky, 0 tall). */}
         {isWeb ? <DayChip day={day} moving={moving} /> : null}
         <OutcomeHostContext.Provider value={hosts?.outcomeHost}>
@@ -254,6 +340,7 @@ export function AgentPage({
         </OutcomeHostContext.Provider>
         {/* The end the pills over the box would cover, left free while they show. */}
         {pillSpace > 0 ? <View height={pillSpace} flexShrink={0} /> : null}
+       </EarlierContext.Provider>
       </ScrollWindowProvider>
     </ScrollView>
   );

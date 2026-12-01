@@ -160,7 +160,14 @@ export function useRailFrame({
   laneLit?: boolean;
   artifacts: ArtifactSurface | undefined;
   nested: RailCtx["nested"];
-}): { on: boolean; ctx: RailCtx; gutter: number; columnProps: Record<string, unknown>; overlay: ReactNode } {
+}): {
+  on: boolean;
+  ctx: RailCtx;
+  gutter: number;
+  columnProps: Record<string, unknown>;
+  /** The lanes over the column; `drawnFrom`, the first entry drawn (a thread drawn from its end, `chat/earlier.ts`). */
+  overlay: (drawnFrom?: number) => ReactNode;
+} {
   const running = useMemo(() => runningCallsOf(entries, streaming, working), [entries, streaming, working]);
   const rail = useMemo(() => agentRailOf(entries, running), [entries, running]);
   const on = rail.lanes.length > 0 || lane !== undefined;
@@ -225,7 +232,7 @@ export function useRailFrame({
   // was never called, and the rail was measured against nothing and never drawn.
   const holdColumn = useCallback((el: unknown) => void (column.current = el), []);
   const columnProps = on ? { ref: holdColumn, onLayout: () => measure(), position: "relative" } : { ref: holdColumn };
-  const overlay = on ? <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} /> : null;
+  const overlay = (drawnFrom = 0): ReactNode => (on ? <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} drawnFrom={drawnFrom} /> : null);
   return { on, ctx, gutter: gutterOf(rail.columns), columnProps, overlay };
 }
 
@@ -421,7 +428,7 @@ interface Hit {
   bottom: number;
 }
 
-function RailOverlay({ ctx, geo, trunkColour, trunkLit }: { ctx: RailCtx; geo: Geo; trunkColour: string | undefined; trunkLit: boolean }): JSX.Element | null {
+function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom }: { ctx: RailCtx; geo: Geo; trunkColour: string | undefined; trunkLit: boolean; drawnFrom: number }): JSX.Element | null {
   const t = useTokens();
   const hovers = useCanHover();
   const host = useContext(AgentHostContext);
@@ -479,21 +486,32 @@ function RailOverlay({ ctx, geo, trunkColour, trunkLit }: { ctx: RailCtx; geo: G
     const colour = cssColour(t, ctx.hueOf(lane.call));
     const lit = hot?.key === lane.key;
     const head = geo.rects.get(keyOf(lane.key, "fork", "head"));
-    if (head === undefined) continue;
-    const mid = midOf(head);
+    // Started above what is drawn (a thread drawn from its end, `chat/earlier.ts`): its fork row is not
+    // there, and what of it runs through what is — a background agent's lane, down from the top to its
+    // crossover, its return or its live end; a brought-here agent's marks — is drawn without it. A lane
+    // whose row simply has not been measured yet waits for it.
+    const above = head === undefined && lane.fork < drawnFrom;
+    if (head === undefined && !above) continue;
     const brought = lane.background && open.has(lane.key);
     if (!lane.background || brought) {
-      rightOf(lane, "fork", head, colour, lit, X);
-      knot(X, mid, colour, lit, brought);
-      if (!brought) {
-        if (!open.has(lane.key)) shapes.push({ kind: "path", d: `M${X - 2.2} ${mid} H ${X + 2.2} M${X} ${mid - 2.2} V ${mid + 2.2}`, stroke: colour, strokeWidth: 1.5 });
+      if (head !== undefined) {
+        const mid = midOf(head);
+        rightOf(lane, "fork", head, colour, lit, X);
+        knot(X, mid, colour, lit, brought);
+        if (!brought && !open.has(lane.key)) shapes.push({ kind: "path", d: `M${X - 2.2} ${mid} H ${X + 2.2} M${X} ${mid - 2.2} V ${mid + 2.2}`, stroke: colour, strokeWidth: 1.5 });
       }
     } else if (lane.column > 0) {
       const lx = laneXOf(lane.column);
-      const bottom = head.y + head.h;
+      const bottom = head !== undefined ? head.y + head.h : 0;
       const endMark: LaneMark | undefined = lane.cross !== undefined ? "cross" : lane.back !== undefined ? "back" : undefined;
+      // Ended above what is drawn, too: nothing of it is here.
+      const endAt = endMark === "cross" ? lane.cross : endMark === "back" ? lane.back : undefined;
+      if (above && endAt !== undefined && endAt < drawnFrom) continue;
       const end = endMark !== undefined ? geo.rects.get(keyOf(lane.key, endMark, "head")) : undefined;
-      shapes.push({ kind: "path", d: `M${X} ${mid} C ${X} ${mid + 7}, ${lx} ${Math.min(mid + 9, bottom - 4)}, ${lx} ${bottom}`, stroke: colour, strokeWidth: 2, ...(lit ? { filter: LIT } : {}) });
+      if (head !== undefined) {
+        const mid = midOf(head);
+        shapes.push({ kind: "path", d: `M${X} ${mid} C ${X} ${mid + 7}, ${lx} ${Math.min(mid + 9, bottom - 4)}, ${lx} ${bottom}`, stroke: colour, strokeWidth: 2, ...(lit ? { filter: LIT } : {}) });
+      }
       // Its end inside a stretch laid out side by side is not drawn as a row: the lane runs to the band's foot.
       const band = geo.rects.get("band:together");
       const stop = end !== undefined ? end.y : endMark === undefined ? h - 14 : band !== undefined && band.y + band.h > bottom ? band.y + band.h : undefined;
@@ -521,9 +539,9 @@ function RailOverlay({ ctx, geo, trunkColour, trunkLit }: { ctx: RailCtx; geo: G
         shapes.push({ kind: "circle", cx: lx, cy: wy, r: 5.5, fill: bg, stroke: warn, strokeWidth: 2 });
         shapes.push({ kind: "path", d: `M${lx - 1.6} ${wy - 2.4} V ${wy + 2.4} M${lx + 1.6} ${wy - 2.4} V ${wy + 2.4}`, stroke: warn, strokeWidth: 1.6 });
       }
-      knot(X, mid, colour, lit);
-    } else {
-      knot(X, mid, colour, lit);
+      if (head !== undefined) knot(X, midOf(head), colour, lit);
+    } else if (head !== undefined) {
+      knot(X, midOf(head), colour, lit);
     }
     // A brought-here agent's crossover and return still say where they were.
     if (brought) {
