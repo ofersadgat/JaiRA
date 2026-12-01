@@ -21,6 +21,7 @@ import type { JsonValue } from "@declarative-ai/exec";
 import { releaseFileLock, takeFileLock } from "./fileLock";
 import { harnessProfilesDir, onAppHarnessClose } from "./harness";
 import { MacAppHarness, type MacApp } from "./macHarness";
+import { PageCheck, type CheckStep } from "./pageCheck";
 import {
   DEFAULT_REAL_INPUT,
   REAL_INPUT_LOCK_FILE,
@@ -287,7 +288,13 @@ return restored ? { focused: focused, restored: true } : { focused: focused };
  * step goes to the window the last screenshot showed, else the window under the point; a key step to the
  * window the agent last worked in (`$A.keysTo`), else the front one. What one app cannot be sent — a held
  * key, a drag from one window to another — goes as the real mouse and keyboard; so does every step with
- * `guarantee` (nothing is known to work posted on macOS yet) and with `real`.
+ * `real`, and with `guarantee` every step but one to a browser JaiRA's harness started (`$A.check`, their
+ * pids), which the page itself checks: the run ends before such a step with `arm`, the engine arms the
+ * page (`pageCheck.ts`) and runs again with `$A.armed` its index, the step is posted and the run ends
+ * with `check`; the engine asks the page and goes on from the next step. A step the page cannot be armed
+ * for (the browser's own controls, a frame of another page) comes back in `$A.unchecked` and goes as real.
+ * What a run must hand the next — whether the real mouse and keyboard are taken, what the person had then,
+ * the apps worked in — goes in `pass`.
  *
  * **The real mouse and keyboard are the person's** (decision 0019 §Posted input). The first real step
  * ends a run without the lock (`$A.realAllowed` false) with `needsReal`, its index; the engine takes the
@@ -309,10 +316,14 @@ const mode = $A.mode || "best_effort";
 const carry = $A.carry || {};
 // Any input event, as the session sees it: the person's, another program's, and ours.
 function quietS() { return $.CGEventSourceSecondsSinceLastEventType(0, 4294967295); }
+const pass = carry.pass || {};
+const checkPids = $A.check || [];
+const unchecked = $A.unchecked || [];
 let ours = Date.now();
 let expect = null;
-let taken = false;
-let before = null;
+// Taken in an earlier run of this call: the lock is held and the person's quiet was waited for then.
+let taken = pass.taken === true;
+let before = pass.before || null;
 const held = { button: false, chord: null };
 function stopped(why) { throw new Error("STOPPED: " + why); }
 function check() {
@@ -457,7 +468,7 @@ function takeReal() {
   before = { pid: frontPid(), at: expect };
   taken = true;
 }
-const worked = {};
+const worked = pass.worked || {};
 const restored = [];
 // Put back what the person had (posted modes; nothing of anyone else's seen): the pointer, and their app in front.
 function restore() {
@@ -486,6 +497,7 @@ if (mode !== "real" && $A.windowId) {
 let lastWin = target !== null ? target.kCGWindowNumber : null;
 if (lastWin === null && mode !== "real" && $A.keysTo) { const w = windowById($A.keysTo); if (w && guarded.indexOf(w.kCGWindowOwnerPID) < 0) lastWin = w.kCGWindowNumber; }
 let pointer = mode !== "real" && $A.pointer ? { x: $A.pointer.x, y: $A.pointer.y } : here();
+if (taken) expect = here();
 let index = $A.startAt || 0;
 let posted = carry.posted || 0;
 let real = carry.real || 0;
@@ -496,9 +508,23 @@ function answer(extra) {
   if (waited > 0) a.waited_ms = waited;
   if (lastWin !== null) a.window = lastWin;
   if (restored.length > 0) a.restored = restored;
+  a.pass = { taken: taken, before: before, worked: worked };
   for (const k in extra || {}) a[k] = extra[k];
   return a;
 }
+// What the page check needs of a step: the window, in points; the point on the screen; what is held.
+function checkStepOf(step, from, win) {
+  const b = win.kCGWindowBounds;
+  const c = { action: step.action, frame: { x: b.X, y: b.Y, width: b.Width, height: b.Height } };
+  if (POINTER.indexOf(step.action) >= 0) c.point = { x: from.x, y: from.y };
+  const keys = step.action === "key" || step.action === "left_click" ? step.keys : null;
+  if (keys) { const f = chord(keys).flags; c.mods = { ctrl: (f & $.kCGEventFlagMaskControl) !== 0, shift: (f & $.kCGEventFlagMaskShift) !== 0, alt: (f & $.kCGEventFlagMaskAlternate) !== 0, meta: (f & $.kCGEventFlagMaskCommand) !== 0 }; }
+  if (step.action === "double_click") c.times = 2;
+  if (step.action === "triple_click") c.times = 3;
+  return c;
+}
+// The call stopped after real steps (a page did not take one): only put back what the person had.
+if ($A.finishOnly) { restore(); return answer(); }
 try {
   for (let i = $A.startAt || 0; i < steps.length; i++) {
     const step = steps[i];
@@ -510,9 +536,16 @@ try {
     const from = step.action === "left_click_drag" ? step.from : at;
     const win = pointerStep ? (target !== null ? target : windowAt(from.x, from.y)) : (lastWin !== null ? windowById(lastWin) : frontWindow());
     let why = null;
+    let checked = false;
     if (mode !== "real") {
       why = postWhy(step, win);
-      if (why === null && mode === "guarantee") why = "no posted step is known to work on macOS yet (emulated: guarantee)";
+      if (why === null && mode === "guarantee") {
+        // A browser JaiRA's harness started says itself whether its page took the step: the engine arms it first.
+        const browser = checkPids.indexOf(win.kCGWindowOwnerPID) >= 0 && unchecked.indexOf(i) < 0;
+        if (browser && $A.armed !== i) { guard(win.kCGWindowOwnerPID, pointerStep ? "that point is on" : "the keyboard is in"); return answer({ arm: { index: i, pid: win.kCGWindowOwnerPID, step: checkStepOf(step, from, win) } }); }
+        if (browser) checked = true;
+        else why = unchecked.indexOf(i) >= 0 ? "the page cannot be checked there (the browser's own controls, or a frame of another page), and no other posted step is known to work on macOS yet (emulated: guarantee)" : "no posted step is known to work on macOS yet (emulated: guarantee)";
+      }
       if (why === null) {
         guard(win.kCGWindowOwnerPID, pointerStep ? "that point is on" : "the keyboard is in");
         to = { pid: win.kCGWindowOwnerPID, window: win.kCGWindowNumber };
@@ -522,6 +555,7 @@ try {
         worked[win.kCGWindowOwnerPID] = true;
         if (pointerStep) pointer = step.action === "left_click_drag" ? { x: step.x, y: step.y } : at;
         delay(0.05);
+        if (checked) return answer({ check: { index: i, pid: win.kCGWindowOwnerPID, action: step.action } });
         continue;
       }
     }
@@ -944,43 +978,138 @@ export class MacSystem implements SystemBackend {
    * is left of `waitMs` (decision 0019 §Posted input).
    */
   async input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
-    const { signal, mode = "best_effort", windowId, keysTo, pointer, realInput = DEFAULT_REAL_INPUT } = options;
+    const { signal, mode = "best_effort", windowId, realInput = DEFAULT_REAL_INPUT } = options;
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
     const timeoutMs = 30_000 + seconds * 1000 + realInput.waitMs;
     const base = { steps, protected: guarded, mode, realInput, ...(windowId !== undefined ? { windowId } : {}) };
-    const run = (args: Record<string, unknown>): Promise<InputDone & { needsReal?: number }> =>
-      jxa<InputDone & { needsReal?: number }>(INPUT, { ...base, ...args }, { timeoutMs, ...(signal !== undefined ? { signal } : {}) });
-    // Posted steps need no lock: they run until the first step that needs the real mouse and keyboard.
-    let startAt = 0;
-    let carry: InputDone = {};
-    let at = pointer;
-    let keys = keysTo;
-    if (mode !== "real") {
-      const first = await run({ realAllowed: false, since: Date.now(), ...(keys !== undefined ? { keysTo: keys } : {}), ...(at !== undefined ? { pointer: at } : {}) });
-      if (first.needsReal === undefined) return first;
-      ({ needsReal: startAt, ...carry } = first);
-      at = first.cursor;
-      keys = first.window;
-    }
-    const since = Date.now();
-    const lock = await takeFileLock(REAL_INPUT_LOCK_FILE, realInput.waitMs, signal);
-    if (lock === undefined) {
-      throw new SystemToolRefusal(
-        `step ${startAt + 1}: another program held the real mouse and keyboard (${REAL_INPUT_LOCK_FILE}) — waited ${Math.round(realInput.waitMs / 1000)} s; ${startAt > 0 ? `${startAt} steps were done before it` : "nothing was done"}. Settings → Runs → Desktop says how long to wait`,
-      );
-    }
+    // `guarantee`: the browsers JaiRA's harness started check posted steps themselves.
+    const browsers = mode === "guarantee" ? (sharedMacHarness?.browsers() ?? new Map<number, string>()) : new Map<number, string>();
+    const checks = new Map<number, PageCheck>();
     try {
-      return await run({
-        realAllowed: true,
-        since,
-        startAt,
-        carry,
-        ...(keys !== undefined ? { keysTo: keys } : {}),
-        ...(at !== undefined && mode !== "real" ? { pointer: at } : {}),
+      return await driveMacInput(steps, options, {
+        run: (args) => jxa<MacPass>(INPUT, { ...base, ...args }, { timeoutMs, ...(signal !== undefined ? { signal } : {}) }),
+        lock: async () => {
+          const fd = await takeFileLock(REAL_INPUT_LOCK_FILE, realInput.waitMs, signal);
+          return fd === undefined ? undefined : () => releaseFileLock(fd);
+        },
+        browsers: [...browsers.keys()],
+        checkFor: (pid) => {
+          const app = browsers.get(pid);
+          if (app === undefined) return undefined;
+          let check = checks.get(pid);
+          if (check === undefined) {
+            check = new PageCheck((method, params, sessionId) => macHarness().devtools(app, method, params ?? {}, sessionId, 5000));
+            checks.set(pid, check);
+          }
+          return check;
+        },
       });
     } finally {
-      releaseFileLock(lock);
+      await Promise.all([...checks.values()].map((check) => check.close()));
     }
+  }
+}
+
+/** One run of the macOS input script, and why it ended before the last step, if it did. */
+export type MacPass = InputDone & {
+  /** The step that needs the real mouse and keyboard, which the engine takes first. */
+  needsReal?: number;
+  /** A step to a browser's page, to be armed before it is posted. */
+  arm?: { index: number; pid: number; step: CheckStep };
+  /** A step just posted to a browser's page, to be asked of it. */
+  check?: { index: number; pid: number; action: string };
+  /** What the next run carries on from. */
+  pass?: unknown;
+};
+
+/** What {@link driveMacInput} runs the script with. */
+export interface MacInputDeps {
+  run: (args: Record<string, unknown>) => Promise<MacPass>;
+  /** Take the machine-wide lock within the wait: how to let go of it, or nothing when another holds it. */
+  lock: () => Promise<(() => void) | undefined>;
+  /** `guarantee`: the pids of the browsers whose pages check posted steps. */
+  browsers?: readonly number[];
+  checkFor?: (pid: number) => PageCheck | undefined;
+}
+
+/**
+ * The macOS input script, run as many times as the call needs (decision 0019 §Posted input, macOS): until
+ * the first step that needs the real mouse and keyboard, then again holding the lock; and, with
+ * `guarantee`, around each step to a browser's page — armed before, asked after. A step the page did not
+ * take stops the call there: it was posted, and is not sent again.
+ */
+export async function driveMacInput(steps: readonly InputStep[], options: InputOptions, deps: MacInputDeps): Promise<InputDone> {
+  const { mode = "best_effort", realInput = DEFAULT_REAL_INPUT } = options;
+  let startAt = 0;
+  let carry: Record<string, unknown> = {};
+  let at = options.pointer;
+  let keys = options.keysTo;
+  let armed: number | undefined;
+  const unchecked: number[] = [];
+  let confirmed = 0;
+  let release: (() => void) | undefined;
+  let since = Date.now();
+  const takeLock = async (index: number): Promise<void> => {
+    since = Date.now();
+    release = await deps.lock();
+    if (release === undefined) {
+      throw new SystemToolRefusal(
+        `step ${index + 1}: another program held the real mouse and keyboard (${REAL_INPUT_LOCK_FILE}) — waited ${Math.round(realInput.waitMs / 1000)} s; ${index > 0 ? `${index} steps were done before it` : "nothing was done"}. Settings → Runs → Desktop says how long to wait`,
+      );
+    }
+  };
+  try {
+    if (mode === "real") await takeLock(0);
+    const args = (): Record<string, unknown> => ({
+      realAllowed: release !== undefined,
+      since,
+      startAt,
+      carry,
+      unchecked,
+      ...(armed !== undefined ? { armed } : {}),
+      ...(deps.browsers !== undefined && deps.browsers.length > 0 ? { check: deps.browsers } : {}),
+      ...(keys !== undefined ? { keysTo: keys } : {}),
+      ...(at !== undefined && mode !== "real" ? { pointer: at } : {}),
+    });
+    // Each run ends at a step, or at the end; a step comes back at most three times (arm, check, real).
+    for (let runs = 0; runs <= steps.length * 3 + 1; runs++) {
+      const { needsReal, arm, check, pass, ...done } = await deps.run(args());
+      carry = { ...done, pass };
+      at = done.cursor ?? at;
+      keys = done.window ?? keys;
+      if (arm !== undefined) {
+        const page = deps.checkFor?.(arm.pid);
+        const ready = page !== undefined && (await page.arm(arm.step).catch(() => false));
+        if (ready) armed = arm.index;
+        else unchecked.push(arm.index);
+        startAt = arm.index;
+        continue;
+      }
+      if (check !== undefined) {
+        armed = undefined;
+        const verdict = (await deps.checkFor?.(check.pid)?.check().catch((e: unknown) => ({ status: "wrong" as const, why: `the page check failed (${e instanceof Error ? e.message : String(e)})` }))) ?? { status: "unseen" as const };
+        if (verdict.status === "seen") {
+          confirmed++;
+          startAt = check.index + 1;
+          continue;
+        }
+        // What the person had is put back, if real steps came before; then the call stops here.
+        if ((pass as { taken?: boolean } | undefined)?.taken === true) await deps.run({ ...args(), finishOnly: true }).catch(() => undefined);
+        const said = verdict.status === "unseen" ? "the page did not take it" : verdict.why;
+        throw new SystemToolRefusal(
+          `step ${check.index + 1} (${check.action}): posted to the browser, and ${said} (checked over DevTools; emulated: guarantee). It was not sent again, so as not to act twice - take a screenshot to see where it went. ${check.index} steps were done before it`,
+        );
+      }
+      if (needsReal !== undefined) {
+        await takeLock(needsReal);
+        startAt = needsReal;
+        continue;
+      }
+      return { ...(done as InputDone), ...(confirmed > 0 ? { confirmed } : {}) };
+    }
+    throw new Error("the input script did not finish its steps");
+  } finally {
+    release?.();
   }
 }
 

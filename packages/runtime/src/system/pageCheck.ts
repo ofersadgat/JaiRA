@@ -6,8 +6,9 @@
  * mouse and keyboard: what the page did not see, the browser's own controls may have taken (a bubble drawn
  * over the page, the address bar holding the focus), and sending it again could act twice.
  *
- * Before the step, every tab of the browser that is showing (`visibilityState`) and whose viewport is
- * the size of the window part the step goes to is armed: a recorder in a world of JaiRA's own (the page's
+ * Before the step, every tab of the browser that is showing (`visibilityState`) and is in the step's
+ * window is armed — on Windows, whose viewport is the size of the window's page part; on macOS, whose
+ * window frame is the window's (`screenX`, `outerWidth`… in points, as CoreGraphics gives the window): a recorder in a world of JaiRA's own (the page's
  * scripts cannot see it) notes each trusted mouse, wheel and key event that reaches the page's window.
  * What the recorder cannot see makes the step uncheckable before anything is posted: the point is on a
  * frame of another document (an iframe, an embed), the focus is in one, or no tab matches. After the
@@ -19,15 +20,21 @@ import type { JsonValue } from "@declarative-ai/exec";
 /** One DevTools command to the browser; `sessionId` for a tab attached to. */
 export type DevtoolsSend = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<JsonValue>;
 
-/** What the input script tells of a step it is about to post: the window part it goes to, in that part's own pixels. */
+/**
+ * What the input script tells of a step it is about to post, and where it goes — one of two ways:
+ * Windows names the window's page part (`size`, and `point` in it, physical pixels); macOS names the
+ * window (`frame`, and `point` on the screen, both in points).
+ */
 export interface CheckStep {
   action: string;
-  /** A pointer step: the point in the window part's client area, in physical pixels. */
+  /** A pointer step: the point in the page part's client area (`size`), or on the screen (`frame`). */
   point?: { x: number; y: number };
-  /** The window part's client size, in physical pixels — the viewport of the tab it shows. */
-  size: { width: number; height: number };
-  /** `key`, a click with keys held: which of ctrl, shift, alt are held. */
-  mods?: { ctrl: boolean; shift: boolean; alt: boolean };
+  /** Windows: the page part's client size, in physical pixels — the viewport of the tab it shows. */
+  size?: { width: number; height: number };
+  /** macOS: the window's frame on the screen, in points. */
+  frame?: { x: number; y: number; width: number; height: number };
+  /** `key`, a click with keys held: which of ctrl, shift, alt (and cmd, `meta`) are held. */
+  mods?: { ctrl: boolean; shift: boolean; alt: boolean; meta?: boolean };
   /** double and triple clicks: presses. */
   times?: number;
 }
@@ -40,6 +47,7 @@ export interface SeenEvent {
   c?: boolean;
   s?: boolean;
   a?: boolean;
+  m?: boolean;
 }
 
 export type CheckStatus = { status: "seen" } | { status: "unseen" } | { status: "wrong"; why: string };
@@ -49,6 +57,11 @@ interface Armed {
   visible: boolean;
   width: number;
   height: number;
+  /** The window's frame on the screen, in points (`screenX`, `screenY`, `outerWidth`, `outerHeight`). */
+  sx: number;
+  sy: number;
+  ow: number;
+  oh: number;
   /** The tag at the step's point, or of the focus: a frame of another document cannot be watched. */
   tag: string | null;
 }
@@ -61,15 +74,24 @@ export const RECORDER = `(() => {
     for (const t of ["mousedown", "mouseup", "mousemove", "wheel", "keydown", "keypress", "keyup", "beforeinput"]) {
       w.addEventListener(t, (e) => {
         if (!e.isTrusted || w.__jairaSeen.length > 500) return;
-        w.__jairaSeen.push({ t: e.type, b: e.button, k: e.key, c: e.ctrlKey, s: e.shiftKey, a: e.altKey });
+        w.__jairaSeen.push({ t: e.type, b: e.button, k: e.key, c: e.ctrlKey, s: e.shiftKey, a: e.altKey, m: e.metaKey });
       }, { capture: true, passive: true });
     }
   }
   w.__jairaSeen.length = 0;
   const point = __POINT__;
+  const onScreen = __ON_SCREEN__;
   const r = window.devicePixelRatio || 1;
-  const at = point ? document.elementFromPoint(point.x / r, point.y / r) : document.activeElement;
-  return { visible: document.visibilityState === "visible", width: Math.round(innerWidth * r), height: Math.round(innerHeight * r), tag: at ? at.tagName : null };
+  let at = document.activeElement;
+  if (point && !onScreen) at = document.elementFromPoint(point.x / r, point.y / r);
+  else if (point) {
+    // A point on the screen: the page sits at the bottom of its window, the browser's own controls above it.
+    const zoom = outerWidth / innerWidth || 1;
+    const x = (point.x - screenX) / zoom;
+    const y = (point.y - screenY - (outerHeight - innerHeight * zoom)) / zoom;
+    at = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+  }
+  return { visible: document.visibilityState === "visible", width: Math.round(innerWidth * r), height: Math.round(innerHeight * r), sx: screenX, sy: screenY, ow: outerWidth, oh: outerHeight, tag: at ? at.tagName : null };
 })()`;
 
 const TAKE = "(() => { const s = window.__jairaSeen || []; return s.splice(0, s.length); })()";
@@ -83,8 +105,9 @@ export function judge(step: CheckStep, seen: readonly SeenEvent[]): CheckStatus 
   const button = { left_click: 0, double_click: 0, triple_click: 0, left_mouse_down: 0, left_mouse_up: 0, left_click_drag: 0, right_click: 2, middle_click: 1 }[step.action];
   const held = (e: SeenEvent): string | undefined => {
     if (step.mods === undefined) return undefined;
-    const missing = (["ctrl", "shift", "alt"] as const).filter((m) => step.mods![m] !== (m === "ctrl" ? e.c : m === "shift" ? e.s : e.a) && step.mods![m]);
-    return missing.length > 0 ? `the page took it without ${missing.join(" and ")} held` : undefined;
+    const had = { ctrl: e.c, shift: e.s, alt: e.a, meta: e.m };
+    const missing = (["ctrl", "shift", "alt", "meta"] as const).filter((m) => step.mods![m] === true && had[m] !== true);
+    return missing.length > 0 ? `the page took it without ${missing.map((m) => (m === "meta" ? "cmd" : m)).join(" and ")} held` : undefined;
   };
   switch (step.action) {
     case "mouse_move":
@@ -145,7 +168,7 @@ export class PageCheck {
     this.step = undefined;
     const { targetInfos } = (await this.send("Target.getTargets")) as unknown as { targetInfos: { targetId: string; type: string }[] };
     const pages = targetInfos.filter((t) => t.type === "page");
-    const expression = RECORDER.replace("__POINT__", step.point !== undefined ? JSON.stringify(step.point) : "null");
+    const expression = RECORDER.replace("__POINT__", step.point !== undefined ? JSON.stringify(step.point) : "null").replace("__ON_SCREEN__", step.frame !== undefined ? "true" : "false");
     const states = await Promise.all(
       pages.map(async (page) => {
         try {
@@ -155,9 +178,14 @@ export class PageCheck {
         }
       }),
     );
-    // The tab the window part shows: showing, and its viewport that part's size (a pixel off for rounding).
-    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 2;
-    const matching = states.filter((s) => s.state !== undefined && s.state.visible && near(s.state.width, step.size.width) && near(s.state.height, step.size.height));
+    // The tab the window shows: showing, and its viewport that page part's size (a pixel off for rounding),
+    // or its window frame that window's (a few points off, for a frame drawn a little inside).
+    const near = (a: number, b: number, by: number): boolean => Math.abs(a - b) <= by;
+    const inWindow = (a: Armed): boolean =>
+      step.frame !== undefined
+        ? near(a.sx, step.frame.x, 4) && near(a.sy, step.frame.y, 4) && near(a.ow, step.frame.width, 4) && near(a.oh, step.frame.height, 4)
+        : step.size !== undefined && near(a.width, step.size.width, 2) && near(a.height, step.size.height, 2);
+    const matching = states.filter((s) => s.state !== undefined && s.state.visible && inWindow(s.state));
     if (matching.length === 0) return false;
     if (matching.some((s) => s.state!.tag === null ? step.point !== undefined : FRAMES.has(s.state!.tag.toUpperCase()))) return false;
     this.armed = matching.map((s) => s.id);

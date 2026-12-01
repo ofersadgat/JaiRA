@@ -14,6 +14,8 @@ interface Tab {
   width: number;
   height: number;
   tag: string | null;
+  /** The window on the screen, in points (macOS). */
+  frame?: { sx: number; sy: number; ow: number; oh: number };
   /** What the page sees once the step is posted, after `delayPolls` asks. */
   seen?: SeenEvent[];
   delayPolls?: number;
@@ -51,7 +53,7 @@ function browser(tabs: Record<string, Tab>) {
           throw new Error("Cannot find context with specified id");
         }
         const expression = params["expression"] as string;
-        if (expression.includes("__jairaSeen.length = 0")) return { result: { value: { visible: tab.visible, width: tab.width, height: tab.height, tag: tab.tag } } };
+        if (expression.includes("__jairaSeen.length = 0")) return { result: { value: { visible: tab.visible, width: tab.width, height: tab.height, tag: tab.tag, ...(tab.frame ?? { sx: 0, sy: 0, ow: 0, oh: 0 }) } } };
         if ((tab.delayPolls ?? 0) > 0) {
           tab.delayPolls!--;
           return { result: { value: [] } };
@@ -85,6 +87,7 @@ describe("what a page saw, judged against the step", () => {
     const key: CheckStep = { action: "key", size: click.size, mods: { ctrl: true, shift: false, alt: false } };
     expect(judge(key, [{ t: "keydown", k: "Control", c: true }, { t: "keydown", k: "a", c: true }])).toEqual({ status: "seen" });
     expect(judge(key, [{ t: "keydown", k: "a", c: false }])).toEqual({ status: "wrong", why: "the page took it without ctrl held" });
+    expect(judge({ action: "key", frame: { x: 0, y: 0, width: 1, height: 1 }, mods: { ctrl: false, shift: false, alt: false, meta: true } }, [{ t: "keydown", k: "a", m: false }])).toEqual({ status: "wrong", why: "the page took it without cmd held" });
     expect(judge({ action: "type", size: click.size }, [{ t: "keypress", k: "h" }])).toEqual({ status: "seen" });
     expect(judge({ action: "type", size: click.size }, [{ t: "mousemove" }])).toEqual({ status: "unseen" });
   });
@@ -135,7 +138,30 @@ describe("the page check", () => {
 
   it("records in a world of its own, only trusted events", () => {
     expect(RECORDER).toContain("e.isTrusted");
-    expect(() => new Function(`return ${RECORDER.replace("__POINT__", "null")}`)).not.toThrow();
+    expect(() => new Function(`return ${RECORDER.replace("__POINT__", "null").replace("__ON_SCREEN__", "false")}`)).not.toThrow();
+  });
+
+  it("on macOS finds the tab by its window's frame on the screen, and the point under the browser's own controls", async () => {
+    const step: CheckStep = { action: "left_click", point: { x: 700, y: 130 }, frame: { x: 600, y: 0, width: 400, height: 300 } };
+    const b = browser({
+      here: { visible: true, width: 800, height: 440, tag: "DIV", frame: { sx: 600, sy: 0, ow: 400, oh: 300 }, seen: [{ t: "mousedown", b: 0 }] },
+      elsewhere: { visible: true, width: 800, height: 440, tag: "IFRAME", frame: { sx: 0, sy: 0, ow: 400, oh: 300 } },
+    });
+    const check = new PageCheck(b.send, noSleep);
+    expect(await check.arm(step)).toBe(true);
+    expect(await check.check()).toEqual({ status: "seen" });
+    expect(await new PageCheck(browser({ t: { visible: true, width: 1, height: 1, tag: "DIV", frame: { sx: 610, sy: 0, ow: 400, oh: 300 } } }).send, noSleep).arm(step)).toBe(false);
+    // The recorder, in a page of its own: a toolbar of 80 points above the page.
+    const at: Array<[number, number]> = [];
+    const page = (point: { x: number; y: number }) =>
+      new Function("window", "document", "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", `return ${RECORDER.replace("__POINT__", JSON.stringify(point)).replace("__ON_SCREEN__", "true")}`)(
+        { devicePixelRatio: 2, addEventListener: () => undefined },
+        { visibilityState: "visible", activeElement: null, elementFromPoint: (x: number, y: number) => (at.push([x, y]), { tagName: "BUTTON" }) },
+        400, 220, 400, 300, 600, 0,
+      ) as { tag: string | null; sx: number; ow: number };
+    expect(page({ x: 700, y: 130 })).toMatchObject({ tag: "BUTTON", sx: 600, ow: 400 });
+    expect(at).toEqual([[100, 50]]);
+    expect(page({ x: 700, y: 50 }).tag).toBeNull();
   });
 });
 

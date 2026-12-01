@@ -476,7 +476,7 @@ the window the last screenshot showed, else the window under the point; keys to 
 worked in, else the front app's. A held key and a drag from one window to another go as real input. Posted
 steps need no lock: the script runs until the first real step, returns (`needsReal`), and the engine takes
 the flock and runs it again from there. `guarantee` sends every step as real input on macOS, since nothing
-is known to work posted there yet. Tested against the stand-in for CoreGraphics (`macInput.test.ts`): to
+is known to work posted there yet — but for a browser the harness started (below). Tested against the stand-in for CoreGraphics (`macInput.test.ts`): to
 whom and as which window each event goes, the lock taken only for real steps, what is put back. Not run on
 a Mac: whether an app that is not in front takes a posted click as a click (`acceptsFirstMouse`) and posted
 keys without being key is exactly what a Mac must show.
@@ -487,3 +487,23 @@ and a size a person would see. Their picture (`screencapture -l`) is what the wi
 what they last drew: labelled `kept` in the answer. They cannot be drawn unseen as on Windows — that would
 take changing another app's window, which only the app or the Dock may. `open_app focus` brings a
 minimized one back (System Events, `AXMinimized`, by its title). Not run on a Mac.
+
+**The page check on macOS.** The person, asked what was left: "Yes, build it". The macOS harness holds
+the same DevTools pipe (`MacAppHarness.browsers`), so `guarantee` checks a browser's steps there too.
+JXA has no pipe to ask over, so the input script ends its run instead: before a step to such a browser it
+returns `arm` (the step, its window's frame, the point on the screen, what is held, cmd as `meta`); the
+engine arms the page and runs it again, which posts the step and returns `check`; the engine asks the page
+and runs it from the next step (`driveMacInput`). What a run hands the next — whether the real mouse and
+keyboard are taken, what the person had, the apps worked in — goes in `pass`, so a later run neither waits
+for the person's quiet again nor forgets what to put back. No child window marks where the page is on macOS:
+the tab is the showing one whose window frame (`screenX`, `screenY`, `outerWidth`, `outerHeight`, in
+points) is the window's, within four points, and the point is on the page when it is below the browser's
+controls (`outerHeight - innerHeight`, at the zoom `outerWidth / innerWidth`). A step the page cannot be
+armed for goes as real input, as every macOS step in `guarantee` does; one the page did not take stops the
+call, never sent again, and what the person had is put back first if real steps came before. Tested
+against the stand-in for CoreGraphics through the engine's own loop (`macInput.test.ts`), and the frame
+lookup against Edge 158 on Windows, which reports its frame the same way: a point on the page's button
+armed the tab, one on the toolbar, on an iframe, or in another window's frame did not. A window with side
+borders (Windows has 11 pixels a side) puts the point a little off; a Mac window has none. A page zoomed or
+narrowed by a side panel is read at the wrong zoom; the point matters only for finding a frame of another
+page there. Not run on a Mac.

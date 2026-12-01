@@ -223,7 +223,7 @@ export type InputStep =
  *   pointer and keyboard are left alone, the window need not be in front, and a covered one is reached.
  *   What cannot be carried so (a key of Windows itself, a held key, a drag between windows) goes as the
  *   real mouse and keyboard, and the person's pointer and front window are put back after.
- * - `guarantee`: in a browser JaiRA's harness started (Windows), posted with the page itself checking it
+ * - `guarantee`: in a browser JaiRA's harness started, posted with the page itself checking it
  *   took the step (`pageCheck.ts`) — one it did not take stops the call, never sent again; elsewhere
  *   posted only where a window of that kind is known to take that step so ({@link VERIFIED_POSTED}; none
  *   on macOS), everything else as the real mouse and keyboard from the start — never after a posted try,

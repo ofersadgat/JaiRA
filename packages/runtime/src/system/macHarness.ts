@@ -336,6 +336,11 @@ export class MacAppHarness {
     return { pid, harnessed: false, closes_with_jaira: true, ...(asMacOS !== undefined ? { why: `${asMacOS}; it is JaiRA's all the same, and quits when JaiRA quits` } : {}) };
   }
 
+  /** The browsers this harness holds a DevTools pipe for, by pid (the pid their windows belong to): each pipe's name. */
+  browsers(): ReadonlyMap<number, string> {
+    return new Map([...this.started].filter(([, s]) => s.pipe !== undefined && s.child !== undefined && s.child.exitCode === null).map(([pid, s]) => [pid, s.name]));
+  }
+
   /** A DevTools command over a browser's pipe (`app` as {@link HarnessStarted.devtools} names it). */
   devtools(app: string, method: string, params: Record<string, unknown> = {}, sessionId?: string, deadlineMs = 15_000): Promise<JsonValue> {
     const pipe = [...this.started.values()].find((s) => s.name === app)?.pipe;

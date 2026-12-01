@@ -102,7 +102,10 @@ describe("what the macOS harness starts as JaiRA's child", () => {
     await expect(harness.devtools(started.devtools!, "Nope.nothing")).rejects.toThrow("no Nope.nothing");
     await expect(harness.devtools("chromium-1", "Browser.getVersion")).rejects.toBeInstanceOf(SystemToolRefusal);
     expect(watchdog.seen).toEqual([`+${started.pid}`]);
+    // The page check finds it by the pid its windows belong to.
+    expect([...harness.browsers()]).toEqual([[started.pid, started.devtools]]);
     await harness.quit(2000);
+    expect(harness.browsers().size).toBe(0);
     expect(calls.at(-1)).toBe(`terminate ${started.pid}`);
     expect(children[0]!.exitCode !== null || children[0]!.signalCode !== null || (await new Promise((r) => children[0]!.once("exit", r)), true)).toBe(true);
     expect(watchdog.seen).toContain("stop");
