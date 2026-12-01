@@ -511,6 +511,8 @@ export class AppHarness {
   private readonly devtoolsPending = new Map<string, (message: { result?: JsonValue; error?: { message?: string } }) => void>();
   private nextId = 1;
   private buffer = "";
+  /** The browsers started with a DevTools pipe, by pid: the harness's name for each pipe. */
+  private readonly pipes = new Map<number, string>();
   readonly profilesDir: string;
 
   constructor(private readonly options: AppHarnessOptions = {}) {
@@ -568,6 +570,7 @@ export class AppHarness {
     this.pending.clear();
     for (const settle of [...this.devtoolsPending.values()]) settle({ error: { message: "the app's DevTools pipe closed" } });
     this.devtoolsPending.clear();
+    this.pipes.clear();
   }
 
   private read(text: string, ready: () => void): void {
@@ -586,6 +589,7 @@ export class AppHarness {
       if (value.ready === true) ready();
       else if (typeof value.cdp === "string" && typeof value.message?.id === "number") this.devtoolsPending.get(`${value.cdp}:${value.message.id}`)?.(value.message);
       else if (typeof value.cdpClosed === "string") {
+        for (const [pid, app] of [...this.pipes]) if (app === value.cdpClosed) this.pipes.delete(pid);
         for (const [key, settle] of [...this.devtoolsPending]) if (key.startsWith(`${value.cdpClosed}:`)) settle({ error: { message: "the app's DevTools pipe closed" } });
       } else if (typeof value.id === "number") this.pending.get(value.id)?.(value);
     }
@@ -608,6 +612,11 @@ export class AppHarness {
       });
       child.stdin!.write(`${JSON.stringify({ id, op, ...payload })}\n`);
     });
+  }
+
+  /** The browsers this harness holds a DevTools pipe for, by pid (the pid their windows belong to). */
+  browsers(): ReadonlyMap<number, string> {
+    return this.pipes;
   }
 
   /** A DevTools command over an app's pipe (`app` as {@link HarnessStarted.devtools} names it). */
@@ -672,6 +681,7 @@ export class AppHarness {
         why: `${basename(plan.program)} ended at once (${started.exited}): it handed what it opened to a copy of itself already running, or to a program it started — that one is not JaiRA's, and stays open after JaiRA quits`,
       };
     }
+    if (started.app !== undefined) this.pipes.set(started.pid, started.app);
     return {
       pid: started.pid,
       harnessed: started.harnessed,
@@ -728,6 +738,11 @@ const closers = new Set<(graceMs: number) => Promise<void>>();
 export function appHarness(): AppHarness {
   shared ??= new AppHarness(configured);
   return shared;
+}
+
+/** The browsers the engine's harness holds a DevTools pipe for, by pid — none when it has started nothing. */
+export function harnessBrowsers(): ReadonlyMap<number, string> {
+  return shared?.browsers() ?? new Map();
 }
 
 /** Where browsers' own profiles go — the service's base folder's (before the first launch). */

@@ -184,6 +184,12 @@ export interface ScreenPicture {
    * nothing of which can be seen, which Chromium stops drawing (unless JaiRA's harness started it).
    */
   stale?: boolean;
+  /**
+   * macOS: the window is not on screen (minimized, its app hidden, or on another Space), and the picture is
+   * what the window server kept of it — what it last drew. No window of another app can be drawn unseen
+   * there: that would take changing its window, which only the app itself or the Dock may.
+   */
+  kept?: boolean;
 }
 
 export interface ScreenshotRequest {
@@ -209,16 +215,19 @@ export type InputStep =
   | { action: "cursor_position" };
 
 /**
- * How `control_input`'s steps reach a window (Windows; macOS always uses the real mouse and keyboard).
+ * How `control_input`'s steps reach a window.
  *
  * - `best_effort` (the default): each step is posted to its window as the messages the real mouse or
- *   keyboard would make, with ctrl, alt and shift held in the key state that window's thread reads —
- *   the person's pointer and keyboard are left alone, the window need not be in front, and a covered
- *   one is reached. What no message can carry (a key of Windows itself, a held key, a drag between
- *   windows) goes as the real mouse and keyboard.
- * - `guarantee`: posted only where a window of that kind is known to take that step so
- *   ({@link VERIFIED_POSTED}); everything else goes as the real mouse and keyboard from the start —
- *   never after a posted try, which could act twice.
+ *   keyboard would make, with ctrl, alt and shift held in the key state that window's thread reads
+ *   (Windows), or as events sent to its app alone with the modifiers on them (macOS) — the person's
+ *   pointer and keyboard are left alone, the window need not be in front, and a covered one is reached.
+ *   What cannot be carried so (a key of Windows itself, a held key, a drag between windows) goes as the
+ *   real mouse and keyboard, and the person's pointer and front window are put back after.
+ * - `guarantee`: in a browser JaiRA's harness started (Windows), posted with the page itself checking it
+ *   took the step (`pageCheck.ts`) — one it did not take stops the call, never sent again; elsewhere
+ *   posted only where a window of that kind is known to take that step so ({@link VERIFIED_POSTED}; none
+ *   on macOS), everything else as the real mouse and keyboard from the start — never after a posted try,
+ *   which could act twice.
  * - `real`: every step is the real mouse and keyboard (`SendInput`).
  */
 export type InputMode = "best_effort" | "guarantee" | "real";
@@ -275,6 +284,14 @@ export interface InputOptions {
   mode?: InputMode;
   /** The window the last screenshot showed, if it showed one: posted steps go to it even where another covers it. */
   windowId?: number;
+  /**
+   * The window the agent's last call worked in ({@link InputDone.window}): its keys go there again
+   * rather than to whatever the person has in front — which, after a call put the person's window back
+   * ({@link InputDone.restored}), is theirs.
+   */
+  keysTo?: number;
+  /** Where the agent's last call left its pointer ({@link InputDone.cursor}): a step with no point is there. */
+  pointer?: { x: number; y: number };
   /** When an agent may take the real mouse and keyboard; default {@link DEFAULT_REAL_INPUT}. */
   realInput?: RealInputPolicy;
 }
@@ -290,6 +307,15 @@ export interface InputDone {
   fallbacks?: string[];
   /** How long the call waited for the real mouse and keyboard, ms — the lock and the person's quiet. */
   waited_ms?: number;
+  /** The window the call's last step went to, for the next call's {@link InputOptions.keysTo}. */
+  window?: number;
+  /**
+   * What the call put back for the person after its real steps, in the posted modes: `pointer` where it
+   * was, and `foreground` — the window they had in front, in front again.
+   */
+  restored?: ("pointer" | "foreground")[];
+  /** Posted steps the page itself was seen to take (a browser JaiRA's harness started; `guarantee`). */
+  confirmed?: number;
 }
 
 /**

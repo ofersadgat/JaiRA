@@ -8,12 +8,14 @@
  * ever spliced into a script.
  */
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonValue } from "@declarative-ai/exec";
 import { TREE_WALK } from "../killTree";
-import { appHarness } from "./harness";
+import { appHarness, harnessBrowsers } from "./harness";
+import { PageCheck, pipePath, serveChecks } from "./pageCheck";
 import { listOf, PowerShellRefusal, runPowerShell } from "./powershell";
 import {
   DEFAULT_REAL_INPUT,
@@ -769,6 +771,15 @@ Out-Result $result
  * low-level hook watches for input that is not its own (its own carries a mark in `dwExtraInfo`): with
  * `stopWhenTouched`, the call stops where it stands, keys and buttons it held let go.
  *
+ * **After**, in the posted modes, what the person had is put back: the pointer where it was, and their
+ * window in front again — unless someone else's input was seen, or the agent's window has a menu or a new
+ * window open. The window the agent's last step went to, and its pointer, come back to the engine
+ * (`window`, `cursor`), which hands them to the next call (`$A.keysTo`, `$A.pointer`).
+ *
+ * **The page check** (`guarantee`, `$A.check`): a step to a browser JaiRA's harness started is asked of
+ * its page over a pipe the engine serves for the call (`pageCheck.ts`); one the page did not take stops
+ * the call, never sent again.
+ *
  * Posted input is best effort: a window may check the real pointer (a WinForms button looks at what is
  * under it on mouse-up, so a push button is sent `BM_CLICK`, which it takes as a click), and one that
  * runs as administrator takes no message from JaiRA, as it takes no `SendInput`.
@@ -872,6 +883,8 @@ public static class JairaReal {
   }
   /** Throws once someone else has used the mouse or keyboard since Watch. */
   public static void Check() { string why = touched; if (why != null) throw new Exception("stopped: " + why); }
+  /** Watched since the call took the mouse and keyboard, and no one else has used them. */
+  public static bool Untouched() { return watcher != null && touched == null; }
   public static void Done() {
     if (watcher != null) { PostThreadMessageW(watcherId, 0x0012, IntPtr.Zero, IntPtr.Zero); watcher.Join(1000); watcher = null; }
     if (owned) { try { mutex.ReleaseMutex(); } catch { } owned = false; }
@@ -914,8 +927,44 @@ public static class JairaPost {
   public static bool Usable(IntPtr h) { return IsWindow(h) && !IsIconic(h); }
   public static string ClassOf(IntPtr h) { var s = new StringBuilder(256); GetClassNameW(h, s, 256); return s.ToString(); }
 
-  /** Bring a window forward, as JairaDesk.Focus does: an Alt press first lets this process hand the foreground over. */
-  public static void Forward(IntPtr h) { var mark = new UIntPtr((ulong)JairaReal.MARK); keybd_event(0x12, 0, 0, mark); keybd_event(0x12, 0, 2, mark); SetForegroundWindow(h); Thread.Sleep(150); }
+  /** A menu is open in the window's thread (a menu bar's, a pop-up's, the system menu). */
+  public static bool InMenu(IntPtr top) {
+    uint pid; uint thread = GetWindowThreadProcessId(top, out pid);
+    var info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    return GetGUIThreadInfo(thread, ref info) && (info.flags & 0x1C) != 0;
+  }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  delegate bool ChildProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, ChildProc proc, IntPtr l);
+  /**
+   * Where a Chromium window shows pages: each shown Chrome_RenderWidgetHostHWND child, as "left,top,right,bottom"
+   * on the screen, joined by ";". Chromium takes input at its top window and finds the page itself; this
+   * child only marks where the page is, which is what the page check needs.
+   */
+  public static string Pages(IntPtr top) {
+    var found = new List<string>();
+    EnumChildWindows(top, (h, l) => {
+      if (IsWindowVisible(h) && ClassOf(h) == "Chrome_RenderWidgetHostHWND") { RECT r; if (GetWindowRect(h, out r) && r.Right > r.Left && r.Bottom > r.Top) found.Add(r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom); }
+      return true;
+    }, IntPtr.Zero);
+    return string.Join(";", found);
+  }
+
+  /**
+   * Bring a window forward. Windows lets a process do that when the last input was its own: just after a
+   * real step it may at once; else a press of a key no window gives a meaning to (0x88, unassigned) makes it
+   * so. Not Alt, as before: a tap of Alt reaches the window in front and leaves it in its menu, where the
+   * next keys it is sent are taken as the menu's.
+   */
+  public static void Forward(IntPtr h) {
+    if (!SetForegroundWindow(h) || Root(GetForegroundWindow()) != Root(h)) {
+      var mark = new UIntPtr((ulong)JairaReal.MARK);
+      keybd_event(0x88, 0, 0, mark); keybd_event(0x88, 0, 2, mark);
+      SetForegroundWindow(h);
+    }
+    Thread.Sleep(150);
+  }
 
   /**
    * The deepest child of \`top\` under a point of the screen, and the point in its client area. Worked
@@ -1235,12 +1284,66 @@ if ($mode -ne 'real' -and $A.windowId) {
   $window = [IntPtr][long]$A.windowId
   if (-not [JairaPost]::Usable($window)) { Out-Refusal "window $($A.windowId), the one the last screenshot showed, is closed or minimized - restore a minimized one with open_app focus, then take a new screenshot"; return }
 }
-# Where the pointer is: the real one, until a step is posted somewhere.
-$pointer = Here
-# The window the last posted step went to: where the keyboard's posted steps go next.
+# Where the agent's pointer is: where its last call left it (the engine keeps it — the real one may have
+# been put back for the person since), else the real one; then the point of each step.
+$pointer = if ($mode -ne 'real' -and $A.pointer) { @{ x = [int]$A.pointer.x; y = [int]$A.pointer.y } } else { Here }
+# The window the last step went to: where the keyboard's steps go next. Before any, the window the
+# agent's last call worked in (the engine keeps it): not whatever the person has in front, which after
+# a call put their window back is theirs.
 $lastTop = $window
-$posted = 0; $real = 0; $fallbacks = @(); $index = 0; $waited = 0; $taken = $false
+if ($lastTop -eq [IntPtr]::Zero -and $mode -ne 'real' -and $A.keysTo) {
+  $kept = [IntPtr][long]$A.keysTo
+  if ([JairaPost]::Usable($kept) -and $guarded -notcontains [int][JairaPost]::PidOf($kept)) { $lastTop = $kept }
+}
+$posted = 0; $real = 0; $confirmed = 0; $fallbacks = @(); $index = 0; $waited = 0; $taken = $false
+# What the person had when the call took the real mouse and keyboard, put back after; the windows this call worked in.
+$before = $null; $restored = @()
+$worked = New-Object 'System.Collections.Generic.HashSet[long]'
+if ($lastTop -ne [IntPtr]::Zero) { [void]$worked.Add($lastTop.ToInt64()) }
 
+# The page check (guarantee): a browser JaiRA's harness started says, over DevTools, whether its page took
+# a posted step. The engine serves it on a pipe for this call.
+$checkPids = @(if ($A.check) { $A.check.pids | ForEach-Object { [int]$_ } })
+$checker = $null
+function Ask($request) {
+  if ($null -eq $script:checker) {
+    $p = New-Object System.IO.Pipes.NamedPipeClientStream('.', [string]$A.check.pipe, [System.IO.Pipes.PipeDirection]::InOut)
+    $p.Connect(3000)
+    $w = New-Object System.IO.StreamWriter($p, (New-Object System.Text.UTF8Encoding($false)))
+    $w.AutoFlush = $true
+    $script:checker = @{ pipe = $p; reader = New-Object System.IO.StreamReader($p, (New-Object System.Text.UTF8Encoding($false))); writer = $w }
+  }
+  $script:checker.writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 6))
+  $line = $script:checker.reader.ReadLine()
+  if ($null -eq $line) { throw 'the page check closed' }
+  return ($line | ConvertFrom-Json)
+}
+# Arm the page check for this step: its pid once armed, or $null when the step cannot be checked —
+# a pointer step outside the page (on the browser's own controls), a window that shows no page.
+function Arm() {
+  if ($checkPids.Count -eq 0) { return $null }
+  $owner = [int][JairaPost]::PidOf($top)
+  if ($checkPids -notcontains $owner) { return $null }
+  $pages = @(([JairaPost]::Pages($top)) -split ';' | Where-Object { $_ } | ForEach-Object { $r = $_ -split ','; @{ l = [int]$r[0]; t = [int]$r[1]; r = [int]$r[2]; b = [int]$r[3] } })
+  if ($pages.Count -eq 0) { return $null }
+  $from = if ($action -eq 'left_click_drag') { @{ x = [int]$step.from.x; y = [int]$step.from.y } } else { $at }
+  if ($keyStep) {
+    # The keys go where the browser has its focus, which may be its own controls: the page says whether it took them.
+    $page = $pages | Sort-Object { ($_.r - $_.l) * ($_.b - $_.t) } -Descending | Select-Object -First 1
+  } else {
+    $page = $pages | Where-Object { $from.x -ge $_.l -and $from.x -lt $_.r -and $from.y -ge $_.t -and $from.y -lt $_.b } | Select-Object -First 1
+    if ($null -eq $page) { return $null }
+    if ($action -eq 'left_click_drag' -and -not ($at.x -ge $page.l -and $at.x -lt $page.r -and $at.y -ge $page.t -and $at.y -lt $page.b)) { return $null }
+  }
+  $check = @{ action = $action; size = @{ width = $page.r - $page.l; height = $page.b - $page.t } }
+  if (-not $keyStep) { $check.point = @{ x = $from.x - $page.l; y = $from.y - $page.t } }
+  $held = if ($action -eq 'key') { Mods $chord } elseif ($action -eq 'left_click' -and $step.keys) { Mods (Chord ([string]$step.keys)) } else { @() }
+  if (@($held).Count -gt 0) { $check.mods = @{ ctrl = (@($held) -contains 0x11); shift = (@($held) -contains 0x10); alt = (@($held) -contains 0x12) } }
+  if ($action -eq 'double_click') { $check.times = 2 } elseif ($action -eq 'triple_click') { $check.times = 3 }
+  try { $armed = Ask @{ op = 'arm'; pid = $owner; step = $check } } catch { return $null }
+  if ($armed.status -ne 'armed') { return $null }
+  return $owner
+}
 # Why a step cannot be posted at all — what no message carries — or $null.
 function PostWhy() {
   if ($action -eq 'hold_key') { return 'a held key needs the real keyboard' }
@@ -1292,7 +1395,7 @@ function PostStep() {
     throw
   }
   if ($pointerStep) { $script:pointer = $at }
-  $script:lastTop = $top; $script:posted++
+  $script:lastTop = $top; $script:posted++; [void]$script:worked.Add($top.ToInt64())
   Start-Sleep -Milliseconds 50
   return $null
 }
@@ -1308,7 +1411,22 @@ function TakeReal() {
   $script:waited += [int]$clock.ElapsedMilliseconds
   if ($policy.stopWhenTouched) { [JairaReal]::Watch() }
   $script:taken = $true
+  $script:before = @{ top = [JairaPost]::Foreground(); at = Here }
   return $null
+}
+# Put back what the person had once the call's real steps are done: the pointer where it was, and the
+# window they had in front. Only in the posted modes (with emulated: false the agent drives the desktop
+# as a person would), only when the watch saw nothing of anyone else's meanwhile, and not when the
+# agent's window has a menu open or something else came up in front (it is part-way through).
+function Restore() {
+  if (-not $script:taken -or $mode -eq 'real' -or $null -eq $script:before -or -not [JairaReal]::Untouched()) { return }
+  $now = Here
+  if ($now.x -ne $before.at.x -or $now.y -ne $before.at.y) { [JairaInput]::Move([int]$before.at.x, [int]$before.at.y); $script:restored += 'pointer' }
+  $front = [JairaPost]::Foreground()
+  if ($front -ne $before.top -and $before.top -ne [IntPtr]::Zero -and [JairaPost]::Usable($before.top) -and $worked.Contains($front.ToInt64()) -and -not [JairaPost]::InMenu($front)) {
+    [JairaPost]::Forward($before.top)
+    $script:restored += 'foreground'
+  }
 }
 
 try {
@@ -1327,13 +1445,27 @@ try {
     # Why this step goes as the real mouse and keyboard though it was to be posted; $null: it is posted.
     $why = $null
     $post = $false
+    $checking = $null
     if ($mode -ne 'real') {
       $why = PostWhy
-      if ($null -eq $why -and $mode -eq 'guarantee' -and -not (Verified $top (Kind))) { $why = "posted $(Kind) is not known to work in a $([JairaPost]::ClassOf($top)) window (emulated: guarantee)" }
+      if ($null -eq $why -and $mode -eq 'guarantee' -and $null -ne $top -and $top -ne [IntPtr]::Zero) {
+        # Checked by the page itself where it can be; else only what is known to work in that kind of window.
+        $checking = Arm
+        if ($null -eq $checking -and -not (Verified $top (Kind))) { $why = "posted $(Kind) is not known to work in a $([JairaPost]::ClassOf($top)) window (emulated: guarantee)" }
+      }
       $post = $null -eq $why
     }
     if ($post) {
       $why = PostStep
+      if ($null -eq $why -and $null -ne $checking) {
+        $seen = try { Ask @{ op = 'check'; pid = $checking } } catch { @{ status = 'wrong'; why = "the page check failed ($($_.Exception.GetBaseException().Message))" } }
+        if ($seen.status -eq 'seen') { $confirmed++; continue }
+        # Not taken, or taken in part. It was posted, and what the page did not see the browser's own controls
+        # may have taken (a bubble over the page, the address bar holding the focus): it is not sent again,
+        # which could act twice, and the call stops here, so no step after it builds on one that did not happen.
+        $said = if ($seen.status -eq 'unseen') { 'the page did not take it' } elseif ($seen.why) { $seen.why } else { 'the page could not say it took it' }
+        throw "refused: step $($index) ($action): posted to the browser, and $said (checked over DevTools; emulated: guarantee). It was not sent again, so as not to act twice - take a screenshot to see where it went. $($index - 1) steps were done before it"
+      }
       if ($null -eq $why) { continue }
     }
     $busy = TakeReal
@@ -1354,6 +1486,7 @@ try {
         if ($front -ne $lastTop) {
           Refused ([JairaPost]::PidOf($lastTop)) 'the window this call works in is'
           [JairaPost]::Forward($lastTop)
+          [void]$worked.Add($lastTop.ToInt64())
           $note += ', after bringing its window to the front'
         }
       }
@@ -1389,22 +1522,31 @@ try {
       'hold_key' { [JairaInput]::Keys($chord, $true, $false); Start-Sleep -Milliseconds ([int]([double]$step.seconds * 1000)); [JairaReal]::Check(); [JairaInput]::Keys($chord, $false, $true) }
     }
     $real++; $pointer = Here
+    # The window the real step went to: where the next keys go, and one this call worked in.
+    $went = if ($keyStep) { [JairaPost]::Foreground() } elseif ($action -eq 'left_click_drag' -or $null -ne $step.x) { [JairaPost]::RootAt($at.x, $at.y) } else { [IntPtr]::Zero }
+    if ($went -ne [IntPtr]::Zero) { $lastTop = $went; [void]$worked.Add($went.ToInt64()) }
     Start-Sleep -Milliseconds 50
     [JairaReal]::Check()
   }
+  # The steps are done: a put-back that fails does not undo that.
+  try { Restore } catch { }
 } catch {
   $m = $_.Exception.GetBaseException().Message
   try { [JairaInput]::ReleaseAll() } catch { }
-  if ($m -like 'refused: *') { Out-Refusal $m.Substring(9); return }
+  if ($m -like 'refused: *') { try { Restore } catch { }; Out-Refusal $m.Substring(9); return }
   if ($m -like 'stopped: *') { Out-Refusal "step $($index): $($m.Substring(9)), so the agent let go of the mouse and keyboard there - $($index - 1) steps were done before it"; return }
   if ($m -like 'busy: *') { Out-Refusal "step $($index): $($m.Substring(6)) - waited $([Math]::Round([int]$policy.waitMs / 1000)) s for the real mouse and keyboard; $($index - 1) steps were done before it. Settings > Runs > Desktop says how long to wait and what to do then"; return }
   throw
 } finally {
   [JairaReal]::Done()
+  if ($null -ne $checker) { try { $checker.pipe.Dispose() } catch { } }
 }
 $result = @{ cursor = $pointer; posted = $posted; real = $real }
 if ($fallbacks.Count -gt 0) { $result.fallbacks = @($fallbacks) }
 if ($waited -gt 0) { $result.waited_ms = $waited }
+if ($lastTop -ne [IntPtr]::Zero) { $result.window = $lastTop.ToInt64() }
+if ($restored.Count -gt 0) { $result.restored = @($restored) }
+if ($confirmed -gt 0) { $result.confirmed = $confirmed }
 Out-Result $result
 `;
 
@@ -1902,15 +2044,48 @@ Out-Result @{ exit_code = 0; output = $(if ($now.Count -gt 0) { 'installed now: 
     });
   }
 
-  input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
+  async input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
-    const { signal, mode = "best_effort", windowId, realInput = DEFAULT_REAL_INPUT } = options;
-    // The wait for the real mouse and keyboard comes on top of the steps' own time.
-    const timeoutMs = 30_000 + seconds * 1000 + realInput.waitMs;
-    return ps(
-      INPUT,
-      { steps, protected: guarded, mode, verified: VERIFIED_POSTED, realInput, lockName: REAL_INPUT_LOCK, ...(windowId !== undefined ? { windowId } : {}) },
-      { timeoutMs, ...(signal !== undefined ? { signal } : {}) },
-    );
+    const { signal, mode = "best_effort", windowId, keysTo, pointer, realInput = DEFAULT_REAL_INPUT } = options;
+    // The wait for the real mouse and keyboard, and the page checks, come on top of the steps' own time.
+    const timeoutMs = 30_000 + seconds * 1000 + realInput.waitMs + (mode === "guarantee" ? steps.length * 2000 : 0);
+    // `guarantee`: the browsers JaiRA's harness started check posted steps themselves, served to the script for this call.
+    const browsers = mode === "guarantee" ? harnessBrowsers() : new Map<number, string>();
+    let served: { close: () => Promise<void> } | undefined;
+    let pipe: string | undefined;
+    if (browsers.size > 0) {
+      pipe = `jaira-check-${randomUUID()}`;
+      const checks = new Map<number, PageCheck>();
+      served = await serveChecks(pipePath(pipe, tmpdir()), (pid) => {
+        const app = harnessBrowsers().get(pid);
+        if (app === undefined) return undefined;
+        let check = checks.get(pid);
+        if (check === undefined) {
+          check = new PageCheck((method, params, sessionId) => appHarness().devtools(app, method, params ?? {}, sessionId, 5000));
+          checks.set(pid, check);
+        }
+        return check;
+      });
+    }
+    try {
+      return await ps<InputDone>(
+        INPUT,
+        {
+          steps,
+          protected: guarded,
+          mode,
+          verified: VERIFIED_POSTED,
+          realInput,
+          lockName: REAL_INPUT_LOCK,
+          ...(windowId !== undefined ? { windowId } : {}),
+          ...(keysTo !== undefined ? { keysTo } : {}),
+          ...(pointer !== undefined ? { pointer } : {}),
+          ...(pipe !== undefined ? { check: { pipe, pids: [...browsers.keys()] } } : {}),
+        },
+        { timeoutMs, ...(signal !== undefined ? { signal } : {}) },
+      );
+    } finally {
+      await served?.close();
+    }
   }
 }

@@ -569,6 +569,7 @@ type Geometry = ScreenPicture["region"] & { width_px: number; height_px: number;
 const PARKED_NOTE = {
   minimized: "the window is minimized: it was shown where it opens for this picture — unseen, see-through and not activated — and minimized again. control_input cannot reach it while it is minimized: restore it with open_app focus first.",
   stale: "nothing of this window can be seen, and a browser stops drawing a window then: the picture may show what it last drew rather than what it shows now. To see it as it is, bring it forward (open_app focus), or launch it with open_app, whose harness keeps it drawing.",
+  kept: "the window is not on screen (minimized, its app hidden, or on another Space): the picture is what macOS kept of it, which is what it last drew rather than what it shows now. control_input cannot reach it there: bring it back with open_app focus, then take a new screenshot.",
 } as const;
 
 /** The System tools over `options.backend` (this machine's by default), by name. */
@@ -577,6 +578,8 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
   const enginePid = options.enginePid ?? process.pid;
   const guarded = backend !== undefined ? protectedCache(backend, enginePid) : async () => new Map<number, string>();
   const geometry = new Map<string, Geometry>();
+  /** Each conversation's agent between calls: the window its keys go to, and where its pointer is (screen pixels). */
+  const agentOf = new Map<string, { window?: number; pointer?: { x: number; y: number } }>();
   const sessionOf = (ctx: ExecServices | undefined): string => (ctx?.session as { id?: string } | undefined)?.id ?? "";
   let shots = 0;
 
@@ -1141,7 +1144,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
     list_windows: tool(
       "list_windows",
       {
-        description: "List the windows open on the desktop: each one's `window_id` (what open_app and screenshot take), title, app, its program's pid, whether it has the keyboard, whether it is minimized, and where it is (in the screen's own pixels). `app` keeps those whose app or title holds it.",
+        description: "List the windows open on the desktop: each one's `window_id` (what open_app and screenshot take), title, app, its program's pid, whether it has the keyboard, whether it is minimized (on macOS: not on screen — minimized, its app hidden, or on another Space), and where it is (in the screen's own pixels). `app` keeps those whose app or title holds it.",
         inputSchema: { type: "object", properties: { app: { type: "string" }, limit: LIMIT } },
         readOnly: true,
       },
@@ -1217,7 +1220,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "screenshot",
       {
         description:
-          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, and a minimized one is shown unseen for the picture and minimized again — though a browser covered whole may show what it last drew, which the answer says) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
+          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, and a minimized one is shown unseen for the picture and minimized again on Windows — though a browser covered whole may show what it last drew, and on macOS a window not on screen shows what it last drew, which the answer says) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
         inputSchema: {
           type: "object",
           properties: {
@@ -1236,7 +1239,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
           width: shot.width,
           height: shot.height,
           ...(shot.width !== shot.region.width ? { scaled_from: { width: shot.region.width, height: shot.region.height } } : {}),
-          ...(shot.parked !== undefined ? { note: PARKED_NOTE[shot.parked] } : shot.stale === true ? { note: PARKED_NOTE.stale } : {}),
+          ...(shot.parked !== undefined ? { note: PARKED_NOTE[shot.parked] } : shot.kept === true ? { note: PARKED_NOTE.kept } : shot.stale === true ? { note: PARKED_NOTE.stale } : {}),
         });
       },
     ),
@@ -1245,7 +1248,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "control_input",
       {
         description:
-          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened. On Windows each step is posted straight to its window by default (`emulated`: true, best effort) — the person's own pointer and keyboard are left alone, the window need not be in front, and after a screenshot of one window (`window_id`) its steps reach it even while another covers it; ctrl, alt and shift are held for the window as it takes the step. What no window takes that way — a key of Windows itself (win), hold_key, a drag from one window to another — goes as the real mouse and keyboard, the window brought to the front first; the answer lists those under `fallbacks`. On macOS every step goes as the real mouse and keyboard. The real mouse and keyboard are shared, on Windows and macOS: a call waits until the person has left them alone and no other program holds them, and stops where it stands if the person takes them back. Some windows ignore posted input: if a step did nothing, take it again with `emulated: false`, which sends every step as the real mouse and keyboard. `emulated: \"guarantee\"` posts only steps known to work in that kind of window and sends the rest as the real mouse and keyboard — for when a step must not silently do nothing, as in a test.",
+          "Use the mouse and keyboard, in the coordinates of the last screenshot this conversation took: `steps` run in order, each one action — mouse_move {x,y}; left_click, right_click, middle_click, double_click, triple_click {x?,y?, keys? held while clicking}; left_mouse_down; left_mouse_up; left_click_drag {from:{x,y}, x, y}; scroll {x?,y?, direction up|down|left|right, amount in notches}; type {text}; key {keys: 'ctrl+s', 'enter', 'alt+tab'}; hold_key {keys, seconds}; wait {seconds}; cursor_position. Answers where the pointer is after. JaiRA's own window takes no input: focus another first. Take a screenshot after, to see what happened. Each step is posted straight to its window by default (`emulated`: true, best effort) — the person's own pointer and keyboard are left alone, the window need not be in front, and after a screenshot of one window (`window_id`) its steps reach it even while another covers it; ctrl, alt and shift (and cmd on macOS) go with the step. Keys go to the window your last step went to, kept from one call to the next, not to whatever the person has in front; a step with no point is where your last call left your pointer. What no window takes that way — a key of Windows itself (win), hold_key, a drag from one window to another — goes as the real mouse and keyboard, the window brought to the front first; the answer lists those under `fallbacks`, and after them puts back what the person had (`put_back_for_person`: their pointer, and their window in front) unless a menu or a new window of yours is open. The real mouse and keyboard are shared: a call waits until the person has left them alone and no other program holds them, and stops where it stands if the person takes them back. Some windows ignore posted input: if a step did nothing, take it again with `emulated: false`, which sends every step as the real mouse and keyboard and puts nothing back. `emulated: \"guarantee\"` is for when a step must not silently do nothing, as in a test: in a browser open_app started (its harness), each step is posted and the page itself says it took it (`confirmed_by_page`) — a step the page did not take stops the call, saying so, and is not sent again; elsewhere only steps known to work posted in that kind of window are, and the rest go as the real mouse and keyboard (on macOS, every step).",
         inputSchema: {
           type: "object",
           properties: {
@@ -1274,7 +1277,7 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
             },
             emulated: {
               description:
-                "Windows: true or \"best_effort\" (the default) posts each step to its window where it can; \"guarantee\" posts only what is known to work in that kind of window and sends the rest as the real mouse and keyboard; false sends every step as the real mouse and keyboard, to whatever window is in front.",
+                "true or \"best_effort\" (the default) posts each step to its window where it can; \"guarantee\" posts to a browser open_app started with the page confirming each step, elsewhere only what is known to work in that kind of window, and sends the rest as the real mouse and keyboard; false sends every step as the real mouse and keyboard, to whatever window is in front.",
               oneOf: [{ type: "boolean" }, { type: "string", enum: ["best_effort", "guarantee"] }],
             },
           },
@@ -1299,17 +1302,23 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         options.onDriving?.({ active: true, ...(session !== "" ? { session } : {}), stop: () => stop.abort() });
         try {
           const realInput = options.realInput?.();
+          const agent = agentOf.get(session);
           const done = await b.input(steps, [...kept.keys()], {
             signal: stop.signal,
             mode,
             ...(geo?.window_id !== undefined ? { windowId: geo.window_id } : {}),
+            ...(agent?.window !== undefined ? { keysTo: agent.window } : {}),
+            ...(agent?.pointer !== undefined ? { pointer: agent.pointer } : {}),
             ...(realInput !== undefined ? { realInput } : {}),
           });
+          agentOf.set(session, { ...(done.window !== undefined ? { window: done.window } : {}), ...(done.cursor !== undefined ? { pointer: done.cursor } : {}) });
           const how = {
             ...(done.posted !== undefined ? { posted: done.posted } : {}),
             ...(done.real !== undefined ? { real: done.real } : {}),
             ...(done.fallbacks !== undefined && done.fallbacks.length > 0 ? { fallbacks: done.fallbacks } : {}),
             ...(done.waited_ms !== undefined && done.waited_ms > 0 ? { waited_for_input_s: Math.round(done.waited_ms / 100) / 10 } : {}),
+            ...(done.confirmed !== undefined && done.confirmed > 0 ? { confirmed_by_page: done.confirmed } : {}),
+            ...(done.restored !== undefined && done.restored.length > 0 ? { put_back_for_person: done.restored } : {}),
           };
           if (done.cursor === undefined || geo === undefined) return { done: steps.length, ...how, ...(done.cursor !== undefined ? { cursor_on_screen: done.cursor } : {}) };
           return { done: steps.length, ...how, cursor: toPicture(done.cursor, geo) };

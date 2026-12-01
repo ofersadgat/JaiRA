@@ -410,5 +410,80 @@ after three seconds is killed. macOS has no job that ends with its holder, so a 
 detached from the engine's process group, reading a pid a line from the engine's pipe — sends what is left
 `TERM`, then `KILL`, when that pipe closes without the engine having stopped it first: the engine crashed or
 was killed. No event says an app started through Launch Services ended, so every 30 s the harness forgets
-those that have, and the watchdog never signals a pid reused since. Still macOS's own: the picture of a minimized window (`screencapture -l` draws what the window server kept), and
-posting input to a window.
+those that have, and the watchdog never signals a pid reused since. Posting and the picture of a window
+not on screen: below.
+
+## Posted input, finished (2026-11-30)
+
+The person: "finish the implementation", after the held-key turns were committed. What was left open:
+putting back what the person had after real input, a use for the DevTools pipe, and macOS's posting and
+the picture of a window it does not show.
+
+**What the person had is put back.** A step that goes as the real mouse and keyboard in a posted mode
+(`best_effort`, `guarantee`) is the call's own business, not the person's: when its real steps are done,
+the pointer goes back where it was when the call took the mouse and keyboard, and the window the person had
+in front comes forward again (`InputDone.restored`, `put_back_for_person` in the answer). Only when the
+watch saw no input of anyone else's meanwhile (so only with `stopWhenTouched`); not when the window in
+front is not one the call worked in (something new came up — a dialog, the Start menu — and the agent is
+part-way through it), nor while it has a menu open (`GUI_INMENUMODE`, `GUI_POPUPMENUMODE`,
+`GUI_SYSTEMMENUMODE`). With `emulated: false` nothing is put back: the agent drives the desktop as a person
+would. Putting the person's window back means the agent's keys must not follow the foreground, so the engine
+keeps, per conversation, the window the agent's last step went to and where its pointer was
+(`InputOptions.keysTo`, `pointer`): the next call's keys go there, posted, and a step with no point is at
+the agent's pointer, not the person's. macOS does the same with `CGWarpMouseCursorPosition` and the person's
+app activated again.
+
+Bringing a window forward no longer taps Alt. The tap reached the window in front and left it in its menu,
+and the keys it was sent next were taken as the menu's (measured: a WinForms text box that got Alt from the
+put-back took no typing after). A process that has just sent input may take the foreground at once; else a
+press of an unassigned key (0x88) makes it the last input's sender. Measured: a test window brought
+forward and the person's put back, the test window seeing no key.
+
+Measured on this machine (WinForms, guarantee, a right-click the kind is not known to take posted): the
+real right-click went to the test window, then the pointer was back to the pixel and the person's window in
+front; the call named the window it worked in. A second run stopped at once: the person typed during it,
+and their key had already landed in the test window the right-click had brought forward — what real input
+costs, and why it stops when the person is seen.
+
+**The page check** (`system/pageCheck.ts`): the DevTools pipe as the checker for `guarantee`, as proposed.
+For a window of a browser JaiRA's harness started (`AppHarness.browsers`, by pid), the engine serves the
+input script a check for that call over a named pipe only the call knows. Before a posted step it arms the
+page: every showing tab whose viewport is the size of the window's page part (the shown
+`Chrome_RenderWidgetHostHWND` child, which only marks where the page is — Chromium takes input at its top
+window) gets a recorder, in a world of JaiRA's own the page cannot see, of the trusted mouse, wheel and key
+events that reach its window. A pointer step outside the page part (the browser's own controls), or on a
+frame of another document (iframe, embed), cannot be checked, and goes by `VERIFIED_POSTED` as before. After
+the step the page is asked what it saw, for up to 0.8 s: the presses with their button and count, the key
+with ctrl, shift and alt as held, a character, a wheel, the press and release of a drag.
+
+A step the page did not take, or took in part, stops the call, saying so. It is not sent again as real
+input, as first planned: what the page did not see, the browser's own controls may have taken (a bubble
+drawn over the page, the address bar holding the focus), and sending it again could act twice. Measured
+against Edge 158 started by the harness: a click, a click into a text box, typing and ctrl+A each confirmed
+by the page (the text box held "hi", the page saw ctrl held on A); a click on an iframe posted by the table,
+unconfirmed; best effort not checked; ctrl+L confirmed, then typing into the address bar it focused refused
+as "the page did not take it", the page's text unchanged; the person's foreground never moved. A page's
+own window listener that stops the event before JaiRA's (`stopImmediatePropagation` in an earlier capture
+listener on the window) hides a step the page took: the call stops, wrongly but without acting twice.
+
+Screenshots through DevTools were the pipe's other proposed use. They are not needed: a browser the harness
+started draws while covered, and `PrintWindow` already takes it.
+
+**macOS posts.** Each step goes to one app (`CGEventPostToPid`), marked as the events of the window under
+them (the event's window fields, 91 and 92): the pointer stays, the app need not be in front, and the
+modifiers ride on the event, so — unlike Windows — no key state is shared with anyone. Pointer steps go to
+the window the last screenshot showed, else the window under the point; keys to the window the agent last
+worked in, else the front app's. A held key and a drag from one window to another go as real input. Posted
+steps need no lock: the script runs until the first real step, returns (`needsReal`), and the engine takes
+the flock and runs it again from there. `guarantee` sends every step as real input on macOS, since nothing
+is known to work posted there yet. Tested against the stand-in for CoreGraphics (`macInput.test.ts`): to
+whom and as which window each event goes, the lock taken only for real steps, what is put back. Not run on
+a Mac: whether an app that is not in front takes a posted click as a click (`acceptsFirstMouse`) and posted
+keys without being key is exactly what a Mac must show.
+
+**A macOS window not on screen.** CoreGraphics lists windows that are minimized, of a hidden app, or on
+another Space alike, as not on screen; `list_windows` now lists them as `minimized` when they have a title
+and a size a person would see. Their picture (`screencapture -l`) is what the window server kept, which is
+what they last drew: labelled `kept` in the answer. They cannot be drawn unseen as on Windows — that would
+take changing another app's window, which only the app or the Dock may. `open_app focus` brings a
+minimized one back (System Events, `AXMinimized`, by its title). Not run on a Mac.

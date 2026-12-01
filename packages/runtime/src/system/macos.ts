@@ -204,18 +204,35 @@ const DOMAIN = /^(-g|NSGlobalDomain|[A-Za-z0-9][A-Za-z0-9._-]*)$/;
 
 // --- the JXA scripts -------------------------------------------------------------------------------
 
-/** The on-screen windows, as CoreGraphics lists them: layer 0 (apps' own), with an owner. */
+/**
+ * The apps' windows, as CoreGraphics lists them: layer 0, with an owner. On screen, front to back; then
+ * those not on screen — minimized, their app hidden, or on another Space; CoreGraphics does not say which —
+ * as `minimized`, when they have a title and a size a person would see (an app keeps many unseen windows
+ * of its own that are neither).
+ */
 const WINDOWS = `
-const list = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || [];
+const shown = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || [];
+const all = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || [];
 const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
 const frontPid = front ? front.processIdentifier : -1;
+const on = {};
+for (const w of shown) on[w.kCGWindowNumber] = true;
 let first = true;
-return list.filter(w => w.kCGWindowLayer === 0 && w.kCGWindowOwnerName).map(w => {
+function row(w, focused, minimized) {
   const b = w.kCGWindowBounds || {};
+  return { window_id: w.kCGWindowNumber, title: w.kCGWindowName || "", app: w.kCGWindowOwnerName, pid: w.kCGWindowOwnerPID, focused: focused, minimized: minimized, bounds: { x: b.X || 0, y: b.Y || 0, width: b.Width || 0, height: b.Height || 0 } };
+}
+const rows = shown.filter(w => w.kCGWindowLayer === 0 && w.kCGWindowOwnerName).map(w => {
   const focused = first && w.kCGWindowOwnerPID === frontPid;
   if (w.kCGWindowOwnerPID === frontPid) first = false;
-  return { window_id: w.kCGWindowNumber, title: w.kCGWindowName || "", app: w.kCGWindowOwnerName, pid: w.kCGWindowOwnerPID, focused: focused, minimized: false, bounds: { x: b.X || 0, y: b.Y || 0, width: b.Width || 0, height: b.Height || 0 } };
+  return row(w, focused, false);
 });
+for (const w of all) {
+  const b = w.kCGWindowBounds || {};
+  if (on[w.kCGWindowNumber] || w.kCGWindowLayer !== 0 || !w.kCGWindowOwnerName || !w.kCGWindowName || (b.Width || 0) < 50 || (b.Height || 0) < 50 || w.kCGWindowAlpha === 0) continue;
+  rows.push(row(w, false, true));
+}
+return rows;
 `;
 
 /** The displays, in the points input is measured in, main first. */
@@ -246,20 +263,41 @@ if (!w) refuse("there is no window " + $A.windowId + " — list_windows lists th
 const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID);
 if (!app) refuse("the app of window " + $A.windowId + " is not running");
 if (app.isHidden) app.unhide;
-return { focused: app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) };
+// A minimized window comes back through Accessibility, found by its title among its app's windows.
+let restored = false;
+if (!w.kCGWindowIsOnscreen && w.kCGWindowName) {
+  try {
+    const proc = Application("System Events").processes.whose({ unixId: w.kCGWindowOwnerPID })[0];
+    const win = proc.windows.whose({ name: w.kCGWindowName })[0];
+    if (win.attributes["AXMinimized"].value()) { win.attributes["AXMinimized"].value = false; restored = true; }
+  } catch (e) { }
+}
+const focused = app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+return restored ? { focused: focused, restored: true } : { focused: focused };
 `;
 
 /**
- * Input through CoreGraphics events, in points — the computer-use action set. macOS drops posted events
- * from a process it has not been told to trust, so trust is checked first.
+ * Input through CoreGraphics events, in points — the computer-use action set. macOS drops events from a
+ * process it has not been told to trust, so trust is checked first.
  *
- * The real mouse and keyboard are the person's (decision 0019 §Posted input): the engine holds the
- * machine-wide lock ({@link REAL_INPUT_LOCK_FILE}) around the whole call, and the script waits until
- * the mouse and keyboard have been left alone for `$A.realInput.idleMs` — all within `waitMs` from
- * `$A.since`, when the call began — else `whenBusy` says what happens (nothing is posted to a window
- * on macOS, so `post` refuses as `refuse` does). With `stopWhenTouched`, input the agent did not send
- * — the pointer away from where it left it, or any event newer than its own last one — stops the call
- * where it stands, and it lets go of what it held.
+ * **Posted** (`best_effort`, the default; decision 0019 §Posted input, macOS): each step goes to one app
+ * (`CGEventPostToPid`) as the events the mouse or keyboard would make, marked as the window's under them
+ * (the event's window fields) — the pointer stays where the person left it, the app need not be in front,
+ * and ctrl, cmd, alt and shift ride on the event itself, so no one else's keys are touched. A pointer
+ * step goes to the window the last screenshot showed, else the window under the point; a key step to the
+ * window the agent last worked in (`$A.keysTo`), else the front one. What one app cannot be sent — a held
+ * key, a drag from one window to another — goes as the real mouse and keyboard; so does every step with
+ * `guarantee` (nothing is known to work posted on macOS yet) and with `real`.
+ *
+ * **The real mouse and keyboard are the person's** (decision 0019 §Posted input). The first real step
+ * ends a run without the lock (`$A.realAllowed` false) with `needsReal`, its index; the engine takes the
+ * machine-wide lock ({@link REAL_INPUT_LOCK_FILE}) and runs the script again from there (`$A.startAt`,
+ * `$A.carry`), which waits until the mouse and keyboard have been left alone for `$A.realInput.idleMs` —
+ * all within `waitMs` from `$A.since` — else `whenBusy` says what happens (a step that comes here could not
+ * be posted, so `post` refuses as `refuse` does). With `stopWhenTouched`, input the agent did not send —
+ * the pointer away from where it left it, or any event newer than its own last one — stops the call where
+ * it stands, and it lets go of what it held. After, in the posted modes and with nothing of anyone else's
+ * seen, the pointer goes back where it was and the app the person had in front comes forward again.
  */
 const INPUT = `
 ${REFUSE}
@@ -267,40 +305,60 @@ ObjC.import("ApplicationServices");
 if (!$.AXIsProcessTrusted()) refuse("macOS has not let JaiRA use the mouse and keyboard — the person grants it in ${GRANT.input}");
 const guarded = $A.protected || [];
 const policy = $A.realInput;
+const mode = $A.mode || "best_effort";
+const carry = $A.carry || {};
 // Any input event, as the session sees it: the person's, another program's, and ours.
 function quietS() { return $.CGEventSourceSecondsSinceLastEventType(0, 4294967295); }
 let ours = Date.now();
 let expect = null;
+let taken = false;
+let before = null;
 const held = { button: false, chord: null };
 function stopped(why) { throw new Error("STOPPED: " + why); }
 function check() {
-  if (!policy.stopWhenTouched) return;
+  if (!taken || !policy.stopWhenTouched) return;
   if (expect !== null) { const p = here(); if (Math.abs(p.x - expect.x) > 2 || Math.abs(p.y - expect.y) > 2) stopped("the pointer was moved while the agent held it"); }
   // An event newer than our own last one by more than the system takes to note ours is someone else's.
   if (quietS() + 0.1 < (Date.now() - ours) / 1000) stopped("the mouse or keyboard was used while the agent held them");
 }
 function pause(seconds) { let left = seconds; while (left > 0) { const d = Math.min(left, 0.1); delay(d); left -= d; check(); } }
-function pidAt(x, y) {
-  const list = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || [];
-  const w = list.find(w => w.kCGWindowLayer === 0 && w.kCGWindowBounds && x >= w.kCGWindowBounds.X && y >= w.kCGWindowBounds.Y && x < w.kCGWindowBounds.X + w.kCGWindowBounds.Width && y < w.kCGWindowBounds.Y + w.kCGWindowBounds.Height);
-  return w ? w.kCGWindowOwnerPID : -1;
-}
-function focusedPid() { const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? a.processIdentifier : -1; }
+function onScreen() { return ObjC.deepUnwrap($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID)) || []; }
+function inside(w, x, y) { const b = w.kCGWindowBounds; return b && x >= b.X && y >= b.Y && x < b.X + b.Width && y < b.Y + b.Height; }
+// The apps' own windows (layer 0), front to back.
+function windowAt(x, y) { return onScreen().find(w => w.kCGWindowLayer === 0 && inside(w, x, y)) || null; }
+function windowById(id) { return onScreen().find(w => w.kCGWindowNumber === id) || null; }
+function frontPid() { const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? a.processIdentifier : -1; }
+function frontWindow() { const pid = frontPid(); return onScreen().find(w => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID === pid) || null; }
+function pidAt(x, y) { const w = windowAt(x, y); return w ? w.kCGWindowOwnerPID : -1; }
 function guard(pid, what) { if (guarded.indexOf(pid) >= 0) refuse("refused: " + what + " JaiRA's own window — an agent may not click or type into JaiRA. Focus another window first (open_app focus)"); }
 function here() { const e = $.CGEventCreate(null); const p = $.CGEventGetLocation(e); return { x: p.x, y: p.y }; }
-function post(e) { $.CGEventPost($.kCGHIDEventTap, e); ours = Date.now(); delay(0.02); }
-function mouse(type, x, y, button, clicks) {
+// Where an event goes: null, the real mouse and keyboard; else one app, as events of one of its windows.
+let to = null;
+function post(e) {
+  if (to !== null) {
+    $.CGEventSetIntegerValueField(e, 91, to.window);
+    $.CGEventSetIntegerValueField(e, 92, to.window);
+    $.CGEventPostToPid(to.pid, e);
+  } else {
+    $.CGEventPost($.kCGHIDEventTap, e);
+    ours = Date.now();
+  }
+  delay(0.02);
+}
+function mouse(type, x, y, button, clicks, flags) {
   const e = $.CGEventCreateMouseEvent(null, type, $.CGPointMake(x, y), button);
   if (clicks) $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, clicks);
+  if (flags) $.CGEventSetFlags(e, flags);
   post(e);
+  if (to !== null) return;
   expect = { x: x, y: y };
   if (button === $.kCGMouseButtonLeft && type === $.kCGEventLeftMouseDown) held.button = true;
   if (button === $.kCGMouseButtonLeft && type === $.kCGEventLeftMouseUp) held.button = false;
 }
 const BUTTONS = { left: [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp, $.kCGMouseButtonLeft], right: [$.kCGEventRightMouseDown, $.kCGEventRightMouseUp, $.kCGMouseButtonRight], middle: [$.kCGEventOtherMouseDown, $.kCGEventOtherMouseUp, $.kCGMouseButtonCenter] };
-function click(which, times, x, y) {
+function click(which, times, x, y, flags) {
   const b = BUTTONS[which];
-  for (let i = 1; i <= times; i++) { mouse(b[0], x, y, b[2], i); mouse(b[1], x, y, b[2], i); }
+  for (let i = 1; i <= times; i++) { mouse(b[0], x, y, b[2], i, flags); mouse(b[1], x, y, b[2], i, flags); }
 }
 const KEYS = { a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,"1":18,"2":19,"3":20,"4":21,"6":22,"5":23,"=":24,"9":25,"7":26,"-":27,"8":28,"0":29,"]":30,o:31,u:32,"[":33,i:34,p:35,l:37,j:38,"'":39,k:40,";":41,"\\\\":42,",":43,"/":44,n:45,m:46,".":47,"\`":50,
   enter:36, return:36, tab:48, space:49, backspace:51, delete:117, del:117, escape:53, esc:53, home:115, end:119, page_up:116, pageup:116, page_down:121, pagedown:121, left:123, right:124, down:125, up:126,
@@ -331,75 +389,176 @@ function type(text) {
   }
 }
 function letGo() {
+  to = null;
   try {
     if (held.chord !== null) { key(held.chord, false); held.chord = null; }
     if (held.button) { const p = here(); mouse($.kCGEventLeftMouseUp, p.x, p.y, $.kCGMouseButtonLeft, 1); }
   } catch (e) { }
 }
-// The person's quiet, waited for within what is left of the call's wait (the lock took the rest).
-let waited = 0;
-if (policy.idleMs > 0 && quietS() * 1000 < policy.idleMs) {
-  const from = Date.now();
-  while (quietS() * 1000 < policy.idleMs) {
-    if (Date.now() - $A.since >= policy.waitMs) {
-      if (policy.whenBusy === "proceed") break;
-      refuse("the mouse and keyboard were in use - waited " + Math.round(policy.waitMs / 1000) + " s for " + (policy.idleMs / 1000) + " s of quiet, and nothing was done" + (policy.whenBusy === "post" ? " (on macOS no step is posted to a window instead)" : "") + ". Settings > Runs > Desktop says how long to wait and what to do then");
+// One step, through \`to\`: the real mouse and keyboard, or one app.
+function run(step, at) {
+  switch (step.action) {
+    case "mouse_move": mouse($.kCGEventMouseMoved, at.x, at.y, $.kCGMouseButtonLeft, 0); break;
+    case "left_click": click("left", 1, at.x, at.y, step.keys ? chord(step.keys).flags : 0); break;
+    case "right_click": click("right", 1, at.x, at.y); break;
+    case "middle_click": click("middle", 1, at.x, at.y); break;
+    case "double_click": click("left", 2, at.x, at.y); break;
+    case "triple_click": click("left", 3, at.x, at.y); break;
+    case "left_mouse_down": mouse($.kCGEventLeftMouseDown, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
+    case "left_mouse_up": mouse($.kCGEventLeftMouseUp, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
+    case "left_click_drag": {
+      // Posted, the drag goes in ten moves, as a hand would make it; the real mouse in one.
+      const n = to !== null ? 10 : 1;
+      mouse($.kCGEventLeftMouseDown, step.from.x, step.from.y, $.kCGMouseButtonLeft, 1); delay(0.08);
+      for (let i = 1; i <= n; i++) { mouse($.kCGEventLeftMouseDragged, step.from.x + (step.x - step.from.x) * i / n, step.from.y + (step.y - step.from.y) * i / n, $.kCGMouseButtonLeft, 1); delay(n > 1 ? 0.015 : 0.08); }
+      mouse($.kCGEventLeftMouseUp, step.x, step.y, $.kCGMouseButtonLeft, 1); break;
     }
-    delay(0.1);
+    case "scroll": {
+      if (to === null && step.x !== undefined) mouse($.kCGEventMouseMoved, at.x, at.y, $.kCGMouseButtonLeft, 0);
+      const n = step.amount; const dy = step.direction === "up" ? n : step.direction === "down" ? -n : 0; const dx = step.direction === "left" ? n : step.direction === "right" ? -n : 0;
+      const e = $.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 2, dy * 3, dx * 3);
+      // Posted, the wheel says where it is, as the pointer would.
+      if (to !== null) $.CGEventSetLocation(e, $.CGPointMake(at.x, at.y));
+      post(e); break;
+    }
+    case "type": type(step.text); break;
+    case "key": press(step.keys); break;
+    case "hold_key": { const c = chord(step.keys); key(c, true); held.chord = c; pause(step.seconds); key(c, false); held.chord = null; break; }
   }
-  waited = Date.now() - from;
 }
-ours = Date.now();
-expect = here();
-let index = 0;
-let real = 0;
+const POINTER = ["mouse_move", "left_click", "right_click", "middle_click", "double_click", "triple_click", "left_mouse_down", "left_mouse_up", "scroll", "left_click_drag"];
+// Why a step cannot go to one app, or null.
+function postWhy(step, win) {
+  if (step.action === "hold_key") return "a held key needs the real keyboard";
+  if (step.action === "left_click_drag" && target === null) {
+    const a = windowAt(step.from.x, step.from.y), b = windowAt(step.x, step.y);
+    if (!a || !b || a.kCGWindowNumber !== b.kCGWindowNumber) return "a drag from one window to another needs the real mouse";
+  }
+  if (win === null) return POINTER.indexOf(step.action) >= 0 ? "no window is at that point" : "no window has the keyboard";
+  return null;
+}
+// Take the real mouse and keyboard (the engine holds the lock): the person's quiet, within what is left of the wait.
+let waited = carry.waited_ms || 0;
+function takeReal() {
+  if (taken) return;
+  if (policy.idleMs > 0 && quietS() * 1000 < policy.idleMs) {
+    const from = Date.now();
+    while (quietS() * 1000 < policy.idleMs) {
+      if (Date.now() - $A.since >= policy.waitMs) {
+        if (policy.whenBusy === "proceed") break;
+        refuse("step " + index + ": the mouse and keyboard were in use - waited " + Math.round(policy.waitMs / 1000) + " s for " + (policy.idleMs / 1000) + " s of quiet" + (index > 1 ? "; " + (index - 1) + " steps were done before it" : ", and nothing was done") + (policy.whenBusy === "post" ? " (this step cannot be posted to a window on macOS)" : "") + ". Settings > Runs > Desktop says how long to wait and what to do then");
+      }
+      delay(0.1);
+    }
+    waited += Date.now() - from;
+  }
+  ours = Date.now();
+  expect = here();
+  before = { pid: frontPid(), at: expect };
+  taken = true;
+}
+const worked = {};
+const restored = [];
+// Put back what the person had (posted modes; nothing of anyone else's seen): the pointer, and their app in front.
+function restore() {
+  if (!taken || mode === "real" || !policy.stopWhenTouched || before === null) return;
+  try { check(); } catch (e) { return; }
+  const p = here();
+  if (Math.abs(p.x - before.at.x) > 1 || Math.abs(p.y - before.at.y) > 1) {
+    $.CGWarpMouseCursorPosition($.CGPointMake(before.at.x, before.at.y));
+    $.CGAssociateMouseAndMouseCursorPosition(true);
+    restored.push("pointer");
+  }
+  const f = frontPid();
+  if (f !== before.pid && worked[f] && before.pid > 0) {
+    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(before.pid);
+    if (app && app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps)) restored.push("foreground");
+  }
+}
+const steps = $A.steps;
+// The window the last screenshot showed: pointer steps go to it, covered or not.
+let target = null;
+if (mode !== "real" && $A.windowId) {
+  target = windowById($A.windowId);
+  if (target === null) refuse("window " + $A.windowId + ", the one the last screenshot showed, is closed, minimized or on another Space - bring it back with open_app focus, then take a new screenshot");
+}
+// The window the keys go to: the last one a step went to; before any, the one the agent's last call worked in.
+let lastWin = target !== null ? target.kCGWindowNumber : null;
+if (lastWin === null && mode !== "real" && $A.keysTo) { const w = windowById($A.keysTo); if (w && guarded.indexOf(w.kCGWindowOwnerPID) < 0) lastWin = w.kCGWindowNumber; }
+let pointer = mode !== "real" && $A.pointer ? { x: $A.pointer.x, y: $A.pointer.y } : here();
+let index = $A.startAt || 0;
+let posted = carry.posted || 0;
+let real = carry.real || 0;
+const fallbacks = (carry.fallbacks || []).slice();
+function answer(extra) {
+  const a = { cursor: pointer, posted: posted, real: real };
+  if (fallbacks.length > 0) a.fallbacks = fallbacks;
+  if (waited > 0) a.waited_ms = waited;
+  if (lastWin !== null) a.window = lastWin;
+  if (restored.length > 0) a.restored = restored;
+  for (const k in extra || {}) a[k] = extra[k];
+  return a;
+}
 try {
-  for (const step of $A.steps) {
-    index++;
-    const at = step.x !== undefined ? { x: step.x, y: step.y } : here();
+  for (let i = $A.startAt || 0; i < steps.length; i++) {
+    const step = steps[i];
+    index = i + 1;
+    if (step.action === "wait") { pause(step.seconds); continue; }
+    if (step.action === "cursor_position") continue;
+    const at = step.x !== undefined ? { x: step.x, y: step.y } : pointer;
+    const pointerStep = POINTER.indexOf(step.action) >= 0;
+    const from = step.action === "left_click_drag" ? step.from : at;
+    const win = pointerStep ? (target !== null ? target : windowAt(from.x, from.y)) : (lastWin !== null ? windowById(lastWin) : frontWindow());
+    let why = null;
+    if (mode !== "real") {
+      why = postWhy(step, win);
+      if (why === null && mode === "guarantee") why = "no posted step is known to work on macOS yet (emulated: guarantee)";
+      if (why === null) {
+        guard(win.kCGWindowOwnerPID, pointerStep ? "that point is on" : "the keyboard is in");
+        to = { pid: win.kCGWindowOwnerPID, window: win.kCGWindowNumber };
+        try { run(step, at); } finally { to = null; }
+        posted++;
+        lastWin = win.kCGWindowNumber;
+        worked[win.kCGWindowOwnerPID] = true;
+        if (pointerStep) pointer = step.action === "left_click_drag" ? { x: step.x, y: step.y } : at;
+        delay(0.05);
+        continue;
+      }
+    }
+    // The real mouse and keyboard: the engine takes the lock first.
+    if (!$A.realAllowed) return answer({ needsReal: i });
+    takeReal();
+    if (why !== null) {
+      let note = "step " + index + " (" + step.action + (step.keys ? " " + step.keys : "") + "): " + why + ", so it went as real input";
+      // The real mouse and keyboard reach what is in front: bring the app this call works in forward first.
+      const mine = lastWin !== null ? windowById(lastWin) : null;
+      if (mine !== null && frontPid() !== mine.kCGWindowOwnerPID && (!pointerStep || pidAt(from.x, from.y) !== mine.kCGWindowOwnerPID)) {
+        guard(mine.kCGWindowOwnerPID, "the window this call works in is");
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(mine.kCGWindowOwnerPID);
+        if (app && app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps)) { delay(0.2); note += ", after bringing its app to the front"; worked[mine.kCGWindowOwnerPID] = true; }
+      }
+      fallbacks.push(note);
+    }
     if (["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_mouse_down", "scroll"].indexOf(step.action) >= 0) guard(pidAt(at.x, at.y), "that point is on");
     if (step.action === "left_click_drag") { guard(pidAt(step.from.x, step.from.y), "the drag starts on"); guard(pidAt(step.x, step.y), "the drag ends on"); }
-    if (["type", "key", "hold_key"].indexOf(step.action) >= 0) guard(focusedPid(), "the keyboard is in");
-    switch (step.action) {
-      case "mouse_move": mouse($.kCGEventMouseMoved, step.x, step.y, $.kCGMouseButtonLeft, 0); break;
-      case "left_click": { const c = step.keys ? chord(step.keys) : null; if (c) { const d = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(d, c.flags); post(d); const u = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, $.CGPointMake(at.x, at.y), $.kCGMouseButtonLeft); $.CGEventSetFlags(u, c.flags); post(u); expect = at; } else click("left", 1, at.x, at.y); break; }
-      case "right_click": click("right", 1, at.x, at.y); break;
-      case "middle_click": click("middle", 1, at.x, at.y); break;
-      case "double_click": click("left", 2, at.x, at.y); break;
-      case "triple_click": click("left", 3, at.x, at.y); break;
-      case "left_mouse_down": mouse($.kCGEventLeftMouseDown, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
-      case "left_mouse_up": mouse($.kCGEventLeftMouseUp, at.x, at.y, $.kCGMouseButtonLeft, 1); break;
-      case "left_click_drag":
-        mouse($.kCGEventLeftMouseDown, step.from.x, step.from.y, $.kCGMouseButtonLeft, 1); delay(0.08);
-        mouse($.kCGEventLeftMouseDragged, step.x, step.y, $.kCGMouseButtonLeft, 1); delay(0.08);
-        mouse($.kCGEventLeftMouseUp, step.x, step.y, $.kCGMouseButtonLeft, 1); break;
-      case "scroll": {
-        if (step.x !== undefined) mouse($.kCGEventMouseMoved, at.x, at.y, $.kCGMouseButtonLeft, 0);
-        const n = step.amount; const dy = step.direction === "up" ? n : step.direction === "down" ? -n : 0; const dx = step.direction === "left" ? n : step.direction === "right" ? -n : 0;
-        post($.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 2, dy * 3, dx * 3)); break;
-      }
-      case "type": type(step.text); break;
-      case "key": press(step.keys); break;
-      case "hold_key": { const c = chord(step.keys); key(c, true); held.chord = c; pause(step.seconds); key(c, false); held.chord = null; break; }
-      case "wait": pause(step.seconds); break;
-      case "cursor_position": break;
-    }
-    if (step.action !== "wait" && step.action !== "cursor_position") real++;
+    if (["type", "key", "hold_key"].indexOf(step.action) >= 0) guard(frontPid(), "the keyboard is in");
+    run(step, at);
+    real++;
+    pointer = here();
+    const went = pointerStep ? windowAt(pointer.x, pointer.y) : frontWindow();
+    if (went !== null) { lastWin = went.kCGWindowNumber; worked[went.kCGWindowOwnerPID] = true; }
     delay(0.05);
     check();
   }
+  restore();
 } catch (e) {
   letGo();
   const m = String(e && e.message || e);
   if (m.indexOf("STOPPED: ") === 0) refuse("step " + index + ": " + m.slice(9) + ", so the agent let go of the mouse and keyboard there - " + (index - 1) + " steps were done before it");
-  if (m.indexOf("REFUSED: ") === 0) refuse(m.slice(9));
+  if (m.indexOf("REFUSED: ") === 0) { try { restore(); } catch (x) { } refuse(m.slice(9)); }
   throw e;
 }
-const answer = { cursor: here(), posted: 0, real: real };
-const waitedMs = Date.now() - $A.since;
-if (waitedMs >= 1000 || waited > 0) answer.waited_ms = Math.max(waited, waitedMs - 300);
-if ($A.mode !== "real" && real > 0) answer.fallbacks = ["on macOS every step goes as the real mouse and keyboard: posting to a window is built for Windows only so far"];
-return answer;
+return answer();
 `;
 
 // --- the backend ---------------------------------------------------------------------------------
@@ -742,11 +901,14 @@ export class MacSystem implements SystemBackend {
     return withScratch(async (dir) => {
       const file = join(dir, "screen.png");
       let region: ScreenPicture["region"];
+      let kept = false;
       if (request.windowId !== undefined) {
         const window = (await this.windows()).find((w) => w.window_id === request.windowId);
-        if (window === undefined) throw new SystemToolRefusal(`there is no window ${request.windowId} on screen — list_windows lists them`);
+        if (window === undefined) throw new SystemToolRefusal(`there is no window ${request.windowId} — list_windows lists them`);
         region = window.bounds;
         await this.capture(["-x", "-o", "-l", String(request.windowId), file]);
+        // Not on screen: what the window server kept of it, which no other app can make it draw again unseen.
+        if (window.minimized) kept = true;
       } else {
         const displays = await jxa<Array<{ x: number; y: number; width: number; height: number }>>(DISPLAYS, null);
         const index = request.display ?? 0;
@@ -758,7 +920,7 @@ export class MacSystem implements SystemBackend {
       // Scaled so the long side is at most maxSide — a Retina picture is twice the points it shows.
       await out("/usr/bin/sips", ["-Z", String(request.maxSide), file]);
       const png = readFileSync(file);
-      return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20), region };
+      return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20), region, ...(kept ? { kept: true } : {}) };
     });
   }
 
@@ -782,17 +944,40 @@ export class MacSystem implements SystemBackend {
    * is left of `waitMs` (decision 0019 §Posted input).
    */
   async input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {
-    const { signal, mode = "best_effort", realInput = DEFAULT_REAL_INPUT } = options;
+    const { signal, mode = "best_effort", windowId, keysTo, pointer, realInput = DEFAULT_REAL_INPUT } = options;
     const seconds = steps.reduce((sum, step) => sum + ("seconds" in step ? step.seconds : 0), 0);
+    const timeoutMs = 30_000 + seconds * 1000 + realInput.waitMs;
+    const base = { steps, protected: guarded, mode, realInput, ...(windowId !== undefined ? { windowId } : {}) };
+    const run = (args: Record<string, unknown>): Promise<InputDone & { needsReal?: number }> =>
+      jxa<InputDone & { needsReal?: number }>(INPUT, { ...base, ...args }, { timeoutMs, ...(signal !== undefined ? { signal } : {}) });
+    // Posted steps need no lock: they run until the first step that needs the real mouse and keyboard.
+    let startAt = 0;
+    let carry: InputDone = {};
+    let at = pointer;
+    let keys = keysTo;
+    if (mode !== "real") {
+      const first = await run({ realAllowed: false, since: Date.now(), ...(keys !== undefined ? { keysTo: keys } : {}), ...(at !== undefined ? { pointer: at } : {}) });
+      if (first.needsReal === undefined) return first;
+      ({ needsReal: startAt, ...carry } = first);
+      at = first.cursor;
+      keys = first.window;
+    }
     const since = Date.now();
     const lock = await takeFileLock(REAL_INPUT_LOCK_FILE, realInput.waitMs, signal);
     if (lock === undefined) {
       throw new SystemToolRefusal(
-        `step 1: another program held the real mouse and keyboard (${REAL_INPUT_LOCK_FILE}) — waited ${Math.round(realInput.waitMs / 1000)} s and nothing was done. Settings → Runs → Desktop says how long to wait`,
+        `step ${startAt + 1}: another program held the real mouse and keyboard (${REAL_INPUT_LOCK_FILE}) — waited ${Math.round(realInput.waitMs / 1000)} s; ${startAt > 0 ? `${startAt} steps were done before it` : "nothing was done"}. Settings → Runs → Desktop says how long to wait`,
       );
     }
     try {
-      return await jxa<InputDone>(INPUT, { steps, protected: guarded, mode, realInput, since }, { timeoutMs: 30_000 + seconds * 1000 + realInput.waitMs, ...(signal !== undefined ? { signal } : {}) });
+      return await run({
+        realAllowed: true,
+        since,
+        startAt,
+        carry,
+        ...(keys !== undefined ? { keysTo: keys } : {}),
+        ...(at !== undefined && mode !== "real" ? { pointer: at } : {}),
+      });
     } finally {
       releaseFileLock(lock);
     }

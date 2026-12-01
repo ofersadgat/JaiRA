@@ -1,10 +1,11 @@
 /**
  * The app harness's plans (decision 0019 §The harness): what it adds for a Chromium browser and an
  * Electron app, and how it reads the command a file's or a link's association names. The helper
- * itself runs only on Windows; these are the parts that decide what it is asked to start.
+ * itself runs only on Windows; these are the parts that decide what it is asked to start, and — against a
+ * stand-in that speaks its protocol — the browsers it holds a DevTools pipe for.
  */
 import { describe, expect, it } from "vitest";
-import { commandFor, DRAW_COVERED, isElectron, planLaunch, splitCommandLine } from "../src/system/harness";
+import { AppHarness, commandFor, DRAW_COVERED, isElectron, planLaunch, splitCommandLine } from "../src/system/harness";
 
 const none = () => false;
 
@@ -51,5 +52,38 @@ describe("an association's command", () => {
     expect(commandFor('"C:\\Windows\\System32\\rundll32.exe" "C:\\Program Files\\Photo\\PhotoViewer.dll", ImageView_Fullscreen %1', "C:\\p.png")).toBeUndefined();
     expect(commandFor("%SystemRoot%\\System32\\cmd.exe /c %1", "C:\\x.bat")).toBeUndefined();
     expect(commandFor("", "C:\\x")).toBeUndefined();
+  });
+});
+
+/** The helper, stood in for by a Node process that speaks its protocol: a browser started with a pipe, and the pipe closing. */
+const FAKE_HELPER = `
+const rl = require("readline").createInterface({ input: process.stdin });
+let first = true;
+const say = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
+rl.on("line", (line) => {
+  if (first) { first = false; say({ ready: true }); return; }
+  const r = JSON.parse(line);
+  if (r.op === "resolve") say({ id: r.id, ok: true, result: { path: "C:\\\\Edge\\\\msedge.exe" } });
+  else if (r.op === "launch") say({ id: r.id, ok: true, result: { pid: 4242, harnessed: true, app: "a1" } });
+  else if (r.op === "cdp") { const m = JSON.parse(r.message); say({ id: r.id, ok: true }); say({ cdp: r.app, message: { id: m.id, result: { product: "Fake" } } }); }
+  else if (r.op === "drop") { say({ cdpClosed: "a1" }); say({ id: r.id, ok: true }); }
+  else say({ id: r.id, ok: true });
+});
+`;
+
+describe("the browsers the harness holds a DevTools pipe for", () => {
+  it("are known by pid from their launch until their pipe closes", async () => {
+    const harness = new AppHarness({ profilesDir: "C:\jaira\browsers", command: { command: process.execPath, args: ["-e", FAKE_HELPER] } });
+    try {
+      expect(harness.browsers().size).toBe(0);
+      const started = await harness.open({ action: "launch", app: "msedge" });
+      expect(started).toMatchObject({ pid: 4242, devtools: "a1", kind: "chromium" });
+      expect([...harness.browsers()]).toEqual([[4242, "a1"]]);
+      expect(await harness.devtools("a1", "Browser.getVersion")).toEqual({ product: "Fake" });
+      await harness.request("drop");
+      expect(harness.browsers().size).toBe(0);
+    } finally {
+      await harness.quit(100);
+    }
   });
 });

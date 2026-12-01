@@ -70,7 +70,7 @@ function fakeMachine(): SystemBackend & { calls: Array<[string, unknown]> } {
         // A key of Windows itself is one no window takes posted; the real input waited for the person.
         const keyed = (steps as InputStep[]).filter((s) => s.action === "key" && s.keys.includes("win")).length;
         if (!(steps as InputStep[]).some((s) => s.action === "wait"))
-          resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 }, ...(how.mode === "real" ? {} : { posted: steps.length - keyed, real: keyed, ...(keyed > 0 ? { fallbacks: ["step 2 (key win+r): it is a key of Windows itself"], waited_ms: 1240 } : {}) }) });
+          resolve({ cursor: { x: 1000 + 3840 / 2, y: 1080 }, ...(how.mode === "real" ? {} : { posted: steps.length - keyed, real: keyed, ...(keyed > 0 ? { fallbacks: ["step 2 (key win+r): it is a key of Windows itself"], waited_ms: 1240, window: 77, restored: ["pointer", "foreground"] } : {}), ...(how.mode === "guarantee" ? { confirmed: steps.length } : {}) }) });
       }),
   };
 }
@@ -256,6 +256,24 @@ describe("screenshot and control_input", () => {
     await run(tools, "screenshot", {});
     await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }] });
     expect((machine.calls.filter(([name]) => name === "input").at(-1)![1] as { windowId?: number }).windowId).toBeUndefined();
+  });
+
+  it("keeps each conversation's window and pointer for its next call, and says what it put back and what the page confirmed", async () => {
+    const machine = fakeMachine();
+    const tools = createSystemTools({ backend: machine, enginePid: 100 });
+    const last = () => machine.calls.filter(([name]) => name === "input").at(-1)![1] as { keysTo?: number; pointer?: { x: number; y: number } };
+    await run(tools, "screenshot", {});
+    await run(tools, "screenshot", {}, "other");
+    const first = await run(tools, "control_input", { steps: [{ action: "left_click", x: 10, y: 10 }, { action: "key", keys: "win+r" }] });
+    expect(first).toMatchObject({ put_back_for_person: ["pointer", "foreground"] });
+    expect(last().keysTo).toBeUndefined();
+    const second = await run(tools, "control_input", { steps: [{ action: "type", text: "x" }], emulated: "guarantee" });
+    expect(last()).toMatchObject({ keysTo: 77, pointer: { x: 2920, y: 1080 } });
+    expect(second).toMatchObject({ confirmed_by_page: 1 });
+    expect(second["put_back_for_person"]).toBeUndefined();
+    // Another conversation's agent has its own.
+    await run(tools, "control_input", { steps: [{ action: "type", text: "x" }] }, "other");
+    expect(last().keysTo).toBeUndefined();
   });
 
   it("tells the app while it drives, and the person's Stop ends the call and keeps it off until allowed", async () => {
