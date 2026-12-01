@@ -9,7 +9,7 @@
  * fit are testable without drawing the sidebar.
  */
 import { parseRemoteProjectKey, projectNameOf, type JairaUiState, type ProjectSummary, type RunTarget } from "@jaira/shared/browser";
-import { dirOf, type ProjectGroup } from "./workspaceGroups";
+import { dirOf, groupOf, groupProjects, type ProjectGroup } from "./workspaceGroups";
 import type { MenuItem } from "./menuTypes";
 
 /** The machine id a workspace this machine holds is filed under. */
@@ -139,9 +139,9 @@ export function homeOf(group: ProjectGroup, scope: Scope): string {
 }
 
 /**
- * Where a conversation started under `scope` runs (`RunTarget`): the workspace chosen; else the machine
- * chosen, by the engine's id for it (this machine's own workspaces carry none, so the first of them);
- * else wherever there is room.
+ * Where a conversation or a task started under `scope` may run (`RunTarget`): the workspace chosen; else
+ * the machine chosen, by the engine's id for it (a workspace that carries none, its first); else any of
+ * the project's.
  */
 export function runTargetOf(group: ProjectGroup, scope: Scope): RunTarget | undefined {
   if (scope.workspace !== undefined) return { project: scope.workspace };
@@ -149,6 +149,22 @@ export function runTargetOf(group: ProjectGroup, scope: Scope): RunTarget | unde
   const members = group.members.filter((m) => machineOf(m) === scope.machine);
   const id = members.find((m) => m.machine !== undefined)?.machine?.id;
   return id !== undefined ? { machine: id } : members[0] !== undefined ? { project: members[0].project } : undefined;
+}
+
+/**
+ * The set a task started now in `project` (the window's own, by default) may run in: what the filter in
+ * its project's title shows (decision 0013 §5, amended 2026-11-27 — the person: "you can only place in
+ * the arena that is selected"). One workspace, one machine's, or — with nothing narrowed, or a project
+ * of one workspace — undefined, any of the project's.
+ */
+export function filterTargetOf(state: { projects: readonly ProjectSummary[]; at: string | null; ui: JairaUiState }, project: string | null = state.at): RunTarget | undefined {
+  const group = groupOf(groupProjects(state.projects, state.ui.groupWorkspaces !== false), project);
+  return group === undefined || group.members.length <= 1 ? undefined : runTargetOf(group, scopeOf(state.ui, group));
+}
+
+/** Whether a target narrows anything: a workspace or a machine. `{}` is the person's "anywhere", said on purpose. */
+export function narrows(target: RunTarget | undefined): target is RunTarget {
+  return target !== undefined && (target.project !== undefined || target.machine !== undefined);
 }
 
 // --- the machine menu's Add rows (decision 0027) -------------------------------------------------

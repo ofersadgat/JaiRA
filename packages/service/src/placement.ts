@@ -1,18 +1,19 @@
 /**
- * Where a task runs (decision 0013 §5): the first of its project's workspaces, in the project's order,
- * that is on a reachable machine with the tags its workflow requires, with room by that machine's
- * resources, under its cap if it has one, and with usage left on its accounts. None free: the task
- * waits in this machine's queue, and starts when one frees up (ruled: "3a"). A queued task can be sent
- * to a workspace by hand (ruled: "4a").
+ * Where a task runs (decision 0013 §5, amended 2026-11-27). The workspaces it may run in are the ones
+ * the window's filter showed when it was started (`RunTarget`: one workspace, one machine's, or all of
+ * the project's). Of those, a workspace takes it when it is free — nothing working in it and no
+ * uncommitted changes in its checkout (the person: "its in use while there is either a task working in
+ * it or it has uncommitted git changes") — and its machine is reachable, has the tags the workflow
+ * requires, has room by its resources, and has usage left. Of the free ones, the machine with the most
+ * room takes it, the machines' priority order breaking ties ("Spread across machines"); on that machine,
+ * its first free workspace in the project's order. None free: the task waits for the set it was sent
+ * to, and the first of them to free up takes it — it is never started somewhere it was not sent. What
+ * waits keeps the whole start it waits for (the composer's settings, the scripted answers), so it starts
+ * as it was asked to, however long it waited. A queued task can be sent to a workspace by hand ("4a").
  *
- * A person may narrow where it runs to one machine or one workspace (`RunTarget`, ruled 2026-10-02): the
- * same walk over fewer workspaces, and the same wait when none of them has room — it is never started
- * somewhere it was not sent. What waits keeps the whole start it waits for (the composer's settings, the
- * scripted answers), so it starts as it was asked to, however long it waited.
- *
- * The order, until the person sets one, is the other machines' workspaces in the order the machines
- * were paired, then this machine's (ruled: "other machines first, this one last"). The rules — order and
- * caps, per project — sync across the fleet (ruling 11).
+ * The machines' priority order is the person's, kept in Settings → Machines; until they set one it is
+ * the other machines in the order they were paired, then this one (ruled: "other machines first, this
+ * one last"). It and the per-project rules — workspace order and caps — sync across the fleet (ruling 11).
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,6 +32,26 @@ export interface MachineCapacity {
   /** Accounts with a reading there, and which of them are out of usage. */
   accounts: string[];
   spent: string[];
+  /**
+   * Workspaces whose checkout has uncommitted changes, by directory — what JaiRA keeps under `.jaira/`
+   * aside (`isOwnRecord`). Absent from a machine that predates it: nothing known, none held.
+   */
+  dirty?: Record<string, boolean>;
+}
+
+/**
+ * A path of JaiRA's own in a checkout — its records of tasks, the lessons and instructions it learns,
+ * the project's config: what it writes there never holds the workspace, or a task's own record would
+ * hold the workspace it ran in, and a lesson learned would hold every workspace it was written to.
+ */
+export function isOwnRecord(path: string): boolean {
+  return /(^|\/)\.jaira\//.test(path.replace(/\\/g, "/"));
+}
+
+/** The machines' priority order (Settings → Machines), synced across the fleet: machine ids, first preferred. */
+export interface MachineOrder {
+  order: string[];
+  updatedAt: number;
 }
 
 /** One project's rules, synced across the fleet: the order of its workspaces, and caps on runs at once. */
@@ -53,6 +74,9 @@ export const DEFAULT_THRESHOLDS: PlacementThresholds = { cpuLimit: 0.9, memoryFl
 
 /** A reading older than this is no reading: the machine is not considered. */
 const FRESH_MS = 15_000;
+
+/** Two machines whose room differs by less than this share are level: their priority order decides. */
+export const ROOM_TIE = 0.05;
 
 export interface QueuedTask {
   taskId: string;
@@ -131,7 +155,7 @@ export interface PlacementOptions {
   baseDir: string;
   fleet: Fleet;
   /** This machine's own capacity, measured here. */
-  localCapacity: () => MachineCapacity;
+  localCapacity: () => MachineCapacity | Promise<MachineCapacity>;
   thresholds?: () => PlacementThresholds;
   log?: (level: "info" | "warn", message: string) => void;
 }
@@ -182,25 +206,79 @@ export class Placement {
     return true;
   }
 
+  // --- the machines' priority order, synced ---------------------------------------------------------------
+
+  private machineOrderFile(): string {
+    return join(this.options.baseDir, "system", "placement-machines.json");
+  }
+
+  /** The order the person set, if they have. */
+  storedMachineOrder(): MachineOrder | undefined {
+    try {
+      const read = JSON.parse(readFileSync(this.machineOrderFile(), "utf8")) as MachineOrder;
+      return Array.isArray(read.order) ? read : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private writeMachineOrder(order: MachineOrder): void {
+    const file = this.machineOrderFile();
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.tmp`, `${JSON.stringify(order, null, 2)}\n`);
+    renameSync(`${file}.tmp`, file);
+  }
+
+  /**
+   * Every machine of the fleet, most preferred first: the ones the person ordered, in their order, then
+   * the rest by default — the other machines as they were paired, then this one.
+   */
+  machineOrder(selfId: string): string[] {
+    const defaults = [...this.options.fleet.peers().map((p) => p.id), selfId];
+    const set = (this.storedMachineOrder()?.order ?? []).filter((id, i, all) => defaults.includes(id) && all.indexOf(id) === i);
+    return [...set, ...defaults.filter((id) => !set.includes(id))];
+  }
+
+  /** The person ordered the machines here: kept, and sent to every machine. */
+  setMachineOrder(order: readonly string[]): MachineOrder {
+    const next = { order: [...order], updatedAt: Date.now() };
+    this.writeMachineOrder(next);
+    for (const peer of this.options.fleet.peers()) void this.options.fleet.client(peer.id)?.invoke("fleet:machineOrder", next).catch(() => undefined);
+    return next;
+  }
+
+  /** Another machine's order, kept when newer than what is here. */
+  mergeMachineOrder(order: MachineOrder): boolean {
+    if ((this.storedMachineOrder()?.updatedAt ?? 0) >= order.updatedAt) return false;
+    this.writeMachineOrder(order);
+    return true;
+  }
+
   // --- the order ------------------------------------------------------------------------------------------
 
-  /** A group's workspaces in the order they are tried. */
+  /**
+   * A group's workspaces in the order they are tried when machines are level: by the machines' priority
+   * order, and on one machine by the project's own order of its workspaces, then as the group lists them.
+   */
   ordered(identity: string, members: readonly ProjectSummary[], selfId: string): ProjectSummary[] {
     const keyOf = (m: ProjectSummary): string => {
       const remote = parseRemoteProjectKey(m.project);
       return remote !== undefined ? workspaceKey(remote.machineId, remote.dir) : workspaceKey(selfId, m.project);
     };
-    const peerOrder = this.options.fleet.peers().map((p) => p.id);
-    const rank = (m: ProjectSummary): number => {
-      const machineId = m.machine?.id ?? selfId;
-      if (machineId === selfId) return peerOrder.length;
-      const at = peerOrder.indexOf(machineId);
-      return at < 0 ? peerOrder.length - 0.5 : at;
+    const machines = this.machineOrder(selfId);
+    const machineRank = (m: ProjectSummary): number => {
+      const at = machines.indexOf(m.machine?.id ?? selfId);
+      return at < 0 ? machines.length : at;
     };
-    const defaults = [...members].sort((a, b) => rank(a) - rank(b));
     const order = this.rules(identity)?.order ?? [];
-    const listed = order.flatMap((key) => defaults.filter((m) => keyOf(m) === key));
-    return [...listed, ...defaults.filter((m) => !listed.includes(m))];
+    const workspaceRank = (m: ProjectSummary): number => {
+      const at = order.indexOf(keyOf(m));
+      return at < 0 ? order.length : at;
+    };
+    return members
+      .map((m, i) => ({ m, i }))
+      .sort((a, b) => machineRank(a.m) - machineRank(b.m) || workspaceRank(a.m) - workspaceRank(b.m) || a.i - b.i)
+      .map(({ m }) => m);
   }
 
   // --- choosing -------------------------------------------------------------------------------------------
@@ -214,8 +292,9 @@ export class Placement {
   }
 
   /**
-   * The first workspace with room, and what was said about each one considered — what a queued task's
-   * "Run on" menu shows beside every choice.
+   * The first free workspace on the machine with the most room (`roomOf`; of level machines, the earlier
+   * in priority order), and what was said about each one considered — what a queued task's "Run on" menu
+   * shows beside every choice.
    */
   async choose(
     identity: string,
@@ -228,7 +307,8 @@ export class Placement {
     const caps = this.rules(identity)?.caps ?? {};
     const capacities = new Map<string, MachineCapacity | undefined>();
     const considered: Considered[] = [];
-    let chosen: ProjectSummary | undefined;
+    // The first free workspace of each machine, machines in the order level ones are tried.
+    const firstFree: Array<{ member: ProjectSummary; machineId: string; room: number }> = [];
     for (const member of this.ordered(identity, members, selfId)) {
       const machineId = member.machine?.id ?? selfId;
       const label = member.machine?.label ?? "this machine";
@@ -237,9 +317,12 @@ export class Placement {
       const capacity = capacities.get(machineId);
       const why = whyNot(capacity, dir, requires, caps[workspaceKey(machineId, dir)], thresholds, Date.now(), needs);
       considered.push({ project: member.project, machineId, label, ...(why !== undefined ? { why } : {}) });
-      if (why === undefined && chosen === undefined) chosen = member;
+      if (why === undefined && capacity !== undefined && !firstFree.some((f) => f.machineId === machineId)) firstFree.push({ member, machineId, room: roomOf(capacity, thresholds) });
     }
-    return { ...(chosen !== undefined ? { chosen } : {}), considered };
+    // Spread across machines (2026-11-27): the one with the most room; an earlier one keeps it when level.
+    let best: (typeof firstFree)[number] | undefined;
+    for (const free of firstFree) if (best === undefined || free.room > best.room + ROOM_TIE) best = free;
+    return { ...(best !== undefined ? { chosen: best.member } : {}), considered };
   }
 
   // --- the queue ------------------------------------------------------------------------------------------
@@ -288,6 +371,17 @@ export class Placement {
 }
 
 /**
+ * How much room a machine has left before it takes no new run, 0–1: the smaller of what is left of its
+ * CPU under the limit and of its free memory over the floor.
+ */
+export function roomOf(capacity: MachineCapacity, thresholds: PlacementThresholds): number {
+  const cpu = (thresholds.cpuLimit - capacity.resources.cpu) / thresholds.cpuLimit;
+  const free = capacity.resources.totalMemory > 0 ? capacity.resources.freeMemory / capacity.resources.totalMemory : 1;
+  const memory = (free - thresholds.memoryFloor) / (1 - thresholds.memoryFloor);
+  return Math.max(0, Math.min(cpu, memory));
+}
+
+/**
  * Why a workspace takes no new run now, or undefined when it can.
  *
  * `needs` is the accounts the task's models spend (`accountOfRoute`): the workspace is out of usage
@@ -309,6 +403,9 @@ export function whyNot(
   if (now - capacity.resources.at > FRESH_MS) return "no recent reading";
   const running = capacity.running[dir] ?? 0;
   if (cap !== undefined && running >= cap) return `${running} of ${cap} running`;
+  // In use (2026-11-27): a task working in it, or uncommitted changes in its checkout.
+  if (running > 0) return `in use (${running} working)`;
+  if (capacity.dirty?.[dir] === true) return "uncommitted changes";
   if (capacity.resources.cpu >= thresholds.cpuLimit) return `busy (${Math.round(capacity.resources.cpu * 100)}% CPU)`;
   const free = capacity.resources.totalMemory > 0 ? capacity.resources.freeMemory / capacity.resources.totalMemory : 1;
   if (free <= thresholds.memoryFloor) return `low on memory (${Math.round(free * 100)}% free)`;

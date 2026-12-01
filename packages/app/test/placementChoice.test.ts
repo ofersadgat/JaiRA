@@ -222,6 +222,61 @@ describe("a task sent somewhere", () => {
     expect(r.service.taskDetail(answer.taskId, r.second).placed).toMatchObject({ asked: 1, refused: 0, waits: 0 });
   });
 
+  it("is still a conversation in the workspace it was sent to (2026-11-27: it was re-made as a task, in no chat list)", async () => {
+    const r = await rig();
+    await r.caps({});
+    const chat = r.service.createTask({ title: "a chat", workflow: "t/hi", project: r.first, conversation: true });
+    const answer = (await r.call("task:start", { taskId: chat.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })) as { taskId: string; project?: string };
+    expect(answer.project).toBe(r.second);
+    expect(r.service.listTasks(r.second).find((t) => t.taskId === answer.taskId)?.startedBy).toEqual({ by: "chat" });
+    await r.finished(answer.taskId);
+  });
+
+  it("waits while the workspace it was sent to has uncommitted changes, and starts once they are committed", async () => {
+    const r = await rig();
+    await r.caps({});
+    // What JaiRA keeps under .jaira/ never holds a workspace; a file of the project's does.
+    const dir = r.service.listProjects().find((p) => p.project === r.second)!.project;
+    writeFileSync(join(dir, "work.txt"), "half done");
+    const task = r.service.createTask({ title: "sent", workflow: "t/hi", project: r.first });
+    await new Promise((done) => setTimeout(done, 2_100));
+    expect(await r.call("task:start", { taskId: task.taskId, project: r.first, fake: FAKE, runOn: { project: r.second } })).toEqual({ taskId: task.taskId, queued: true });
+    expect((await queue(r))[0]!.asks.map((ask) => ask.why)).toEqual(["uncommitted changes"]);
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "done"], { cwd: dir });
+    await new Promise((done) => setTimeout(done, 2_100));
+    await r.service.tryQueue();
+    const there = r.service.listTasks(r.second);
+    expect(there).toHaveLength(1);
+    await r.finished(there[0]!.taskId);
+  });
+
+  it("waits in a project of one workspace, without a git remote, as in any other (2026-11-28: one workspace started beside what ran there)", async () => {
+    const base = mkdtempSync(join(tmpdir(), "jaira-choice-base-"));
+    const dir = mkdtempSync(join(tmpdir(), "jaira-choice-alone-"));
+    dirs.push(base, dir);
+    const pushes: PushMessage[] = [];
+    const service = new AppService({ baseDir: base, version: "0.2.0", watchWorkflows: false, placementThresholds: { cpuLimit: 2, memoryFloor: 0 }, publish: (m) => pushes.push(m) });
+    services.push(service);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    const paths = initProject(dir, base);
+    mkdirSync(join(paths.workflowsDir, "t"), { recursive: true });
+    writeFileSync(join(paths.workflowsDir, "t", "hi.json"), JSON.stringify({ label: "Say hi", operation: { prompt: "say hi", output: { said: { schema: { type: "string" } } } } }));
+    await service.open(dir);
+    const handlers = serviceHandlers(service) as Record<string, (request: unknown) => unknown>;
+    const project = service.listProjects().find((p) => p.kind === "user")!.project;
+    expect(service.listProjects().find((p) => p.project === project)?.identity).toBeUndefined();
+    writeFileSync(join(dir, "work.txt"), "half done");
+    const task = service.createTask({ title: "alone", workflow: "t/hi", project });
+    await new Promise((done) => setTimeout(done, 2_100));
+    expect(await handlers["task:start"]!({ taskId: task.taskId, project, fake: FAKE })).toEqual({ taskId: task.taskId, queued: true });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "done"], { cwd: dir });
+    await new Promise((done) => setTimeout(done, 2_100));
+    await service.tryQueue();
+    await eventually(() => pushes.some((m) => m.type === "run:finished" && m.taskId === task.taskId), "the run to finish");
+  });
+
   it("can be sent somewhere else, or anywhere, before it starts", async () => {
     const r = await rig();
     await r.caps({ second: 0 });

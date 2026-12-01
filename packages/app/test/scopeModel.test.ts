@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { remoteProjectKey, type JairaUiState, type ProjectSummary } from "@jaira/shared";
 import { groupProjects } from "../src/renderer/workspaceGroups";
-import { addTargetsOf, addWorkspaceQuestion, chooseMachine, chooseWorkspace, crumbFit, inScope, machineOfKey, machinesOf, machinesWithout, placesOf, runTargetOf, scopeModes, scopeOf, SELF_MACHINE } from "../src/renderer/scopeModel";
+import { addTargetsOf, addWorkspaceQuestion, chooseMachine, chooseWorkspace, crumbFit, filterTargetOf, inScope, machineOfKey, machinesOf, machinesWithout, narrows, placesOf, runTargetOf, scopeModes, scopeOf, SELF_MACHINE } from "../src/renderer/scopeModel";
 
 const ID = "github.com/ofersadgat/jaira";
 const self = { id: "m-desk", label: "ofer-desk", state: "online" as const, self: true as const };
@@ -128,6 +128,27 @@ describe("where a new conversation runs", () => {
     expect(runTargetOf(group, { machine: "m-box" })).toEqual({ machine: "m-box" });
     expect(runTargetOf(group, { machine: SELF_MACHINE })).toEqual({ machine: "m-desk" });
     expect(runTargetOf(group, {})).toBeUndefined();
+  });
+
+  it("follows the filter in the project's title, from any of its workspaces (amended 2026-11-27)", () => {
+    const projects = [desk1, desk2, onBox];
+    const at = (modes: JairaUiState, from: string | null) => filterTargetOf({ projects, at: from, ui: modes });
+    expect(at(kept({ workspace: desk2.project }), desk1.project)).toEqual({ project: desk2.project });
+    expect(at(kept({ machine: SELF_MACHINE }), desk2.project)).toEqual({ machine: "m-desk" });
+    expect(at(kept({}), desk2.project)).toBeUndefined();
+    // Nowhere stood, or a project of one workspace: nothing to narrow.
+    expect(at(kept({ workspace: desk2.project }), null)).toBeUndefined();
+    const lone = summary("C:\src\other", self);
+    expect(filterTargetOf({ projects: [{ ...lone, identity: "github.com/o/other" }], at: lone.project, ui: ui({}) })).toBeUndefined();
+    // Separate lists: each workspace is a project of its own.
+    expect(filterTargetOf({ projects, at: desk2.project, ui: { ...kept({ workspace: desk2.project }), groupWorkspaces: false } as JairaUiState })).toBeUndefined();
+  });
+
+  it("tells a target that narrows from anywhere said on purpose", () => {
+    expect(narrows({ project: "x" })).toBe(true);
+    expect(narrows({ machine: "m" })).toBe(true);
+    expect(narrows({})).toBe(false);
+    expect(narrows(undefined)).toBe(false);
   });
 });
 

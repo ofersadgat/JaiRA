@@ -149,6 +149,9 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
           scope: scopeOf(ui, group),
           onScope: (next: Scope) => {
             for (const [id, mode] of scopeModes(group.key, next)) actions.setMode(id, mode);
+            // The next conversation follows the filter (amended 2026-11-27): a place picked for it on the
+            // start page is let go, so the open start page switches to what was chosen here.
+            actions.setRunOn(undefined);
             const standing = group.members.find((m) => m.project === state.at);
             const to =
               next.workspace ??
@@ -231,7 +234,10 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
     on: finding[id] === true,
     onAct: () => setFinding((f) => ({ ...f, [id]: !(f[id] ?? false) })),
   });
-  /** A new conversation, run where `target` says: by default where the title points (`runTargetOf`). */
+  /**
+   * A new conversation, run where `target` says: undefined, where the title's filter points
+   * (`filterTargetOf`), and with it as the filter changes; `{}`, anywhere.
+   */
   const startChat = (target: RunTarget | undefined): void => {
     actions.setView("chat");
     actions.openConversation(null);
@@ -243,7 +249,7 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
     id: "new",
     glyph: "+",
     label: scopeTarget === undefined ? "new conversation" : `new conversation in ${placeLabel(scope)}`,
-    onAct: () => startChat(scopeTarget),
+    onAct: () => startChat(undefined),
     // The other places it could run: every workspace of the project, each under its machine, and
     // wherever there is room. Only for a project of several; one of one has nowhere else.
     ...(scope !== undefined
@@ -254,7 +260,7 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
               x: Math.max(4, box.right - MENU_WIDTH),
               y: box.bottom + 4,
               items: [
-                { label: "Wherever there is room", checked: scopeTarget === undefined, onSelect: () => startChat(undefined) },
+                { label: "Wherever there is room", checked: scopeTarget === undefined, onSelect: () => startChat(scopeTarget === undefined ? undefined : {}) },
                 ...scope.machines.flatMap((m, i) =>
                   m.workspaces.map((w, j) => ({
                     label: `${w.label}`,
@@ -601,14 +607,17 @@ function ChatDrawer({ find }: { find: boolean }): JSX.Element {
     pinned: pinnedOf(ui.modes[PINNED_MODE]),
     onPin: (taskId, on) => actions.setMode(PINNED_MODE, withPinned(ui.modes[PINNED_MODE], taskId, on)),
     onMarkUnread: (taskId) => actions.markUnread([taskId]),
-    // A waiting conversation can be sent to any other workspace of its project (`placement:runOn`).
+    // A waiting conversation can be started on any workspace of its project by hand, room or none
+    // (`placement:runOn`) — its own too, which is the only one of a project of one workspace (2026-11-28).
     runOn: (task) =>
       group === undefined
         ? []
         : machinesOf(group).flatMap((m) =>
-            m.workspaces
-              .filter((w) => w.project !== task.project)
-              .map((w) => ({ label: w.label, note: `on ${m.label}`, onSelect: () => void actions.runQueuedOn(task.taskId, task.project ?? group.key, w.project) })),
+            m.workspaces.map((w) => ({
+              label: w.label,
+              note: w.project === task.project ? `here, on ${m.label}` : `on ${m.label}`,
+              onSelect: () => void actions.runQueuedOn(task.taskId, task.project ?? group.key, w.project),
+            })),
           ),
   };
   // A row lands in the focused pane (decision 0025): on its path, unless it stands on the room.

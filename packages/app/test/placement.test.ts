@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initProject } from "@jaira/persistence";
-import { AppService, hostEngine, loopbackTailnet, serviceHandlers, whyNot, DEFAULT_THRESHOLDS, workspaceKey, type HostedEngine, type MachineCapacity } from "@jaira/service";
+import { AppService, hostEngine, isOwnRecord, loopbackTailnet, Placement, roomOf, serviceHandlers, whyNot, DEFAULT_THRESHOLDS, workspaceKey, type HostedEngine, type MachineCapacity } from "@jaira/service";
 import { pairMachines } from "./pairMachines";
 import type { ProjectSummary } from "@jaira/shared";
 
@@ -21,7 +21,7 @@ describe("whether a machine takes a run", () => {
     machineId: "m",
     tags: ["mac", "gpu"],
     resources: { cores: 8, cpu: 0.2, freeMemory: 8, totalMemory: 16, at: now },
-    running: { "/src/jaira": 1 },
+    running: {},
     accounts: ["claude"],
     spent: [],
     ...patch,
@@ -35,10 +35,31 @@ describe("whether a machine takes a run", () => {
   });
   it("passes over a stale reading, a full cap, a busy CPU, low memory, and spent accounts", () => {
     expect(why(capacity({ resources: { cores: 8, cpu: 0.2, freeMemory: 8, totalMemory: 16, at: now - 60_000 } }))).toBe("no recent reading");
-    expect(why(capacity(), [], 1)).toBe("1 of 1 running");
+    expect(why(capacity({ running: { "/src/jaira": 1 } }), [], 1)).toBe("1 of 1 running");
     expect(why(capacity({ resources: { cores: 8, cpu: 0.95, freeMemory: 8, totalMemory: 16, at: now } }))).toMatch(/busy/);
     expect(why(capacity({ resources: { cores: 8, cpu: 0.2, freeMemory: 1, totalMemory: 16, at: now } }))).toMatch(/low on memory/);
     expect(why(capacity({ spent: ["claude"] }))).toBe("out of usage");
+  });
+  it("passes over a workspace in use: a task working in it, or uncommitted changes in its checkout", () => {
+    expect(why(capacity({ running: { "/src/jaira": 1 } }))).toBe("in use (1 working)");
+    expect(why(capacity({ running: { "/src/other": 2 } }))).toBeUndefined();
+    expect(why(capacity({ dirty: { "/src/jaira": true } }))).toBe("uncommitted changes");
+    expect(why(capacity({ dirty: { "/src/other": true } }))).toBeUndefined();
+  });
+  it("leaves what JaiRA keeps under .jaira/ out of uncommitted changes", () => {
+    expect(isOwnRecord(".jaira/system/tasks/t-1.json")).toBe(true);
+    expect(isOwnRecord(".jaira/lessons/x.md")).toBe(true);
+    expect(isOwnRecord("sub/.jaira/instructions.md")).toBe(true);
+    expect(isOwnRecord("sub\\.jaira\\instructions.md")).toBe(true);
+    expect(isOwnRecord("src/jaira/x.ts")).toBe(false);
+    expect(isOwnRecord("not.jaira/x")).toBe(false);
+  });
+  it("measures a machine's room by the scarcer of its CPU and memory", () => {
+    const t = { cpuLimit: 0.9, memoryFloor: 0.1 };
+    expect(roomOf(capacity({ resources: { cores: 8, cpu: 0, freeMemory: 16, totalMemory: 16, at: now } }), t)).toBe(1);
+    expect(roomOf(capacity({ resources: { cores: 8, cpu: 0.45, freeMemory: 16, totalMemory: 16, at: now } }), t)).toBeCloseTo(0.5);
+    expect(roomOf(capacity({ resources: { cores: 8, cpu: 0, freeMemory: 5.2, totalMemory: 16, at: now } }), t)).toBeCloseTo(0.25);
+    expect(roomOf(capacity({ resources: { cores: 8, cpu: 0.95, freeMemory: 16, totalMemory: 16, at: now } }), t)).toBe(0);
   });
   it("judges usage by the accounts the task spends, when they are known", () => {
     const both = capacity({ accounts: ["claude", "codex"], spent: ["claude"] });
@@ -47,6 +68,48 @@ describe("whether a machine takes a run", () => {
     expect(at(["claude"])).toBe("out of usage (claude)");
     // Nothing known: out only when every account is.
     expect(at([])).toBeUndefined();
+  });
+});
+
+describe("choosing among free workspaces", () => {
+  const now = Date.now();
+  const at = (cpu: number, running: Record<string, number> = {}, dirty: Record<string, boolean> = {}): MachineCapacity => ({
+    machineId: "x",
+    tags: [],
+    resources: { cores: 8, cpu, freeMemory: 16, totalMemory: 16, at: now },
+    running,
+    accounts: [],
+    spent: [],
+    dirty,
+  });
+  const member = (project: string, machine?: string): ProjectSummary => ({ project, label: project, kind: "user", identity: "github.com/o/r", ...(machine !== undefined ? { machine: { id: machine, label: machine, state: "online" } } : {}) }) as ProjectSummary;
+  const rig = (capacities: Record<string, MachineCapacity>, peers: string[]) => {
+    const base = mkdtempSync(join(tmpdir(), "jaira-choose-"));
+    dirs.push(base);
+    const fleet = { peers: () => peers.map((id) => ({ id })), client: (id: string) => ({ invoke: async () => capacities[id] }) };
+    return new Placement({ baseDir: base, fleet: fleet as never, localCapacity: () => capacities["me"]!, thresholds: () => ({ cpuLimit: 0.9, memoryFloor: 0.1 }) });
+  };
+  const here = [member("/a"), member("/b")];
+  const mac = member("jaira-machine://mac/%2Fcode", "mac");
+
+  it("takes the free workspace on the machine with the most room", async () => {
+    const p = rig({ me: at(0.1), mac: at(0.6) }, ["mac"]);
+    expect((await p.choose("id", [...here, mac], [], "me")).chosen?.project).toBe("/a");
+  });
+  it("lets the machines' priority order decide between machines about as busy, other machines first by default", async () => {
+    const p = rig({ me: at(0.1), mac: at(0.12) }, ["mac"]);
+    expect((await p.choose("id", [...here, mac], [], "me")).chosen?.project).toBe(mac.project);
+    p.setMachineOrder(["me"]);
+    expect(p.machineOrder("me")).toEqual(["me", "mac"]);
+    expect((await p.choose("id", [...here, mac], [], "me")).chosen?.project).toBe("/a");
+  });
+  it("passes over a workspace in use for the next free one on its machine, and none free is no choice", async () => {
+    const p = rig({ me: at(0.1, { "/a": 1 }, { "/b": false }) }, []);
+    const { chosen, considered } = await p.choose("id", here, [], "me");
+    expect(chosen?.project).toBe("/b");
+    expect(considered.map((c) => c.why)).toEqual(["in use (1 working)", undefined]);
+    const busy = rig({ me: at(0.1, { "/a": 1 }, { "/b": true }) }, []);
+    expect((await busy.choose("id", here, [], "me")).chosen).toBeUndefined();
   });
 });
 

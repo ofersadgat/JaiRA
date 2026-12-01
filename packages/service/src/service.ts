@@ -569,6 +569,7 @@ import {
   type PlacementAsk,
   type PlacementNote,
   type PlacementView,
+  type MachineOrderView,
   type PlacementWorkspace,
   type QueuedPlacement,
   type RunTarget,
@@ -931,7 +932,7 @@ import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "./agentLogins";
 import { machineTags } from "./machine";
-import { candidatesOf, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
+import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
 import { walkHiddenReport } from "./hiddenReport";
 import { layeredHiddenRules, whyHiddenPath, type ConfigLayer, type HiddenReport, type HiddenReportRequest, type HiddenRule, type HiddenVerdict } from "@jaira/shared";
@@ -1658,6 +1659,8 @@ function logOverrideFor(policy: LogPolicy, scope: string, tag: string | undefine
 
 /** How long what a checkout said of itself is believed before it is asked again. */
 const WORKSPACE_LOOK_MS = 4_000;
+/** How long a look at which checkouts hold uncommitted changes stands, for placement (`dirtyWorkspaces`). */
+const DIRTY_LOOK_MS = 2_000;
 
 /** The composer's changes menu: the files it lists, the lines it carries in all, and the new files it reads. */
 const CHANGE_FILES = 400;
@@ -3217,15 +3220,54 @@ export class AppService {
   private readonly archiveTimer: ReturnType<typeof setInterval>;
   private queueRunning: Promise<void> | undefined;
 
-  /** This machine's room to run, as placement on any machine reads it. */
-  capacity(): MachineCapacity {
+  /** This machine's room to run, as placement on any machine reads it: its resources, what works in each workspace, which checkouts hold uncommitted changes. */
+  async capacity(): Promise<MachineCapacity> {
+    const dirty = await this.dirtyWorkspaces();
     const running: Record<string, number> = {};
     for (const session of this.sessions.values()) running[session.dir] = session.live.size - session.parkedRuns().size;
     const view = this.limits.view();
     const accounts = view.accounts.filter((a) => a.reading !== null).map((a) => a.key);
     const spent = view.accounts.filter((a) => isSpent(a.reading)).map((a) => a.key);
     const me = this.fleet.identity();
-    return { machineId: me.id, tags: machineTags(me), resources: this.resources.current(), running, accounts, spent };
+    return { machineId: me.id, tags: machineTags(me), resources: this.resources.current(), running, accounts, spent, dirty };
+  }
+
+  /** The last look at which checkouts here hold uncommitted changes, and the look under way. */
+  private dirtyLook: { at: number; dirty: Record<string, boolean>; looking?: Promise<Record<string, boolean>> } = { at: 0, dirty: {} };
+
+  /**
+   * Each open workspace here whose checkout has uncommitted changes, by directory — what JaiRA keeps
+   * under `.jaira/` aside (`isOwnRecord`), so its own records never hold the workspace a task ran in
+   * (decision 0013 §5, amended 2026-11-27). Looked at most every {@link DIRTY_LOOK_MS}: a round of
+   * placement asks once per machine, and every waiting task asks every few seconds.
+   */
+  private dirtyWorkspaces(): Promise<Record<string, boolean>> {
+    if (Date.now() - this.dirtyLook.at < DIRTY_LOOK_MS) return Promise.resolve(this.dirtyLook.dirty);
+    const entry = this.dirtyLook;
+    entry.looking ??= (async () => {
+      const dirty: Record<string, boolean> = {};
+      if (!this.closed) {
+        await Promise.all(
+          [...this.sessions.values()]
+            .filter((session) => session.kind === "user")
+            .map(async (session) => {
+              try {
+                const git = this.workspaceGitOf(session, 15_000);
+                // A folder its repository ignores is no checkout of it: the enclosing one's changes are not its own.
+                if (!(await git.isRepo()) || (await git.isIgnored())) return;
+                if ((await git.status()).some((change) => !isOwnRecord(change.path))) dirty[session.dir] = true;
+              } catch {
+                // Git did not answer (a lock, a timeout): nothing known, so nothing held.
+              }
+            }),
+        );
+      }
+      this.dirtyLook = { at: Date.now(), dirty };
+      return dirty;
+    })().finally(() => {
+      delete entry.looking;
+    });
+    return entry.looking;
   }
 
   /** The tags a workflow's root state says it needs (`requires`, decision 0013 §5), from the layer that has it. */
@@ -3454,9 +3496,18 @@ export class AppService {
     return [...new Set([...models].map(routeOfModel).filter((r): r is string => r !== undefined).map(accountOfRoute))];
   }
 
-  /** Every workspace of one repository: this machine's clones and the paired machines'. */
+  /**
+   * Every workspace of one repository: this machine's clones and the paired machines'. A folder with no
+   * git remote is a project of one workspace, keyed by its own path (`placementKeyOf`) — no identity is
+   * a path, so the two never meet.
+   */
   private workspacesOf(identity: string): ProjectSummary[] {
-    return this.listProjects().filter((p) => p.identity === identity && p.kind === "user");
+    return this.listProjects().filter((p) => p.kind === "user" && (p.identity === identity || (p.identity === undefined && p.project === identity)));
+  }
+
+  /** What placement keys a local project's workspaces by: its repository, or the folder itself without one. */
+  private placementKeyOf(dir: string): string {
+    return this.repositoryOf(dir) ?? dir;
   }
 
   /** The tasks being asked about for the first time: not in the queue yet, and not started. In memory. */
@@ -3470,15 +3521,17 @@ export class AppService {
   /**
    * One round: ask the workspaces a task may run on, in the project's order, whether they have room.
    *
-   * The asks are the ones it took to find room — up to the workspace that had it — or every one of
-   * them when none did. The item comes back with the round counted into it.
+   * The asks are the ones it took to find room — the ones that had none before the workspace that took
+   * it, and that one — or every one of them when none did. (A free workspace on a machine with less room
+   * than the one chosen was not refused, so it is not told as an ask.) The item comes back with the
+   * round counted into it.
    */
   private async askRound(item: QueuedTask): Promise<{ item: QueuedTask; chosen?: ProjectSummary }> {
     const selfId = this.fleet.identity().id;
     const candidates = candidatesOf(this.workspacesOf(item.identity), item.target, selfId);
     const at = Date.now();
     const { chosen, considered } = await this.placement.choose(item.identity, candidates, item.requires, selfId, item.needs ?? []);
-    const upTo = chosen === undefined ? considered : considered.slice(0, considered.findIndex((c) => c.project === chosen.project) + 1);
+    const upTo = chosen === undefined ? considered : considered.slice(0, considered.findIndex((c) => c.project === chosen.project) + 1).filter((c) => c.why !== undefined || c.project === chosen.project);
     const asks: PlacementAsk[] = upTo.map((c) => ({
       at,
       project: c.project,
@@ -3498,8 +3551,10 @@ export class AppService {
   }
 
   /**
-   * `task:start`, placed (decision 0013 §5): in a project with several workspaces the task goes to the
-   * first with room — here, or re-made on another workspace, since it has not started yet — or waits.
+   * `task:start`, placed (decision 0013 §5): the task goes to a workspace with room — here, or re-made
+   * on another workspace, since it has not started yet — or waits. A project of one workspace is no
+   * exception (amended 2026-11-28): while something works in it or it has uncommitted changes, a new
+   * task waits for it.
    *
    * `runOn` narrows where it may go to one machine or one workspace. None of those having room is not
    * a reason to go anywhere else: it waits for what it was sent to.
@@ -3508,9 +3563,9 @@ export class AppService {
     // `placed` is the engine's to say, never a window's.
     const { runOn, placed: _never, ...plain } = request;
     const dir = plain.project;
-    const identity = dir !== undefined && parseRemoteProjectKey(dir) === undefined ? this.repositoryOf(dir) : undefined;
+    const identity = dir !== undefined && parseRemoteProjectKey(dir) === undefined ? this.placementKeyOf(dir) : undefined;
     const members = identity !== undefined ? this.workspacesOf(identity) : [];
-    if (identity === undefined || dir === undefined || members.length <= 1) return this.startTask(plain);
+    if (identity === undefined || dir === undefined || members.length === 0) return this.startTask(plain);
     const detail = this.taskDetail(plain.taskId, dir);
     // A task that ran before continues where it is: its records are there.
     if (detail.runs.length > 0) return this.startTask(plain);
@@ -3571,6 +3626,9 @@ export class AppService {
   private async relocate(request: StartRunRequest, target: ProjectSummary): Promise<{ taskId: string; project: string; placedOn: string }> {
     const from = request.project!;
     const detail = this.taskDetail(request.taskId, from);
+    // A conversation stays one where it lands (2026-11-27): re-made without `startedBy`, a conversation
+    // sent to another workspace was an ordinary task there, in no chat list.
+    const conversation = isConversation({ workflow: detail.workflow, startedBy: this.session(from).project.tasks.tryRead(request.taskId)?.startedBy });
     const create = {
       title: detail.title,
       workflow: detail.workflow,
@@ -3578,6 +3636,7 @@ export class AppService {
       ...(detail.labels !== undefined ? { labels: detail.labels } : {}),
       ...(detail.inputs !== undefined ? { inputs: detail.inputs } : {}),
       ...(detail.branch !== undefined ? { branch: detail.branch } : {}),
+      ...(conversation ? { conversation: true as const } : {}),
     };
     // Everything the start carries goes with it; where it may run does not — that was decided here.
     const { taskId: _was, project: _from, runOn: _decided, ...rest } = request;
@@ -3650,11 +3709,14 @@ export class AppService {
 
   /** A project's workspaces as placement orders them, with caps and why each would be passed over now. */
   async placementView(project: string): Promise<PlacementView> {
-    const identity = parseRemoteProjectKey(project) === undefined ? this.repositoryOf(project) : this.listProjects().find((p) => p.project === project)?.identity;
-    if (identity === undefined) return { workspaces: [], ordered: false };
+    const local = parseRemoteProjectKey(project) === undefined;
+    const identity = local ? this.repositoryOf(project) : this.listProjects().find((p) => p.project === project)?.identity;
+    // A folder with no git remote is still its own one workspace, which a waiting task can be sent to.
+    const key = identity ?? (local ? project : undefined);
+    if (key === undefined) return { workspaces: [], ordered: false };
     const selfId = this.fleet.identity().id;
-    const rules = this.placement.rules(identity);
-    const { considered } = await this.placement.choose(identity, this.workspacesOf(identity), [], selfId);
+    const rules = this.placement.rules(key);
+    const { considered } = await this.placement.choose(key, this.workspacesOf(key), [], selfId);
     const workspaces: PlacementWorkspace[] = considered.map((c) => {
       const dir = parseRemoteProjectKey(c.project)?.dir ?? c.project;
       const key = workspaceKey(c.machineId, dir);
@@ -3671,7 +3733,7 @@ export class AppService {
         ...(c.why !== undefined ? { why: c.why } : {}),
       };
     });
-    return { identity, workspaces, ordered: (rules?.order?.length ?? 0) > 0 };
+    return { ...(identity !== undefined ? { identity } : {}), workspaces, ordered: (rules?.order?.length ?? 0) > 0 };
   }
 
   async setPlacementRules(project: string, order: string[], caps: Record<string, number>): Promise<PlacementView> {
@@ -3681,6 +3743,20 @@ export class AppService {
     // A cap raised is room made: what waits is asked about now, not at the next tick.
     if (this.placement.queue().length > 0) void this.tryQueue();
     return this.placementView(project);
+  }
+
+  /** The machines in the order placement prefers them when they are level (`placement:machineOrder`, Settings → Machines). */
+  machineOrderView(): MachineOrderView {
+    return { order: this.placement.machineOrder(this.fleet.identity().id), set: this.placement.storedMachineOrder() !== undefined };
+  }
+
+  /** The person ordered the machines (`placement:setMachineOrder`): kept, synced, and what waits asked about again. */
+  setMachineOrder(order: readonly string[]): MachineOrderView {
+    const known = this.placement.machineOrder(this.fleet.identity().id);
+    this.placement.setMachineOrder(order.filter((id, i) => known.includes(id) && order.indexOf(id) === i));
+    this.publish({ type: "store:invalidate", scope: "config" });
+    if (this.placement.queue().length > 0) void this.tryQueue();
+    return this.machineOrderView();
   }
 
   // --- the environment: where a conversation can run, and what each place says of itself ---------------
@@ -3992,7 +4068,7 @@ export class AppService {
       const queued = queue.filter((q) => (q.target?.project !== undefined ? sessionKey(q.target.project) === session.key : q.target?.machine === undefined && sessionKey(q.project) === session.key)).length;
       workspaces[session.dir] = { queued, ...(git !== undefined ? { git } : {}) };
     }
-    return { capacity: this.capacity(), workspaces };
+    return { capacity: await this.capacity(), workspaces };
   }
 
   /**
@@ -4335,6 +4411,14 @@ export class AppService {
       "replica:snapshot": ((request: { project: string; hash: string }) => snapshotFiles(this.p(request.project), request.hash)) as (request: never) => unknown,
       "fleet:placement": ((request: { identity: string; rules: PlacementRules }) => {
         if (this.placement.merge(request.identity, request.rules)) this.publish({ type: "store:invalidate", scope: "config" });
+        return null;
+      }) as (request: never) => unknown,
+      // The machines' priority order, changed on another machine (Settings → Machines).
+      "fleet:machineOrder": ((request: MachineOrder) => {
+        if (Array.isArray(request?.order) && typeof request.updatedAt === "number" && this.placement.mergeMachineOrder({ order: request.order.filter((id): id is string => typeof id === "string"), updatedAt: request.updatedAt })) {
+          this.publish({ type: "store:invalidate", scope: "config" });
+          void this.tryQueue();
+        }
         return null;
       }) as (request: never) => unknown,
     };

@@ -23,6 +23,7 @@ import type {
 } from "@jaira/shared/browser";
 import type { ApprovalAnswerExtras } from "./approvalSurfaceTypes";
 import type { LiveTail } from "./transcript";
+import { filterTargetOf } from "./scopeModel";
 
 /** What the Chat view needs from the shell. Assembled by {@link chatSurfaceOf}. */
 /**
@@ -275,8 +276,10 @@ export function chatSurfaceOf(
     onNew: actions.newConversation,
     start: conversationStartOf(state.config?.effective, state.workflows),
     queued,
-    runOn: queued !== undefined ? queued.target : state.chat.runOn,
-    onRunOn: (target) => (queued !== undefined ? void actions.changeQueued(queued.taskId, queued.project, { runOn: target ?? null }) : actions.setRunOn(target)),
+    // Before it starts: the person's pick, else the set the project's filter shows (amended 2026-11-27).
+    runOn: queued !== undefined ? queued.target : (state.chat.runOn ?? filterTargetOf({ projects: state.projects, at: state.at, ui: state.settings.ui })),
+    // Automatic, picked in the bar, is anywhere said on purpose (`{}`): not the filter again.
+    onRunOn: (target) => (queued !== undefined ? void actions.changeQueued(queued.taskId, queued.project, { runOn: target ?? null }) : actions.setRunOn(target ?? {})),
     onMove: (taskId, project, target) => void actions.relocateConversation(taskId, project, target),
     onQueuedSettings: (overrides) => {
       if (queued !== undefined) void actions.changeQueued(queued.taskId, queued.project, { overrides });

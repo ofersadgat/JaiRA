@@ -533,6 +533,12 @@ export const MACHINES_WORDS = {
     info: "What you answered for a machine that was offline. Each is delivered when its machine reconnects; until then it can be taken back, and the question is open again.",
   },
   projects: { title: "Projects across machines", info: "A project is known by its git remote: clones of the same repository, here and on your other machines, are its workspaces." },
+  priority: {
+    title: "Where new work goes first",
+    info: "A new conversation or task runs in one of the workspaces the project's filter shows: one workspace, one machine's, or all of them. A workspace takes it when nothing is working in it and it has no uncommitted changes, and its machine has the CPU and memory to spare. Of those, the machine with the most room takes it; machines about as busy as each other go in this order. With none free, it waits for that set, and the first workspace in it to free up takes it.",
+    defaulted: "This is the default order: your other machines as they were paired, then this one.",
+    set: "Machines about as busy as each other take new work in this order.",
+  },
   grouped: { name: "One project per repository" },
   reading: "Reading this machine…",
 } as const;

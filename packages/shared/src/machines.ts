@@ -328,12 +328,23 @@ export interface PlacementView {
 }
 
 /**
- * Where the person asked for a task to run (decision 0013 §5, amended 2026-10-02). Absent: anywhere —
- * the first of the project's workspaces with room. A choice is kept: a task sent to a machine or a
- * workspace that has no room WAITS for it, and is never started somewhere else instead.
+ * The machines in the order placement prefers them when they are level (Settings → Machines, decision
+ * 0013 §5 amended 2026-11-27): every machine of the fleet by id, this one included, most preferred first.
+ */
+export interface MachineOrderView {
+  order: string[];
+  /** Whether the person has set the order, or it is the default (other machines as paired, this one last). */
+  set: boolean;
+}
+
+/**
+ * Where a task may run (decision 0013 §5, amended 2026-10-02 and 2026-11-27): the set of workspaces the
+ * window's filter showed when it was started, or the one the person picked. Absent, or naming neither:
+ * any of the project's workspaces. A task with no free workspace in its set WAITS for that set, and is
+ * never started somewhere else instead.
  */
 export interface RunTarget {
-  /** A machine, by id: the first of ITS workspaces with room. */
+  /** A machine, by id: one of ITS workspaces that is free. */
   machine?: string;
   /** One workspace, by its project key (a directory here, a remote key elsewhere). Wins over `machine`. */
   project?: string;

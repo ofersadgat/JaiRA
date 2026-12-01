@@ -909,6 +909,64 @@ person paired an iPhone with the Windows desktop: "this worked."
 - A phone that pairs with a second machine on the same tailnet reuses its node; one on another tailnet
   would need its node signed out first, which nothing offers yet.
 
+### Amended 2026-11-27: a task runs in the filter it was started under, in a workspace that is free
+
+"start a new release build", sent from a window standing in `JaiRA-2` with the title's filter on All
+workspaces, was placed in `JaiRA` — the first workspace in the default order with room — and re-made
+there without `startedBy`, so it was an ordinary task in no chat list, on neither workspace's. The
+person ruled how placement is to work:
+
+**Rulings.**
+
+- "you can only place in the arena that is selected": the new conversation's target is what the
+  project's filter shows — one workspace, one machine's, or all of them — and "if the new conversation
+  panel is open and you select a workspace then the conversation panel should switch to that workspace."
+  It can still be changed by hand.
+- "If there are multiple options available from the current filter, then the conversation is free to be
+  in any of the workspaces that are in the filter … there should be a machine priority order and after
+  that, it should try to load balance": spread across machines, the priority order breaking ties.
+- "if every workspace in the filter is busy, then the conversation should queue to the set of workspaces
+  in the filter and the first workspace to free up in the filter should be assigned the conversation";
+  "even if a workspace is empty, it still may be unassignable due to machine resource availability."
+- A workspace is in use "while there is either a task working in it or it has uncommitted git changes."
+- "Tasks placement should follow the same rules as conversation placement (as a conversation should
+  effectively be just a view of a specific task)."
+
+**Built.**
+
+- **In use** (`whyNot`): a workspace with a run working in it (`in use (N working)`), or whose checkout
+  has uncommitted changes (`uncommitted changes`), takes no new task. What JaiRA keeps under `.jaira/` —
+  its records of tasks, the lessons and instructions it learns — never holds a workspace (`isOwnRecord`).
+  A machine reports which of its checkouts are dirty in its capacity (`MachineCapacity.dirty`, looked at
+  at most every 2 s); one that predates it reports none.
+- **Spread** (`Placement.choose`): of the machines with a free workspace, the one with the most room
+  (`roomOf`: the scarcer of its CPU under the limit and its memory over the floor) takes it; machines
+  within 5% of each other are level, and the earlier in the priority order takes it. On that machine, its
+  first free workspace in the project's order. The asks a start records are the refusals before it and
+  the workspace that took it.
+- **The machines' priority order** is Settings → Machines → "Where new work goes first", ↑ and ↓
+  (`placement:machineOrder`, `placement:setMachineOrder`, `system/placement-machines.json`), synced to
+  every machine (`fleet:machineOrder`). Until it is set, the other machines as paired, then this one
+  (ruling 18).
+- **The filter is the target.** A new conversation's target, when the person picked none, is the
+  filter's (`filterTargetOf`); the bar and the start page say so. Choosing another filter lets go of a
+  pick, so the open start page follows it. "Wherever there is room" picked by hand is anywhere (`{}`).
+  Every task the window starts carries the filter's target unless its caller named one
+  (`startTaskAsking`).
+- **A conversation re-made elsewhere stays one**: `relocate` carries `startedBy: { by: "chat" }`.
+- **A project of one workspace is no exception** (2026-11-28, the person: "no, a project with one
+  workspace isnt an exception"): `placeAndStart` places every task of a project on this machine, so a
+  second conversation in a busy single workspace waits for it. A folder with no git remote is a project
+  of one workspace keyed by its own path (`placementKeyOf`, `workspacesOf`). Since a dirty checkout holds
+  its only workspace, a conversation meant to commit that checkout waits too; it can be started there by
+  hand from its menu (`placement:runQueuedOn`), room or none.
+
+**Not built.**
+
+- A started conversation's next message is not placed again: it answers in its workspace even if
+  another task has taken that workspace since.
+- A task started by a conversation (`start_task`) runs in the conversation's workspace, unplaced.
+
 ## Consequences
 
 **Easier:**

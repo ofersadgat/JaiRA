@@ -392,6 +392,8 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "placement:setRules": ((request: { project: string; order: string[]; caps: Record<string, number> }) =>
       service.setPlacementRules(request.project, request.order, request.caps)) as Handler,
     "placement:queue": (() => service.queuedPlacements()) as Handler,
+    "placement:machineOrder": (() => service.machineOrderView()) as Handler,
+    "placement:setMachineOrder": ((request: { order?: unknown }) => service.setMachineOrder(Array.isArray(request?.order) ? request.order.filter((id): id is string => typeof id === "string") : [])) as Handler,
     "files:browse": ((request: { dir?: string } | undefined) => service.browseDirectory(request?.dir)) as Handler,
     "forge:repositories": ((request: { search?: string } | undefined) => service.workspaces.repositories(request ?? {})) as Handler,
     "forge:branches": ((request: { host: string; project: string }) => service.workspaces.branches(request)) as Handler,

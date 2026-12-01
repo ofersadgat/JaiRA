@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Linking } from "react-native";
 import { View } from "@tamagui/core";
-import type { CopyChoice, MachinesView, OutboxView, ProjectSummary } from "@jaira/shared/browser";
+import type { CopyChoice, MachineOrderView, MachinesView, OutboxView, ProjectSummary } from "@jaira/shared/browser";
 import { machinesMoved } from "@jaira/ui/machinesModel";
 import { addOptionsOf, withoutPart } from "@jaira/ui/settingsScope";
 import type { AskSpec } from "@jaira/ui/menuTypes";
@@ -33,7 +33,7 @@ import {
   type MachineRow,
   type TailnetAction,
 } from "@jaira/ui/machinesModel";
-import { invoke } from "@jaira/ui/store";
+import { invoke, subscribe as subscribePush } from "@jaira/ui/store";
 import { useView } from "@jaira/ui/useView";
 import { PhoneConnectContext, phoneMachines, type PhoneConnect } from "../../app/remoteStatus";
 import { useShell } from "../../app/shell";
@@ -98,6 +98,7 @@ export function MachinesPage(): JSX.Element {
           <NeedsAttention page="machines" />
           {peer !== undefined ? <AnotherMachine key={peer} id={peer} fleet={view} /> : <ThisMachine view={view} onView={setView} />}
           <YourMachines view={view} onView={setView} />
+          <Priority view={view} />
           <Outbox />
           <SettingsEverywhere view={view} onView={setView} />
           <Copies view={view} onView={setView} />
@@ -392,6 +393,61 @@ function TailnetRow({ view, onView }: { view: MachinesView; onView: (v: Machines
       />
       {asking !== undefined ? <AskDialog spec={asking} onCancel={() => setAsking(undefined)} /> : null}
     </>
+  );
+}
+
+/**
+ * Where new work goes first (decision 0013 §5, amended 2026-11-27): the fleet's machines in the order
+ * placement prefers them when they are about as busy as each other, moved with ↑ and ↓. Synced to every
+ * machine. Not drawn for a fleet of one.
+ */
+function Priority({ view }: { view: MachinesView }): JSX.Element | null {
+  const [order, setOrder] = useState<MachineOrderView | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const read = (): void => void invoke("placement:machineOrder", undefined).then(setOrder, () => undefined);
+    read();
+    return subscribePush((message) => {
+      if (message.type === "machines:changed" || (message.type === "store:invalidate" && message.scope === "config")) read();
+    });
+  }, []);
+  const known = [{ id: view.self.id, label: view.self.label, chip: "on" as MachineChipState, self: true }, ...view.machines.map((m) => ({ id: m.id, label: m.label, chip: (m.state === "online" ? "on" : "off") as MachineChipState, self: false }))];
+  const rows = (order?.order ?? []).flatMap((id) => known.filter((m) => m.id === id));
+  if (order === undefined || rows.length <= 1) return null;
+  const move = (from: number, to: number): void => {
+    const next = rows.map((m) => m.id);
+    const [id] = next.splice(from, 1);
+    next.splice(to, 0, id!);
+    setError(undefined);
+    invoke("placement:setMachineOrder", { order: next }).then(setOrder, (e: unknown) => setError(errorOf(e)));
+  };
+  return (
+    <SettingsSection id="priority" title={W.priority.title} info={W.priority.info}>
+      {rows.map((m, i) => (
+        <SettingsRow
+          key={m.id}
+          name={
+            <View flexDirection="row" alignItems="center">
+              <Txt spec={{ voice: "app", scale: 1.1, weight: 550, lineHeight: 1.3, color: "dim", tabular: true }} width={18}>
+                {String(i + 1)}
+              </Txt>
+              <NameChip label={m.label} state={m.chip} />
+            </View>
+          }
+          description={i === 0 ? (error !== undefined ? <ErrorWords error={error} /> : order.set ? W.priority.set : W.priority.defaulted) : m.self ? "This machine." : undefined}
+          control={
+            <>
+              <Button kind="ghost" label={`Move ${m.label} up`} disabled={i === 0} onPress={() => move(i, i - 1)}>
+                ↑
+              </Button>
+              <Button kind="ghost" label={`Move ${m.label} down`} disabled={i === rows.length - 1} onPress={() => move(i, i + 1)}>
+                ↓
+              </Button>
+            </>
+          }
+        />
+      ))}
+    </SettingsSection>
   );
 }
 

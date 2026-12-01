@@ -200,6 +200,7 @@ import {
 import { noteFold } from "./shellFit";
 import type { RewindOutcome } from "./chatSurface";
 import { ProcessTaskRefused, isProcessTaskRefusal, refusedProcessTask } from "./processTaskModel";
+import { filterTargetOf, narrows } from "./scopeModel";
 
 /** A prune plan or result, as `history:prune` returns it. */
 export type PruneReport = Response<"history:prune">;
@@ -932,8 +933,10 @@ export interface ChatState {
   /** The last failure, beside the composer rather than in the toast that scrolls away. */
   error: string | null;
   /**
-   * Where the NEXT conversation is to run, when the person chose (decision 0013 §5): a machine, or one
-   * workspace. Absent is automatic. Held here because three things show it — the bar under the
+   * Where the NEXT conversation is to run, when the person chose (decision 0013 §5): a machine, one
+   * workspace, or `{}` — anywhere, said on purpose. Absent, it follows the filter in the project's
+   * title (`filterTargetOf`, amended 2026-11-27), and choosing another filter while the start page is
+   * open lets go of a choice made here. Held here because three things show it — the bar under the
    * composer, the chip beside the title, the start page's sentence — and it rides the start
    * (`StartTaskRequest.runOn`). A conversation that exists has its own: where it waits, or where it runs.
    */
@@ -3547,8 +3550,8 @@ export function useApp() {
           patch({ chat: { ...ref.current.chat, error: `'${runs}' cannot be a conversation: it does not take one text input` } });
           return null;
         }
-        // Where it was sent, taken with the message: the next conversation starts from automatic again.
-        const { runOn, settings: _carried, ...chat } = ref.current.chat;
+        // Where it was sent, taken with the message: the next conversation follows the filter again.
+        const { runOn: picked, settings: _carried, ...chat } = ref.current.chat;
         patch({ chat: { ...chat, busy: true, opening: text, error: null } });
         // NAMED, both when there is a checkout to name and when there is not. `undefined` meant "the
         // focused project", which main resolves only while exactly one user project is open — so
@@ -3556,6 +3559,9 @@ export function useApp() {
         // open, so this call must name one". The address is the answer, and at the root it is the
         // shared one (`runTargetOf`'s rule for base-layer workflows).
         const project = ref.current.at ?? SHARED_SESSION;
+        // Where it may run: the person's pick, else the set the filter shows (decision 0013 §5, amended
+        // 2026-11-27). Sent even when it narrows nothing, so the start does not narrow it again.
+        const runOn = picked ?? filterTargetOf({ projects: ref.current.projects, at: ref.current.at, ui: ref.current.settings.ui }) ?? {};
         try {
           // Nothing is installed first (decision 0006): `session` ships in the built-in layer, the
           // last of every project's search path, so it resolves on an empty window, under a
@@ -3583,7 +3589,7 @@ export function useApp() {
             {
               taskId: summary.taskId,
               ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
-              ...(runOn !== undefined ? { runOn } : {}),
+              runOn,
               project,
             },
             false,
@@ -3602,10 +3608,6 @@ export function useApp() {
         }
       },
 
-      /**
-       * Choose where the next conversation runs: a machine, one workspace, or — with nothing — wherever
-       * has room first.
-       */
       /** Walk into a run the open conversation started, or (null) back out to the conversation. */
       walkIntoChildRun: (instanceId: string | null) => {
         const { walkedInto: _was, walkedChain: _chain, ...chat } = ref.current.chat;
@@ -3618,9 +3620,13 @@ export function useApp() {
         patch({ chat: { ...chat, ...(chain !== null && chain.length > 0 ? { walkedChain: chain } : {}) } });
       },
 
+      /**
+       * Choose where the next conversation runs: a machine, one workspace, `{}` for anywhere, or — with
+       * nothing — what the filter in the project's title shows.
+       */
       setRunOn: (target: RunTarget | undefined) => {
         const { runOn: _was, ...chat } = ref.current.chat;
-        patch({ chat: { ...chat, ...(target !== undefined && (target.project !== undefined || target.machine !== undefined) ? { runOn: target } : {}) } });
+        patch({ chat: { ...chat, ...(target !== undefined ? { runOn: narrows(target) ? target : {} } : {}) } });
       },
 
       /**
@@ -5364,7 +5370,12 @@ export function useApp() {
        * its message and nothing else, so the service keeps the list and `functions:pending` hands it
        * back. When it comes back empty the failure was something else, and the error stands as it is.
        */
-      startTaskAsking: async (request: StartTaskRequest, say = true): Promise<{ taskId: string; project?: string } | undefined> => {
+      startTaskAsking: async (asked: StartTaskRequest, say = true): Promise<{ taskId: string; project?: string } | undefined> => {
+        // A task started here may run only in the set the filter in its project's title shows (decision
+        // 0013 §5, amended 2026-11-27: "Tasks placement should follow the same rules as conversation
+        // placement"), unless the caller said where. Kept on the request, so a retry asks for the same.
+        const filtered = asked.runOn === undefined ? filterTargetOf({ projects: ref.current.projects, at: ref.current.at, ui: ref.current.settings.ui }, asked.project ?? ref.current.at) : undefined;
+        const request: StartTaskRequest = filtered !== undefined ? { ...asked, runOn: filtered } : asked;
         try {
           const started = await invoke("task:start", request);
           // Placed (decision 0013 §5): said where it went, or that it waits — unless the caller says it

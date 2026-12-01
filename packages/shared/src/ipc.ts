@@ -42,7 +42,7 @@ import type { InputProvenance, InputSourcesRequest, InputSourcesResponse, TaskAd
 import type { ModuleApproval } from "./refusal";
 import type { ChatPlanView, ChatSettings } from "./operationVocabulary";
 import type { LimitsView, WaitingItem } from "./usage";
-import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
+import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, MachineOrderView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
 import type { CliCommandStatus, EngineStatus, QuitChoice, QuitState, UpdateBusy, UpdateRestartAnswer, UpdateRestartChoice, UpdateState } from "./updates";
 import type { PluginId, PluginStatus } from "./plugins";
 import type { HealthItem } from "./health";
@@ -2879,6 +2879,10 @@ export interface IpcContract {
   /** A project's workspaces in the order tasks are placed, each with its cap and why it would be passed over now. */
   "placement:view": { request: { project: string }; response: PlacementView };
   "placement:setRules": { request: { project: string; order: string[]; caps: Record<string, number> }; response: PlacementView };
+  /** The machines in placement's priority order (Settings → Machines). */
+  "placement:machineOrder": { request: void; response: MachineOrderView };
+  /** Set the machines' priority order: ids, most preferred first; ones left out follow by default. */
+  "placement:setMachineOrder": { request: { order: string[] }; response: MachineOrderView };
   /**
    * The folders in one folder, on this machine or — with `machine` — on a paired one (decision 0013 §8):
    * what the folder picker shows when a project is opened or made on another machine.
@@ -3216,6 +3220,8 @@ export const IPC_CHANNELS = [
   "machines:outbox",
   "machines:withdraw",
   "placement:setRules",
+  "placement:machineOrder",
+  "placement:setMachineOrder",
   "placement:queue",
   "placement:runOn",
   "placement:change",

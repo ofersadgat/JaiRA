@@ -107,7 +107,7 @@ function PlacementSection({ project }: { project: string | null }): JSX.Element 
     <SettingsSection
       id="where"
       title="Where tasks run"
-      info="A new task or conversation goes to the first workspace in this order that is online, has the tags its workflow requires, has room by its machine's CPU and memory, is under its cap, and has usage left. With none free it waits, and starts when one frees up."
+      info="A new task or conversation runs in one of the workspaces the project's filter shows. A workspace takes it when nothing is working in it, it has no uncommitted changes, its machine is online with the tags the workflow requires and the CPU and memory to spare, it is under its cap, and it has usage left. Of those, the machine with the most room takes it (machines about as busy go in Settings → Machines' order), and on that machine the first free workspace in this order. With none free it waits, and starts when one frees up."
       action={<Txt spec={hint}>{view.identity !== undefined ? `${projectNameOf(view.identity)} · ${view.identity}` : ""}</Txt>}
     >
       {view.workspaces.map((w, i) => (
