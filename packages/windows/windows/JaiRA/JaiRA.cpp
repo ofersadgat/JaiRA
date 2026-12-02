@@ -12,6 +12,9 @@
 #include "JairaHost.h"
 // WebView2 as a component (the islands): registered below, beside the attributed modules.
 #include "JairaWebView.h"
+#if _DEBUG || !BUNDLE
+#include <winrt/Microsoft.ReactNative.Composition.Experimental.h>
+#endif
 
 // React Native for Windows' tooltips (`RN_TOOLTIP`, TooltipService.cpp) are plain popup windows: one
 // placed over the pointer took the click meant for what is under it, and became the active window, so
@@ -29,6 +32,26 @@ static LRESULT CALLBACK TooltipHitTest(HWND window, UINT message, WPARAM wParam,
 }
 
 static HHOOK g_tooltipHook = nullptr;
+
+#if _DEBUG || !BUNDLE
+// Development builds: a test's mouse. The registered message "JairaTestInput", posted to the window,
+// is given to React Native for Windows as the mouse message it carries (`IInternalCompositionRootView.SendMessage`:
+// a press, a move, a release, the wheel) — the message in the high half of wParam, that message's own
+// wParam (the buttons and keys held, the wheel's turn) in the low half, and lParam the point in the
+// content's pixels. So a press, a drag or a hover is where the test says it is: a mouse message posted
+// to the content itself is read at the person's real pointer, wherever that is.
+static UINT g_testInput = 0;
+static winrt::Microsoft::ReactNative::ReactNativeIsland g_testIsland{nullptr};
+
+static LRESULT CALLBACK TestInput(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+  if (message == g_testInput && g_testInput != 0 && g_testIsland) {
+    g_testIsland.as<winrt::Microsoft::ReactNative::Composition::Experimental::IInternalCompositionRootView>().SendMessage(
+        static_cast<uint32_t>(wParam >> 32), static_cast<uint64_t>(wParam & 0xFFFFFFFF), lParam);
+    return 0;
+  }
+  return DefSubclassProc(window, message, wParam, lParam);
+}
+#endif
 
 static LRESULT CALLBACK MendTooltips(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HCBT_CREATEWND) {
@@ -55,7 +78,7 @@ struct CompReactPackageProvider
 };
 
 // The entry point of the Win32 application
-_Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE instance, HINSTANCE, PSTR /* commandLine */, int showCmd) {
+_Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE, PSTR /* commandLine */, int /* showCmd */) {
   // Initialize WinRT
   winrt::init_apartment(winrt::apartment_type::single_threaded);
 
@@ -96,11 +119,25 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE instance, HINSTANCE, PSTR 
 #else
   // Enable hot reload - load the JS bundle from Metro
   settings.UseFastRefresh(true);
+  // `JAIRA_JS=prod` (set by `scripts/dev.mjs --prod-js`): Metro is asked for the production bundle —
+  // React's production build, answered as bytecode — which has no fast refresh in it; a change is seen on reload.
+  // (Fast refresh stays asked for: it is what has React Native for Windows load from Metro at all.)
+  {
+    WCHAR js[16];
+    DWORD length = GetEnvironmentVariableW(L"JAIRA_JS", js, 16);
+    if (length > 0 && length < 16 && _wcsicmp(js, L"prod") == 0) settings.RequestDevBundle(false);
+  }
 #endif
-#if _DEBUG
-  // For Debug builds
-  // Enable Direct Debugging of JS
-  settings.UseDirectDebugger(true);
+#if _DEBUG || !BUNDLE
+  // Debug builds, and any build Metro serves — the optimized development build (`npm run dev:native`:
+  // Release with `UseBundle=false`), where only the native code's own debugging is given up.
+  // Enable Direct Debugging of JS — unless `JAIRA_DEBUGGER=off` (`scripts/dev.mjs --prod-js` without `--debugger`):
+  // Hermes with its inspector on runs the app's JavaScript slower, whether or not a debugger is attached.
+  {
+    WCHAR debugger[16];
+    DWORD length = GetEnvironmentVariableW(L"JAIRA_DEBUGGER", debugger, 16);
+    settings.UseDirectDebugger(!(length > 0 && length < 16 && _wcsicmp(debugger, L"off") == 0));
+  }
   // Enable the Developer Menu
   settings.UseDeveloperSupport(true);
 #else
@@ -158,7 +195,16 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE instance, HINSTANCE, PSTR 
   // window's island stands.
   {
     auto rnWindow = reactNativeWin32App.ReactNativeWindow();
-    winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread().TryEnqueue([rnWindow]() {
+    HWND top = winrt::Microsoft::UI::GetWindowFromWindowId(appWindow.Id());
+    winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread().TryEnqueue([rnWindow, top]() {
+#if _DEBUG || !BUNDLE
+      // A test's mouse (`TestInput`).
+      g_testInput = RegisterWindowMessageW(L"JairaTestInput");
+      g_testIsland = rnWindow.ReactNativeIsland();
+      SetWindowSubclass(top, TestInput, 2, 0);
+#else
+      (void)top;
+#endif
       auto island = rnWindow.ReactNativeIsland().Island();
       if (!island) {
         OutputDebugStringW(L"JaiRA: no island for system keys\n");

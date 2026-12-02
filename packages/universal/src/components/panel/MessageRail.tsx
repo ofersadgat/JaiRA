@@ -38,7 +38,21 @@ import { tip } from "../../desktop";
  * shell's `ValuePanelContext` pushes on the room's panel stack — and is not drawn where there is no
  * panel. On a phone there is no element to hang a menu from: it opens at the press.
  */
-export function MessageRail({
+export function MessageRail(props: RailProps): JSX.Element {
+  const inNote = useContext(InNoteContext);
+  // Drawn once first shown, and kept: at rest it is invisible, and a message's rail is most of what it
+  // mounts — its controls, their icons, the chips (2026-12-01: a reply of one line was 149 components,
+  // most of them its rail). Until then its room, as where the host draws no controls. In a note row the
+  // rail stands in the row's line, where its room is its width: drawn from the start.
+  const [woke, setWoke] = useState(props.shown);
+  if (props.shown && !woke) setWoke(true);
+  if (!woke && !inNote) return <View marginTop={4} minHeight={22} paddingHorizontal={1} />;
+  return <Rail {...props} />;
+}
+
+type RailProps = Parameters<typeof Rail>[0];
+
+function Rail({
   entry,
   value,
   reading,

@@ -10,7 +10,7 @@ import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarg
  * "task status is derived from the instance tree" is enforced: every view goes
  * through the projection, never through a UI-side copy of engine semantics.
  */
-import { ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
+import { isMissingChannel, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
 import {
   copyFileSync,
   existsSync,
@@ -4704,6 +4704,10 @@ export class AppService {
     // remembering a directory the open threw on would be a project that fails to open on every start
     // from now on.
     if (options.remember !== false) this.remember(project.paths.projectDir);
+    // One project more is open, said as one fewer is (`closeProject`): this machine's other windows,
+    // and the machines paired with it, list it. Nothing said so before 2026-12-02 — a paired machine
+    // listed it only because two of them never stopped asking each other (federation.ts `refresh`).
+    this.publish({ type: "store:invalidate", scope: "tasks" });
     return { dir: project.paths.projectDir, recovered: project.recovered };
   }
 
@@ -5595,6 +5599,16 @@ export class AppService {
     // which is the distinction the two levels exist to make.
     if (error instanceof Refusal) return;
     const e = error instanceof Error ? error : new Error(String(error));
+    // The engine this service reaches is older and has no such channel: nothing malfunctioned, and it
+    // stays so until another engine is reached. Said once per channel, as a warning — logged on every
+    // call, a conversation open on an older engine filed two errors a second, each pushed to every
+    // window, which drew its whole app again for each (2026-12-01).
+    if (isMissingChannel(e.message)) {
+      if (this.missingChannels.has(channel)) return;
+      this.missingChannels.add(channel);
+      this.log({ level: "warn", source: "ipc", message: `${channel}: the engine reached is older and does not answer it (${e.message}); said once` });
+      return;
+    }
     this.log({
       level: "error",
       source: "ipc",
@@ -5602,6 +5616,9 @@ export class AppService {
       ...(e.stack !== undefined ? { detail: { stack: e.stack } as JsonValue } : {}),
     });
   }
+
+  /** Channels the engine reached was found not to answer, already logged (`recordIpcFailure`). */
+  private readonly missingChannels = new Set<string>();
 
   /**
    * A failure that reached the PROCESS — an unhandled rejection, an uncaught exception, or a push
@@ -6473,9 +6490,10 @@ export class AppService {
    * hash — one round trip for a whole conversation rather than one per state, and no attribution by
    * time, which is the thing that would be ambiguous when two instances run at once.
    */
-  runRecords(request: { taskId: string; project?: string }): OperationRecordView[] {
+  runRecords(request: { taskId: string; project?: string; lean?: boolean }): OperationRecordView[] {
     const session = this.session(request.project);
-    return sessionStoreFor(session.project, { taskId: request.taskId }).records();
+    const records = sessionStoreFor(session.project, { taskId: request.taskId }).records();
+    return request.lean === true ? records.map(leanRecordOf) : records;
   }
 
   sessionView(request: { taskId: string; instanceId?: string; project?: string }): SessionView {
@@ -9748,7 +9766,14 @@ export class AppService {
    * the newest position runs through the fork; and the boundaries between records are exactly the
    * points a message can be replaced AT, which is what `points` reports.
    */
-  chatThread(request: { taskId: string; project?: string }): ChatThreadView | null {
+  /** A conversation's thread — whole, or the part asked for (`threadPart`: `last`, `before`, `from`). */
+  chatThread(request: { taskId: string; project?: string; last?: number; before?: number; from?: number }): ChatThreadView | null {
+    const whole = this.wholeThread(request);
+    if (whole === null || (request.last === undefined && request.before === undefined && request.from === undefined)) return whole;
+    return threadPart(whole, { last: request.last, before: request.before, from: request.from });
+  }
+
+  private wholeThread(request: { taskId: string; project?: string }): ChatThreadView | null {
     const open = this.session(request.project);
     const project = open.project;
     const host = this.chatHostOf(request.taskId, request.project);

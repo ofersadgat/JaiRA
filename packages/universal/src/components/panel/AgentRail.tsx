@@ -149,6 +149,7 @@ export function useRailFrame({
   laneLit = false,
   artifacts,
   nested,
+  flat,
 }: {
   entries: readonly TranscriptEntry[];
   working: boolean;
@@ -160,6 +161,8 @@ export function useRailFrame({
   laneLit?: boolean;
   artifacts: ArtifactSurface | undefined;
   nested: RailCtx["nested"];
+  /** Drawn flat on a page (`FlatPaper`): the page's content, which its rows are measured against. */
+  flat?: (() => unknown) | undefined;
 }): {
   on: boolean;
   ctx: RailCtx;
@@ -182,7 +185,11 @@ export function useRailFrame({
   const [lit, setLit] = useState<string | null>(null);
   const [sideBySide, setSideBySide] = useState<string | null>(null);
   const column = useRef<unknown>(null);
-  const [geo, setGeo] = useState<Geo>(() => ({ size: { w: 0, h: 0 }, rects: new Map(), extras: new Map() }));
+  const [geo, setGeo] = useState<Geo>(() => ({ size: { w: 0, h: 0 }, rects: new Map(), extras: new Map(), origin: NO_ORIGIN }));
+  // A thread drawn flat on a page (`FlatPaper`): its column is a mark where it would stand, and its rows,
+  // children of the page's content, are measured against that content.
+  const against = useRef(flat);
+  against.current = flat;
   const frame = useRef<number | undefined>(undefined);
   const measure = useCallback(() => {
     if (frame.current !== undefined) return;
@@ -190,11 +197,14 @@ export function useRailFrame({
       frame.current = undefined;
       const col = column.current as Measurable | null;
       if (col === null) return;
-      measureAll(col, els, (size, rects) => {
+      const done = (size: { w: number; h: number }, rects: Map<string, Rect>, origin: { x: number; y: number }): void => {
         const extras = new Map<string, Extra>();
         for (const [key, one] of els) if (one.trunk !== undefined || one.at !== undefined || one.draw !== undefined) extras.set(key, { ...(one.trunk !== undefined ? { trunk: one.trunk } : {}), ...(one.draw !== undefined ? { draw: one.draw } : {}), ...(one.at !== undefined ? { at: one.at } : {}) });
-        setGeo((was) => (sameGeo(was, size, rects) ? was : { size, rects, extras }));
-      });
+        setGeo((was) => (sameGeo(was, size, rects) && was.origin.x === origin.x && was.origin.y === origin.y ? was : { size, rects, extras, origin }));
+      };
+      const page = against.current?.() as Measurable | null | undefined;
+      if (page === null || page === undefined) measureAll(col, els, (size, rects) => done(size, rects, NO_ORIGIN));
+      else measureFlat(page, col, els, done);
     };
     frame.current = typeof requestAnimationFrame === "function" ? (requestAnimationFrame(run) as unknown as number) : (setTimeout(run, 16) as unknown as number);
   }, [els]);
@@ -232,11 +242,47 @@ export function useRailFrame({
   // was never called, and the rail was measured against nothing and never drawn.
   const holdColumn = useCallback((el: unknown) => void (column.current = el), []);
   const columnProps = on ? { ref: holdColumn, onLayout: () => measure(), position: "relative" } : { ref: holdColumn };
-  const overlay = (drawnFrom = 0): ReactNode => (on ? <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} drawnFrom={drawnFrom} /> : null);
+  const overlay = (drawnFrom = 0): ReactNode => {
+    if (!on) return null;
+    const drawn = <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} drawnFrom={drawnFrom} />;
+    // Flat on a page: over the content, where its column's mark stands.
+    return flat === undefined ? drawn : (
+      <View position="absolute" left={geo.origin.x} top={geo.origin.y} pointerEvents="box-none">
+        {drawn}
+      </View>
+    );
+  };
   return { on, ctx, gutter: gutterOf(rail.columns), columnProps, overlay };
 }
 
-type Geo = { size: { w: number; h: number }; rects: Map<string, Rect>; extras: Map<string, Extra> };
+type Geo = { size: { w: number; h: number }; rects: Map<string, Rect>; extras: Map<string, Extra>; origin: { x: number; y: number } };
+
+const NO_ORIGIN = { x: 0, y: 0 };
+
+/**
+ * A thread drawn flat on a page: its rows against `mark` (where its column would stand), each a child of
+ * the page's `content`. A browser measures any element against any other; a phone or this window only
+ * against an ancestor, so there the rows are measured against the content, and the mark's place taken
+ * off. The rail is as wide as the mark and runs to the content's end; `origin`, where the mark stands.
+ */
+function measureFlat(content: Measurable, mark: Measurable, els: Map<string, { el: unknown }>, then: (size: { w: number; h: number }, rects: Map<string, Rect>, origin: { x: number; y: number }) => void): void {
+  if (typeof content.getBoundingClientRect === "function" && typeof mark.getBoundingClientRect === "function") {
+    const c = content.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    measureAll(mark, els, (_size, rects) => then({ w: m.width, h: c.top + c.height - m.top }, rects, { x: m.left - c.left, y: m.top - c.top }));
+    return;
+  }
+  mark.measureLayout?.(
+    content,
+    (ox, oy, w) =>
+      measureAll(content, els, (size, rects) => {
+        const moved = new Map<string, Rect>();
+        for (const [key, r] of rects) moved.set(key, { ...r, x: r.x - ox, y: r.y - oy });
+        then({ w, h: size.h - oy }, moved, { x: ox, y: oy });
+      }),
+    () => undefined,
+  );
+}
 
 type Measurable = {
   getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };

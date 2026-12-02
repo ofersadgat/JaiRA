@@ -98,6 +98,8 @@ export class Federation {
   private readonly projects = new Map<string, ProjectSummary[]>();
   /** Requests a machine is waiting on a person for, by id: which machine, and the request. */
   private readonly pending = new Map<string, { machineId: string; kind: "approval" | "question" | "interaction" | "userEvent"; request: Pending }>();
+  /** Each machine's list as it last gave it, as text: a list that did not change is no news (`refresh`). */
+  private readonly listed = new Map<string, string>();
   private readonly refreshing = new Map<string, ReturnType<typeof setTimeout>>();
   /** Gates read from an offline machine's copy, by request id: which machine an answer waits for. */
   private readonly offlineRequests = new Map<string, string>();
@@ -111,6 +113,8 @@ export class Federation {
     fleet.onPeerState((machineId, online) => {
       if (online) {
         for (const [id, owner] of this.offlineRequests) if (owner === machineId) this.offlineRequests.delete(id);
+        // Back, which the windows are told with its list — the same list or not.
+        this.listed.delete(machineId);
         this.refresh(machineId, 0);
         void this.fetchPending(machineId);
         void this.deliver(machineId);
@@ -175,12 +179,21 @@ export class Federation {
           (list) => {
             // Its own clones only: what it lists of OTHER machines (this one included) is theirs to say.
             const projects = (list as ProjectSummary[]).filter((p) => p.kind === "user" && parseRemoteProjectKey(p.project) === undefined);
+            const text = JSON.stringify(projects);
+            const before = this.listed.get(machineId);
+            this.listed.set(machineId, text);
             this.projects.set(machineId, projects);
+            // The list it gave before: nothing to keep, and nothing for a window to read again.
+            if (before === text) return;
             const file = this.cacheFile(machineId);
             mkdirSync(dirname(file), { recursive: true });
-            writeFileSync(`${file}.tmp`, JSON.stringify(projects));
+            writeFileSync(`${file}.tmp`, text);
             renameSync(`${file}.tmp`, file);
-            this.options.publish({ type: "store:invalidate", scope: "tasks" });
+            // Marked as that machine's news, which it is: unmarked, it reached that machine as this
+            // one's own, which asked this one for ITS list and said so in turn — two paired machines
+            // told each other, and every window of both, to read their tasks again about every 0.7 s
+            // for as long as both were up (seen 2026-12-02).
+            this.options.publish({ type: "store:invalidate", scope: "tasks", relayedFrom: machineId } as PushMessage);
           },
           () => undefined,
         );

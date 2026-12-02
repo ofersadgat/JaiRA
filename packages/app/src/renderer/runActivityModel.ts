@@ -3,7 +3,7 @@
  * `packages/universal/src/components/panel/RunActivity.tsx`) and the clock it counts with. Pure but for
  * {@link useElapsed}, a React hook with no DOM in it.
  */
-import { useEffect, useState } from "react";
+import { useClock } from "./clock";
 import type { TaskDetail } from "@jaira/shared/browser";
 import { STOPPED, stoppedAction } from "./taskAction";
 import { nodeAt } from "./trail";
@@ -35,13 +35,7 @@ const TICK_MS = 100;
  * is forty re-renders a second spent on a number whose last digit nobody reads.
  */
 export function useElapsed(startedAt: number | undefined, live: boolean, tick = TICK_MS): number | undefined {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live || startedAt === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), tick);
-    return () => clearInterval(timer);
-  }, [live, startedAt, tick]);
+  const now = useClock(live && startedAt !== undefined ? tick : 0);
   return startedAt === undefined ? undefined : Math.max(0, now - startedAt);
 }
 

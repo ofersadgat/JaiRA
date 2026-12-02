@@ -9,7 +9,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { createConnection, createServer, type Server } from "node:net";
 import { dirname } from "node:path";
-import type { DeviceKind, PushMessage } from "@jaira/shared";
+import { missingChannelMessage, type DeviceKind, type PushMessage } from "@jaira/shared";
 import {
   ENGINE_PROTOCOL,
   ENGINE_PORT,
@@ -268,7 +268,7 @@ export class EngineHost {
     }
     const handler = client.connection?.handlers?.[frame.channel] ?? this.options.handlers[frame.channel];
     if (handler === undefined) {
-      this.send(client, { t: "res", id: frame.id, ok: false, error: { message: `this engine does not answer '${frame.channel}'` } });
+      this.send(client, { t: "res", id: frame.id, ok: false, error: { message: missingChannelMessage(frame.channel) } });
       return;
     }
     try {

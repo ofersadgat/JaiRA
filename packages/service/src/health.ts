@@ -56,12 +56,22 @@ const isObserved = (id: string): boolean => OBSERVED.some((prefix) => id.startsW
 export const LOG_ERRORS = "log:errors";
 export const LOG_WARNINGS = "log:warnings";
 
+/**
+ * A log count is told at most this often: the first line at once, and those after it together once
+ * the gap is up. Told for every line, an engine refusing a channel twice a second rewrote the health
+ * file and drew every window's sidebar again twice a second (2026-12-01).
+ */
+const LOG_COUNT_GAP_MS = 2000;
+
 export class HealthBoard {
   private readonly items = new Map<string, HealthItem>();
   /** What worked, by where it was checked. */
   private readonly worked: Map<string, Set<string>>;
   private readonly dismissed: Set<string>;
   private readonly logCounts = { error: 0, warn: 0 };
+  /** When a log count was last told for itself, and the telling of counts waiting out {@link LOG_COUNT_GAP_MS}. */
+  private countToldAt = Number.NEGATIVE_INFINITY;
+  private countsSoon: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: HealthBoardOptions) {
     const saved = this.read();
@@ -147,7 +157,24 @@ export class HealthBoard {
       since: this.items.get(id)?.since ?? this.now(),
       count,
     });
-    this.changed();
+    this.countChanged();
+  }
+
+  /** A log count moved: told now if nothing was told for the gap, else once when it is up. */
+  private countChanged(): void {
+    if (this.countsSoon !== undefined) return;
+    const wait = this.countToldAt + LOG_COUNT_GAP_MS - this.now();
+    if (wait <= 0) {
+      this.countToldAt = this.now();
+      this.changed();
+      return;
+    }
+    this.countsSoon = setTimeout(() => {
+      this.countsSoon = undefined;
+      this.countToldAt = this.now();
+      this.changed();
+    }, wait);
+    (this.countsSoon as { unref?: () => void }).unref?.();
   }
 
   /**
@@ -181,6 +208,9 @@ export class HealthBoard {
   }
 
   private changed(): void {
+    // Whatever is told now carries the counts too.
+    if (this.countsSoon !== undefined) clearTimeout(this.countsSoon);
+    this.countsSoon = undefined;
     this.write();
     this.options.publish(this.list());
   }

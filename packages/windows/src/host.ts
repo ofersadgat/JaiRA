@@ -23,6 +23,8 @@ export interface JairaHostModule {
   openExternal(target: string): Promise<boolean>;
   setWindowTitle(title: string): void;
   log(line: string): void;
+  /** Development: Hermes's sampling profiler started, or stopped and written to `path` (a Chrome trace). */
+  jsProfile(start: boolean, path: string): boolean;
   setExitCommand(commandLine: string): void;
   /** That this window started its server; remembered for the window's life, across reloads of the script. */
   markStartedServer(): void;

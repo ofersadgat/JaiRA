@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
+import { Fragment, isValidElement, useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { InstanceNode, SessionView } from "@jaira/shared/browser";
@@ -17,6 +17,7 @@ import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
 import { EDGE_START, UP_KEYS, dragging, pressed, readerUp, repin, resized, scrolled, settled, type EdgeState } from "./liveEdge";
 import { useStepBookmarks } from "./stepBookmarks";
 import { EarlierContext, KEEP_WINDOW, type Earlier } from "./earlier";
+import { DRAWS_SLICES, FlatPageContext, PageItemContext, type FlatPage } from "./Paper";
 import type { useChildRunHost } from "./childRunHost";
 
 /** What a page's rows reach for — the lines of the runs, tasks and subagents its agent started, and its rail. */
@@ -82,6 +83,75 @@ export function AgentPage({
   const tellAway = useRef(onAway);
   tellAway.current = onAway;
   const [viewport, setViewport] = useState<number | undefined>(undefined);
+  const viewportOf = useRef<number | undefined>(undefined);
+  viewportOf.current = viewport;
+  /**
+   * Whether the page is taller than its view: its scroll bar is shown from then on. Windows' scroll view
+   * hides its bar while the content is no taller than the view and never looks again as it grows — a
+   * thread drawn from its end begins one view tall (its `Paper`), so the bar was never seen
+   * (2026-12-01). Turning the prop on is what makes it look again.
+   */
+  const [overflows, setOverflows] = useState(false);
+  // Where the thread's blocks begin among the content's children (`Earlier.head`): kept in place from there.
+  const [head, setHead] = useState(0);
+  const headsOf = useRef(new Map<string, { index: number; first: { current: unknown } }>());
+  /**
+   * Which thread's head the scroll view keeps from: the last on the page whose first block drawn starts
+   * above the view's bottom — the one in view, its mark showing or not — else the first. The scroll view
+   * keeps the first child from that index whose bottom is below the view's top, wherever it is: a thread
+   * further down filling in, its head chosen, moved the view down the page to it; and one in view, not
+   * chosen, kept its mark, which never moves, while its blocks were drawn above what showed (2026-12-01).
+   */
+  const chooseHead = (): void => {
+    const heads = [...headsOf.current.values()].sort((a, b) => a.index - b.index);
+    if (heads.length === 0) return;
+    const bottom = edge.current.y + (viewportOf.current ?? 0);
+    let chosen = heads[0]!.index;
+    let left = heads.length;
+    const decide = (): void => setHead((was) => (was === chosen ? was : chosen));
+    for (const one of heads) {
+      // (Measured at once on a phone and this window; told again as each answers, should one not be.)
+      whereIs(one.first.current, (y) => {
+        if (y < bottom && one.index > chosen) chosen = one.index;
+        if (left === 0) decide();
+      });
+      left -= 1;
+    }
+    decide();
+  };
+  // How many content children each of the page's items draws (`PageItemContext`), by its key.
+  const [itemCounts, setItemCounts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const counters = useRef(new Map<string, (children: number) => void>());
+  const counterOf = (key: string): ((children: number) => void) => {
+    let counter = counters.current.get(key);
+    if (counter === undefined) {
+      counter = (children) => setItemCounts((was) => (was.get(key) === children ? was : new Map(was).set(key, children)));
+      counters.current.set(key, counter);
+    }
+    return counter;
+  };
+  /** The page's items, each told how many of the content's children come before it. */
+  const laidOut = (content: ReactNode): ReactNode => {
+    let offset = 0;
+    return itemsOf(content).map((item, i) => {
+      const key = isValidElement(item) && item.key !== null ? `k${String(item.key)}` : `i${i}`;
+      const value = { offset, count: counterOf(key) };
+      offset += itemCounts.get(key) ?? 1;
+      return (
+        <PageItemContext.Provider key={key} value={value}>
+          {item}
+        </PageItemContext.Provider>
+      );
+    });
+  };
+  const keepVisible = useMemo(() => ({ minIndexForVisible: head }), [head]);
+  // The page drawn flat (`FlatPaper`): its content, what a thread's rail measures its rows against.
+  const flatPage = useMemo<FlatPage>(() => ({ content: () => (scroller.current as unknown as { getInnerViewRef?: () => unknown } | null)?.getInnerViewRef?.() ?? null }), []);
+  const content = useRef(0);
+  const measured = (height: number | undefined, laid: number): void => {
+    const over = height !== undefined && laid > height + 1;
+    setOverflows((was) => (was === over ? was : over));
+  };
   const settle = (next: EdgeState): void => {
     edge.current = next;
     if (away.current !== !next.pinned) {
@@ -203,6 +273,18 @@ export function AgentPage({
     () => ({
       page,
       revealAt,
+      placed: () => {
+        if (edge.current.pinned) toEnd();
+        else keepInPlace();
+      },
+      head: (from, index, first) => {
+        headsOf.current.set(from, { index, first });
+        chooseHead();
+      },
+      drop: (from) => {
+        headsOf.current.delete(from);
+        chooseHead();
+      },
       keep: (anchor) => {
         kept.current = null;
         if (edge.current.pinned || anchor === null || anchor === undefined) return;
@@ -232,6 +314,8 @@ export function AgentPage({
     keptScrolled(contentOffset.y);
     scrollWindow.scrolled(contentOffset.y);
     settle(scrolled(edge.current, { y: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }, Date.now()));
+    // A page with more than one thread keeps from the one the view is on now.
+    if (!isWeb && headsOf.current.size > 1) chooseHead();
   };
   // What only the reader does (web): a wheel or a key upward lets go at once, before the scroll it makes
   // is reported (a word arriving in between would otherwise be followed back down); a drag of the
@@ -286,9 +370,17 @@ export function AgentPage({
       ref={scroller}
       {...(scrollbarProps(t) as object)}
       style={{ flex: 1, minHeight: 0, ...PLAIN_SCROLLER } as never}
-      contentContainerStyle={{ flexDirection: "column", flexGrow: 1, ...PLAIN_SCROLLER } as never}
+      // The page's padding and grey: its sheet is drawn in slices, each a child of this (`FlatPaper`).
+      contentContainerStyle={{ flexDirection: "column", flexGrow: 1, paddingHorizontal: 16, backgroundColor: t.v("bg"), ...PLAIN_SCROLLER } as never}
+      // What shows stays where it stands as blocks are drawn above it (`chat/earlier.ts`): the first child
+      // of the content showing, kept in place by the scroll view itself in the same frame — iOS, Android,
+      // and Windows as this app builds it (`packages/windows/patches`). A browser does the same by itself
+      // (CSS scroll anchoring).
+      {...(isWeb ? {} : { maintainVisibleContentPosition: keepVisible })}
+      showsVerticalScrollIndicator={isWeb || overflows}
       onLayout={(e) => {
         setViewport(e.nativeEvent.layout.height);
+        measured(e.nativeEvent.layout.height, content.current);
         scrollWindow.sized(e.nativeEvent.layout.height);
         // A viewport that shrank (the composer grew a line, a wait came over the box) keeps the end.
         if (edge.current.pinned) toEnd();
@@ -308,6 +400,8 @@ export function AgentPage({
       // Follow the live edge while pinned to it: everything that grows the page, but a row the reader
       // just opened (`resized`).
       onContentSizeChange={(width, height) => {
+        content.current = height;
+        measured(viewport, height);
         // Whatever grew moved what is under it: a phone measures its pieces again (`Virtual`).
         scrollWindow.moved(width, height);
         const { state, follow } = resized(edge.current, height, Date.now());
@@ -323,6 +417,7 @@ export function AgentPage({
     >
       <ScrollWindowProvider window={scrollWindow.window}>
        <EarlierContext.Provider value={earlier}>
+       <FlatPageContext.Provider value={flatPage}>
         {/* Which day you are reading, floating over the page (sticky, 0 tall). */}
         {isWeb ? <DayChip day={day} moving={moving} /> : null}
         <OutcomeHostContext.Provider value={hosts?.outcomeHost}>
@@ -331,7 +426,7 @@ export function AgentPage({
               <AgentHostContext.Provider value={hosts?.agentHost}>
                 <ApprovalAskContext.Provider value={ask}>
                   <CallInterruptContext.Provider value={interrupt}>
-                    <CallGateContext.Provider value={gateAt}>{children(viewport)}</CallGateContext.Provider>
+                    <CallGateContext.Provider value={gateAt}>{laidOut(children(viewport))}</CallGateContext.Provider>
                   </CallInterruptContext.Provider>
                 </ApprovalAskContext.Provider>
               </AgentHostContext.Provider>
@@ -340,6 +435,7 @@ export function AgentPage({
         </OutcomeHostContext.Provider>
         {/* The end the pills over the box would cover, left free while they show. */}
         {pillSpace > 0 ? <View height={pillSpace} flexShrink={0} /> : null}
+       </FlatPageContext.Provider>
        </EarlierContext.Provider>
       </ScrollWindowProvider>
     </ScrollView>
@@ -351,6 +447,26 @@ export function AgentPage({
  * its controls, the agents it started on a rail beside it, what is far above drawn as it comes near.
  * `scope` is what a reader's type corrections are kept under: the conversation's, or a subagent's own.
  */
+
+/** A page's items: what it was handed, fragments opened, nothing left out that draws. */
+function itemsOf(content: ReactNode): ReactNode[] {
+  const out: ReactNode[] = [];
+  const walk = (node: ReactNode): void => {
+    if (node === null || node === undefined || typeof node === "boolean") return;
+    if (Array.isArray(node)) {
+      for (const one of node) walk(one);
+      return;
+    }
+    if (isValidElement(node) && node.type === Fragment) {
+      walk((node.props as { children?: ReactNode }).children);
+      return;
+    }
+    out.push(node);
+  };
+  walk(content);
+  return out;
+}
+
 export function AgentTranscript({
   session,
   entries,
@@ -363,6 +479,7 @@ export function AgentTranscript({
   narrated,
   doomedFrom,
   onOpenSidechain,
+  onEarlier,
 }: {
   session: SessionView | null;
   entries: TranscriptEntry[];
@@ -375,6 +492,8 @@ export function AgentTranscript({
   narrated?: boolean | undefined;
   doomedFrom?: number | undefined;
   onOpenSidechain?: ((call: string, name: string) => void) | undefined;
+  /** More of the thread above what it holds (`Transcript`'s `onEarlier`). */
+  onEarlier?: (() => void) | undefined;
 }): JSX.Element {
   return (
     <Transcript
@@ -389,6 +508,7 @@ export function AgentTranscript({
       {...(narrated === true ? { narrated: true } : {})}
       {...(doomedFrom !== undefined ? { doomedFrom } : {})}
       {...(onOpenSidechain !== undefined ? { onOpenSidechain } : {})}
+      {...(onEarlier !== undefined ? { onEarlier } : {})}
       rails
       agentRail
       // Opened at its end: what is far above waits until it is scrolled near (web).
@@ -396,3 +516,6 @@ export function AgentTranscript({
     />
   );
 }
+
+// On a page's sheet it draws its own slices (`FlatPaper`): each block one, a child of the page itself.
+(AgentTranscript as unknown as Record<symbol, unknown>)[DRAWS_SLICES] = true;

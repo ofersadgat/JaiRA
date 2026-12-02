@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
+import { useMemo, type JSX, type ReactNode } from "react";
+import { useClock } from "@jaira/ui/clock";
 import { View, isWeb } from "@tamagui/core";
 import type { PillKind } from "@jaira/ui/pillModel";
 import { ringLabel, ringOf, type Ring, type RingItem } from "@jaira/ui/ringModel";
@@ -22,15 +23,8 @@ export function tintOf(t: ReturnType<typeof useTokens>, ring: Ring): string | nu
  */
 export function useRingClock(items: readonly RingItem[]): number {
   const running = items.some((i) => i.kind === "running");
-  const every = running ? 1000 : items.length > 0 ? 30_000 : 0;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (every === 0) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
+  // The window's clocks (`clock.ts`): every ring ticking at once, in one draw.
+  return useClock(running ? 1000 : items.length > 0 ? 30_000 : 0);
 }
 
 /**

@@ -2,7 +2,7 @@
  * The window's store of engine data (decision 0018, `syncCache.ts`), against a fake engine that can
  * lose, delay, duplicate and reorder what it sends.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ProjectTask, PushMessage, SyncPage } from "@jaira/shared";
 import { SyncCache, sharedWith, type SyncIo } from "../src/renderer/syncCache";
 
@@ -271,6 +271,40 @@ describe("views held still", () => {
 });
 
 describe("a busy task", () => {
+  it("of a channel the engine does not answer are not asked again for every page, but are after a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const e = engine((channel) => (channel === "chat:queue" ? new Error("this engine does not answer 'chat:queue'") : new Error("busy")));
+      e.answerSince(() => page(10, [], { whole: true }));
+      const cache = new SyncCache(e.io);
+      await cache.start();
+      cache.hold("store", [
+        ["chat:queue", { taskId: "t-a" }],
+        ["task:detail", { taskId: "t-a" }],
+      ]);
+      await settle();
+      const reads = (channel: string): number => e.asked.filter((a) => a.channel === channel).length;
+      expect([reads("chat:queue"), reads("task:detail")]).toEqual([1, 1]);
+      const touch = (at: number): void => cache.push(changed(at - 1, page(at, [task("t-a")], { changes: [{ collection: "record", id: "r-1", taskId: "t-a", at, deleted: false }] })));
+      // A page a second for half a minute: the refused channel is left alone; another failure is asked again.
+      for (let i = 0; i < 30; i++) {
+        vi.setSystemTime(Date.now() + 1000);
+        touch(11 + i);
+        await settle();
+      }
+      expect(reads("chat:queue")).toBe(1);
+      expect(reads("task:detail")).toBe(31);
+      expect(cache.peek("chat:queue", { taskId: "t-a" }).error).toBe("this engine does not answer 'chat:queue'");
+      // A minute on, the engine may have been replaced by one that answers: the next page asks.
+      vi.setSystemTime(Date.now() + 31_000);
+      touch(41);
+      await settle();
+      expect(reads("chat:queue")).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("has its views read at most twice a second while it changes, and once more after the last change", async () => {
     const e = engine(() => ({}));
     e.answerSince(() => page(10, [], { whole: true }));

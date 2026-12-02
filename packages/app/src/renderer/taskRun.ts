@@ -42,7 +42,8 @@ export function useTaskRun(taskId: string, project: string | undefined, host: Fi
   const detailHeld = useView("task:detail", { taskId });
   const conversationHeld = useView("task:conversation", { taskId });
   const historyHeld = useView("session:history", { taskId });
-  const rowsHeld = useView("run:records", { taskId });
+  // Lean, as the window holds a run's records everywhere (`leanRecordOf`).
+  const rowsHeld = useView("run:records", useMemo(() => ({ taskId, lean: true }), [taskId]));
   const [open, setOpen] = useState<string[]>([]);
   const openViews = useViews(
     "session:view",

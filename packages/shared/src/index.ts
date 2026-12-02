@@ -31,6 +31,7 @@ export * from "./schemas";
 export * from "./view";
 export * from "./disabled";
 export * from "./operationRecords";
+export * from "./threadTail";
 export * from "./ipc";
 export * from "./components";
 export * from "./reviewNotes";

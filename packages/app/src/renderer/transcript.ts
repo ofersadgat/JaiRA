@@ -1211,7 +1211,11 @@ export function entriesOf(
     else if (out.callId !== undefined) outputs.call.set(out.callId, out);
   }
   const turns = session?.turns ?? [];
-  for (const [i, turn] of turns.entries()) {
+  // Only the conversation's end, when it was sent from there (`SessionView.first`): every index still
+  // counts from its start.
+  const first = session?.first ?? 0;
+  for (const [k, turn] of turns.entries()) {
+    const i = first + k;
     for (; nextEvent < stored.length && stored[nextEvent]!.index <= i; nextEvent++) {
       said.push(...eventEntry(stored[nextEvent]!.event));
     }
@@ -1252,9 +1256,14 @@ export function entriesOf(
     compacted.add(entry.id);
     return true;
   });
+  // What the journal says from where the thread held begins: what it says of the turns not held would
+  // stand above them, alone, until they are.
+  const since = first > 0 ? turns.find((turn) => turn.at !== undefined)?.at : undefined;
   for (const turn of journal) {
     const event = eventOf(turn);
-    if (event !== undefined) entries.push(event);
+    if (event === undefined) continue;
+    if (since !== undefined && "at" in event && event.at !== undefined && event.at < since) continue;
+    entries.push(event);
   }
   /**
    * Interleave the two sources by time, WITHOUT letting an unstamped entry jump the queue.

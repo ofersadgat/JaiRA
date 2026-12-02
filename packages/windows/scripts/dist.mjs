@@ -36,7 +36,8 @@ import { stageCli } from "../../app/packageCli.mjs";
 import { buildTailnet, TAILNET_OUT } from "../../app/buildTailnet.mjs";
 import { prune, RUNTIME_MODULES, installedVersion } from "../../app/runtimeModules.mjs";
 import { msixVersion } from "./msixVersion.mjs";
-import { msbuildPath, windowsSdkFor } from "./toolchain.mjs";
+import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
+import { patchRnw } from "./patchRnw.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, "..");
@@ -145,12 +146,15 @@ function msbuild(target, extra) {
       "/p:Configuration=Release",
       `/p:Platform=${platform}`,
       "/p:RunCodegenWindows=false",
+      // react-native-windows, built from source, is not in the solution: it builds for this configuration
+      // and platform only when they are passed on to it.
+      "/p:ShouldUnsetParentConfigurationAndPlatform=false",
       `/p:PlatformToolset=${toolset}`,
       `/p:WindowsTargetPlatformVersion=${windowsSdk()}`,
       "/p:WindowsAppSDKSelfContained=true",
       ...extra,
     ],
-    { env: { ...process.env, PATH: `${join(process.env.ProgramFiles ?? "C:\\Program Files", "dotnet")};${process.env.PATH}` } },
+    { env: buildEnv() },
   );
 }
 
@@ -351,6 +355,8 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 say(`JaiRA for Windows ${version}, ${arch}`);
 
+// react-native-windows is built from source with this package's patches (`patchRnw.mjs`).
+patchRnw();
 if (!args.has("--skip-builds")) {
   // The engine's parts (plugins.json, builtin/, the workers) from the app's main build; this package's
   // release bundle and its licences.

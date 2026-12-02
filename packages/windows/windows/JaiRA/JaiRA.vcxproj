@@ -101,6 +101,25 @@
     <WholeProgramOptimization>true</WholeProgramOptimization>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!--
+    The development build (`scripts/dev.mjs`, `npm run dev:native`: Release with no bundle built in, loading
+    from Metro) has folders of its own, beside the production build's `<platform>\Release`: the two differ
+    in what this project is compiled with (`BUNDLE`), so in one folder each recompiled it after the other,
+    and neither could be built while the other's window was open.
+  -->
+  <PropertyGroup Condition="'$(JairaDevBuild)'=='true'">
+    <OutDir>$(SolutionDir)$(Platform)\Dev\</OutDir>
+    <IntDir>$(Platform)\Dev\</IntDir>
+  </PropertyGroup>
+  <!--
+    The bundle is compiled to bytecode with Hermes's optimizer, as RNW does by default (`-O`), and without
+    its warning for a variable it has not seen declared: the bundle reads what the runtime gives it
+    (`Promise`, `setTimeout`, `nativeFabricUIManager`…), and each was a build warning. Any other warning is
+    still shown.
+  -->
+  <PropertyGroup Condition="'$(Configuration)'!='Debug'">
+    <HermesCompilerFlags>-O -Wno-undefined-variable</HermesCompilerFlags>
+  </PropertyGroup>
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="PropertySheets">

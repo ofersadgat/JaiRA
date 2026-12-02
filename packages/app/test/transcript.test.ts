@@ -1171,3 +1171,39 @@ describe("a turn the app closed under", () => {
     expect(entries.at(-1)).toMatchObject({ kind: "event", tone: "warn", text: expect.stringContaining("the app closed before this turn finished") });
   });
 });
+
+describe("a thread sent from its end (SessionView.first)", () => {
+  const session = (first: number | undefined): SessionView => ({
+    taskId: "t",
+    instanceId: "i",
+    stateId: "s",
+    sessionId: "s",
+    seq: 1,
+    ...(first !== undefined ? { first } : {}),
+    turns: [
+      { role: "user", text: "the message at 40", at: 5000 },
+      { role: "assistant", text: "an answer", at: 5100 },
+    ],
+    providerEvents: [{ index: 41, event: { type: "system", subtype: "status", status: "between" } }],
+  });
+
+  it("numbers its messages from the conversation's start, and places its events by that count", () => {
+    const entries = entriesOf(session(40));
+    const messages = entries.filter((entry) => entry.kind === "message");
+    expect(messages.map((entry) => (entry as { turn?: number }).turn)).toEqual([40, 41]);
+    // The event at 41 is between the two turns.
+    const kinds = entries.map((entry) => entry.kind);
+    expect(kinds.indexOf("event")).toBeGreaterThan(kinds.indexOf("message"));
+    expect(kinds.lastIndexOf("message")).toBeGreaterThan(kinds.indexOf("event"));
+  });
+
+  it("leaves out what the journal says of the turns it does not hold", () => {
+    const journal: ConversationTurn[] = [
+      { seq: 1, at: 1000, kind: "failure", text: "an earlier failure" },
+      { seq: 2, at: 6000, kind: "failure", text: "a later failure" },
+    ];
+    const atOf = (entries: ReturnType<typeof entriesOf>): number[] => entries.flatMap((entry) => (entry.kind === "event" && entry.at !== undefined ? [entry.at] : []));
+    expect(atOf(entriesOf(session(40), journal))).not.toContain(1000);
+    expect(atOf(entriesOf(session(undefined), journal))).toContain(1000);
+  });
+});

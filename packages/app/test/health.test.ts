@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthItem } from "@jaira/shared";
 import { HealthBoard } from "@jaira/service/health";
 
@@ -138,6 +138,34 @@ describe("the health board", () => {
     expect(health.list().map((i) => i.id)).toEqual(["log:warnings"]);
     health.logged("error");
     expect(health.list()[0]).toMatchObject({ id: "log:errors", detail: "1 error was logged" });
+  });
+
+  it("tells a burst of log lines once at first and once together after the gap, not once a line", () => {
+    vi.useFakeTimers();
+    try {
+      let now = 1000;
+      const health = new HealthBoard({ file: join(dir, "system", "health.json"), publish: (items) => pushed.push(items), now: () => now });
+      for (let i = 0; i < 10; i++) {
+        health.logged("error");
+        now += 100;
+      }
+      // The first at once; the other nine wait out the gap, while `list()` is current all along.
+      expect(pushed).toHaveLength(1);
+      expect(pushed[0]?.[0]).toMatchObject({ id: "log:errors", detail: "1 error was logged" });
+      expect(health.list()[0]).toMatchObject({ detail: "10 errors were logged" });
+      vi.advanceTimersByTime(2000);
+      expect(pushed).toHaveLength(2);
+      expect(pushed[1]?.[0]).toMatchObject({ detail: "10 errors were logged" });
+      // Another change meanwhile tells the counts with it, and nothing is told twice.
+      health.logged("error");
+      health.set({ id: "update", level: "warning", page: "about", title: "Updates", detail: "offline" });
+      expect(pushed.at(-1)?.find((i) => i.id === "log:errors")).toMatchObject({ detail: "11 errors were logged" });
+      const told = pushed.length;
+      vi.advanceTimersByTime(5000);
+      expect(pushed).toHaveLength(told);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("dismisses everything at once", () => {

@@ -77,6 +77,11 @@ export function Splitter({
   const pan = useMemo(
     () =>
       PanResponder.create({
+        // Taken on the way down, before the views inside are asked: on Windows the one that hears the
+        // hover is given a press's handlers by Tamagui and took the press first, so the divider had it
+        // only from the first move — a double-press was never heard as one, and a drag started from where
+        // the pointer had already got to.
+        onStartShouldSetPanResponderCapture: () => true,
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {

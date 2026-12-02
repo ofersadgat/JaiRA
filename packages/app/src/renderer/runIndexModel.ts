@@ -2,7 +2,8 @@
  * What the run INDEX derives — its rows, its folds, its loops, the fitting to a box, the clock its live
  * rows read. Nothing here draws: `RunIndex.tsx` (`packages/universal/src/components/panel`) does.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useClock } from "./clock";
 import type { InstanceNode } from "@jaira/shared/browser";
 import { nameOf, paletteOfRun, railOf, type RailLane, type RailRow, type RailStep } from "./rail";
 import { autoFold, compact, type DisplayItem, type FoldCandidate, type VisibleRow } from "./stepCompaction";
@@ -26,16 +27,7 @@ function anyLive(nodes: readonly InstanceNode[]): boolean {
  * tick. `undefined` while nothing is live, so `metaOf` draws the finished reading and nothing else.
  */
 export function useNow(live: boolean): number | undefined {
-  const [now, setNow] = useState<number | undefined>(() => (live ? Date.now() : undefined));
-  useEffect(() => {
-    if (!live) {
-      setNow(undefined);
-      return;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
-    return () => clearInterval(timer);
-  }, [live]);
+  const now = useClock(live ? ELAPSED_TICK_MS : 0);
   return live ? now : undefined;
 }
 

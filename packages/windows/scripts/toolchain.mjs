@@ -16,6 +16,19 @@ export function msbuildPath() {
 }
 
 /**
+ * The environment a build runs in, with the .NET SDK's folder first on PATH: react-native-windows,
+ * built from source, has projects MSBuild resolves through the .NET SDK, and a shell started before
+ * .NET was installed (or one that never had it on PATH) has no `dotnet` ("No .NET SDKs were found",
+ * 2026-12-01, `npm run app:native` from a terminal where `dotnet.exe` was not recognized).
+ */
+export function buildEnv(env = process.env) {
+  const dotnet = join(env.ProgramFiles ?? "C:\\Program Files", "dotnet");
+  // Windows spells it `Path`; a copy holds one key of whatever case it had, and a second would be ambiguous.
+  const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  return { ...env, [key]: `${dotnet};${env[key] ?? ""}` };
+}
+
+/**
  * The Windows SDK to build against: `JAIRA_WINDOWS_SDK`, else the newest installed with its headers and
  * this architecture's libraries. Not a fixed one: GitHub's Windows machines (Visual Studio 2026) have
  * 10.0.26100.0 and not the 10.0.22621.0 this was first built with (2026-11-30, MSB8036).

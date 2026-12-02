@@ -1094,6 +1094,12 @@ const STREAM_LIMIT = 300;
  */
 const LOG_LIMIT = 5000;
 
+/** Whether every field a patch names already holds that very value. */
+function same(state: AppState, next: Partial<AppState>): boolean {
+  for (const key of Object.keys(next) as Array<keyof AppState>) if (!Object.is(state[key], next[key])) return false;
+  return true;
+}
+
 /** One page. Enough to fill a tall window twice over, so scrolling asks rather than stutters. */
 const LOG_PAGE = 200;
 /** How many lines of a sync's own narration the panel keeps. Enough for a three-state run. */
@@ -1146,7 +1152,7 @@ function selectedViewsOf(store: SyncCache, raw: AppState, previous: SelectedView
   const taskId = raw.selected;
   if (taskId === null) return { detail: null, conversation: null, sessionHistory: NO_HISTORY, records: NO_RECORDS, session: null, sessions: NO_SESSIONS, sessionInstance: raw.sessionInstance };
   const sessionHistory = store.peek("session:history", { taskId }).value ?? NO_HISTORY;
-  const rows = store.peek("run:records", { taskId }).value;
+  const rows = store.peek("run:records", { taskId, lean: true }).value;
   let records = rows === undefined ? NO_RECORDS : recordsByRows.get(rows);
   if (records === undefined) {
     records = Object.fromEntries(rows!.map((row) => [row.recordId, row]));
@@ -1289,8 +1295,12 @@ export function useApp() {
    * backstop: it is what re-syncs the ref after a functional update computed from the real state.
    */
   const patch = useCallback((next: Partial<AppState>) => {
+    // Nothing moved: no new state, so nothing draws. The app draws whole on every new state
+    // (`UniversalApp`), and pollers and pushes that write back what is already here (two a second
+    // at rest, 2026-12-01) drew it again each time.
+    if (same(ref.current, next)) return;
     ref.current = { ...ref.current, ...next };
-    setState((s) => ({ ...s, ...next }));
+    setState((s) => (same(s, next) ? s : { ...s, ...next }));
   }, []);
   /**
    * Update the Debug slice from its LATEST value rather than from {@link ref}.
@@ -1364,7 +1374,9 @@ export function useApp() {
       ["task:detail", { taskId }],
       ["task:conversation", { taskId }],
       ["session:history", { taskId }],
-      ["run:records", { taskId }],
+      // Lean (`leanRecordOf`): what a window draws of a run's calls, not each model call's history and
+      // transcript — 48 MB against half a megabyte for a long conversation (2026-12-01).
+      ["run:records", { taskId, lean: true }],
     ];
     if (streaming) store.hold("selected", always, transcripts);
     else store.hold("selected", [...always, ...transcripts]);
@@ -2019,7 +2031,7 @@ export function useApp() {
       await store.refresh("session:history", { taskId });
       const history = store.peek("session:history", { taskId }).value ?? [];
       const wanted = instanceId ?? instanceAt(history, atState ?? null);
-      void store.refresh("run:records", { taskId });
+      void store.refresh("run:records", { taskId, lean: true });
       void store.refresh("session:view", { taskId, ...(wanted !== null ? { instanceId: wanted } : {}) });
       // The live tail is re-seeded from MAIN, not wiped: while a call is in flight the tail IS the
       // conversation, and main keeps the same accumulation (`session:live`); `null` there means
@@ -2713,6 +2725,10 @@ export function useApp() {
           break;
         }
         case "log:entry": {
+          // Only for the Logs room on screen, its one reader: opened, it reads the newest page itself
+          // (`setView`). Kept here while it was not, every line drew the whole app again — two a second
+          // from an engine refusing a channel took the Windows debug build to a full core (2026-12-01).
+          if (ref.current.view !== "logs") break;
           // PREPENDED rather than re-fetched: entries arrive one at a time, and the newest is at the
           // top. Capped from the far end — the pages a reader scrolled back to are the ones they are
           // least likely to want kept, and the mirror still holds them.

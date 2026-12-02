@@ -18,11 +18,12 @@ import { Paper } from "../../universal/src/components/chat/Paper";
  *   c1, c2    two agents started together and waited for, near the end
  *
  * `gate` asks a gate at a call near the top, and `cut` arms a cut from a message near the top: each must
- * be drawn however far above the end it is. Read through the debugger (`RailOverlay`'s shapes, the
- * transcript's start), not by looking.
+ * be drawn however far above the end it is. `two` draws it on two sheets, a mark between, as a fork does.
+ * Read through the debugger (`RailOverlay`'s shapes, the transcript's start), not by looking.
  */
 export function TranscriptTest({ mode }: { mode: string }): JSX.Element {
   const entries = useMemo(conversation, []);
+  const half = Math.floor(entries.length / 2);
   const gateAt = useMemo(
     () => (mode === "gate" ? (callId: string): ReactNode | undefined => (callId === "gate-call" ? <Text testID="test-gate">a gate asked at its call</Text> : undefined) : undefined),
     [mode],
@@ -30,11 +31,26 @@ export function TranscriptTest({ mode }: { mode: string }): JSX.Element {
   return (
     <View style={{ flex: 1 }}>
       <AgentPage page={`transcript-test:${mode}`} grew={[entries]} {...(gateAt !== undefined ? { gateAt } : {})}>
-        {(viewport) => (
-          <Paper minHeight={viewport}>
-            <AgentTranscript session={null} entries={entries} working {...(mode === "cut" ? { doomedFrom: 6 } : {})} />
-          </Paper>
-        )}
+        {(viewport) =>
+          mode === "two" ? (
+            // Two sheets on one page, a mark between, as a conversation with a fork draws (`ChatThread`).
+            <>
+              <Paper minHeight={viewport}>
+                <AgentTranscript session={null} entries={entries.slice(0, half)} />
+              </Paper>
+              <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingVertical: 12 }}>
+                <Text testID="test-fork">the fork</Text>
+              </View>
+              <Paper minHeight={viewport}>
+                <AgentTranscript session={null} entries={entries.slice(half)} working />
+              </Paper>
+            </>
+          ) : (
+            <Paper minHeight={viewport}>
+              <AgentTranscript session={null} entries={entries} working {...(mode === "cut" ? { doomedFrom: 6 } : {})} />
+            </Paper>
+          )
+        }
       </AgentPage>
     </View>
   );

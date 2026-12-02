@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIRST_BLOCKS, MORE_BLOCKS, earlierThan, firstDrawn, opening } from "../src/components/chat/earlier";
+import { FIRST_BLOCKS, MORE_BLOCKS, OPEN_STEP, STEP_AT_MOST, earlierThan, firstDrawn, opening, startAt, steppedFrom, STEP } from "../src/components/chat/earlier";
 
 /** A thread of `n` blocks, the i-th starting at 1000 + i. */
 const thread = (n: number, from = 0): number[] => Array.from({ length: n }, (_, i) => 1000 + from + i);
@@ -82,5 +82,41 @@ describe("a thread drawn from its end", () => {
     expect(firstDrawn(starts, start, -Infinity)).toBe(0);
     // A moment already drawn changes nothing.
     expect(firstDrawn(starts, start, 1095)).toBe(100 - FIRST_BLOCKS);
+  });
+});
+
+describe("a thread drawn a step at a time", () => {
+  it("opens on its last blocks and climbs a step at a time to where it starts, never past it", () => {
+    const starts = thread(100);
+    const from = firstDrawn(starts, opening(starts, "p"));
+    let at = steppedFrom(starts, from, null);
+    expect(at).toBe(100 - OPEN_STEP);
+    const seen = [at];
+    while (at > from) {
+      // As the thread steps (`Transcript`'s `step`): `STEP` blocks further up, and no further than its start.
+      at = steppedFrom(starts, from, startAt(starts, Math.max(from, at - STEP), "p"));
+      seen.push(at);
+    }
+    expect(seen).toEqual([96, 93, 90]);
+  });
+
+  it("keeps what it reached as the thread grows below, and never draws above where it starts", () => {
+    const reached = startAt(thread(100), 95, "p");
+    expect(steppedFrom(thread(130), 90, reached)).toBe(95);
+    expect(steppedFrom(thread(100), 97, reached)).toBe(97);
+  });
+
+  it("draws at once what is further up than a few pages", () => {
+    const starts = thread(400);
+    const reached = startAt(starts, 390, "p");
+    expect(steppedFrom(starts, 390 - STEP_AT_MOST, reached)).toBe(390);
+    expect(steppedFrom(starts, 390 - STEP_AT_MOST - 1, reached)).toBe(390 - STEP_AT_MOST - 1);
+  });
+
+  it("finds what it reached by time when the thread fills in above", () => {
+    // One block drawn, then the 300 before it arrive: what was reached is still that block.
+    const reached = startAt([5000], 0, "p");
+    const filled = [...thread(300), 5000];
+    expect(steppedFrom(filled, 291, reached)).toBe(300 - OPEN_STEP + 1);
   });
 });

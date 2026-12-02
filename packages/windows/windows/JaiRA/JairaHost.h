@@ -1029,6 +1029,29 @@ struct JairaHost {
 
   // ---- The log ----
 
+  /**
+   * Development: Hermes's own sampling profiler, by the functions its DLL exports — started, or stopped
+   * with what it sampled written to `path` (a Chrome trace: `scripts/bench/profile.mjs` reads it). The
+   * debugger is no way to one: React Native for Windows 0.85.2 aborts when a profile or a trace is asked
+   * for over it (2026-12-01). Answers whether Hermes took the call.
+   */
+  REACT_SYNC_METHOD(jsProfile)
+  bool jsProfile(bool start, std::string path) noexcept {
+    HMODULE hermes = GetModuleHandleW(L"hermes.dll");
+    if (hermes == nullptr) return false;
+    using Plain = int32_t(__cdecl *)();
+    using Dump = int32_t(__cdecl *)(const char *);
+    if (start) {
+      auto enable = reinterpret_cast<Plain>(GetProcAddress(hermes, "hermes_sampling_profiler_enable"));
+      return enable != nullptr && enable() == 0;
+    }
+    auto disable = reinterpret_cast<Plain>(GetProcAddress(hermes, "hermes_sampling_profiler_disable"));
+    auto dump = reinterpret_cast<Dump>(GetProcAddress(hermes, "hermes_sampling_profiler_dump_to_file"));
+    if (disable == nullptr || dump == nullptr) return false;
+    disable();
+    return dump(path.c_str()) == 0;
+  }
+
   /** One line to `%TEMP%\jaira-windows.log` (the window's own log: its connection, and its console's errors). */
   REACT_METHOD(log)
   void log(std::string line) noexcept {
@@ -1321,14 +1344,21 @@ struct JairaHost {
       while (pending.size() - at >= 4) {
         auto b = reinterpret_cast<unsigned char const *>(pending.data() + at);
         uint32_t n = (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | uint32_t(b[3]);
-        if (pending.size() - at - 4 < n) break;
+        if (pending.size() - at - 4 < n) {
+          // The rest of a large frame is on its way: room for all of it at once, not grown read by read.
+          if (at == 0 && pending.capacity() < size_t(n) + 4) pending.reserve(size_t(n) + 4);
+          break;
+        }
         winrt::Microsoft::ReactNative::JSValueObject body;
         body["id"] = id;
         body["data"] = pending.substr(at + 4, n);
         Emit(context, L"jairaPipeFrame", std::move(body));
         at += 4 + n;
       }
-      pending.erase(0, at);
+      // Only what was handed on is dropped. `erase(0, 0)` still moves the whole string onto itself: once
+      // for every read of a frame still arriving, which made a large answer cost its size squared — a
+      // 48 MB one was some 17 GB of copying on this thread (2026-12-01).
+      if (at > 0) pending.erase(0, at);
     }
     CloseHandle(event);
     if (!pipe->closed.exchange(true)) {

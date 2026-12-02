@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
+import { useClock } from "@jaira/ui/clock";
 import { ScrollView, type GestureResponderEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { CommandDialect, ProcessSummary } from "@jaira/shared/browser";
@@ -104,13 +105,7 @@ function dialectOf(process: ProcessSummary): CommandDialect {
 
 /** A second's tick while it runs, for its age. */
 function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [live]);
+  const now = useClock(live ? 1_000 : 0);
   return live ? now : Date.now();
 }
 

@@ -16,8 +16,8 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-/** A machine: its federation, what it published, and the listener its peer's pushes reach. */
-function machine(): { federation: Federation; published: PushMessage[]; push: (from: string, message: PushMessage) => void; onPublish: (f: (m: PushMessage) => void) => void } {
+/** A machine: its federation, what it published, and the listener its peer's pushes reach. `list`: what its peer answers when asked for its projects. */
+function machine(list?: () => unknown[]): { federation: Federation; published: PushMessage[]; push: (from: string, message: PushMessage) => void; onPublish: (f: (m: PushMessage) => void) => void } {
   let listener: ((machineId: string, message: unknown) => void) | undefined;
   let forward: ((m: PushMessage) => void) | undefined;
   const fleet = {
@@ -26,7 +26,7 @@ function machine(): { federation: Federation; published: PushMessage[]; push: (f
       return () => undefined;
     },
     onPeerState: () => () => undefined,
-    client: () => undefined,
+    client: () => (list === undefined ? undefined : { invoke: async () => list() }),
   } as unknown as Fleet;
   const published: PushMessage[] = [];
   const baseDir = mkdtempSync(join(tmpdir(), "jaira-fed-"));
@@ -57,6 +57,26 @@ describe("news relayed between two paired machines", () => {
     expect(b.published[0]).toMatchObject({ type: "store:invalidate", scope: "workflows", relayedFrom: "m-a" });
     // B's relay reached A, which dropped it: A published nothing more than its own.
     expect(a.published).toHaveLength(1);
+  });
+
+  it("reads the other machine's list again and says so as that machine's news, which that machine does not answer", async () => {
+    const a = machine(() => [{ project: "/w/b", kind: "user", waiting: 0 }]);
+    const b = machine(() => [{ project: "/w/a", kind: "user", waiting: 0 }]);
+    a.onPublish((m) => queueMicrotask(() => b.push("m-a", m)));
+    b.onPublish((m) => queueMicrotask(() => a.push("m-b", m)));
+    const news: PushMessage = { type: "store:invalidate", scope: "board" } as PushMessage;
+    b.push("m-a", news);
+    // Longer than a few turns of the wait before a list is asked for (0.4 s): unmarked, the two went
+    // on telling each other for as long as both were up.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(b.published).toHaveLength(2);
+    expect(b.published[1]).toMatchObject({ type: "store:invalidate", scope: "tasks", relayedFrom: "m-a" });
+    expect(a.published).toHaveLength(0);
+    // The same news again, and the list A gives is the one it gave: relayed, and nothing more said.
+    b.push("m-a", news);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(b.published).toHaveLength(3);
+    expect(a.published).toHaveLength(0);
   });
 
   it("keys a project's news to the machine it came from, marked as relayed", () => {

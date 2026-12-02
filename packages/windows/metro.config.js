@@ -16,6 +16,7 @@
 const { getDefaultConfig, mergeConfig } = require("@react-native/metro-config");
 const fs = require("node:fs");
 const path = require("node:path");
+const { bytecodeMiddleware } = require("./scripts/bytecode");
 
 const here = __dirname;
 const root = path.resolve(here, "../..");
@@ -97,6 +98,11 @@ const config = {
       if (/createOptimizedView\.native\.js$/.test(name) && !context.originModulePath.endsWith(path.join("shims", "tamagui-optimized-view.ts"))) {
         return { type: "sourceFile", filePath: path.join(here, "shims/tamagui-optimized-view.ts") };
       }
+      // The pointer's coming and going, which Tamagui drops off the DOM before its desktop events take
+      // them (`shims/tamagui-web-props-to-skip.ts`).
+      if (/webPropsToSkip\.native\.js$/.test(name) && !context.originModulePath.endsWith(path.join("shims", "tamagui-web-props-to-skip.ts"))) {
+        return { type: "sourceFile", filePath: path.join(here, "shims/tamagui-web-props-to-skip.ts") };
+      }
       // Inset shadows, which React Native for Windows draws as a fill (`shims/processBoxShadow.ts`).
       if (/StyleSheet[\\/]processBoxShadow$/.test(name) && !context.originModulePath.endsWith(path.join("shims", "processBoxShadow.ts"))) {
         return { type: "sourceFile", filePath: path.join(here, "shims/processBoxShadow.ts") };
@@ -120,6 +126,14 @@ const config = {
   },
   transformer: {
     getTransformOptions: async () => ({ transform: { experimentalImportSupport: false, inlineRequires: true } }),
+  },
+  server: {
+    // The production bundle a window asks for (`npm run dev:native -- --prod-js`: `dev=false`) is made
+    // unminified: Metro minifies whatever is not a development bundle unless told, which is most of that
+    // bundle's build time, and leaves an error's stack and a profile with one-letter names.
+    rewriteRequestUrl: (url) => (/[?&]dev=false\b/.test(url) && !/[?&]minify=/.test(url) ? `${url}&minify=false` : url),
+    // That production bundle is answered as Hermes bytecode, compiled as a release's is (`scripts/bytecode.js`).
+    enhanceMiddleware: (metro) => bytecodeMiddleware(metro, rnwPath),
   },
 };
 

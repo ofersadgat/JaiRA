@@ -9,7 +9,8 @@
  * A meter on screen WATCHES ({@link useLimitsWatch}): while one does, the engine refreshes a reading
  * that has gone stale by itself. With nothing watching, nothing is fetched.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { useClock } from "./clock";
 import type { LimitAccountView, LimitsView, UsageFigures, WaitingItem } from "@jaira/shared/browser";
 import { accountOfRoute } from "@jaira/shared/browser";
 import { invoke, syncCache } from "./store";
@@ -91,10 +92,5 @@ export function actOnWaiting(id: string, action: "sendNow" | "drop" | "retry", r
 
 /** Now, re-read every `ms` — so "3 min ago" and "resets 14:05" stay true while a panel sits open. */
 export function useNow(ms = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
+  return useClock(ms);
 }

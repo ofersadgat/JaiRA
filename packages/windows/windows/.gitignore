@@ -33,6 +33,8 @@ ipch/
 [Bb]in
 [Dd]ebug*/
 [Rr]elease*/
+# The development build's folders, beside the release's (JaiRA.vcxproj, JairaDevBuild).
+[Dd]ev/
 Ankh.NoLoad
 .vs/
 # Visual C++ cache files

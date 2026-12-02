@@ -1,5 +1,6 @@
-import type { JSX, ReactNode } from "react";
+import { Children, createContext, isValidElement, useCallback, useContext, useLayoutEffect, useState, type JSX, type ReactNode } from "react";
 import { View } from "@tamagui/core";
+import type { LayoutChangeEvent } from "react-native";
 import type { LiveStatus } from "@jaira/ui/transcript";
 import { useLook, useTokens } from "../../tokens";
 import { Press, Txt, edge } from "../../primitives";
@@ -18,10 +19,138 @@ import { Pulse } from "./Pulse";
 export function Paper({ children, minHeight }: { children: ReactNode; minHeight?: number | undefined }): JSX.Element {
   const t = useTokens();
   const look = useLook();
+  if (useContext(FlatPageContext)) return <FlatPaper>{children}</FlatPaper>;
   return (
     <View paddingTop={14} paddingHorizontal={16} paddingBottom={22} backgroundColor={t.v("bg") as never} {...(minHeight !== undefined ? { minHeight } : {})}>
       <Sheet dark={look.scheme === "dark"}>{children}</Sheet>
     </View>
+  );
+}
+
+/**
+ * On a page that keeps its place as blocks are drawn above (`AgentPage`, its scroll view's
+ * `maintainVisibleContentPosition`): the sheet drawn in slices, each a child of the page's content itself.
+ *
+ * A scroll view keeps its place by its content's own children — the first one showing, where it moved to
+ * — on iOS, on Android, and on Windows as this app builds it (`packages/windows/patches`). A sheet around
+ * the whole thread was the content's only child, and it never moved as blocks were drawn inside it, so the
+ * page jumped by each one (2026-12-01). So the sheet is its parts: its top edge, each of what it holds in
+ * a slice of it (`Slice`; a thread draws each block as one), and its bottom edge, which grows to fill the
+ * view as the page's `minHeight` did. The page's padding and its grey are the content's (`AgentPage`).
+ * The sheet's shadow is a backdrop behind its slices, as tall as they are (`FlatPaper`).
+ */
+export const FlatPageContext = createContext<FlatPage | null>(null);
+
+/** A page drawn flat: its scroll view's content, what a thread's rail measures its rows against. */
+export interface FlatPage {
+  content: () => unknown;
+}
+
+/** The sheet's width, and the gap inside its edge. */
+const SHEET_WIDTH = 900;
+
+/** One row of a sheet drawn in slices: the sheet's ground and its two sides, as wide as the sheet. */
+export function Slice({ children, inset = true, ...rest }: { children?: ReactNode; inset?: boolean } & Record<string, unknown>): JSX.Element {
+  const t = useTokens();
+  return (
+    <View
+      width="100%"
+      maxWidth={SHEET_WIDTH}
+      alignSelf="center"
+      minWidth={0}
+      backgroundColor={t.v("panel") as never}
+      {...(edge(t, { right: 1, left: 1 }) as object)}
+      {...(inset ? { paddingHorizontal: 16 } : {})}
+      {...rest}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
+ * How many of the page's content children a sheet draws before the child that draws its own slices (the
+ * thread): its top edge and what stands above the thread. The thread adds its mark and tells the page where
+ * its blocks begin (`Earlier.head`) — the index its scroll view keeps in place from
+ * (`maintainVisibleContentPosition`'s `minIndexForVisible`), so the sheet's top and the mark, which never
+ * move, are not what is kept while the blocks under them are pushed down.
+ */
+export const SheetHeadContext = createContext<{ head: number; count: (slices: number) => void }>({ head: 0, count: () => undefined });
+
+/**
+ * One of the page's own items (a sheet, a mark between sheets), as the page lays them out (`AgentPage`):
+ * how many of the content's children come before it, and where it says how many it draws. Anything but a
+ * sheet draws one.
+ */
+export const PageItemContext = createContext<{ offset: number; count: (children: number) => void } | null>(null);
+
+/** A child of a sheet that draws its own slices (a thread on a page): not put in one. */
+export const DRAWS_SLICES = Symbol("draws its own slices");
+
+function FlatPaper({ children }: { children: ReactNode }): JSX.Element {
+  const t = useTokens();
+  const page = useContext(PageItemContext);
+  const offset = page?.offset ?? 0;
+  // How many slices the thread on it draws (it says, `SheetHeadContext`).
+  const [threadSlices, setThreadSlices] = useState(0);
+  const count = useCallback((slices: number) => setThreadSlices((was) => (was === slices ? was : slices)), []);
+  const sheet = { width: "100%", maxWidth: SHEET_WIDTH, alignSelf: "center", backgroundColor: t.v("panel") } as const;
+  // The children drawn before the thread: the top edge, then each slice above it; and after it.
+  let before = 1;
+  let others = 0;
+  let threads = 0;
+  const drawn = Children.map(children, (child) => {
+    if (child === null || child === undefined || typeof child === "boolean") return child;
+    const own = isValidElement(child) && typeof child.type === "function" && (child.type as unknown as Record<symbol, unknown>)[DRAWS_SLICES] === true;
+    if (!own) {
+      others += 1;
+      if (threads === 0) before += 1;
+      return <Slice inset={false}>{child}</Slice>;
+    }
+    threads += 1;
+    return <SheetHeadContext.Provider value={{ head: offset + before, count }}>{child}</SheetHeadContext.Provider>;
+  });
+  // What this sheet draws among the page's content children: its two edges, its slices, its thread's.
+  const total = 2 + others + (threads > 0 ? threadSlices : 0);
+  const tell = page?.count;
+  useLayoutEffect(() => tell?.(total), [tell, total]);
+  // The sheet whole, under its slices: its edge and its shadow, from the top edge to the bottom one —
+  // hung from the top edge, so it is no child of the page of its own (`PageItemContext`).
+  const look = useLook();
+  const [top, setTop] = useState<number | null>(null);
+  const [bottom, setBottom] = useState<number | null>(null);
+  const height = top !== null && bottom !== null ? Math.max(0, bottom - top) : 0;
+  return (
+    <>
+      <View {...(sheet as object)} height={12} marginTop={14} borderTopLeftRadius={12} borderTopRightRadius={12} {...(edge(t, { top: 1, right: 1, left: 1 }) as object)} onLayout={(e: LayoutChangeEvent) => setTop(e.nativeEvent.layout.y)}>
+        {height > 0 ? (
+          <View
+            position="absolute"
+            top={-1}
+            left={-1}
+            right={-1}
+            height={height}
+            pointerEvents="none"
+            borderRadius={12}
+            // No ground of its own: in a browser a box placed absolutely is painted over the slices after it,
+            // and the sheet's ground covered the conversation (2026-12-01). Its edge and shadow only.
+            {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
+            {...({ boxShadow: look.scheme === "dark" ? "0px 1px 3px rgba(0, 0, 0, 0.35)" : "0px 1px 3px rgba(15, 20, 30, 0.06)" } as object)}
+          />
+        ) : null}
+      </View>
+      {drawn}
+      <View
+        {...(sheet as object)}
+        minHeight={22}
+        flexGrow={1}
+        marginBottom={22}
+        borderBottomLeftRadius={12}
+        borderBottomRightRadius={12}
+        {...(edge(t, { right: 1, bottom: 1, left: 1 }) as object)}
+        onLayout={(e: LayoutChangeEvent) => setBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+      />
+    </>
   );
 }
 

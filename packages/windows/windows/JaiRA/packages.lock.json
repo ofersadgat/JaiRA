@@ -14,21 +14,6 @@
         "resolved": "0.0.0-2608.12001-35d34796",
         "contentHash": "6EirG0swfzCbfajtXtUUUFJJqi0yYzYOMRjkx0XcLB1a8qYjAhRcFdAfsNDvxPbs0ErI+6++EjBZquf3YFQZDA=="
       },
-      "Microsoft.ReactNative": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "TIA4JL6Hv+65I0ntQKbX0d2/H86r/yYEs1GYKVOjJCebGsduKrulhWep9iMnpBINo/L6/qS9dlzXwXsmYwtwNw=="
-      },
-      "Microsoft.ReactNative.Cxx": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "JYlMi5y1u7buc//Qq1URJdpznS5bfpykmYdw2I+0gOksvcnNZGoPh1/WzMSlcTQ/Uv01dDHpfdxFslBZonuXfg==",
-        "dependencies": {
-          "Microsoft.ReactNative": "0.85.2"
-        }
-      },
       "Microsoft.VCRTForwarders.140": {
         "type": "Direct",
         "requested": "[1.0.2-rc, )",
@@ -152,11 +137,32 @@
           "Microsoft.WindowsAppSDK.InteractiveExperiences": "1.8.260430001"
         }
       },
+      "common": {
+        "type": "Project",
+        "dependencies": {
+          "boost": "[1.84.0, )"
+        }
+      },
+      "microsoft.reactnative": {
+        "type": "Project",
+        "dependencies": {
+          "Common": "[1.0.0, )",
+          "Microsoft.JavaScript.Hermes": "[0.0.0-2608.12001-35d34796, )",
+          "Microsoft.WindowsAppSDK": "[1.8.260508005, )",
+          "ReactCommon": "[1.0.0, )",
+          "boost": "[1.84.0, )"
+        }
+      },
+      "reactcommon": {
+        "type": "Project",
+        "dependencies": {
+          "boost": "[1.84.0, )"
+        }
+      },
       "rnsvg": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.ReactNative": "[0.85.2, )",
-          "Microsoft.ReactNative.Cxx": "[0.85.2, )",
+          "Microsoft.ReactNative": "[1.0.0, )",
           "Microsoft.VCRTForwarders.140": "[1.0.2-rc, )",
           "Microsoft.WindowsAppSDK": "[1.8.260508005, )",
           "boost": "[1.84.0, )"
@@ -164,12 +170,6 @@
       }
     },
     "native,Version=v0.0/win": {
-      "Microsoft.ReactNative": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "TIA4JL6Hv+65I0ntQKbX0d2/H86r/yYEs1GYKVOjJCebGsduKrulhWep9iMnpBINo/L6/qS9dlzXwXsmYwtwNw=="
-      },
       "Microsoft.VCRTForwarders.140": {
         "type": "Direct",
         "requested": "[1.0.2-rc, )",
@@ -192,12 +192,6 @@
       }
     },
     "native,Version=v0.0/win-arm64": {
-      "Microsoft.ReactNative": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "TIA4JL6Hv+65I0ntQKbX0d2/H86r/yYEs1GYKVOjJCebGsduKrulhWep9iMnpBINo/L6/qS9dlzXwXsmYwtwNw=="
-      },
       "Microsoft.VCRTForwarders.140": {
         "type": "Direct",
         "requested": "[1.0.2-rc, )",
@@ -220,12 +214,6 @@
       }
     },
     "native,Version=v0.0/win-x64": {
-      "Microsoft.ReactNative": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "TIA4JL6Hv+65I0ntQKbX0d2/H86r/yYEs1GYKVOjJCebGsduKrulhWep9iMnpBINo/L6/qS9dlzXwXsmYwtwNw=="
-      },
       "Microsoft.VCRTForwarders.140": {
         "type": "Direct",
         "requested": "[1.0.2-rc, )",
@@ -248,12 +236,6 @@
       }
     },
     "native,Version=v0.0/win-x86": {
-      "Microsoft.ReactNative": {
-        "type": "Direct",
-        "requested": "[0.85.2, )",
-        "resolved": "0.85.2",
-        "contentHash": "TIA4JL6Hv+65I0ntQKbX0d2/H86r/yYEs1GYKVOjJCebGsduKrulhWep9iMnpBINo/L6/qS9dlzXwXsmYwtwNw=="
-      },
       "Microsoft.VCRTForwarders.140": {
         "type": "Direct",
         "requested": "[1.0.2-rc, )",

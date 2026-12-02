@@ -3,7 +3,8 @@
  * approval its host can answer, and a clock — the providers `WorkSummary`
  * (`packages/universal/src/components/panel/WorkSummary.tsx`) stands under.
  */
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useClock } from "./clock";
 import type { PendingApproval, WorkNotes, WorkRows } from "@jaira/shared/browser";
 import type { ApprovalSurfaceProps } from "./approvalSurfaceTypes";
 import type { ToolEntry, WorkEntry } from "./transcript";
@@ -35,7 +36,11 @@ export interface ReadOnlyJudge {
   failed: Set<string>;
   /** Moves each time the set changes, so an answer asked of the old one is not kept. */
   generation: number;
-  heard: Set<() => void>;
+  /**
+   * Who to tell when answers land, with the keys they landed for — or `null` when the set changed and
+   * every answer is to be read again.
+   */
+  heard: Set<(landed: ReadonlySet<string> | null) => void>;
   ask: (calls: Array<{ id: string; name: string; args: unknown }>) => Promise<Record<string, boolean | null>>;
 }
 export function readOnlyJudgeOf(ask: ReadOnlyJudge["ask"]): ReadOnlyJudge {
@@ -51,7 +56,7 @@ export function forgetReadOnly(judge: ReadOnlyJudge): void {
   judge.known.clear();
   judge.asking.clear();
   judge.failed.clear();
-  for (const hear of judge.heard) hear();
+  for (const hear of judge.heard) hear(null);
 }
 export const ReadOnlyJudgeContext = createContext<ReadOnlyJudge | undefined>(undefined);
 
@@ -67,26 +72,46 @@ export interface ApprovalAsk {
 }
 export const ApprovalAskContext = createContext<ApprovalAsk | undefined>(undefined);
 
+/**
+ * The calls in `entries` the set has given no answer for. The approval prompt and a permission check are
+ * no calls a permission set holds: they are the call's own permission being decided.
+ */
+function unansweredOf(judge: ReadOnlyJudge, entries: readonly WorkEntry[]): Map<string, ToolEntry> {
+  const out = new Map<string, ToolEntry>();
+  for (const entry of entries) {
+    if (entry.kind !== "tool" || isHostCall(entry)) continue;
+    const key = verdictKeyOf(entry);
+    if (!judge.known.has(key) && !judge.failed.has(key)) out.set(key, entry);
+  }
+  return out;
+}
+
 /** What the read-only set says of each call in `entries`, asking for the ones it has not been asked about; and a count that moves when an answer lands. */
 export function useReadOnlyVerdicts(entries: readonly WorkEntry[]): { verdicts: ReadOnlyVerdicts | undefined; heard: number } {
   const judge = useContext(ReadOnlyJudgeContext);
   const [heard, setHeard] = useState(0);
+  // The calls here with no answer yet, asked by this summary or another: an answer landing for one of
+  // them draws this summary again, and nothing else does — every summary drawn was drawn again for
+  // each answer any of them was given, thirty at a time as a thread drew ten blocks above (2026-12-01).
+  const awaiting = useRef<ReadonlySet<string>>(new Set());
+  // How many of its calls had no answer when this was drawn: one landing before the effect below
+  // listens is not heard, and the summary was drawn without it.
+  const drawnWithout = judge === undefined ? 0 : unansweredOf(judge, entries).size;
   useEffect(() => {
     if (judge === undefined) return;
-    const hear = (): void => setHeard((n) => n + 1);
+    const hear = (landed: ReadonlySet<string> | null): void => {
+      if (landed !== null && ![...awaiting.current].some((key) => landed.has(key))) return;
+      setHeard((n) => n + 1);
+    };
     judge.heard.add(hear);
     return () => void judge.heard.delete(hear);
   }, [judge]);
   useEffect(() => {
     if (judge === undefined) return;
-    const wanted = new Map<string, ToolEntry>();
-    for (const entry of entries) {
-      // The approval prompt and a permission check are no calls a permission set holds: they are the
-      // call's own permission being decided.
-      if (entry.kind !== "tool" || isHostCall(entry)) continue;
-      const key = verdictKeyOf(entry);
-      if (!judge.known.has(key) && !judge.asking.has(key) && !judge.failed.has(key)) wanted.set(key, entry);
-    }
+    const unanswered = unansweredOf(judge, entries);
+    const wanted = new Map([...unanswered].filter(([key]) => !judge.asking.has(key)));
+    awaiting.current = new Set(unanswered.keys());
+    if (unanswered.size < drawnWithout) setHeard((n) => n + 1);
     if (wanted.size === 0) return;
     const generation = judge.generation;
     for (const key of wanted.keys()) judge.asking.add(key);
@@ -104,7 +129,8 @@ export function useReadOnlyVerdicts(entries: readonly WorkEntry[]): { verdicts: 
       .finally(() => {
         if (judge.generation !== generation) return;
         for (const key of wanted.keys()) judge.asking.delete(key);
-        for (const hear of judge.heard) hear();
+        const landed = new Set(wanted.keys());
+        for (const hear of judge.heard) hear(landed);
       });
     // `heard`: after the set changes, what was answered is asked again.
   }, [entries, judge, heard]);
@@ -114,13 +140,6 @@ export function useReadOnlyVerdicts(entries: readonly WorkEntry[]): { verdicts: 
 
 /** A clock that moves once a second while something is running, and not otherwise. */
 export function useNow(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return now;
+  return useClock(running ? 1000 : 0);
 }
 

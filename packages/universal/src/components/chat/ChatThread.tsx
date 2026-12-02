@@ -225,12 +225,13 @@ export function ChatThread({
                     {placed}
                   </View>
                 ) : null}
-                {m.queued !== undefined ? null : (
+                {m.queued !== undefined || m.reading ? null : (
                   <AgentTranscript
                     session={m.thread?.session ?? null}
                     entries={m.split !== null ? m.split.shared : m.seam !== null ? m.seam.shared : m.entries}
                     {...(plain ? { live, working: m.answering } : {})}
                     empty={m.answering ? "Working…" : "This conversation has not said anything yet."}
+                    {...(m.earlier !== undefined ? { onEarlier: m.earlier } : {})}
                     artifacts={m.artifacts}
                     onEdit={m.edit}
                     scope={m.taskId}

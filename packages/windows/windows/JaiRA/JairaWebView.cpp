@@ -131,7 +131,8 @@ std::wstring IslandFolder() {
 constexpr wchar_t kBridgeScript[] = LR"JS(
 (function () {
   // Whether a turn of the wheel at node scrolls anything there (an element, or the document), the way
-  // it would go (dy): a turn that does not is the app's to scroll (Mouse, WheelHeard).
+  // it would go (dy): a turn that does not, and that the page does not take for itself (heard, below),
+  // is the app's to scroll (Mouse, WheelHeard).
   function room(el, dy, root) {
     if (el.scrollHeight <= el.clientHeight + 1) return false;
     if (!root) {
@@ -146,12 +147,20 @@ constexpr wchar_t kBridgeScript[] = LR"JS(
     }
     return document.scrollingElement ? room(document.scrollingElement, dy, true) : false;
   }
-  function said(e) { return e.deltaY === 0 ? null : (scrolls(e.target, e.deltaY) ? 'used' : 'unused'); }
+  // What became of a turn, told to say: used where it scrolls something, and where the page kept it
+  // (preventDefault: a canvas that pans or zooms with the wheel, an artboard that passes it to its
+  // canvas), which is known only once the page's own listeners have heard it.
+  function heard(e, say) {
+    if (e.deltaY !== 0 && scrolls(e.target, e.deltaY)) { say('used'); return; }
+    setTimeout(function () {
+      if (e.defaultPrevented) say('used');
+      else if (e.deltaY !== 0) say('unused');
+    }, 0);
+  }
   // A frame in the page (a published artifact's) tells the page, which tells the app.
   if (window !== window.top) {
     window.addEventListener('wheel', function (e) {
-      var what = said(e);
-      if (what) try { window.top.postMessage({ __jairaWheel: what }, '*'); } catch (x) {}
+      heard(e, function (what) { try { window.top.postMessage({ __jairaWheel: what }, '*'); } catch (x) {} });
     }, { passive: true, capture: true });
     return;
   }
@@ -168,8 +177,7 @@ constexpr wchar_t kBridgeScript[] = LR"JS(
     window.chrome.webview.postMessage('\u0001wheel:' + e.data.__jairaWheel);
   }, true);
   window.addEventListener('wheel', function (e) {
-    var what = said(e);
-    if (what) window.chrome.webview.postMessage('\u0001wheel:' + what);
+    heard(e, function (what) { window.chrome.webview.postMessage('\u0001wheel:' + what); });
   }, { passive: true, capture: true });
 })();
 )JS";
@@ -216,20 +224,85 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
   }
 
   void Initialize(winrt::Microsoft::ReactNative::ComponentView const &view) noexcept override {
+    m_view = winrt::make_weak(view);
     // Out of the tree, the window goes too: a page left standing over the app would cover what
     // replaced it.
     view.Unmounted([weak = get_weak()](auto const &, auto const &) {
       if (auto self = weak.get()) {
         self->m_mounted = false;
+        self->Unfollow();
         self->Place();
       }
     });
     view.Mounted([weak = get_weak()](auto const &, auto const &) {
       if (auto self = weak.get()) {
         self->m_mounted = true;
+        self->Follow();
         self->Place();
       }
     });
+  }
+
+  /**
+   * Where the component stands is the component's to know (2026-12-02): it hears the layout of
+   * everything that holds it and the scrolling of every scroll view round it, and places its window
+   * then — as React Native for Windows places an island of its own (ContentIslandComponentView).
+   * Before, JavaScript measured it: on a timer while nothing moved and at every frame while anything
+   * did, which with one page in a conversation kept the window's script at 60% of a processor at rest,
+   * and left the page a few frames behind a scroll.
+   */
+  void Follow() noexcept {
+    Unfollow();
+    auto view = m_view.get();
+    if (!view) return;
+    auto weak = get_weak();
+    for (auto at = view; at; at = at.Parent()) {
+      // A layout pass moves several of them, one after another: placed once it is over.
+      m_laidOut.push_back(at.LayoutMetricsChanged(winrt::auto_revoke, [weak](auto const &, auto const &) {
+        if (auto self = weak.get()) self->PlaceSoon();
+      }));
+      if (auto scroller = at.try_as<winrt::Microsoft::ReactNative::Composition::ScrollViewComponentView>()) {
+        // A scroll is already where it is: placed at once, to stay under it.
+        auto token = scroller.ViewChanged([weak](auto const &, auto const &) {
+          if (auto self = weak.get()) self->Place();
+        });
+        m_scrollers.push_back({winrt::make_weak(scroller), token});
+      }
+    }
+  }
+
+  void Unfollow() noexcept {
+    m_laidOut.clear();
+    for (auto &one : m_scrollers) {
+      if (auto scroller = one.view.get()) scroller.ViewChanged(one.token);
+    }
+    m_scrollers.clear();
+  }
+
+  void PlaceSoon() noexcept {
+    if (m_placing) return;
+    auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!queue) {
+      Place();
+      return;
+    }
+    m_placing = true;
+    queue.TryEnqueue([weak = get_weak()]() {
+      if (auto self = weak.get()) {
+        self->m_placing = false;
+        self->Place();
+      }
+    });
+  }
+
+  /**
+   * Where a view stands, and the part of it that shows: cut to every view round it that cuts what it
+   * holds to its box (a scroll view, `overflow: hidden`) — this package's patch to React Native for Windows says it.
+   */
+  static bool ShownRectOf(winrt::Microsoft::ReactNative::ComponentView const &view, RECT &rect, RECT &shown) noexcept {
+    using Fn = bool(__cdecl *)(void *, RECT *, RECT *);
+    static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaComponentViewShownRect"));
+    return fn != nullptr && fn(winrt::get_abi(view), &rect, &shown);
   }
 
   void UpdateProps(
@@ -238,14 +311,9 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
       winrt::com_ptr<Codegen::JairaWebViewProps> const &oldProps) noexcept override {
     Codegen::BaseJairaWebView<JairaWebViewComponentView>::UpdateProps(view, newProps, oldProps);
     if (!newProps) return;
-    m_frame = {newProps->frameX.value_or(0), newProps->frameY.value_or(0), newProps->frameWidth.value_or(0), newProps->frameHeight.value_or(0)};
+    // `frame…` and `clip…` are no longer said (the shim's own note): the component places itself (`Follow`).
     m_shown = newProps->shown.value_or(true);
     m_scrolls = newProps->scrollEnabled.value_or(true);
-    if (newProps->clipWidth.has_value() && newProps->clipHeight.has_value()) {
-      m_clip = winrt::Windows::Foundation::Rect{newProps->clipX.value_or(0), newProps->clipY.value_or(0), *newProps->clipWidth, *newProps->clipHeight};
-    } else {
-      m_clip.reset();
-    }
     if (!m_host) CreateHost();
     if (newProps->source != m_source) {
       m_source = newProps->source;
@@ -521,6 +589,8 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
             .Get(),
         &token);
 
+    // The page is new: it is told where it stands whatever the window was already told.
+    m_placed = false;
     Place();
     Navigate();
     for (auto &message : m_pendingMessages) m_webview->PostWebMessageAsString(Wide(message).c_str());
@@ -532,52 +602,53 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
     m_webview->Navigate(Wide(m_source).c_str());
   }
 
-  /** The window over the component, where JavaScript measured it, or hidden. */
+  /** The window over the component, where it stands now in the app's window, or hidden. */
   void Place() noexcept {
     if (!m_host) return;
-    bool visible = m_mounted && m_shown && m_frame.Width > 0 && m_frame.Height > 0;
+    auto view = m_view.get();
+    // Where it stands, cut to what the views round it let show — the scroll views, and any that keeps
+    // what it holds inside its own box (a pane, a card of a set height): the window is not theirs to
+    // clip, and uncut it drew over whatever stood beside the box it had outgrown.
+    RECT at{};
+    RECT shown{};
+    bool visible = m_mounted && m_shown && view && ShownRectOf(view, at, shown) && at.right > at.left && at.bottom > at.top;
     if (!visible) {
       Hide();
       return;
     }
-    float scale = static_cast<float>(GetDpiForWindow(m_parent)) / 96.0f;
-    int x = static_cast<int>(m_frame.X * scale + 0.5f);
-    int y = static_cast<int>(m_frame.Y * scale + 0.5f);
-    int width = static_cast<int>(m_frame.Width * scale + 0.5f);
-    int height = static_cast<int>(m_frame.Height * scale + 0.5f);
-    // Cut to what the scrollers round it let show: the window is not theirs to clip.
-    if (m_clip) {
-      float left = (std::max)(m_clip->X, m_frame.X);
-      float top = (std::max)(m_clip->Y, m_frame.Y);
-      float right = (std::min)(m_clip->X + m_clip->Width, m_frame.X + m_frame.Width);
-      float bottom = (std::min)(m_clip->Y + m_clip->Height, m_frame.Y + m_frame.Height);
-      // Hidden only when wholly outside: a page still a pixel tall (one sized to what it holds, before
-      // it has said how tall) must show, or it never draws and so never measures itself.
-      if (right <= left || bottom < top) {
-        Hide();
-        return;
-      }
-      SetWindowRgn(
-          m_host,
-          CreateRectRgn(
-              static_cast<int>((left - m_frame.X) * scale), static_cast<int>((top - m_frame.Y) * scale),
-              static_cast<int>((right - m_frame.X) * scale + 0.5f), static_cast<int>((bottom - m_frame.Y) * scale + 0.5f)),
-          TRUE);
-    } else {
-      SetWindowRgn(m_host, nullptr, TRUE);
+    // Hidden only when wholly outside: a page still a pixel tall (one sized to what it holds, before
+    // it has said how tall) must show, or it never draws and so never measures itself.
+    if (shown.right <= shown.left || shown.bottom < shown.top) {
+      Hide();
+      return;
     }
-    SetWindowPos(m_host, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Nothing moved (a layout that left it where it was): nothing is asked of the window.
+    if (m_placed && EqualRect(&at, &m_at) && EqualRect(&shown, &m_shownAt)) return;
+    int width = at.right - at.left;
+    int height = at.bottom - at.top;
+    if (EqualRect(&shown, &at)) SetWindowRgn(m_host, nullptr, TRUE);
+    else SetWindowRgn(m_host, CreateRectRgn(shown.left - at.left, shown.top - at.top, shown.right - at.left, shown.bottom - at.top), TRUE);
+    SetWindowPos(m_host, HWND_TOP, at.left, at.top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (m_controller) {
-      m_controller->put_Bounds({0, 0, width, (std::max)(height, 1)});
+      if (!m_placed || width != m_at.right - m_at.left || height != m_at.bottom - m_at.top) m_controller->put_Bounds({0, 0, width, (std::max)(height, 1)});
       m_controller->put_IsVisible(TRUE);
     }
+    m_at = at;
+    m_shownAt = shown;
+    m_placed = true;
+    m_hidden = false;
   }
 
   void Hide() noexcept {
+    // Already hidden, and the page told so: a scroll far from it asks nothing of the window.
+    if (m_hidden && m_hiddenPage == (m_controller != nullptr)) return;
     if (m_inside && m_composition) m_composition->SendMouseInput(COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE, 0, m_last);
     m_inside = false;
+    m_placed = false;
     ShowWindow(m_host, SW_HIDE);
     if (m_controller) m_controller->put_IsVisible(FALSE);
+    m_hidden = true;
+    m_hiddenPage = m_controller != nullptr;
   }
 
   HWND m_parent{nullptr};
@@ -590,8 +661,21 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
   winrt::com_ptr<ICoreWebView2> m_webview;
   std::string m_source;
   std::vector<std::string> m_pendingMessages;
-  winrt::Windows::Foundation::Rect m_frame{0, 0, 0, 0};
-  std::optional<winrt::Windows::Foundation::Rect> m_clip;
+  /** The component, what it follows (`Follow`), and where its window was last put. */
+  winrt::weak_ref<winrt::Microsoft::ReactNative::ComponentView> m_view;
+  std::vector<winrt::Microsoft::ReactNative::ComponentView::LayoutMetricsChanged_revoker> m_laidOut;
+  struct Scroller {
+    winrt::weak_ref<winrt::Microsoft::ReactNative::Composition::ScrollViewComponentView> view;
+    winrt::event_token token;
+  };
+  std::vector<Scroller> m_scrollers;
+  bool m_placing{false};
+  bool m_placed{false};
+  /** Whether the window is hidden, and whether the page (once there is one) was told. */
+  bool m_hidden{false};
+  bool m_hiddenPage{false};
+  RECT m_at{};
+  RECT m_shownAt{};
   bool m_shown{true};
   bool m_mounted{true};
   bool m_scrolls{true};

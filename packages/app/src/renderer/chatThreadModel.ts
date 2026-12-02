@@ -5,21 +5,21 @@
  * host's, reached through `jump`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, SessionTurn, TaskStatus } from "@jaira/shared/browser";
+import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, SessionTurn, SessionView, TaskStatus } from "@jaira/shared/browser";
 import { keepDraft, useKeptDraft } from "./composerDrafts";
 import { openingOf, titleOf } from "./chatWorkflow";
 import type { ChatSurface, RewindOutcome } from "./chatSurface";
 import type { ApprovalAnswerExtras } from "./approvalSurfaceTypes";
 import { useWaiting } from "./limitsStore";
 import { invoke, syncCache } from "./store";
-import { useView } from "./useView";
+import { useView, useViews } from "./useView";
 import { agentTitleOf, entriesOf, journalFor, liveStatusOf, type LiveTail } from "./transcript";
 import { contextNowOf, contextTotalOf } from "./runConversationModel";
 import { conversationAnswering, isProgramConversation, openingRunAnswering, stillRunningIn } from "./childRunModel";
 import { askDrawnAtItsCall } from "./approvalCall";
 import { programCallsOf, weaveProgramCalls, type ProgramCall } from "./programCalls";
 import type { OperationRecordView, QueuedMessageView } from "@jaira/shared/browser";
-import { holdsSentMessage } from "@jaira/shared/browser";
+import { holdsSentMessage, joinThread } from "@jaira/shared/browser";
 import type { CutSide } from "./transcriptViewTypes";
 import { terminals } from "./terminalStore";
 import { yourCommandsNote } from "./terminalModel";
@@ -147,10 +147,44 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * drawing, and read as the turn ends. The last good answer stands until a better one ({@link kept}).
    */
   const streaming = surface.live !== null;
-  const held = useView("chat:thread", { taskId }, streaming);
+  /**
+   * The thread in parts (`chat:thread`'s `last`, `before`, `from`; `threadPart`): its end, and each
+   * part above it the transcript asked for as it was read up (`earlier` below) — each sent once. The end
+   * is read again as the conversation moves; should it come to start below the parts held (enough came
+   * after it), it is asked for from where they end instead. Another conversation starts again.
+   */
+  const [parts, setParts] = useState<{ taskId: string; above: readonly number[]; from: number | null }>({ taskId, above: [], from: null });
+  const own = parts.taskId === taskId ? parts : { taskId, above: [] as readonly number[], from: null };
+  const threadRequest = useMemo(() => (own.from === null ? { taskId, last: THREAD_TAIL } : { taskId, from: own.from }), [taskId, own.from]);
+  const aboveRequests = useMemo(() => own.above.map((before) => ({ taskId, before, last: THREAD_PART })), [taskId, own.above]);
+  const held = useView("chat:thread", threadRequest, streaming);
+  const aboveHeld = useViews("chat:thread", aboveRequests, streaming);
+  const joined = useMemo(() => {
+    const end = held.value;
+    if (end === undefined || end === null) return end;
+    const above: ChatThreadView[] = [];
+    for (const part of aboveHeld) {
+      if (part.value === undefined || part.value === null) break;
+      above.push(part.value);
+    }
+    return joinThread(end, above);
+  }, [held.value, aboveHeld]);
+  const endFirst = held.value?.session.first;
+  useEffect(() => {
+    const top = own.above[0];
+    if (own.from === null && top !== undefined && endFirst !== undefined && endFirst > top) setParts({ ...own, from: top });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endFirst, own.above, own.from]);
   const lastThread = useRef<ChatThreadView | null>(null);
-  const thread = kept(lastThread.current, held.value ?? null);
+  const thread = kept(lastThread.current, joined ?? null);
   lastThread.current = thread;
+  /**
+   * Not read yet: what else is known (the journal, the opening message) is a few lines the thread would
+   * replace when it lands, so nothing is drawn until it does — a conversation comes in once, from the
+   * bottom, not as one line and then another conversation (the person, 2026-12-01: "you should prevent
+   * layout shift"). While a turn streams the live tail is drawn: the thread is held still meanwhile.
+   */
+  const reading = !streaming && thread === null && held.value === undefined && held.error === undefined;
   const [plan, setPlan] = useState<ChatPlanView | null | undefined>(undefined);
   /**
    * What the composer says: the conversation's own settings (`TaskMeta.chatSettings`), as last picked
@@ -256,7 +290,24 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   // arrives in, so the turn is never on screen twice and never in neither form.
   const afterglow = glow !== null && glow.against === (held.value ?? undefined) ? glow.tail : null;
   /** Read again now — after this window sent something, before the change log says the record moved. */
-  const read = useCallback(() => void syncCache().refresh("chat:thread", { taskId }), [taskId]);
+  const read = useCallback(() => void syncCache().refresh("chat:thread", threadRequest), [threadRequest]);
+  /**
+   * More of the thread above what it holds (`SessionView.first`), asked by the transcript as it is read
+   * up to its top; `undefined` when it holds the whole of it. What it held stands until more lands.
+   */
+  const heldFirst = thread?.session.first ?? 0;
+  const earlier = useMemo(
+    () =>
+      heldFirst > 0
+        ? () =>
+            setParts((was) => {
+              const mine = was.taskId === taskId ? was : { taskId, above: [] as readonly number[], from: null };
+              // Asked once: a part on its way is not asked again.
+              return mine.above.includes(heldFirst) ? was : { ...mine, above: [...mine.above, heldFirst] };
+            })
+        : undefined,
+    [heldFirst, taskId],
+  );
 
   // The plan is re-asked whenever the settings change or a message lands, because it reports what
   // WOULD run — and after a turn that includes which model actually answered the last one.
@@ -294,7 +345,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   useEffect(() => {
     const agent = agentTitleOf(thread?.session);
     if (agent === undefined || title === undefined || agent === title || asked.current === agent) return;
-    const opened = thread?.session.turns.find((turn) => turn.role === "user")?.text ?? "";
+    // The thread's first message, when it holds the start; else what the conversation opened with.
+    const opened = ((thread?.session.first ?? 0) === 0 ? thread?.session.turns.find((turn) => turn.role === "user")?.text : openingMessage) ?? "";
     if (title !== titleOf(opened)) return;
     asked.current = agent;
     surface.onRename(taskId, agent, project);
@@ -302,7 +354,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     // render, and re-walking the record's native lines on each one to reach the same answer is work
     // nobody asked for. Every input this reads that can CHANGE is in the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread, title, taskId, project]);
+  }, [thread, title, taskId, project, openingMessage]);
 
   /**
    * Send what the box holds — true when it was taken (the box empties), false when nothing took it (the
@@ -504,7 +556,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * off its states and their records — woven among the thread's messages as chat draws them.
    */
   const program = surface.detail?.program === true || isProgramConversation(surface.detail?.instances);
-  const recordsHeld = useView("run:records", program ? { taskId, ...(surface.project !== null ? { project: surface.project } : {}) } : null);
+  const recordsRequest = useMemo(() => ({ taskId, lean: true, ...(surface.project !== null ? { project: surface.project } : {}) }), [taskId, surface.project]);
+  const recordsHeld = useView("run:records", program ? recordsRequest : null);
   const records = useMemo<Record<string, OperationRecordView>>(() => Object.fromEntries((recordsHeld.value ?? []).map((row) => [row.recordId, row])), [recordsHeld.value]);
   const programCalls = useMemo(() => (program ? programCallsOf(surface.detail?.instances[0], records) : []), [program, surface.detail?.instances, records]);
   const threadEntries = useMemo(() => {
@@ -542,9 +595,19 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   }, [thread, surface.journal, surface.live, afterglow, surface.opening, surface.detail?.status, openingMessage, sent]);
   /** "Every step" — the task view's offer of the program at the level of its calls (decision 0033 §1). */
   const [everyStep, setEveryStep] = useState(false);
+  /**
+   * A program's calls from where the thread held begins (`SessionView.first`): the calls are read from
+   * the run's records whole, and woven by time each one before it would stand above the thread's end
+   * with nothing it said — every message the program ever took, at the top. A message's call ends as
+   * its turn arrives, so a call that ended a little before the first turn held is that turn's.
+   */
+  const heldCalls = useMemo(() => {
+    const since = heldFirst > 0 ? thread?.session.turns.find((turn) => turn.at !== undefined)?.at : undefined;
+    return since === undefined ? programCalls : programCalls.filter((call) => (call.endedAt ?? call.at) >= since - CALL_BEFORE_TURN_MS);
+  }, [programCalls, heldFirst, thread]);
   const entries = useMemo(
-    () => weaveProgramCalls(threadEntries, programCalls, surface.density ?? "chat", undefined, surface.density === "task" && everyStep),
-    [threadEntries, programCalls, surface.density, everyStep],
+    () => weaveProgramCalls(threadEntries, heldCalls, surface.density ?? "chat", undefined, surface.density === "task" && everyStep),
+    [threadEntries, heldCalls, surface.density, everyStep],
   );
 
   /**
@@ -713,9 +776,9 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
           // Rendered through the SAME viewer as the thread it sits beside, over a session that
           // carries this branch's turns. A second renderer for "the other side" would be a second
           // answer to what a conversation looks like.
-          entries: entriesOf({ ...thread.session, turns: [...branch.turns] }, [], null),
+          entries: entriesOf({ ...wholeOf(thread.session), turns: [...branch.turns] }, [], null),
         })),
-        { key: KEPT, label: labelForBranch(thread.session.turns.slice(fork.turn), "this conversation"), entries: keptSide },
+        { key: KEPT, label: labelForBranch(thread.session.turns.slice(Math.max(0, fork.turn - (thread.session.first ?? 0))), "this conversation"), entries: keptSide },
       ],
     };
   }, [entries, thread]);
@@ -858,6 +921,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   return {
     taskId,
     project,
+    reading,
+    earlier,
     queued,
     queuedSettings,
     startPlan,
@@ -933,4 +998,17 @@ export function unsentText(reason: string): string {
 function routeOfModel(model: string | undefined): string | undefined {
   const cut = model?.indexOf("/") ?? -1;
   return model !== undefined && cut > 0 ? model.slice(0, cut) : undefined;
+}
+
+/** The turns of a conversation's end asked for first: about thirty of its blocks, ten drawn at a time. */
+const THREAD_TAIL = 150;
+/** The turns of each part above it, asked as the reader comes up to the top of what is held. */
+const THREAD_PART = 300;
+/** How long before its turn arrives a message's `input()` call may have ended. */
+const CALL_BEFORE_TURN_MS = 60_000;
+
+/** A session counted from its start: a branch's turns are its own, wherever the thread they left began. */
+function wholeOf(session: SessionView): SessionView {
+  const { first: _first, ...whole } = session;
+  return whole;
 }

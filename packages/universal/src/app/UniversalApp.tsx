@@ -154,6 +154,26 @@ const Floats = memo(function Floats(): JSX.Element {
 });
 
 /**
+ * The frame's regions that are handed nothing: each reads the store itself (`useShell`), and is drawn
+ * again when what it read moves — not because the frame was. Drawn with the frame, choosing another
+ * conversation drew the sidebar, the room and the inbox again before anything of the conversation was
+ * (999 components in the first commit after the press on Windows, none of them new, 2026-12-02).
+ */
+const Sidebar = memo(ShellSidebar);
+const TitleBar = memo(ShellTitleBar);
+const Remote = memo(RemoteLine);
+const Board = memo(BoardColumn);
+const Panel = memo(PanelColumn);
+const Files = memo(FilesView);
+const Chat = memo(ChatView);
+const Settings = memo(SettingsView);
+const Logs = memo(LogsView);
+const Debug = memo(DebugView);
+const Gallery = memo(GalleryView);
+const Inbox = memo(ShellInbox);
+const FrameFloats = memo(ShellFloats);
+
+/**
  * The frame: the sidebar, its splitter, and the body — a row the height of the window. The body is the
  * address bar over the viewport, and the inbox strip under both. Each region is a file of its own
  * (`SidebarRegion.tsx`, `TitleBar.tsx`, `BoardColumn.tsx`, `PanelColumn.tsx`, and a file per room:
@@ -176,7 +196,7 @@ function Frame(): JSX.Element {
     // absolutely with no positioned box nearer (a hidden probe measuring a table's columns): it clips,
     // where the page itself would grow a scrollbar and lay the whole window out ten pixels narrower.
     <View flex={1} flexDirection="row" overflow="hidden" {...((isWeb ? { position: "relative" } : {}) as object)} {...((pageGround(t) ? {} : { backgroundColor: t.v("bg") }) as object)} {...(shellTouch as object)}>
-      <ShellSidebar />
+      <Sidebar />
       {/* The sidebar's splitter: a drag writes `PANE.shellSidebar` (180–520). None on a collapsed
           sidebar — folded by the person or by a narrow window (`columnsFit.ts`): the rail is a fixed
           strip of glyphs. */}
@@ -207,12 +227,12 @@ function Frame(): JSX.Element {
         >
           {/* The whole bar moves the window but for its controls, which take themselves out (`DragStrip`). */}
           <DragStrip>
-            <ShellTitleBar />
+            <TitleBar />
           </DragStrip>
         </View>
         )}
         {/* A phone's machine while none is reached (a tablet draws this frame): nothing on the desktop. */}
-        <RemoteLine />
+        <Remote />
         {/* The viewport: the open room, taking the rest of the height. */}
         <View flex={1} minHeight={0} flexDirection="row">
           {state.view === "tasks" ? (
@@ -223,31 +243,31 @@ function Frame(): JSX.Element {
                 onFollow={(entry) => (entry.kind === "task" ? actions.select(entry.taskId, entry.project) : undefined)}
                 room={
                   <>
-                    <BoardColumn />
+                    <Board />
                     <ArtifactInMain at={state.selected} />
                   </>
                 }
               />
-              <PanelColumn />
+              <Panel />
             </>
           ) : state.view === "files" ? (
-            <FilesView />
+            <Files />
           ) : state.view === "chat" ? (
-            <ChatView />
+            <Chat />
           ) : state.view === "settings" ? (
-            <SettingsView />
+            <Settings />
           ) : state.view === "logs" ? (
-            <LogsView />
+            <Logs />
           ) : state.view === "debug" ? (
-            <DebugView />
+            <Debug />
           ) : state.view === "gallery" ? (
-            <GalleryView />
+            <Gallery />
           ) : null}
         </View>
-        <ShellInbox />
+        <Inbox />
       </View>
       {/* The dialogs the shell raises on its own, over any room: module and orphan approvals, the init prompt. */}
-      <ShellFloats />
+      <FrameFloats />
       {/* Where a thing dragged to a place can land (decision 0025): nothing until something is dragged. */}
       {isWeb ? <DropZones /> : null}
     </View>

@@ -2060,7 +2060,12 @@ export interface IpcContract {
    * conversation instead of one per state.
    */
   "run:records": {
-    request: { taskId: string; project?: string };
+    /**
+     * `lean`: a model call's record as a conversation draws it ({@link leanRecordOf}) — its prompt and
+     * its answer, not the history it was sent with or the transcript it answered in. A conversation of a
+     * few hundred turns was 49 MB whole, and opened behind it (2026-12-01).
+     */
+    request: { taskId: string; project?: string; lean?: boolean };
     response: OperationRecordView[];
   };
   /** One state instance's conversation, whole — see {@link SessionView}. */
@@ -2257,7 +2262,14 @@ export interface IpcContract {
    * `null` for a task that holds no conversation to read: one that has never run, or whose states
    * only orchestrate. The Chat view's own tasks always have one after their first message.
    */
-  "chat:thread": { request: { taskId: string; project?: string }; response: ChatThreadView | null };
+  /**
+   * A part of the conversation ({@link threadPart}), the session saying where it starts
+   * (`SessionView.first`): `last`, about its last `last` turns from the message that begins them; with
+   * `before`, about `last` before that turn — the part above one held; `from`, every turn from that one.
+   * Whole with none. A conversation of a few hundred turns was 14.5 MB whole, and a window draws its last
+   * ten blocks (2026-12-01).
+   */
+  "chat:thread": { request: { taskId: string; project?: string; last?: number; before?: number; from?: number }; response: ChatThreadView | null };
   /**
    * Rename a task. The title is metadata — nothing about the run depends on it — so this is a write
    * to the task file and an invalidation, and it is refused for nothing.
@@ -3752,6 +3764,19 @@ export interface FrameContextMenu {
 }
 
 export const PUSH_CHANNEL = "jaira:push";
+
+/**
+ * What an engine answers a channel it has no handler for (`engineHost`): a window or desktop newer than
+ * the engine it reached. Matched by its words, so an engine from before this was shared is recognised too.
+ */
+export function missingChannelMessage(channel: string): string {
+  return `this engine does not answer '${channel}'`;
+}
+
+/** Whether a failure is an engine's {@link missingChannelMessage}: lasting until another engine is reached, not a fault. */
+export function isMissingChannel(message: string | undefined): boolean {
+  return message !== undefined && /\bthis engine does not answer '[^']+'/.test(message);
+}
 
 /** The API the preload script exposes on `window.jaira`. */
 export interface JairaBridge {

@@ -27,7 +27,7 @@
  * the device (`syncMirror.ts`): the index and the views read before, shown from the moment it starts
  * and while no engine answers — a cache of the engines, which an engine's answer replaces.
  */
-import type { IpcChannel, IpcRequest, IpcResponse, ProjectTask, PushMessage, SyncChange, SyncPage } from "@jaira/shared/browser";
+import { isMissingChannel, type IpcChannel, type IpcRequest, type IpcResponse, type ProjectTask, type PushMessage, type SyncChange, type SyncPage } from "@jaira/shared/browser";
 import type { SyncMirror } from "./syncMirror";
 
 export interface SyncIo {
@@ -106,6 +106,8 @@ interface Entry {
   project: string | null;
   value: unknown;
   error: string | undefined;
+  /** When the engine last refused its channel outright (an older engine's missing one): not asked again for {@link LACKING_RETRY_MS}. */
+  lacking: number | undefined;
   /** The newest read asked of it (counted as `at` is), landed or not; -1 before the first. */
   issued: number;
   /** Which read the current value or error came from; -1 before the first answer. */
@@ -186,6 +188,16 @@ const KEEP_UNHELD = 64;
  * a second, and a conversation can be most of a megabyte. The last change is always read.
  */
 const CHANGE_READ_GAP_MS = 500;
+
+/**
+ * A view whose channel the engine does not answer — a window newer than its engine (`engineHost`'s
+ * "this engine does not answer '…'") — is not read again for every page that touches its task: that
+ * answer stands until another engine is reached. Asked again after this long, so an engine replaced by
+ * a newer one is heard from without the view being held again. Read for every page, a conversation open
+ * on an older engine failed `chat:queue` about twice a second, and each failure was logged, pushed to
+ * every window and drew the whole app again (2026-12-01: the Windows debug build idled at 70% of a core).
+ */
+const LACKING_RETRY_MS = 60_000;
 
 /**
  * The key a view is held under: its channel and request — with the project left out of a request that
@@ -488,6 +500,8 @@ export class SyncCache {
       if (entry.issued > askedAt) continue;
       // Its task was deleted, and the view says so: nothing is left to read until a page brings it back.
       if (entry.error !== undefined && this.isDeleted(entry.taskId)) continue;
+      // Its channel is one the engine does not answer: no page changes that (`LACKING_RETRY_MS`).
+      if (entry.lacking !== undefined && Date.now() - entry.lacking < LACKING_RETRY_MS) continue;
       // Shown from the mirror, or unreadable: an engine answering is the time to ask it again.
       if (entry.mirrored || entry.error !== undefined) {
         if (this.isLive(entry)) this.readForChange(key, entry);
@@ -632,7 +646,7 @@ export class SyncCache {
     const key = viewKey(channel, request);
     let entry = this.entries.get(key);
     if (entry === undefined) {
-      entry = { channel, request, taskId: taskOf(request), project: projectOf(request), value: undefined, error: undefined, at: -1, mirrored: false, asked: false, loading: false, again: false, stale: false, idle: undefined, changeReadAt: 0, soon: undefined, owners: new Map(), count: 0, usedAt: Date.now(), shown: NOTHING, group: undefined, issued: -1 };
+      entry = { channel, request, taskId: taskOf(request), project: projectOf(request), value: undefined, error: undefined, lacking: undefined, at: -1, mirrored: false, asked: false, loading: false, again: false, stale: false, idle: undefined, changeReadAt: 0, soon: undefined, owners: new Map(), count: 0, usedAt: Date.now(), shown: NOTHING, group: undefined, issued: -1 };
       this.entries.set(key, entry);
       this.join(entry);
       this.fromMirror(key, entry);
@@ -727,7 +741,8 @@ export class SyncCache {
     const go = (): void => {
       entry.soon = undefined;
       entry.changeReadAt = Date.now();
-      void this.read(key);
+      // Read again with what it says still shown: the answer it has stands until the new one lands.
+      void this.read(key, entry.at >= 0);
     };
     if (wait <= 0) go();
     else entry.soon = setTimeout(go, wait);
@@ -737,7 +752,13 @@ export class SyncCache {
    * Read a view, and answer when it is current: a read already under way is waited for, and one more
    * after it if something changed meanwhile — so "read this again now" never answers before the view has.
    */
-  private read(key: string): Promise<void> {
+  /**
+   * `quiet`: not shown loading meanwhile — a view read again for a change keeps showing its answer, and
+   * one whose answer comes back the same draws nothing. Shown loading, every view a page touched was
+   * drawn twice for each page, even when nothing in it moved: a view one engine refuses (an older
+   * engine's missing channel) drew its conversation twice a second (2026-12-01).
+   */
+  private read(key: string, quiet = false): Promise<void> {
     const entry = this.entries.get(key);
     if (entry === undefined) return Promise.resolve();
     if (entry.idle !== undefined) {
@@ -746,8 +767,10 @@ export class SyncCache {
     }
     entry.asked = true;
     entry.loading = true;
-    show(entry);
-    this.bump();
+    if (!quiet) {
+      show(entry);
+      this.bump();
+    }
     entry.idle = (async () => {
       try {
         do {
@@ -763,15 +786,18 @@ export class SyncCache {
               const moved = value !== entry.value || entry.mirrored;
               entry.value = value;
               entry.error = undefined;
+              entry.lacking = undefined;
               entry.at = asked;
               entry.mirrored = false;
               if (moved) this.mirror?.keepView(key, value);
             }
           } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            entry.lacking = isMissingChannel(message) ? Date.now() : undefined;
             // A view shown from the mirror stays shown while no engine can answer for it — but a deletion
             // is an engine's answer.
             if (asked >= entry.at && (!entry.mirrored || e instanceof TaskDeleted)) {
-              entry.error = e instanceof Error ? e.message : String(e);
+              entry.error = message;
               entry.at = asked;
               entry.mirrored = false;
             }

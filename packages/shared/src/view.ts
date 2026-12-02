@@ -1632,6 +1632,12 @@ export interface SessionView {
   costUsd?: number;
   turns: SessionTurn[];
   /**
+   * The index of the first turn in {@link turns}, when the view holds only the conversation's end
+   * (`chat:thread`'s `last`, {@link threadTail}): every turn index here — an event's, an output's, a
+   * fork's, a message's `turn` — still counts from the conversation's start. Absent: from its start.
+   */
+  first?: number;
+  /**
    * Subagent conversations, keyed by the tool call that spawned each — a `Task` call's turns, read
    * the same way `turns` is. The viewer renders the spawning call as a link into them rather than
    * folding them into the thread they did not happen in.

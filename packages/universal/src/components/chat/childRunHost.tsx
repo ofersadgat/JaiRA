@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode, useRef } from "react";
 import type { ApprovalScope, InstanceNode, PendingApproval, PendingInteraction, SessionView, WorkflowOutcome } from "@jaira/shared/browser";
 import type { ApprovalAnswerExtras } from "@jaira/ui/approvalSurfaceTypes";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
@@ -83,6 +83,10 @@ export function useChildRunHost(
   const detail = surface.detail;
   const instances = detail?.instances;
   const runs = useMemo(() => childRunsOf(instances), [instances]);
+  // The surface as it is now, for what the hosts CALL (a press walks in, an answer is given): they are
+  // kept while what they draw is the same (`hosts`, below), and the surface is made again far more often.
+  const latest = useRef(surface);
+  latest.current = surface;
   // The subagents the conversation's agent started, nested ones too, and which one an approval is asked by.
   const { session: threadSession, entries: threadEntries, live: threadLive, answering } = thread;
   const subagents = useMemo(() => {
@@ -119,11 +123,11 @@ export function useChildRunHost(
   const walkedChain = runHost === undefined ? (surface.walkedChain ?? []).map((step) => step.call) : [];
   const walkedSub = walkedChain.length > 0 && walkedChain.every((call) => subagents.has(call)) ? subagents.get(walkedChain[walkedChain.length - 1]!) : undefined;
   /** A run's page going into a subagent of its own: walked into from the conversation, the run its first crumb. */
-  const openRunSubagent = (node: InstanceNode, call: string, name: string): void => surface.onWalkIntoSubagent([{ call, name, host: node.instanceId }], { instanceId: node.instanceId, stateId: node.stateId });
+  const openRunSubagent = (node: InstanceNode, call: string, name: string): void => latest.current.onWalkIntoSubagent([{ call, name, host: node.instanceId }], { instanceId: node.instanceId, stateId: node.stateId });
   /** Where the conversation's own subagents are: its thread's instance. */
   const threadAt = threadSession !== null ? { instanceId: threadSession.instanceId, stateId: threadSession.stateId } : undefined;
   const chainOf = (sub: Subagent): SubagentWalkStep[] => sub.chain.map((call) => ({ call, name: subagents.get(call)?.name ?? "subagent" }));
-  const walkInto = (sub: Subagent): void => surface.onWalkIntoSubagent(chainOf(sub), threadAt);
+  const walkInto = (sub: Subagent): void => latest.current.onWalkIntoSubagent(chainOf(sub), threadAt);
   const tookOf = (sub: Subagent): string =>
     sub.startedAt === undefined ? "" : `${secondsOf(Math.max(0, (sub.running ? now : (sub.lastAt ?? sub.startedAt)) - sub.startedAt))}${sub.running ? " so far" : ""}`;
 
@@ -141,14 +145,14 @@ export function useChildRunHost(
       conversation: context.conversation === null ? null : { ...context.conversation, turns: context.conversation.turns.filter((turn) => turn.instanceId === undefined || mine.has(turn.instanceId)) },
       ...(surface.project !== null ? { project: surface.project } : {}),
       ...(approvalRun?.instanceId === run.instanceId && surface.approval !== undefined && surface.onApproval !== undefined
-        ? { approval: surface.approval, onApproval: (decision, scope, extras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras) }
+        ? { approval: surface.approval, onApproval: (decision, scope, extras) => latest.current.onApproval?.(surface.approval!.requestId, decision, scope, extras) }
         : {}),
       ...(questionRun?.instanceId === run.instanceId && surface.question !== undefined && surface.onQuestion !== undefined
-        ? { question: surface.question, onQuestion: (answers) => surface.onQuestion!(surface.question!.requestId, answers) }
+        ? { question: surface.question, onQuestion: (answers) => latest.current.onQuestion?.(surface.question!.requestId, answers) }
         : {}),
     } as TranscriptSource;
   };
-  const gate = surface.gate !== undefined && surface.onGate !== undefined ? { gate: surface.gate, onGate: (value: unknown) => surface.onGate!(surface.gate!.requestId, value) } : {};
+  const gate = surface.gate !== undefined && surface.onGate !== undefined ? { gate: surface.gate, onGate: (value: unknown) => latest.current.onGate?.(surface.gate!.requestId, value) } : {};
   const took = (run: InstanceNode): string => `${secondsOf(Math.max(0, (run.endedAt ?? now) - run.startedAt))}${live(run) ? " so far" : ""}`;
 
   /** A press on a pill: the conversation's own wait is in its thread; a run's is in the run, at its step. */
@@ -194,7 +198,7 @@ export function useChildRunHost(
                   return next;
                 })
               }
-              onWalkIn={() => surface.onWalkInto(run.instanceId)}
+              onWalkIn={() => latest.current.onWalkInto(run.instanceId)}
             >
               {isOpen ? (
                 // A run inside the run answers for itself: the host's line is for the conversation's own calls.
@@ -365,12 +369,27 @@ export function useChildRunHost(
    * context that is a new function every render draws every row that reads it again: each keystroke in
    * the box, which redraws the conversation that holds the draft, and each word streamed in. What they
    * read is listed here — never `jump` or `lead`, which none of them touches.
+   *
+   * Of the surface, only what they draw: where the conversation is, what it asks, and whether an ask can
+   * be answered. Not the surface itself, which is made again whenever anything of the room moves — the
+   * list of conversations, another conversation chosen — and what the hosts call on it is read as it is
+   * at the press (`latest`). Kept on the surface, choosing another conversation drew every tool row of
+   * the one being left again, and opening one drew its rows again five times as its parts arrived (some
+   * 2,000 component draws of an opening's 7,800 on Windows, 2026-12-02).
    */
-  const hosts = useMemo(
-    () => ({ outcomeHost, subagentHost, agentHost, startedHost }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [surface, context, detail, runs, subagents, waits, open, now, threadSession, threadLive, split, panelOnTop],
-  );
+  const canGate = surface.onGate !== undefined;
+  const canApprove = surface.onApproval !== undefined;
+  const canAnswer = surface.onQuestion !== undefined;
+  // Each kept on what IT reads: the rows read the first three (every tool row asks whether it started a
+  // run, a subagent or a task), and only the rail's agents read where an agent is shown beside — which
+  // moves with every conversation chosen (`split`, `panelOnTop`).
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const outcome = useMemo(() => outcomeHost, [surface.project, surface.gate, surface.approval, surface.question, canGate, canApprove, canAnswer, context, detail, runs, waits, open, now]);
+  const subagent = useMemo(() => subagentHost, [subagents, waits, open, now, threadSession, threadLive]);
+  const started = useMemo(() => startedHost, [surface.project]);
+  const agent = useMemo(() => agentHost, [surface.taskId, surface.project, subagents, waits, now, threadSession, split, panelOnTop]);
+  /* eslint-enable react-hooks/exhaustive-deps */
+  const hosts = useMemo(() => ({ outcomeHost: outcome, subagentHost: subagent, agentHost: agent, startedHost: started }), [outcome, subagent, agent, started]);
 
   // The subagent walked into: the conversation's page draws it, as it draws the conversation's own agent
   // (`AgentPage`) — with the approval and the gate that are its own.

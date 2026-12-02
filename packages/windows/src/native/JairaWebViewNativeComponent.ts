@@ -4,10 +4,10 @@
  *
  * WebView2 cannot draw into React Native's composition tree here (its visuals are the system
  * compositor's, React Native's are WinAppSDK's, and an island of the one cannot be linked under the
- * other), so it is a window of its own, a child of the app's, kept over the component: the component
- * measures where it stands in the window and says so (`frameX`…`frameHeight`, in the window's DIPs;
- * the shim in `shims/react-native-webview.tsx`). Being a window, it draws over anything React Native
- * draws there (a menu, a dialog), and a scroller round it cuts it only as the component says (`clip…`).
+ * other), so it is a window of its own, a child of the app's, kept over the component by the component
+ * itself: the native side knows where it stands and hears what moves it (`JairaWebView.cpp`, `Follow`).
+ * Being a window, it draws over anything React Native draws there (a menu, a dialog), and is cut to what
+ * the scroll views round it show.
  * The page draws into that window as a DirectComposition visual, with no window of its own: the pointer
  * over it is the window's, handed to the page (`JairaWebView.cpp`, `Mouse`).
  *
@@ -29,12 +29,12 @@ export interface NativeProps extends ViewProps {
   source: string;
   /** Whether the page scrolls itself (an island sized to its content does not). */
   scrollEnabled?: boolean;
-  /** Where the component stands in the window, in DIPs; shown only while `shown` and the frame has a size. */
+  /** No longer said or read (the component places itself): kept so the generated native code stands as it is. */
   frameX?: Float;
   frameY?: Float;
   frameWidth?: Float;
   frameHeight?: Float;
-  /** The part of the window the scrollers round it let it show in, in DIPs; absent, all of it. */
+  /** No longer said or read, as the frame. */
   clipX?: Float;
   clipY?: Float;
   clipWidth?: Float;

@@ -860,6 +860,20 @@ describe("diagnostics", () => {
     expect(logged({ source: "ipc" })[0]).toMatchObject({ level: "error", source: "ipc" });
   });
 
+  it("says once, as a warning, that the engine reached does not answer a channel — not an error per call", () => {
+    // An older engine lacks a newer window's channel until another engine is reached: nothing broke,
+    // and filed on every call a conversation open on one logged two errors a second (2026-12-01).
+    const before = logged({ source: "ipc" }).length;
+    for (let i = 0; i < 5; i++) service.recordIpcFailure("chat:queue", new Error("this engine does not answer 'chat:queue'"));
+    const added = logged({ source: "ipc" }).slice(0, logged({ source: "ipc" }).length - before);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ level: "warn", source: "ipc" });
+    expect(added[0]?.message).toMatch(/^chat:queue: the engine reached is older and does not answer it/);
+    // Another channel it lacks is its own line.
+    service.recordIpcFailure("chat:queueAct", new Error("this engine does not answer 'chat:queueAct'"));
+    expect(logged({ source: "ipc" }).length).toBe(before + 2);
+  });
+
   it("records what the SHELL did, which the service could not have seen", () => {
     // The launch, its argv, the window, the quit — all of it happens in `main/index.ts`, and until
     // there was a public way in, the only thing that file could file was a crash. A packaged app has

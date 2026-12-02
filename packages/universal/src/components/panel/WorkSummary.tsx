@@ -721,6 +721,41 @@ function Ask({ children, afterRow }: { children: ReactNode; afterRow: boolean })
 }
 
 /**
+ * A summary's foot: "Every step", and the tail every phase has (its `children`). Lit under the pointer
+ * — which is its own to know: kept in the summary, every chip, card and row of it was drawn again as the
+ * pointer came onto its foot and again as it left (277 components each way in one summary, 45–57 ms of
+ * the window's JavaScript on Windows, 2026-12-02).
+ */
+function Foot({ radius, wash, open, onToggle, children }: { radius: Record<string, unknown>; wash: string; open: boolean; onToggle: () => void; children: ReactNode }): JSX.Element {
+  const t = useTokens();
+  const [hovered, hover] = useHover();
+  return (
+    <View
+      flexDirection="row"
+      alignItems="center"
+      gap={8}
+      minWidth={0}
+      paddingVertical={1}
+      paddingLeft={10}
+      paddingRight={12}
+      borderWidth={1}
+      borderStyle="solid"
+      borderColor={t.v("line") as never}
+      {...radius}
+      backgroundColor={(hovered ? t.v("panel-2") : wash) as never}
+      {...hover}
+    >
+      <Press onPress={onToggle} focusable={false} {...({ "aria-expanded": open } as object)} flex={1} alignSelf="stretch" minWidth={0} justifyContent="center">
+        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: hovered ? "text" : "dim" }} {...normalLineOf(t, "app", 11.5 / 12.5)} minWidth={0}>
+          Every step
+        </Txt>
+      </Press>
+      {children}
+    </View>
+  );
+}
+
+/**
  * One stretch of work, summarised. `working`: the agent is still at it. `kept`: the rows no summary may
  * hide, drawn under it. `rowOf` draws one entry as the transcript's own row.
  */
@@ -750,13 +785,15 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
   const currentAt = currentPhaseOf(phases, live, working);
   const whole = spanOf(entries, all);
   const took = whole.start === undefined ? undefined : (working ? now : (whole.end ?? whole.start)) - whole.start;
-  const [footHovered, footHover] = useHover();
   const ask = useContext(ApprovalAskContext);
   // A request found in the record after the app closed under it is asked with nothing working: the
   // agent that asked is gone until the answer continues it.
   const askAt = ask !== undefined && (working || ask.pending.recovered === true) ? approvalCallIndex(entries, ask.pending.requestId) : -1;
   // How wide the summary is drawn: a side panel is too narrow for the prompt to stand at a row's text.
+  // Measured only while it asks: a width arriving draws the summary again, and every summary of a
+  // thread did so as it was drawn (2026-12-01).
   const [width, widthProps] = useDrawnWidth();
+  const measuring = askAt >= 0 ? widthProps : {};
   const narrow = width !== undefined && width < NARROW_SUMMARY;
   const prompt = (afterRow: boolean): ReactNode =>
     askAt >= 0 && ask !== undefined ? (
@@ -778,7 +815,7 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
   const wash = t.mix(t.v("panel-2"), 55, "transparent");
   const footRadius = open ? (bare ? { borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : { borderRadius: 0 }) : bare ? { borderRadius: 8 } : { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 8, borderBottomRightRadius: 8 };
   return (
-    <View testID="work-summary" marginTop={6} marginHorizontal={-6} marginBottom={10} minWidth={0} {...(widthProps as object)}>
+    <View testID="work-summary" marginTop={6} marginHorizontal={-6} marginBottom={10} minWidth={0} {...(measuring as object)}>
       {bare ? null : (
         <View
           flexDirection="column"
@@ -854,28 +891,9 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
           chevron (or a press on the words) opens them in place. The words are out of the Tab order: the
           chevron is the control the keyboard reaches. */}
       {lone ? null : (
-        <View
-          flexDirection="row"
-          alignItems="center"
-          gap={8}
-          minWidth={0}
-          paddingVertical={1}
-          paddingLeft={10}
-          paddingRight={12}
-          borderWidth={1}
-          borderStyle="solid"
-          borderColor={t.v("line") as never}
-          {...footRadius}
-          backgroundColor={(footHovered ? t.v("panel-2") : wash) as never}
-          {...footHover}
-        >
-          <Press onPress={() => setOpen((was) => !was)} focusable={false} {...({ "aria-expanded": open } as object)} flex={1} alignSelf="stretch" minWidth={0} justifyContent="center">
-            <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: footHovered ? "text" : "dim" }} {...normalLineOf(t, "app", 11.5 / 12.5)} minWidth={0}>
-              Every step
-            </Txt>
-          </Press>
+        <Foot radius={footRadius} wash={wash} open={open} onToggle={() => setOpen((was) => !was)}>
           <PhaseTail entries={entries} indices={all} label="Every step" took={took} soFar={working} current={false} open={open} onToggle={() => setOpen((was) => !was)} rowOf={rowOf} />
-        </View>
+        </Foot>
       )}
       {everyOpen ? (
         <View flexDirection="column" minWidth={0} paddingTop={4} paddingHorizontal={2} paddingBottom={6} borderBottomLeftRadius={8} borderBottomRightRadius={8} {...(edge(t, { right: 1, bottom: 1, left: 1 }) as object)}>
