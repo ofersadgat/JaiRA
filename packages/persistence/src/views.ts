@@ -13,7 +13,7 @@ import type { EngineEvent, StateDef, WorkflowBundle } from "@declarative-ai/hw";
 import { loadWorkflowBundle } from "./permissionSets";
 import type { BoardView, InputProvenance, InputSettledVia, InstanceAddress, InstanceNode, TaskDetail, TaskMeta, TaskOrigin, TaskSummary, TimelineEntry } from "@jaira/shared";
 import type { Project } from "./project";
-import type { TaskRuntimeRow } from "./runtime";
+import { newsAtOf, PROCESS_ENDED, type TaskRuntimeRow } from "./runtime";
 import { holdingOf } from "./lifecycle";
 import { connectUndoStands } from "./connectUndo";
 import { EVENTS_TASK, EVENTS_WORKFLOW } from "./eventsWorkflow";
@@ -138,6 +138,7 @@ export function taskSummaries(project: Project, only?: ReadonlySet<string>): Tas
       ...(connectUndoStands(project, meta) ? { undoable: true as const } : {}),
       createdAt: meta?.createdAt ?? new Date(row.createdAt).toISOString(),
       updatedAt: row.updatedAt,
+      newsAt: newsAtOf(row),
       ...(lastMessage.has(row.taskId) ? { lastMessageAt: lastMessage.get(row.taskId)! } : {}),
       ...(childAt.has(row.taskId) ? { childAt: childAt.get(row.taskId)! } : {}),
     };
@@ -173,18 +174,18 @@ function startedAsideBy(project: Project, parents: readonly string[]): Set<strin
 }
 
 /**
- * Each parent's newest clock UNDER it — the row's clock or newest reply of every task below it, at any
+ * Each parent's newest clock UNDER it — the row's news (`newsAtOf`) or newest reply of every task below it, at any
  * depth (`TaskSummary.childAt`). A task with nothing under it, or only tasks with no row, has none. Nor
  * does a task started aside (`startedAsideBy`), or anything under it: the review a conversation started
  * finishing is not the conversation saying something. What such a task ASKS still reaches the person,
  * as every ask does — it is only not news to read.
  */
-function newestUnderOf(project: Project, rows: ReadonlyArray<{ taskId: string; updatedAt: number }>, metas: readonly TaskMeta[]): Map<string, number> {
+function newestUnderOf(project: Project, rows: readonly TaskRuntimeRow[], metas: readonly TaskMeta[]): Map<string, number> {
   const children = childrenByParent(metas);
   const out = new Map<string, number>();
   if (children.size === 0) return out;
   const aside = startedAsideBy(project, [...children.keys()]);
-  const rowAt = new Map(rows.flatMap((r) => (aside.has(r.taskId) ? [] : [[r.taskId, r.updatedAt] as const])));
+  const rowAt = new Map(rows.flatMap((r) => (aside.has(r.taskId) ? [] : [[r.taskId, newsAtOf(r)] as const])));
   const replies = lastMessageTimes(project, [...new Set([...children.values()].flat())].filter((id) => rowAt.has(id)));
   const memo = new Map<string, number>();
   const newest = (taskId: string, path: Set<string>): number => {
@@ -934,6 +935,7 @@ export function boardView(project: Project, level?: string, options?: ViewOption
     ...(summary.waitingFor !== undefined ? { waitingFor: summary.waitingFor } : {}),
     ...(summary.undoable === true ? { undoable: true as const } : {}),
     updatedAt: summary.updatedAt,
+    ...(summary.newsAt !== undefined ? { newsAt: summary.newsAt } : {}),
     ...(summary.childAt !== undefined ? { childAt: summary.childAt } : {}),
     ...(Number.isFinite(Date.parse(summary.createdAt)) ? { createdAt: Date.parse(summary.createdAt) } : {}),
     run: taskRun(project, summary.taskId, shape),
@@ -1094,8 +1096,9 @@ export function taskDetailView(project: Project, taskId: string, options?: ViewO
 
 /**
  * When each task's conversation last said something (`TaskSummary.lastMessageAt`): over its calls, a
- * completed one's reply (`ended_at`), else the message that started it (`started_at`): one still
- * being answered, or one that failed or was stopped. One statement for the whole list, reaching only
+ * completed one's reply (`ended_at`), or when the process ended under one mid-answer (`PROCESS_ENDED`:
+ * the reply the person was waiting for was cut off, which is news to them), else the message that
+ * started it (`started_at`): one still being answered, or one that failed or somebody stopped. One statement for the whole list, reaching only
  * the listed tasks' records by `operation_records_scope` (task_id first); no conversation is loaded.
  * A message a program answers after its opening moves no task row — the run stays `running` through
  * every one — so the row's own clock cannot say this.
@@ -1116,11 +1119,11 @@ export function lastMessageTimes(project: Project, taskIds: readonly string[]): 
   if (taskIds.length === 0) return new Map();
   const rows = project.db
     .prepare(
-      `SELECT task_id, MAX(CASE WHEN status = 'completed' AND ended_at IS NOT NULL THEN ended_at ELSE started_at END) AS at
+      `SELECT task_id, MAX(CASE WHEN ended_at IS NOT NULL AND (status = 'completed' OR (status = 'interrupted' AND json_extract(error_json, '$.reason') = ?)) THEN ended_at ELSE started_at END) AS at
          FROM operation_records WHERE task_id IN (SELECT value FROM json_each(?))
           AND COALESCE(json_extract(request_json, '$.functionRef'), '') <> 'input'
           AND COALESCE(json_extract(request_json, '${RECORD_ROLE_PATH}'), '') <> '${ASIDE_ROLE}' GROUP BY task_id`,
     )
-    .all(JSON.stringify(taskIds)) as Array<{ task_id: string; at: number | null }>;
+    .all(PROCESS_ENDED, JSON.stringify(taskIds)) as Array<{ task_id: string; at: number | null }>;
   return new Map(rows.flatMap((r) => (r.at === null ? [] : [[r.task_id, r.at] as [string, number]])));
 }

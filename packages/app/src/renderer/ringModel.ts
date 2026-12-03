@@ -142,7 +142,7 @@ export function projectRingItems(summary: Pick<ProjectSummary, "ended"> & { live
  * that is unread: a reply finished is green until the conversation is opened. Read, the ring is empty.
  */
 export function chatRingItems(
-  task: Pick<TaskSummary, "taskId" | "status" | "updatedAt" | "lastMessageAt" | "childAt">,
+  task: Pick<TaskSummary, "taskId" | "status" | "updatedAt" | "newsAt" | "lastMessageAt" | "childAt">,
   facts: {
     seen: Readonly<Record<string, number>>;
     producing: Readonly<Record<string, number>>;
@@ -204,7 +204,7 @@ export function workedAtOf(projects: ReadonlyArray<{ live?: readonly LiveTask[] 
  * be segmented like the project level ring").
  */
 export function chatsRingItems(
-  conversations: ReadonlyArray<Pick<TaskSummary, "taskId" | "status" | "updatedAt" | "lastMessageAt" | "childAt">>,
+  conversations: ReadonlyArray<Pick<TaskSummary, "taskId" | "status" | "updatedAt" | "newsAt" | "lastMessageAt" | "childAt">>,
   facts: {
     seen: Readonly<Record<string, number>>;
     producing: Readonly<Record<string, number>>;

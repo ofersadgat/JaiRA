@@ -176,6 +176,16 @@ describe("what a conversation's ring holds", () => {
     expect(taskCounts([replied], { t: 900 })).toEqual({});
   });
 
+  it("holds a read mark against the row's news, not its clock, which any change of state moves", () => {
+    // Read at 500; a recovery then called it interrupted at 900 — nothing to read.
+    const recovered = { ...task, status: "interrupted" as const, updatedAt: 900, newsAt: 100, lastMessageAt: 500 };
+    expect(seenClockOf(recovered)).toBe(500);
+    expect(chatRingItems(recovered, { seen: { t: 500 }, producing: {} })).toEqual([]);
+    expect(taskCounts([recovered], { t: 500 })).toEqual({});
+    // An engine older than the news clock sends none: the row's clock, as before.
+    expect(seenClockOf({ updatedAt: 900, lastMessageAt: 500 })).toBe(900);
+  });
+
   it("dates an ask by the oldest open request", () => {
     expect(askedAtOf([{ taskId: "t", at: 9 }, { taskId: "t", at: 4 }, { at: 1 }])).toEqual({ t: 4 });
   });

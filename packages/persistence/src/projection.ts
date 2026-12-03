@@ -592,6 +592,8 @@ export interface TaskProjection {
   /** Set when archived: the card carries it, and the board decides whether to show it. */
   archived?: TaskArchived;
   updatedAt: number;
+  /** When its row last had news (`TaskSummary.newsAt`). */
+  newsAt?: number;
   /** The newest clock among the tasks under it (`TaskSummary.childAt`). */
   childAt?: number;
   /** When it was made, as a time (`BoardCard.createdAt`). */
@@ -649,6 +651,7 @@ function cardOf(
     ...(task.inReview !== undefined ? { inReview: task.inReview } : {}),
     ...(task.undoable === true ? { undoable: true as const } : {}),
     updatedAt: task.updatedAt,
+    ...(task.newsAt !== undefined ? { newsAt: task.newsAt } : {}),
     ...(task.childAt !== undefined ? { childAt: task.childAt } : {}),
     ...(task.createdAt !== undefined ? { createdAt: task.createdAt } : {}),
   };

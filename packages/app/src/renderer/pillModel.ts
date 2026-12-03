@@ -184,21 +184,23 @@ export function unseenTasks(
 }
 
 /** The least a row has to know about a task to be counted: what it is doing, and when it last did. */
-export type CountedTask = { taskId: string; status: TaskStatus; updatedAt: number; lastMessageAt?: number | undefined; childAt?: number | undefined };
+export type CountedTask = { taskId: string; status: TaskStatus; updatedAt: number; newsAt?: number | undefined; lastMessageAt?: number | undefined; childAt?: number | undefined };
 
 /**
- * The clock a read mark is compared with, and what opening a task marks it read up to: the row's own,
+ * The clock a read mark is compared with, and what opening a task marks it read up to: the row's news
+ * (`TaskSummary.newsAt`: its run ending on its own, else its making — not the row's clock, which every
+ * change of state moves; the row's clock only where an older engine sends no news),
  * or its conversation's newest reply where that is later — a typed turn moves no task row, so without
  * the reply a conversation that finished answering was news nobody was told about — or the newest move
  * of any task under it (`childAt`, at any depth): a child that moves leaves its parent, and theirs,
  * unseen until they are looked at (the person, 2026-11-23).
  */
-export function seenClockOf(row: { updatedAt: number; lastMessageAt?: number | undefined; childAt?: number | undefined }): number {
-  return Math.max(row.updatedAt, row.lastMessageAt ?? 0, row.childAt ?? 0);
+export function seenClockOf(row: { updatedAt: number; newsAt?: number | undefined; lastMessageAt?: number | undefined; childAt?: number | undefined }): number {
+  return Math.max(row.newsAt ?? row.updatedAt, row.lastMessageAt ?? 0, row.childAt ?? 0);
 }
 
 /** A row any list holds for a task: what {@link shownClockOf} reads a clock from. */
-export type ClockedRow = { taskId: string; updatedAt: number; lastMessageAt?: number | undefined; childAt?: number | undefined };
+export type ClockedRow = { taskId: string; updatedAt: number; newsAt?: number | undefined; lastMessageAt?: number | undefined; childAt?: number | undefined };
 
 /**
  * How far a task on screen has been seen: the newest clock ANY list the window holds says it has

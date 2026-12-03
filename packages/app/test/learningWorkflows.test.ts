@@ -557,19 +557,22 @@ describe("noticing a correction (decision 0029 §6)", { timeout: 60_000 }, () =>
     const parent = service.createTask({ title: "Talk", workflow: "session", conversation: true, inputs: { message: "hi", improve: false } });
     const child = service.createTask({ title: "Review", workflow: "improve/conversation", inputs: { context: { task: parent.taskId } } });
     project.tasks.write({ ...project.tasks.read(child.taskId)!, origin: { kind: "started", taskId: parent.taskId } } as Parameters<typeof project.tasks.write>[0]);
-    project.runtime.setStatus(parent.taskId, "completed", 1000);
+    // Clocks after the tasks were made, as every real one is: a task's making is news of it (`newsAt`).
+    const base = Date.now() + 60_000;
+    const at = (ms: number): number => base + ms;
+    project.runtime.setStatus(parent.taskId, "completed", at(1000));
     const summary = () => service.listProjects().find((p) => p.kind === "user")!;
 
-    project.runtime.setStatus(child.taskId, "interrupted", 2000);
-    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "waiting", since: 2000 });
+    project.runtime.setStatus(child.taskId, "interrupted", at(2000));
+    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "waiting", since: at(2000) });
     expect(summary().waiting).toBe(1);
-    project.runtime.setStatus(child.taskId, "running", 3000);
-    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "running", since: 3000 });
+    project.runtime.setStatus(child.taskId, "running", at(3000));
+    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "running", since: at(3000) });
     // Answered, the work under it counts from the answer: the newest turn in its tree (the person,
     // 2026-11-24: "answering the question should have at least reset the time").
-    answeredAt.set(child.taskId, 3500);
-    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "running", since: 3500 });
-    project.runtime.setStatus(child.taskId, "completed", 4000);
+    answeredAt.set(child.taskId, at(3500));
+    expect(summary().live).toContainEqual({ taskId: parent.taskId, kind: "running", since: at(3500) });
+    project.runtime.setStatus(child.taskId, "completed", at(4000));
     expect(summary().live?.some((t) => t.taskId === parent.taskId)).toBe(false);
     expect(summary().waiting).toBe(0);
   });

@@ -6727,7 +6727,13 @@ export class AppService {
         if (at === undefined) continue;
         for (const id of [task.taskId, ...(ancestors.get(task.taskId) ?? [])]) answered.set(id, Math.max(answered.get(id) ?? 0, at));
       }
-      const newestTurn = (t: TaskSummary): number => Math.max(t.updatedAt, t.lastMessageAt ?? 0, t.childAt ?? 0, answered.get(t.taskId) ?? 0);
+      // How long a task has been WORKING counts from the rows under it too (a child that started running):
+      // `childAt` is news to read, which a start is not, so the rows' own clocks are taken here.
+      const movedUnder = new Map<string, number>();
+      for (const task of tasks) {
+        for (const id of ancestors.get(task.taskId) ?? []) movedUnder.set(id, Math.max(movedUnder.get(id) ?? 0, task.updatedAt));
+      }
+      const newestTurn = (t: TaskSummary): number => Math.max(t.updatedAt, t.lastMessageAt ?? 0, t.childAt ?? 0, movedUnder.get(t.taskId) ?? 0, answered.get(t.taskId) ?? 0);
       const childRuns = new Set<string>();
       for (const task of tasks) {
         const above = ancestors.get(task.taskId) ?? [];
@@ -6773,9 +6779,9 @@ export class AppService {
         // for the same reason it has no pill: it has not stopped, because it has not started.
         ended: counted
           .filter((t) => t.status !== "running" && t.status !== "queued")
-          // The clock a read mark is held against: the row's, or its conversation's newest reply where
+          // The clock a read mark is held against: the row's news (not its clock, which any write moves), or its conversation's newest reply where
           // that is later — a typed turn moves no row, and its finish is news — or a task under it moved (`seenClockOf`).
-          .map((t) => ({ taskId: t.taskId, status: t.status, updatedAt: Math.max(t.updatedAt, t.lastMessageAt ?? 0, t.childAt ?? 0) })),
+          .map((t) => ({ taskId: t.taskId, status: t.status, updatedAt: Math.max(t.newsAt ?? t.updatedAt, t.lastMessageAt ?? 0, t.childAt ?? 0) })),
         // A run, and a conversation answering a typed turn (`answering`: a turn moves no task status,
         // so this conversation, mid-answer, reads `completed` on its row). One that asks is `waiting`.
         // A task whose child runs or waits is live by it, whatever its own row says.

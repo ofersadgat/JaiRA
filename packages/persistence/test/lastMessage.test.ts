@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { testHome } from "@jaira/testing";
-import { createTask } from "../src/lifecycle";
+import { cancelTask, createTask, finishTaskRun } from "../src/lifecycle";
+import { PROCESS_ENDED } from "../src/runtime";
 import { initProject, openProject, type Project } from "../src/project";
 import { lastMessageTimes, taskSummaries } from "../src/views";
 
@@ -44,6 +45,43 @@ it("is absent before any call, then the newest reply, or the message a call stil
   // A call that failed said nothing back: its message, not when it gave up, is the last one.
   record("r3", task.id, "failed", 300, 900);
   expect(last()).toBe(300);
+});
+
+it("moves when the process ended under a call mid-answer, and not when somebody stopped one", () => {
+  const task = createTask(project, { title: "talk", workflow: "chat/session" });
+  const last = (): number | undefined => taskSummaries(project).find((t) => t.taskId === task.id)?.lastMessageAt;
+  const cut = (id: string, startedAt: number, endedAt: number, reason: string): void =>
+    void project.db
+      .prepare(`INSERT INTO operation_records (id, task_id, status, started_at, ended_at, error_json) VALUES (?, ?, 'interrupted', ?, ?, ?)`)
+      .run(id, task.id, startedAt, endedAt, JSON.stringify({ reason }));
+  record("reply", task.id, "completed", 100, 150);
+  cut("stopped", 200, 250, "stopped by the person");
+  expect(last()).toBe(200);
+  cut("died", 300, 900, PROCESS_ENDED);
+  expect(last()).toBe(900);
+});
+
+it("carries the row's news, which a change of state that is nothing to read does not move", () => {
+  const task = createTask(project, { title: "work", workflow: "chat/session" });
+  const made = project.runtime.get(task.id)!.createdAt;
+  const summary = (): { newsAt?: number | undefined; updatedAt: number } => taskSummaries(project).find((t) => t.taskId === task.id)!;
+  expect(summary().newsAt).toBe(made);
+  // Started, then found running with no process behind it at the next open: called interrupted.
+  project.runtime.setStatus(task.id, "running", made + 10);
+  project.runtime.beginTask(task.id, "snapshot", made + 10);
+  expect(project.runtime.recoverInterrupted(made + 500)).toEqual([task.id]);
+  expect(summary()).toMatchObject({ status: "interrupted", updatedAt: made + 500, newsAt: made });
+  // Resumed, and finished on its own: that is news. Archived and put back: that is not.
+  project.runtime.beginTask(task.id, "snapshot", made + 600);
+  finishTaskRun(project, task.id, "completed", undefined, made + 700);
+  expect(summary().newsAt).toBe(made + 700);
+  project.runtime.archive(task.id, made + 800);
+  project.runtime.unarchive(task.id, made + 900);
+  expect(summary()).toMatchObject({ updatedAt: made + 900, newsAt: made + 700 });
+  // Canceled by the person: theirs to know already.
+  const stopped = createTask(project, { title: "stopped", workflow: "chat/session" });
+  cancelTask(project, stopped.id, made + 1000);
+  expect(taskSummaries(project).find((t) => t.taskId === stopped.id)?.newsAt).toBe(project.runtime.get(stopped.id)!.createdAt);
 });
 
 it("does not move for a program's wait for the next message, which a restart opens again", () => {

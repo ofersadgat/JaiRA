@@ -346,6 +346,8 @@ export interface BoardCard {
   /** With {@link type} `process`: its key, state, origin, ports and the task that started it. */
   process?: ProcessTaskFacts;
   updatedAt: number;
+  /** When its row last had news for a person (`TaskSummary.newsAt`): what a read mark is held against. */
+  newsAt?: number;
   /** The newest clock among the tasks under it (`TaskSummary.childAt`): a child that moved leaves this card unseen. */
   childAt?: number;
   /** When the task was made (`TaskSummary.createdAt`, as a time): what the Tasks list's When can say instead. */
@@ -1374,8 +1376,8 @@ export interface EndedTask {
   taskId: string;
   status: TaskStatus;
   /**
-   * The clock `ui.seen` watermarks against: the task row's, or its conversation's newest reply where that
-   * is later (a typed turn moves no row; `seenClockOf`).
+   * The clock `ui.seen` watermarks against: the task's news (`TaskSummary.newsAt`), or its conversation's
+   * newest reply where that is later (a typed turn moves no row; `seenClockOf`).
    */
   updatedAt: number;
 }
@@ -1454,16 +1456,26 @@ export interface TaskSummary {
   /** With {@link type} `process`: its key, state, origin, ports and the task that started it. */
   process?: ProcessTaskFacts;
   createdAt: string;
+  /** The row's clock: when anything at all last wrote to it. Not news — see {@link newsAt}. */
   updatedAt: number;
   /**
-   * When its conversation last said something: the newest call's reply, or, while a call is still
-   * being answered or ended without one, the message that started it. What the Chat list's When says
+   * When the task's row last had news for a person: when its run ended on its own (finished or failed),
+   * else when it was made. What a read mark is held against (`seenClockOf`), with {@link lastMessageAt}
+   * and {@link childAt}; a change of state that is nothing to read — a recovery calling it interrupted,
+   * a resume, a stop, an archive — moves {@link updatedAt} and not this (the person, 2026-12-03: "a
+   * change of state doesnt mark a conversation as unseen"). Absent from an engine older than it, and
+   * for a task that is no file (`process`): a reader falls back to {@link updatedAt}.
+   */
+  newsAt?: number;
+  /**
+   * When its conversation last said something: the newest call's reply, a reply the process ended
+   * under, or, while a call is still being answered or ended without one, the message that started it. What the Chat list's When says
    * by default (2026-11-12: the row's own clock does not move for a typed turn, so the list showed
    * when a conversation began). Absent for a task that has made no call.
    */
   lastMessageAt?: number;
   /**
-   * The newest clock among the tasks UNDER it (`parentTaskOf`), at any depth — each one's row or newest
+   * The newest clock among the tasks UNDER it (`parentTaskOf`), at any depth — each one's news ({@link newsAt}) or newest
    * reply. Part of what a read mark is held against (`seenClockOf`): a child that moves makes its parent,
    * and theirs, unseen too (the person, 2026-11-23: "if a child task updates, it should also mark the
    * parent as unseen as well (recursively)"). Absent for a task with nothing under it.

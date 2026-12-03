@@ -915,6 +915,7 @@ function projectionsFor(project: Project, shape: WorkflowShape | undefined, work
       ...(summary.inReview !== undefined ? { inReview: summary.inReview } : {}),
       ...(summary.undoable === true ? { undoable: true as const } : {}),
       updatedAt: summary.updatedAt,
+      ...(summary.newsAt !== undefined ? { newsAt: summary.newsAt } : {}),
       ...(summary.childAt !== undefined ? { childAt: summary.childAt } : {}),
       ...(Number.isFinite(Date.parse(summary.createdAt)) ? { createdAt: Date.parse(summary.createdAt) } : {}),
       run: taskRun(project, summary.taskId, shape),
@@ -1162,6 +1163,7 @@ export function rootsBoard(project: Project, browser: WorkflowBrowser, options?:
       ...(summary.inReview !== undefined ? { inReview: summary.inReview } : {}),
       ...(summary.undoable === true ? { undoable: true as const } : {}),
       updatedAt: summary.updatedAt,
+      ...(summary.newsAt !== undefined ? { newsAt: summary.newsAt } : {}),
       ...(summary.childAt !== undefined ? { childAt: summary.childAt } : {}),
       ...(Number.isFinite(Date.parse(summary.createdAt)) ? { createdAt: Date.parse(summary.createdAt) } : {}),
     };

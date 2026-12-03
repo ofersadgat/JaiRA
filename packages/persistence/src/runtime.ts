@@ -112,6 +112,19 @@ function toRuntime(row: RawRuntime): TaskRuntimeRow {
 }
 
 /**
+ * When a task's ROW last had news for a person (`TaskSummary.newsAt`): when its run ended on its own,
+ * finished or failed, else when the task was made. What a read mark is held against, in place of the
+ * row's clock (`updatedAt`), which moves for every write to the row: a recovery calling a task
+ * `interrupted`, a resume, a stop, a cancel, an archive, a worktree or a branch set. None of those is
+ * something to read, and each lit a conversation that had been read as unread (the person, 2026-12-03:
+ * "a change of state doesnt mark a conversation as unseen. Only a new turn / message / user interface
+ * change should count"). What a conversation says is its calls' news, not the row's (`lastMessageTimes`).
+ */
+export function newsAtOf(row: Pick<TaskRuntimeRow, "createdAt" | "endedAt" | "outcome">): number {
+  return row.endedAt !== undefined && (row.outcome === "success" || row.outcome === "error") ? Math.max(row.endedAt, row.createdAt) : row.createdAt;
+}
+
+/**
  * The reason a recovery writes on a call it settles because the process that ran it is gone — how a
  * reader tells a call the app died under from one somebody stopped, which settles `interrupted` too.
  */

@@ -77,7 +77,7 @@ export function standingOf(card: Pick<BoardCard, "status" | "asking"> & { proces
  * which has its own glyph and is not read as a run) wear none.
  */
 export function unseenKindOf(
-  card: Pick<BoardCard, "taskId" | "status" | "asking" | "updatedAt" | "childAt" | "archived" | "type">,
+  card: Pick<BoardCard, "taskId" | "status" | "asking" | "updatedAt" | "newsAt" | "childAt" | "archived" | "type">,
   seen: Readonly<Record<string, number>>,
 ): PillKind | null {
   if (card.type === "process" || card.archived !== undefined) return null;
