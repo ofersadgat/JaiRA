@@ -104,9 +104,13 @@ export function fixHealthItem(item: HealthItem, f: HealthFixers): void {
   switch (item.action) {
     case "sign-in":
       if (item.subject !== undefined) {
-        if (item.id.startsWith("forge:")) {
+        // Only an agent's own check (`executor:<name>`) signs in an agent; a forge's — the connection
+        // lost (`forge:`) or a repository it cannot reach (`forge-repo:`) — signs in that connection.
+        // Anything else that offers a sign-in opens its page rather than naming an agent that is not one.
+        if (item.id.startsWith("executor:")) f.signIn(item.subject);
+        else if (item.id.startsWith("forge:") || item.id.startsWith("forge-repo:")) {
           if (f.forgeOAuth.viaOAuth.has(item.subject)) f.forgeOAuth.onSignIn(item.subject);
-        } else f.signIn(item.subject);
+        }
       }
       openHealthPage(item.page, f);
       return;

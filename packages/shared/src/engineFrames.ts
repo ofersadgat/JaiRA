@@ -133,3 +133,35 @@ export function protocolMismatch(other: string, theirs: number | undefined, self
     ? `${other} runs an older JaiRA, whose protocol ${self} no longer speaks: update JaiRA on ${other}`
     : `${other} runs a newer JaiRA, whose protocol ${self} does not speak yet: update ${self}`;
 }
+
+/**
+ * A server started on a WINDOW's behalf: `<base>/system/engine-for-window.json` (2026-12-03). A window
+ * that finds no engine starts one (the desktop's `engine.separateServer`, JaiRA for Windows always), and
+ * so does `npm run app:native` before it opens one. Closing a window stops such a server, as the window
+ * that started it would, unless `engine.keepServerRunning` keeps it. Before this file, only the window
+ * PROCESS that started it knew, and a window replaced by a rebuild (ended, never closed) took that with
+ * it. Every later window found a server "someone else" started, and closing it left it running.
+ *
+ * Kept beside `engine.json` and written by whoever started the server, never by the server itself, so it
+ * marks a server of any version, an installed one from before this file included. It counts only while
+ * its `pid` is the host's: a stale file marks nothing.
+ */
+export const ENGINE_FOR_WINDOW_FILE = "engine-for-window.json";
+
+export interface EngineForWindow {
+  /** The server's pid, as its `engine.json` says. */
+  pid: number;
+  /** Who started it: "desktop", "JaiRA for Windows", "app:native". */
+  by: string;
+  at: number;
+}
+
+/** Whether this file's text marks the host `pid` as a server started for a window. */
+export function startedForWindowIn(text: string | null | undefined, pid: number): boolean {
+  if (text === null || text === undefined) return false;
+  try {
+    return (JSON.parse(text) as Partial<EngineForWindow>).pid === pid;
+  } catch {
+    return false;
+  }
+}

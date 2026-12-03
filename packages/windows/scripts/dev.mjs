@@ -16,6 +16,7 @@
  *   node scripts/dev.mjs --no-metro       # build and open only; Metro is someone else's
  *   node scripts/dev.mjs --debug -- --logging   # with --debug, anything after `--` goes to run-windows as it is
  *   node scripts/dev.mjs --any-engine     # keep the engine that runs, whatever build it is (see below)
+ *   node scripts/dev.mjs --force          # end an engine that agreed to stop and did not, to replace it
  *
  * Why neither is the Debug build unless asked (2026-12-01, the person: "make native dev perform at least
  * as fast as electron", then "what if we made `npm run app:native` run a production build by default?").
@@ -66,7 +67,7 @@ const platform = arch === "arm64" ? "ARM64" : "x64";
 {
   const repo = resolve(pkg, "..", "..");
   const tsx = createRequire(join(repo, "package.json")).resolve("tsx/cli");
-  const engine = spawnSync(process.execPath, [tsx, join(repo, "scripts", "ensureEngine.ts"), "--as", production ? "app:native" : "dev:native", ...(own.includes("--any-engine") ? ["--any-engine"] : [])], { cwd: repo, stdio: "inherit" });
+  const engine = spawnSync(process.execPath, [tsx, join(repo, "scripts", "ensureEngine.ts"), "--as", production ? "app:native" : "dev:native", ...own.filter((flag) => flag === "--any-engine" || flag === "--force")], { cwd: repo, stdio: "inherit" });
   if (engine.status !== 0) process.exit(engine.status ?? 1);
 }
 
@@ -117,7 +118,11 @@ if (debug) {
   if (run.status !== 0) fail(run.status);
 } else {
   const exe = join(pkg, "windows", platform, production ? "Release" : "Dev", "JaiRA.exe");
-  // The one this build replaces, if it is running: its files cannot be written while it is.
+  // The one this build replaces, if it is running: its files cannot be written while it is. Ended, not
+  // closed: a close would run its exit step, which stops a server started for a window, the one
+  // `ensureEngine.ts` has just made this checkout's. What that window knew of starting its server is not
+  // lost with it: the server is marked as started for a window (`ENGINE_FOR_WINDOW_FILE`), so closing the
+  // new window stops it.
   try {
     const stopped = execFileSync(
       "powershell.exe",
@@ -165,6 +170,13 @@ if (debug) {
   delete env.JAIRA_JS;
   delete env.JAIRA_DEBUGGER;
   if (!production) Object.assign(env, { JAIRA_JS: prodJs ? "prod" : "dev", JAIRA_DEBUGGER: debuggerOn ? "on" : "off" });
+  // An engine the window has to start itself (none answers: another window's close stopped it) is this
+  // checkout's too, not the `jaira` on the PATH, which is the installed app's (`localEngine.ts`).
+  if (!own.includes("--any-engine")) {
+    const appDir = resolve(pkg, "..", "app");
+    const electron = createRequire(join(appDir, "package.json"))("electron");
+    env.JAIRA_ENGINE_COMMAND = `"${electron}" "${appDir}" --serve`;
+  }
   const window = spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: "ignore", env });
   window.unref();
   if (prodJs) say("the first start after a change compiles the bundle to bytecode: about half a minute before the window draws");

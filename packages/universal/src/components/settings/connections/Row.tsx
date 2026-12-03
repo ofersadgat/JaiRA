@@ -1,10 +1,9 @@
-import { useEffect, useRef, type JSX, type ReactNode } from "react";
-import { Animated, Easing } from "react-native";
+import type { JSX, ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { stateWord, type ProviderState } from "@jaira/ui/connectionsModel";
 import { Press, Txt, edge, lengthToken, useHover, type FontSpec } from "../../../primitives";
 import { useTokens } from "../../../tokens";
-import { isStill } from "../../../motion";
+import { Spinner } from "../../chat/Spinner";
 import { Icon } from "../../panel/Icon";
 import { BrandIcon } from "../bits";
 import { Button } from "../Button";
@@ -391,32 +390,14 @@ export function SmallButton({
   );
 }
 
-/** The spinner: a turning ring. */
+/**
+ * The spinner: the chat's (`Spinner`: a faint ring and a quarter of it, in SVG) at 12 in --accent. Not a
+ * ring of borders with one side coloured — react-native-windows draws a rounded view whose sides differ
+ * in colour wrongly, and the spinner looked broken there.
+ */
 export function Spin(): JSX.Element {
   const t = useTokens();
-  const turn = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    // Held by a phone's test (`motion.ts`); never on web.
-    if (isStill()) return;
-    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: false }));
-    loop.start();
-    return () => loop.stop();
-  }, [turn]);
-  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
-  return (
-    <Animated.View
-      style={{
-        width: 12,
-        height: 12,
-        borderRadius: 999,
-        borderWidth: 2,
-        borderStyle: "solid",
-        borderColor: String(t.v("line")),
-        borderTopColor: String(t.v("accent")),
-        transform: [{ rotate }],
-      }}
-    />
-  );
+  return <Spinner size={12} color={String(t.v("accent"))} />;
 }
 
 const PLUS_TITLE = { voice: "app", scale: 11.5 / 12.5, weight: 600 } as const;

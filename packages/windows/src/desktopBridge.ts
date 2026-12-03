@@ -3,7 +3,7 @@ import type { HostChannel } from "../../service/src/handlers";
 import { engineBridge, type EngineBridge } from "../../client/bridges/engineBridge";
 import { CLIENT_VERSION } from "../../client/bridges/clientVersion";
 import { host, log, mirrorConsole } from "./host";
-import { baseDir, findOrStartEngine, findOwnCommand, machineId, serverStopCommand, startedServer, type EngineFile } from "./localEngine";
+import { baseDir, findOrStartEngine, findOwnCommand, machineId, serverStopCommand, startedForWindow, startedServer, type EngineFile } from "./localEngine";
 import { createUpdater } from "./updates";
 import { pipeSocket } from "./pipeSocket";
 import { installMatchMedia } from "./matchMedia";
@@ -76,6 +76,10 @@ function connect(): void {
   mine.subscribe((message) => {
     // The settings moved: whether quitting stops the server may have too.
     if (message.type === "store:invalidate" && (message as { scope?: string }).scope === "config") void settleQuit();
+    // A page an engine with no screen of its own (`--serve`, which `app:native` starts) wants opened —
+    // a forge sign-in's device-code page: opened here, where the person is, as Electron's main does
+    // (`desktop.ts`, decision 0013 §8). Only http(s): the URL came from a forge's answer.
+    if (message.type === "open:external" && /^https?:\/\//i.test(message.url)) void host.openExternal(message.url).catch(() => false);
     for (const listener of [...listeners]) {
       try {
         listener(message);
@@ -228,13 +232,15 @@ const hostAnswers: Record<HostChannel, Answer> = {
  */
 /**
  * What closing the window does to the engine, as Electron's quit (`quitStopsRemote`, desktop.ts): a
- * server this window started is stopped with it unless `engine.keepServerRunning` keeps it; anything
- * else (a desktop's engine, a server someone else started) is not this window's. Said to the native
- * host ahead of time, since nothing runs in here once the window has gone.
+ * server this window started, or one started on any window's behalf (`startedForWindow`: an earlier
+ * window's, the desktop's, `npm run app:native`'s), is stopped with it unless `engine.keepServerRunning`
+ * keeps it; anything else (a desktop's engine, a server a person started) is not this window's. Said to
+ * the native host ahead of time, since nothing runs in here once the window has gone.
  */
 async function settleQuit(): Promise<void> {
   try {
-    if (!startedServer || engine?.kind !== "server" || current === undefined) {
+    const forWindow = engine?.kind === "server" && (startedServer || (await startedForWindow(engine.pid)));
+    if (!forWindow || engine?.kind !== "server" || current === undefined) {
       exitParts.server = "";
       applyExit();
       stopsOnClose = false;
@@ -245,7 +251,7 @@ async function settleQuit(): Promise<void> {
     exitParts.server = keep ? "" : serverStopCommand();
     applyExit();
     stopsOnClose = !keep;
-    log(`engine: closing the window ${keep ? "keeps" : "stops"} the server it started`);
+    log(`engine: closing the window ${keep ? "keeps" : "stops"} the server ${startedServer ? "it started" : "started for a window"}`);
   } catch (e) {
     log("engine: could not read whether to keep the server", e);
   }

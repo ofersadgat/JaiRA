@@ -533,8 +533,12 @@ function probeCredential(
  * The probe can only read the stored sign-in; `refusal` is the reason a real call through this agent
  * was refused, which outranks it. It belongs to the LOGIN, so it lands on the one in use and the
  * connector reads `needs-sign-in` — a warning: nothing is broken, the login wants renewing. An agent
- * with no login to hang it on (a key, or a sign-in that could not be read) fails with the reason, since
- * a refused key is broken. A probe that already concluded otherwise, or no refusal, is left as it is.
+ * that signs itself in but whose login the check could not name (its status timed out, or read in a
+ * shape not recognized) is the same thing — a sign-in to do again (`lapsed`), so the composer and the
+ * row offer Sign in again rather than only Check again (2026-12-03, the person: "the composer shows the
+ * error, but it doesnt give you a way to sign in from the composer"). Only an agent running on a key
+ * fails with the reason, since a refused key is broken. A probe that already concluded otherwise, or no
+ * refusal, is left as it is.
  */
 export function withSignInRefusal(info: Pick<ExecutorInfo, "name" | "command">, probe: ProbeResult, refusal: string | undefined): ProbeResult {
   if (refusal === undefined || probe.status !== "ok") return probe;
@@ -545,6 +549,16 @@ export function withSignInRefusal(info: Pick<ExecutorInfo, "name" | "command">, 
     return { ...probe, status: "needs-sign-in", accounts: probe.accounts.map((account) => (account.active ? { ...account, refused: words } : account)) };
   }
   const login = signInCommand(info.name, info.command);
+  if (login !== undefined && probe.credential === undefined) {
+    return {
+      ...probe,
+      status: "needs-sign-in",
+      lapsed: true,
+      accounts: probe.accounts ?? [],
+      detail: `its sign-in was refused when a run last used it: ${words}`,
+      fix: `sign in again — Sign in again here, or '${login}' in a terminal`,
+    };
+  }
   return {
     ...probe,
     status: "failed",

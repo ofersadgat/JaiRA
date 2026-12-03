@@ -58,14 +58,16 @@ describe("a run's refused sign-in", () => {
     expect(agentDownOf(probe)).toMatchObject({ signIn: true });
   });
 
-  it("fails an agent with no login to land on, with the command that signs it in", () => {
+  it("asks to sign in again an agent with no login to land on, and the composer offers it (2026-12-03)", () => {
     const internals = seed({ name: "claude-cli", status: "ok", detail: "'claude' responded" });
 
     internals.onAgentOutcome("claude-cli", REFUSED);
 
     const probe = service.readAvailability().executors.find((one) => one.name === "claude-cli")!;
-    expect(probe.status).toBe("failed");
-    expect(probe.fix).toBe("run 'claude auth login' in a terminal, then Re-check");
+    expect(probe).toMatchObject({ status: "needs-sign-in", lapsed: true });
+    expect(probe.fix).toBe("sign in again — Sign in again here, or 'claude auth login' in a terminal");
+    // Before, it read `failed`: the composer's line said "cannot run here" with Check again and no Sign in.
+    expect(agentDownOf(probe)).toMatchObject({ signIn: true, again: true });
   });
 
   it("leaves an agent the last check never saw alone", () => {

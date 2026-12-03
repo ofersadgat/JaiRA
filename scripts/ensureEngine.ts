@@ -12,13 +12,19 @@
  *  2. Keep the running engine if this script started it from that same bundle
  *     (`packages/app/dist/engine-started.json`: its pid and the bundle's hash).
  *  3. Otherwise stop a server (`engine:stop` drains its runs; they resume on the new one) and start one
- *     from this checkout: `electron packages/app --serve`, detached, so it outlives this command as the
- *     installed one would. A JaiRA window that hosts the engine is the person's to quit: the script says
- *     so and stops, unless `--any-engine`.
+ *     from this checkout: `electron packages/app --serve`, detached, so it outlives this command, marked
+ *     as started for a window (`ENGINE_FOR_WINDOW_FILE`): closing the window stops it, unless
+ *     `engine.keepServerRunning` keeps it. A JaiRA window that hosts the engine is the person's to quit:
+ *     the script says so and stops, unless `--any-engine`.
  *
- *   tsx scripts/ensureEngine.ts [--as <label>] [--any-engine]
+ *   tsx scripts/ensureEngine.ts [--as <label>] [--any-engine] [--force]
  *
  * `--any-engine`: build, then use whatever engine runs, as it is (or start this checkout's if none does).
+ * `--force`: end a server that agreed to stop and has not ended within a minute, or one that holds the
+ * engine and does not answer. Without it the script names the process and stops. 2026-12-03: the
+ * installed 2026-11-21 engine took the stop, closed one project, and then waited for ever on the
+ * next. Its close waits for every live run to settle, and a run whose start had thrown stayed live with
+ * nothing to settle it; the checkout gives such a run back (`StartUnwind`).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -28,6 +34,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jairaBasePaths } from "@jaira/shared";
 import { connectEngine } from "@jaira/service/engineClient";
+import { markEngineForWindow } from "@jaira/service/enginePipe";
 import { discoverEngine, pidAlive } from "@jaira/service/engineDiscovery";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,6 +43,9 @@ const argv = process.argv.slice(2);
 const asIndex = argv.indexOf("--as");
 const label = asIndex >= 0 ? (argv[asIndex + 1] ?? "engine") : "engine";
 const anyEngine = argv.includes("--any-engine");
+const force = argv.includes("--force");
+/** How long a server that agreed to stop is given to end. */
+const STOP_WAIT_MS = 60_000;
 const say = (line: string): void => console.log(`${label}: ${line}`);
 
 /** Where this script notes the engine it started, and from which bundle. */
@@ -92,9 +102,27 @@ async function stopServer(baseDir: string, address: Parameters<typeof connectEng
   } finally {
     client.close();
   }
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + STOP_WAIT_MS;
   while (pidAlive(pid) && Date.now() < deadline) await sleep(250);
-  if (pidAlive(pid)) throw new Error(`the engine (pid ${pid}) was asked to stop and is still running after 2 minutes: end it, then run again`);
+  if (pidAlive(pid)) await endWedged(pid, `the engine (pid ${pid}) agreed to stop and is still running after ${STOP_WAIT_MS / 1000} s, stuck closing (its log's last line says which project)`);
+}
+
+/**
+ * End an engine that will not end of itself, under `--force`. Without it, say how and stop: ending a
+ * process is the person's call. Its runs are not lost: the next engine finds their claims gone quiet
+ * and takes them as interrupted.
+ */
+async function endWedged(pid: number, what: string): Promise<void> {
+  if (!force) throw new Error(`${what}. Run again with --force to end it (\`npm run ${label} -- --force\`), or end process ${pid} yourself`);
+  say(`${what}: ending it (--force)`);
+  try {
+    process.kill(pid);
+  } catch (e) {
+    throw new Error(`could not end process ${pid}: ${(e as Error).message}`);
+  }
+  const deadline = Date.now() + 15_000;
+  while (pidAlive(pid) && Date.now() < deadline) await sleep(250);
+  if (pidAlive(pid)) throw new Error(`process ${pid} is still running after it was ended`);
 }
 
 async function main(): Promise<void> {
@@ -109,7 +137,7 @@ async function main(): Promise<void> {
   const baseDir = baseDirOf();
   const found = await discoverEngine({ baseDir });
   if (found.kind === "stuck") {
-    throw new Error(`process ${found.pid}${found.name !== undefined ? ` (${found.name})` : ""} holds the engine and does not answer at ${found.address}: end it, then run again`);
+    await endWedged(found.pid, `process ${found.pid}${found.name !== undefined ? ` (${found.name})` : ""} holds the engine and does not answer at ${found.address}`);
   }
   if (found.kind === "found") {
     const host = found.host;
@@ -151,6 +179,9 @@ async function main(): Promise<void> {
       throw new Error(`another JaiRA took the engine as this one started (${now.host.kind}: JaiRA ${now.host.version}, pid ${now.host.pid}, ${now.host.exe}) — an installed window, most likely: quit it, then run again`);
     }
     writeFileSync(STAMP, `${JSON.stringify({ pid, hash, startedAt: now.host.startedAt } satisfies Stamp)}\n`);
+    // Started for the window this command opens: closing a window stops it (`ENGINE_FOR_WINDOW_FILE`),
+    // unless `engine.keepServerRunning` keeps it, as it would one the window had started itself.
+    markEngineForWindow(baseDir, pid, label);
     say(`this checkout's engine is running (pid ${pid})`);
     return;
   }

@@ -1,3 +1,4 @@
+import { ENGINE_FOR_WINDOW_FILE, startedForWindowIn, type EngineForWindow } from "@jaira/shared/browser";
 import { host, log } from "./host";
 
 /**
@@ -104,6 +105,16 @@ export function jairaCommand(args: string): string {
   return `cmd.exe /d /s /c "${home}jaira ${args}"`;
 }
 
+const forWindowPath = (base: string): string => join(base, "system", ENGINE_FOR_WINDOW_FILE);
+
+/**
+ * Whether the server `pid` was started on a window's behalf (`ENGINE_FOR_WINDOW_FILE`): by this window,
+ * an earlier one, the desktop, or `npm run app:native`. Closing this window stops such a server too.
+ */
+export async function startedForWindow(pid: number): Promise<boolean> {
+  return startedForWindowIn(await host.readTextFile(forWindowPath(await baseDir())), pid);
+}
+
 /** The command line that stops the server on this window's base root (`jaira server stop`). */
 export function serverStopCommand(): string {
   return jairaCommand("server stop");
@@ -139,7 +150,13 @@ export function findOrStartEngine(): Promise<EngineFile> {
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 400));
       const up = await readEngineFile();
-      if (up !== undefined) return up;
+      if (up === undefined) continue;
+      // Marked for any window, so the next one stops it too: this process may end without closing (a
+      // rebuild ends it), and `startedServer` goes with it.
+      const mark: EngineForWindow = { pid: up.pid, by: "JaiRA for Windows", at: Date.now() };
+      if (!(await host.writeTextFile(forWindowPath(await baseDir()), `${JSON.stringify(mark)}
+`))) log("engine: could not mark the server as started for a window");
+      return up;
     }
     throw new Error("JaiRA could not start its engine: `jaira serve` did not answer within 45 seconds");
   })().finally(() => {

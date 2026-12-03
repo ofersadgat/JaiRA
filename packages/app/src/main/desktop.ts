@@ -46,8 +46,10 @@ import {
   hostEngine,
   machineIdentity,
   machineSettings,
+  markEngineForWindow,
   pidAlive,
   resolveBaseDir,
+  startedForWindow,
   stackDetail,
   type CrashKind,
   type EngineClient,
@@ -1373,6 +1375,12 @@ async function establishEngine(): Promise<EngineLink | "quit"> {
       const client = await startServer();
       if (client !== undefined) {
         startedServer = true;
+        // Marked for any window: closing one stops it, after this window has gone too (`ENGINE_FOR_WINDOW_FILE`).
+        try {
+          markEngineForWindow(baseDir, client.host.pid, "desktop");
+        } catch {
+          // Unwritten, this window still stops it; a later one will not.
+        }
         return adopt(client);
       }
     }
@@ -1523,13 +1531,18 @@ app.on("window-all-closed", () => {
 });
 
 /**
- * What quitting does to an engine in another process. A server this window started goes with it unless
- * `engine.keepServerRunning` says otherwise; a server on this very executable goes when an update is
- * about to replace the executable. Anything else — another window, a command — is not this window's.
+ * What quitting does to an engine in another process. A server this window started, or one started on
+ * any window's behalf (`startedForWindow`: by another window, or by `npm run app:native`), goes with it
+ * unless `engine.keepServerRunning` says otherwise; a server on this very executable goes when an update
+ * is about to replace the executable. Anything else (another window's engine, a server a person started)
+ * is not this window's.
  */
 function quitStopsRemote(engine: EngineLink): boolean {
   const keep = machineSettings(baseDir).engine.keepServerRunning === true;
-  return engine.host?.kind === "server" && ((startedServer && !keep) || (updates.canInstall() && sameInstall()));
+  const host = engine.host;
+  if (host?.kind !== "server") return false;
+  const forWindow = startedServer || startedForWindow(baseDir, host.pid);
+  return (forWindow && !keep) || (updates.canInstall() && sameInstall());
 }
 
 async function releaseRemote(engine: EngineLink): Promise<void> {

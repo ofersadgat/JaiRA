@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import type { ClientFrame, EngineHostInfo, HostFrame } from "@jaira/shared";
+import { ENGINE_FOR_WINDOW_FILE, startedForWindowIn, type ClientFrame, type EngineForWindow, type EngineHostInfo, type HostFrame } from "@jaira/shared";
 
 // The frames and the contract are `@jaira/shared`'s (`engineFrames.ts`): a phone and a browser speak
 // them too, and have no `node:` module to import this file through.
@@ -77,6 +77,24 @@ export function readEngineFile(baseDir: string): EngineFile | undefined {
 /** Remove `engine.json` if it still describes this process's host (another may have replaced it). */
 export function removeEngineFile(baseDir: string, pid: number): void {
   if (readEngineFile(baseDir)?.pid === pid) rmSync(engineFilePath(baseDir), { force: true });
+}
+
+/** Note that the server `pid` was started on a window's behalf ({@link ENGINE_FOR_WINDOW_FILE}). */
+export function markEngineForWindow(baseDir: string, pid: number, by: string): void {
+  const path = join(baseDir, "system", ENGINE_FOR_WINDOW_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ pid, by, at: Date.now() } satisfies EngineForWindow)}
+`);
+  renameSync(`${path}.tmp`, path);
+}
+
+/** Whether the server `pid` was started on a window's behalf: what closing a window stops. */
+export function startedForWindow(baseDir: string, pid: number): boolean {
+  try {
+    return startedForWindowIn(readFileSync(join(baseDir, "system", ENGINE_FOR_WINDOW_FILE), "utf8"), pid);
+  } catch {
+    return false;
+  }
 }
 
 /** Encode one frame. */

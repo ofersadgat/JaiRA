@@ -1,0 +1,17 @@
+{
+  "id": "t-jwdmjae8cm",
+  "title": "I want you to make 16 icons for JaiRA",
+  "workflow": "session",
+  "createdAt": "2026-12-03T22:26:18.752Z",
+  "inputs": {
+    "message": "I want you to make 16 icons for JaiRA"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  }
+}

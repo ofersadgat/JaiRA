@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimEngine, type EngineHost } from "@jaira/service/engineHost";
 import { connectEngine, type EngineClient } from "@jaira/service/engineClient";
-import { engineFilePath, enginePipePath, readEngineFile } from "@jaira/service/enginePipe";
+import { engineFilePath, enginePipePath, markEngineForWindow, readEngineFile, startedForWindow } from "@jaira/service/enginePipe";
+import { ENGINE_FOR_WINDOW_FILE, startedForWindowIn } from "@jaira/shared";
 import type { PushMessage } from "@jaira/shared";
 
 let base: string;
@@ -110,5 +111,34 @@ describe("the engine's pipe", () => {
     await expect(c.invoke("project:current", undefined)).rejects.toThrow(/went away/);
     // …and the next process can claim it.
     expect(await claimEngine({ baseDir: base, kind: "server", version: "0.1.0", handlers: {} }).then((next) => (next !== undefined ? (hosts.push(next), true) : false))).toBe(true);
+  });
+});
+
+/**
+ * A server started on a window's behalf (2026-12-03): marked beside `engine.json` by whoever started it,
+ * so any window, not only the process that started it, stops it on closing. A window replaced by a
+ * rebuild used to take that knowledge with it, and the server outlived every window after.
+ */
+describe("a server started for a window", () => {
+  let base: string;
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), "jaira-for-window-"));
+  });
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+  it("is marked by its pid, and only that pid counts", () => {
+    expect(startedForWindow(base, 4242)).toBe(false);
+    markEngineForWindow(base, 4242, "app:native");
+    expect(existsSync(join(base, "system", ENGINE_FOR_WINDOW_FILE))).toBe(true);
+    expect(startedForWindow(base, 4242)).toBe(true);
+    // Another server since (a person's `jaira serve`): the mark was the one before it's.
+    expect(startedForWindow(base, 4243)).toBe(false);
+  });
+
+  it("reads a mark that is not one as no mark", () => {
+    expect(startedForWindowIn(null, 1)).toBe(false);
+    expect(startedForWindowIn("not json", 1)).toBe(false);
+    expect(startedForWindowIn('{"by":"desktop"}', 1)).toBe(false);
+    expect(startedForWindowIn('{"pid":1,"by":"JaiRA for Windows","at":0}', 1)).toBe(true);
   });
 });
