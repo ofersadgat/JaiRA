@@ -12,6 +12,7 @@ import type { PushMessage } from "@jaira/shared";
 import { jsonConversation, shippedLayer, testHome } from "@jaira/testing";
 import { AppService } from "@jaira/service";
 import { CHAT_SESSION, titleOf } from "../src/renderer/chatWorkflow";
+import { titleErrorOf } from "../src/renderer/chatThreadModel";
 
 let dir: string;
 let service: AppService;
@@ -54,6 +55,15 @@ async function started(fake: unknown[], title = titleOf(MESSAGE)): Promise<strin
   return taskId;
 }
 
+describe("what a failed naming says", () => {
+  it("is the reason, and offers the agent's sign-in where it was refused", () => {
+    expect(titleErrorOf(undefined)).toBeNull();
+    const reason = "claude-cli agent error: Failed to authenticate: OAuth session expired — run 'claude auth login' in a terminal to sign in again";
+    expect(titleErrorOf({ reason, agent: "claude-cli", signIn: true })).toEqual({ text: `This conversation could not be named: ${reason}`, route: "claude-cli" });
+    expect(titleErrorOf({ reason: "no model" })).toEqual({ text: "This conversation could not be named: no model" });
+  });
+});
+
 describe("a conversation's name", () => {
   it("is the model's, once its first turn is under way", async () => {
     const taskId = await started(NAMED);
@@ -74,10 +84,24 @@ describe("a conversation's name", () => {
     expect(titleOfTask(taskId)).toBe(titleOf(MESSAGE));
   });
 
-  it("stays the birth name when the call fails", async () => {
+  it("stays the birth name when the call fails, and the conversation says why", async () => {
     const taskId = await started([{ model: "simple", error: "no model" }, { output: "first answer" }]);
-    await new Promise((r) => setTimeout(r, 100));
+    // 2026-12-03: a failed naming was a line in the log, and an expired sign-in it found reached nobody.
+    await until(() => service.taskDetail(taskId).titleFailed !== undefined, "the failure to be noted");
     expect(titleOfTask(taskId)).toBe(titleOf(MESSAGE));
+    const failed = service.taskDetail(taskId).titleFailed!;
+    expect(failed.reason).toMatch(/no model/);
+    expect(failed.signIn).toBeUndefined();
+    expect(titleErrorOf(failed)?.text).toMatch(/^This conversation could not be named: .*no model/);
+    // Renamed since, by a person: the failure is no longer the conversation's to say.
+    service.renameTask({ taskId, title: "Mine" });
+    expect(service.taskDetail(taskId).titleFailed).toBeUndefined();
+  });
+
+  it("says nothing of naming when the call answered", async () => {
+    const taskId = await started(NAMED);
+    await until(() => titleOfTask(taskId) === "Side panel for artifacts", "the conversation to be named");
+    expect(service.taskDetail(taskId).titleFailed).toBeUndefined();
   });
 
   it("is not asked for a task that is not a conversation", async () => {

@@ -381,6 +381,26 @@ describe("placing and starting, as phases of actions", () => {
     expect(summary.every[2]!.refused).toBeUndefined();
   });
 
+  // 2026-12-03: a start that threw read "Launching" for ever, and once the task was failed, "Launched".
+  it("could not start: the launch an action that failed, with why in full, and the phase left open", () => {
+    const why = "several projects are open, so this call must name one";
+    // `starting` too, as a window a beat behind would say: the failure wins.
+    const summary = placementSummaryOf({ placed: NOTE, starting: true, failed: why, agent: "codex-cli", selfId: "m-self" })!;
+    expect(summary.phases.map((p) => [p.name, p.state])).toEqual([
+      ["Placed", "done"],
+      ["Could not start", "failed"],
+    ]);
+    expect(summary.phases[1]!.chips.at(-1)).toMatchObject({ label: "codex-cli", failed: 1 });
+    expect(summary.phases[1]!.chips.some((c) => c.live === true)).toBe(false);
+    const launch = summary.phases[1]!.rows.at(-1)!;
+    expect(launch.said.map((s) => ("code" in s ? `\`${s.code}\`` : s.text)).join("")).toBe("Could not launch `codex-cli` in `mist-server-3`");
+    expect(launch).toMatchObject({ refused: "failed", detail: why });
+    expect(launch.live).toBeUndefined();
+    // Ended: nothing counts on.
+    expect(summary.until).toBe(2_300);
+    expect(summary.phases[1]!.until).toBe(2_300);
+  });
+
   it("says when a person sent it there by hand, and what it waited through", () => {
     const summary = placementSummaryOf({ placed: { ...NOTE, asked: 0, refused: 0, waits: 4, asks: [], byHand: true, steps: [] }, selfId: "other" })!;
     expect(summary.phases[0]!.chips.map((c) => c.label)).toEqual(["sent by hand", "4 waits", "desk / mist-server-3"]);

@@ -15,6 +15,7 @@
  *   node scripts/dev.mjs --debug          # the Debug build, as an MSIX (`react-native run-windows`): for the native code's debugger
  *   node scripts/dev.mjs --no-metro       # build and open only; Metro is someone else's
  *   node scripts/dev.mjs --debug -- --logging   # with --debug, anything after `--` goes to run-windows as it is
+ *   node scripts/dev.mjs --any-engine     # keep the engine that runs, whatever build it is (see below)
  *
  * Why neither is the Debug build unless asked (2026-12-01, the person: "make native dev perform at least
  * as fast as electron", then "what if we made `npm run app:native` run a production build by default?").
@@ -31,11 +32,15 @@
  * neither recompiles for the other. Each closes only its own window, to replace it.
  *
  * The window is a client of this machine's engine (decision 0034): it finds the one the desktop or
- * `jaira serve` hosts.
+ * `jaira serve` hosts. So first the engine is made this checkout's, as it is now (`scripts/ensureEngine.ts`):
+ * built, and a server running anything else replaced by one running that build. A window that hosts it
+ * is the person's to quit (2026-12-03: the window had joined the installed nightly from twelve days
+ * before, which still had bugs the checkout had fixed; the person: "running `npm run app:native` should
+ * make sure that everything has been compiled / is up to date before starting the client").
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
 import { patchRnw } from "./patchRnw.mjs";
@@ -56,6 +61,14 @@ if (process.platform !== "win32") throw new Error("JaiRA for Windows runs on Win
 const arch = process.env.JAIRA_ARCH ?? process.arch;
 if (arch !== "x64" && arch !== "arm64") throw new Error(`JaiRA for Windows is built for x64 or arm64, not ${arch}`);
 const platform = arch === "arm64" ? "ARM64" : "x64";
+
+// The engine the window will join: this checkout's, built as it is now.
+{
+  const repo = resolve(pkg, "..", "..");
+  const tsx = createRequire(join(repo, "package.json")).resolve("tsx/cli");
+  const engine = spawnSync(process.execPath, [tsx, join(repo, "scripts", "ensureEngine.ts"), "--as", production ? "app:native" : "dev:native", ...(own.includes("--any-engine") ? ["--any-engine"] : [])], { cwd: repo, stdio: "inherit" });
+  if (engine.status !== 0) process.exit(engine.status ?? 1);
+}
 
 // This package's own React Native (0.85, for react-native-windows), not the root's.
 const cli = createRequire(join(pkg, "package.json")).resolve("react-native/cli.js");

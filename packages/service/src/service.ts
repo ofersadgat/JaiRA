@@ -207,6 +207,7 @@ import {
   writePermissionSet,
   policyAuditRow,
   placedNoteOf,
+  titleFailureOf,
   recordHostRow,
   modelStoreAt,
   type ModelStore,
@@ -551,6 +552,7 @@ import {
   repositoryIdentity,
   remoteProjectKey,
   PLACED_EVENT,
+  TITLE_FAILED_EVENT,
   REWOUND_EVENT,
   STEERED_EVENT,
   machineFormOf,
@@ -6598,12 +6600,17 @@ export class AppService {
     // So is what its rules are listening for: the hub's live waits, not a journal fact.
     const listening = [...new Set(open.events.list().filter((wait) => wait.taskId === taskId && wait.waiter === "guard").map((wait) => wait.name as string))];
     const placed = viewed.runs.length > 0 ? placedNoteOf(open.project, taskId) : undefined;
+    // Only while the conversation still has its birth name: a rename since (the call's, or a person's)
+    // is the end of it.
+    const titleFailed = viewed.runs.length > 0 ? titleFailureOf(open.project, taskId) : undefined;
+    const stillBorn = titleFailed !== undefined && this.hasBirthTitle(open, taskId);
     const detail = {
       ...viewed,
       ...(this.isProgramConversation(open, taskId) ? { program: true as const, ...(endedByPerson(open.project, taskId) ? { ended: true as const } : {}) } : {}),
       ...(forward !== undefined && forward.end === undefined ? { fastForward: fastForwardView(forward) } : {}),
       ...(listening.length > 0 ? { listening } : {}),
       ...(placed !== undefined ? { placed } : {}),
+      ...(stillBorn ? { titleFailed } : {}),
     };
     // Folded in HERE rather than fetched separately, because the one surface that needs it — the
     // activity strip's verb — already has the detail and would otherwise draw a button before
@@ -9634,7 +9641,7 @@ export class AppService {
     // With the versions it took (decision 0029 §3): a state it entered under a versioned id is one of those.
     const bundle = withRunVersions(project, taskId, pinnedBundle);
 
-    const program = this.programConversationOf(open, taskId, projectKey);
+    const program = this.programConversationOf(open, taskId);
     if (program === null) throw new NoConversationHere(`task '${taskId}' has not replied yet`);
     if (program !== undefined) {
       // An edit is a rewind and an answer (`chatSend`), never a turn sent at a position.
@@ -9813,7 +9820,7 @@ export class AppService {
     // for that message again, as a crash just after the entry would leave it — and the answer the
     // call settled goes with the call. Every later reply's records take that place; the opening
     // message's is the run's own entry.
-    const program = this.programConversationOf(open, request.taskId, request.project) !== undefined;
+    const program = this.programConversationOf(open, request.taskId) !== undefined;
     /** Inputs entered and not yet asking — each asks with its first call. */
     const inputs = new Set<string>();
     let asked: number | undefined;
@@ -10581,9 +10588,10 @@ export class AppService {
    * of it is still it). Addressed by the run's root; it stands where its newest reply on that chain
    * ended, under that reply's state.
    */
-  private programConversationOf(open: ProjectSession, taskId: string, projectKey?: string): { root: string; position: string; stateId: string } | null | undefined {
+  private programConversationOf(open: ProjectSession, taskId: string): { root: string; position: string; stateId: string } | null | undefined {
     if (!this.isProgramConversation(open, taskId)) return undefined;
-    const history = this.sessionHistory({ taskId, ...(projectKey !== undefined ? { project: projectKey } : {}) });
+    // Read in `open`, by its name: an unnamed lookup refuses the moment a second project is open.
+    const history = this.sessionHistory({ taskId, project: open.key });
     const first = history[0];
     if (first === undefined) return null;
     const chain = new Set([first.sessionId]);
@@ -10610,7 +10618,7 @@ export class AppService {
    */
   private chatHostOf(taskId: string, projectKey?: string): string | null {
     // A PROGRAM's conversation is held by no one state (decision 0029 §2): it is addressed by its run.
-    const program = this.programConversationOf(this.session(projectKey), taskId, projectKey);
+    const program = this.programConversationOf(this.session(projectKey), taskId);
     if (program !== undefined) return program === null ? null : program.root;
     const history = this.sessionHistory({ taskId, project: projectKey });
     const host = history.find((h) => !isChatInstance(h.instanceId));
@@ -13392,8 +13400,11 @@ export class AppService {
    * left the birth name standing.
    *
    * Fire and forget, off the run's path: a run never waits on its own name, and a call that fails —
-   * no model the `simple` preset can reach, a route that is down — leaves the birth name and a line in
-   * the log. A scripted run asks only when its script names the title model (`titleRulesOf`).
+   * no model the `simple` preset can reach, a route that is down — leaves the birth name, a line in the
+   * log, and a row on the conversation's journal (`TITLE_FAILED_EVENT`) that it shows over its box: the
+   * failure, and Sign in again where the agent's sign-in was refused (2026-12-03: an expired sign-in
+   * found only here reached nobody). A scripted run asks only when its script names the title model
+   * (`titleRulesOf`).
    */
   private titleConversation(open: ProjectSession, taskId: string, fakeRules: FakeRule[] | undefined): void {
     const meta = open.project.tasks.tryRead(taskId);
@@ -13408,13 +13419,18 @@ export class AppService {
     if (this.titling.has(key)) return;
     this.titling.add(key);
     const fake = rules !== undefined;
+    /** The agent whose call failed, and whether its sign-in was refused — what the failure row names. */
+    let failedAgent: { agent: string; signIn: boolean } | undefined;
+    const onOutcome: AgentOutcomeObserver = (agent, error) => {
+      if (error !== undefined) failedAgent = { agent, signIn: isSignInRefused(error) };
+    };
     void (async () => {
       try {
         const config = open.project.config;
         const secrets = this.secretResolver(open);
         const prompt = buildPromptExecutor({
           ...(rules !== undefined ? { fakeRules: rules } : {}),
-          ...this.promptWiring(config, { fake, secrets }),
+          ...this.promptWiring(config, { fake, secrets, onOutcome }),
           tree: this.defaultTree(config, { rootId: "conversation_title", states: {} }, fake, secrets, false).prompt,
         });
         const result = await prompt.start(conversationTitleOperation(opening), conversationTitleServices()).result;
@@ -13426,11 +13442,42 @@ export class AppService {
         if (open.project.tasks.tryRead(taskId)?.title !== born) return;
         this.renameTask({ taskId, title, project: this.refOfSession(open) });
       } catch (e) {
-        this.log({ level: "warn", source: "run", message: `could not name conversation ${taskId}: ${(e as Error).message}`, project: open.key, taskId });
+        const reason = (e as Error).message;
+        this.log({ level: "warn", source: "run", message: `could not name conversation ${taskId}: ${reason}`, project: open.key, taskId });
+        this.noteTitleFailed(open, taskId, born, reason, failedAgent);
       } finally {
         this.titling.delete(key);
       }
     })();
+  }
+
+  /** Whether a conversation still carries the name it was born with (`openingTitleOf` its opening). */
+  private hasBirthTitle(open: ProjectSession, taskId: string): boolean {
+    const meta = open.project.tasks.tryRead(taskId);
+    if (meta === undefined || !isConversation(meta)) return false;
+    const opening = openingOf(meta.inputs);
+    return opening !== null && meta.title === openingTitleOf(opening);
+  }
+
+  /**
+   * Write down that naming a conversation failed (`TITLE_FAILED_EVENT`), for it to say so — while it still
+   * has the name it was born with, and is still this session's. Never throws: it is the end of a call
+   * nothing waits on, and a write that fails is a line in the log beside the one already there.
+   */
+  private noteTitleFailed(open: ProjectSession, taskId: string, born: string, reason: string, failed: { agent: string; signIn: boolean } | undefined): void {
+    if (this.closed || open.closing || this.sessions.get(open.key) !== open) return;
+    if (open.project.tasks.tryRead(taskId)?.title !== born) return;
+    try {
+      recordHostRow(open.project, taskId, {
+        type: TITLE_FAILED_EVENT,
+        reason,
+        ...(failed !== undefined ? { agent: failed.agent } : {}),
+        ...(failed?.signIn === true ? { signIn: true as const } : {}),
+      });
+      this.publishFor(open, { type: "store:invalidate", scope: "task", taskId });
+    } catch (e) {
+      this.log({ level: "warn", source: "run", message: `could not note that naming ${taskId} failed: ${(e as Error).message}`, project: open.key, taskId });
+    }
   }
 
   /**
@@ -17666,6 +17713,8 @@ export class AppService {
       onNativeBackground?: NativeBackgroundListener;
       /** What a session recorded last before a position — see `PresetModelOptions.recorded`. */
       recorded?: (at: { id: string; seq: number }) => string | undefined;
+      /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
+      onOutcome?: AgentOutcomeObserver;
     } = {},
   ): {
     router?: ReturnType<typeof modelRouterOptions>;
@@ -17690,7 +17739,10 @@ export class AppService {
         ...(opts.observer !== undefined ? { observer: opts.observer } : {}),
         ...(opts.onNativeBackground !== undefined ? { onNativeBackground: opts.onNativeBackground } : {}),
         startBridge: this.startBridge,
-        onOutcome: this.onAgentOutcome,
+        onOutcome: opts.onOutcome === undefined ? this.onAgentOutcome : (agent, error) => {
+          this.onAgentOutcome(agent, error);
+          opts.onOutcome!(agent, error);
+        },
         sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, opts.secrets ?? this.secretResolver()),
         secret: (name) => (opts.secrets ?? this.secretResolver()).lookup(name)?.value,
         mcpServers: this.mcpServersFor(config, opts.secrets ?? this.secretResolver()),

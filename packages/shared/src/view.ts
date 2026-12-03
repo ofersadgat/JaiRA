@@ -539,6 +539,12 @@ export interface TaskDetail {
    * row. Absent for a task that was never placed: one in a project with a single workspace.
    */
   placed?: PlacementNote;
+  /**
+   * Naming the conversation from its opening failed, and it still has the name it was born with — read
+   * off its journal's `jaira.titleFailed` row (`TitleFailedEvent`). What the conversation says over its
+   * box, with Sign in again where a refused sign-in was why.
+   */
+  titleFailed?: { reason: string; agent?: string; signIn?: true };
   /** A process task (decision 0032): the process whole, as `process:get` answers it, which its task view draws as the card. */
   type?: "process";
   process?: ProcessSummary;

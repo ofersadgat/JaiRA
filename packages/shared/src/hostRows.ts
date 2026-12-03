@@ -164,6 +164,24 @@ export interface PlacedEvent {
 }
 
 /**
+ * A conversation could not be NAMED (`titleConversation`): the call that names it from its opening
+ * failed, and it keeps the name it was born with. Written by the engine that made the call, for the
+ * conversation to say so — before, it was a line in the log, and a refused sign-in it found (2026-12-03,
+ * "OAuth session expired") reached nobody. `agent` is the agent whose call failed, where one did: what
+ * the conversation's Sign in again signs in. The newest row is the one that counts; a conversation
+ * renamed since (by the call, or by a person) says nothing of it.
+ */
+export const TITLE_FAILED_EVENT = "jaira.titleFailed";
+
+export interface TitleFailedEvent {
+  type: typeof TITLE_FAILED_EVENT;
+  reason: string;
+  agent?: string;
+  /** The agent's sign-in was refused: signing it in again is the fix. */
+  signIn?: true;
+}
+
+/**
  * A conversation was REWOUND past messages the person had typed (decision 0029 §8): what they took back,
  * kept after the cut that deleted them — a signal the improver reads, since the cut leaves no other trace.
  */
@@ -211,4 +229,4 @@ export function questionKeyOf(what: { kind: "interaction"; component: string; in
  * split copy) does not inherit: the copy is another task, and nobody fast-forwarded it, held a move
  * for it, left it a question, handed its card an Undo or placed it on a workspace.
  */
-export const PROCESS_NOTE_EVENTS: ReadonlySet<string> = new Set([FAST_FORWARD_EVENT, FAST_FORWARD_ENDED_EVENT, MOVE_HELD_EVENT, MOVE_DROPPED_EVENT, CONNECT_EVENT, LEFT_EVENT, PLACED_EVENT]);
+export const PROCESS_NOTE_EVENTS: ReadonlySet<string> = new Set([FAST_FORWARD_EVENT, FAST_FORWARD_ENDED_EVENT, MOVE_HELD_EVENT, MOVE_DROPPED_EVENT, CONNECT_EVENT, LEFT_EVENT, PLACED_EVENT, TITLE_FAILED_EVENT]);

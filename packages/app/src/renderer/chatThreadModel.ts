@@ -133,6 +133,35 @@ export function strandedFor(at: { hasThread: boolean; notStarted: boolean; unrea
 }
 
 /**
+ * Why a conversation's run failed before it said anything: its task failed with no thread, and the
+ * reason is the run's own failure (`startRun` records it as it gives back what the start took). What the
+ * placement summary's start phase says, or — never placed — the conversation's error. `undefined` for
+ * a conversation that has a thread (its failures are its turns'), or whose task did not fail.
+ *
+ * 2026-12-03: a start that threw ("several projects are open, so this call must name one") left the
+ * conversation reading "Launching the agent in JaiRA", and the reason only in the log and the debug pane.
+ */
+export function startFailureOf(at: { hasThread: boolean; status: TaskStatus | undefined; runs?: readonly { failure?: unknown }[] | undefined }): string | undefined {
+  if (at.hasThread || at.status !== "failed") return undefined;
+  const failure = at.runs?.at(-1)?.failure;
+  const reason = failure !== null && typeof failure === "object" && !Array.isArray(failure) ? (failure as { reason?: unknown }).reason : undefined;
+  return typeof reason === "string" && reason.trim() !== "" ? reason : "its run failed before it said anything, and left no reason";
+}
+
+/**
+ * What the conversation says of a failed naming (`TaskDetail.titleFailed`): the words, and the agent whose
+ * Sign in again it offers while that agent is still down (`ChatError`'s route).
+ */
+export function titleErrorOf(failed: { reason: string; agent?: string; signIn?: true } | undefined): { text: string; route?: string } | null {
+  if (failed === undefined) return null;
+  // The reason already says how to fix a refused sign-in ("run 'claude auth login'…"); the route adds the button.
+  return {
+    text: `This conversation could not be named: ${failed.reason}`,
+    ...(failed.agent !== undefined ? { route: failed.agent } : {}),
+  };
+}
+
+/**
  * Everything one conversation holds and derives — what `ChatThread` draws.
  * `jump` is the host's "scroll to the live edge", called when a message is sent.
  */
@@ -892,6 +921,10 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * nothing streaming. What the placement summary's second phase is in progress for.
    */
   const starting = running && thread === null && surface.live === null && afterglow === null;
+  /** Why the run failed before it said anything ({@link startFailureOf}). */
+  const startFailure = startFailureOf({ hasThread: thread !== null, status: surface.detail?.status, runs: surface.detail?.runs });
+  // Placed, the placement summary says it at the launch it stopped; never placed, it is the error.
+  const startError = startFailure !== undefined && surface.detail?.placed === undefined ? `This conversation could not start: ${startFailure}` : null;
 
   /**
    * The composer's chips changed: kept on the conversation, so it opens with them again and its next
@@ -929,12 +962,15 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     openingMessage,
     takeBack,
     starting,
+    startFailure,
+    /** Naming it failed ({@link titleErrorOf}): said over the box, beside any error of its own. */
+    titleError: titleErrorOf(surface.detail?.titleFailed),
     thread,
     plan,
     overrides,
     setOverrides: changeOverrides,
     sending,
-    error: error ?? unreadable ?? (unsent !== undefined ? unsentText(unsent.reason) : null),
+    error: error ?? unreadable ?? (unsent !== undefined ? unsentText(unsent.reason) : null) ?? startError,
     /** The route the failing message went to — where the error offers a sign-in while that route is down. */
     errorRoute: routeOfModel(unsent?.model ?? plan?.effective.model),
     draft,

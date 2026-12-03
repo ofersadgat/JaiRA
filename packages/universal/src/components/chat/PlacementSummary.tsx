@@ -26,6 +26,8 @@ import { Pulse } from "./Pulse";
  *                        worktree --ws-run, the launch --ws-tool
  *   an action's glyph    the machine it was about, as its icon (13), where one was; --bad when refused
  *   why it was refused   a tag after the sentence: padding 0 5, radius 4, --bad 12%, app 600 11/12.5 --bad
+ *   a phase that failed  --bad 6%, its name and time --bad, a cross for its glyph, its actions open
+ *   what went wrong      under its action, wrapped and never cut: data 11/12 --bad, from the sentence's left
  */
 export function PlacementSummary({ summary, faces, clock, at }: { summary: PlaceSummary; /** Each machine's icon, by id — what an action about it wears. */ faces?: Readonly<Record<string, MachineFace>>; clock: (at?: number) => string; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number }): JSX.Element {
   const t = useTokens();
@@ -85,18 +87,21 @@ export function PlacementSummary({ summary, faces, clock, at }: { summary: Place
 const HUES: Record<PlaceHue, string> = { ask: "ws-web", wait: "warn", found: "ok", pin: "ws-read", git: "ws-run", launch: "ws-tool" };
 
 function Phase({ t, phase, n, now, faces, clock }: { t: Tokens; phase: PlacePhase; n: number; now: number; faces: Readonly<Record<string, MachineFace>> | undefined; clock: (at?: number) => string }): JSX.Element {
-  const going = phase.state !== "done";
-  const tone = phase.state === "waiting" ? "warn" : "accent";
+  const going = phase.state === "current" || phase.state === "waiting";
+  const failed = phase.state === "failed";
+  // Open: drawn on its wash with its actions under it — while it goes on, and when it failed.
+  const open = going || failed;
+  const tone = phase.state === "waiting" ? "warn" : failed ? "bad" : "accent";
   const took = (phase.until ?? now) - phase.since;
   return (
-    <View minWidth={0} borderRadius={7} {...(going ? { backgroundColor: t.mix(t.v(tone), phase.state === "waiting" ? 7 : 5, "transparent") as never, paddingBottom: 3 } : {})}>
+    <View minWidth={0} borderRadius={7} {...(open ? { backgroundColor: t.mix(t.v(tone), phase.state === "waiting" ? 7 : failed ? 6 : 5, "transparent") as never, paddingBottom: 3 } : {})}>
       <View flexDirection="row" alignItems="center" gap={8} minWidth={0} minHeight={28} paddingVertical={2} paddingHorizontal={6}>
         <Txt spec={{ voice: "data", scale: 10 / 12, weight: 600, color: "tok-hint" }} {...normalLineOf(t, "data", 10 / 12)} width={14} flexShrink={0} textAlign="right">
           {String(n)}
         </Txt>
         <View width={92} flexShrink={0} flexDirection="row" alignItems="center" gap={5}>
-          {phase.state === "current" ? <Pulse /> : phase.state === "waiting" ? <Icon name="clock" size={13} color={String(t.v("warn"))} /> : null}
-          <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 600, color: going ? tone : "text" }} numberOfLines={1}>
+          {phase.state === "current" ? <Pulse /> : phase.state === "waiting" ? <Icon name="clock" size={13} color={String(t.v("warn"))} /> : failed ? <Icon name="cross" size={13} color={String(t.v("bad"))} /> : null}
+          <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 600, color: open ? tone : "text" }} numberOfLines={1}>
             {phase.name}
           </Txt>
         </View>
@@ -106,11 +111,11 @@ function Phase({ t, phase, n, now, faces, clock }: { t: Tokens; phase: PlacePhas
           ))}
         </View>
         <View flexGrow={1} flexShrink={1} flexBasis={0} />
-        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: going ? tone : "dim", tabular: true }} {...normalLineOf(t, "data", 10.5 / 12)} flexShrink={0} marginLeft="auto" paddingLeft={8}>
+        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: open ? tone : "dim", tabular: true }} {...normalLineOf(t, "data", 10.5 / 12)} flexShrink={0} marginLeft="auto" paddingLeft={8}>
           {secondsOf(Math.max(0, took))}
         </Txt>
       </View>
-      {going && phase.rows.length > 0 ? (
+      {open && phase.rows.length > 0 ? (
         <View marginTop={1} marginLeft={22} minWidth={0}>
           {phase.rows.map((row) => (
             <Action key={row.key} t={t} row={row} now={now} faces={faces} clock={clock} />
@@ -156,7 +161,7 @@ function Action({ t, row, now, faces, clock }: { t: Tokens; row: PlaceRow; now: 
   const ink = failed ? "bad" : row.wait === true ? "warn" : "dim";
   const face = row.machineId !== undefined ? faces?.[row.machineId] : undefined;
   const took = row.since !== undefined ? now - row.since : row.tookMs;
-  return (
+  const line = (
     <View flexDirection="row" alignItems="center" gap={6} minWidth={0} paddingVertical={2} paddingHorizontal={6} borderRadius={6} backgroundColor={(row.live === true ? t.mix(t.v("accent"), 7, "transparent") : "transparent") as never}>
       <Txt spec={{ voice: "data", scale: 10 / 12, color: "tok-hint", tabular: true }} {...normalLineOf(t, "data", 10 / 12)} flexShrink={0}>
         {clock(row.at)}
@@ -179,6 +184,22 @@ function Action({ t, row, now, faces, clock }: { t: Tokens; row: PlaceRow; now: 
       <Txt spec={{ voice: "data", scale: 10.5 / 12, color: row.wait === true ? "warn" : row.live === true ? "accent" : "dim", tabular: true }} {...normalLineOf(t, "data", 10.5 / 12)} flexShrink={0}>
         {took !== undefined && (row.since !== undefined || took >= 1000) ? secondsOf(Math.max(0, took)) : ""}
       </Txt>
+    </View>
+  );
+  if (row.detail === undefined) return line;
+  // What went wrong, whole: under the sentence, the clock's width held by an unseen copy so the two line up.
+  return (
+    <View flexDirection="column" minWidth={0}>
+      {line}
+      <View flexDirection="row" gap={6} minWidth={0} paddingHorizontal={6} paddingBottom={3}>
+        <Txt spec={{ voice: "data", scale: 10 / 12, color: "tok-hint", tabular: true }} {...normalLineOf(t, "data", 10 / 12)} flexShrink={0} opacity={0} {...({ "aria-hidden": true } as object)}>
+          {clock(row.at)}
+        </Txt>
+        <View width={18} flexShrink={0} />
+        <Txt testID="placement-failure" spec={{ voice: "data", scale: 11 / 12, color: "bad" }} flex={1} minWidth={0} {...({ selectable: true } as object)}>
+          {row.detail}
+        </Txt>
+      </View>
     </View>
   );
 }

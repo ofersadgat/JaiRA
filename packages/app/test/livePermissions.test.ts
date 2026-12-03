@@ -22,6 +22,7 @@ import type { PermissionSet, PermissionSetDecl, PushMessage } from "@jaira/share
 import { eventually, jsonConversation, shippedLayer, testHome } from "@jaira/testing";
 import { AppService } from "@jaira/service";
 import { CHAT_SESSION, titleOf } from "../src/renderer/chatWorkflow";
+import { startFailureOf } from "../src/renderer/chatThreadModel";
 
 const SHIPPED = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "shared", "builtin", "permission-sets");
 const preset = (name: string): PermissionSetDecl => JSON.parse(readFileSync(join(SHIPPED, `${name}.json`), "utf8")) as PermissionSetDecl;
@@ -178,6 +179,17 @@ describe("a conversation started with a permission set while another project is 
   });
   afterEach(() => rmSync(other, { recursive: true, force: true }));
 
+  // Its later messages too: the program's conversation is looked up in the project that holds it
+  // (`programConversationOf`, named since 2026-12-03), never as "the one open project".
+  it("takes a later message, and answers it under the set picked for it", async () => {
+    const { taskId } = service.createTask({ project: dir, title: titleOf("one"), workflow: CHAT_SESSION, conversation: true, inputs: { message: "one", improve: false } });
+    await service.startTask({ project: dir, taskId, fake: [{ promptIncludes: "two", output: "second answer" }, { promptIncludes: "one", output: "first answer" }] });
+    await eventually(() => service.sessionHistory({ taskId, project: dir }).length >= 1 && parked(taskId), "the first reply", 20_000);
+    await service.sendChatMessage({ project: dir, taskId, instanceId: "", message: "two", overrides: { permissionSet: { layers: ["$/permission-sets/full"] } as never } });
+    await eventually(() => service.sessionHistory({ taskId, project: dir }).length >= 2 && parked(taskId), "the second reply", 20_000);
+    expect(held(taskId)![0]!.entries["shell"]?.mode).toBe("allow");
+  });
+
   it("answers, under the set it was started with", async () => {
     const { taskId } = service.createTask({ project: dir, title: titleOf("one"), workflow: CHAT_SESSION, conversation: true, inputs: { message: "one", improve: false } });
     await service.startTask({ project: dir, taskId, overrides: { permissionSet: { layers: ["$/permission-sets/full"] } as never }, fake: [{ promptIncludes: "one", output: "first answer" }] });
@@ -200,7 +212,10 @@ describe("a start that throws after it has begun", () => {
       throw new Error("a step of the start failed");
     };
     await expect(service.startTask({ taskId, fake: [{ output: "done" }] })).rejects.toThrow(/a step of the start failed/);
-    expect(service.taskDetail(taskId).status).toBe("failed");
+    const detail = service.taskDetail(taskId);
+    expect(detail.status).toBe("failed");
+    // Why, where the conversation reads it (2026-12-03: it was in the log and the debug pane only).
+    expect(startFailureOf({ hasThread: false, status: detail.status, runs: detail.runs })).toBe("a step of the start failed");
     expect(finished(taskId)).toBe(true);
     const open = session() as Session & { live: Map<string, unknown>; project: { jobs: { liveRunJob(taskId: string, nowMs: number): unknown } } };
     expect(open.live.has(taskId)).toBe(false);

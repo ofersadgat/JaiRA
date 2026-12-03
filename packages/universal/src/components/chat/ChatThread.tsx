@@ -112,6 +112,7 @@ export function ChatThread({
     queued: m.queued,
     placed: surface.detail?.placed,
     starting: m.starting,
+    failed: m.startFailure,
     agent: m.plan?.effective.model !== undefined && routeOf(m.plan.effective.model) !== "" ? routeOf(m.plan.effective.model) : undefined,
     selfId: env.view?.machines.find((machine) => machine.self)?.id,
   });
@@ -373,6 +374,7 @@ export function ChatThread({
           </View>
         ) : null}
         {m.error !== null ? <ChatError text={m.error} route={m.errorRoute} /> : null}
+        {m.titleError !== null ? <ChatError text={m.titleError.text} route={m.titleError.route} /> : null}
         {m.choosing !== null ? (
           <InterruptChoices calls={m.runningCalls} withMessage={m.choosing.withMessage} onPick={(call) => m.interrupt(call, m.choosing!.withMessage)} onCancel={m.cancelChoosing} />
         ) : m.answering && m.runningCalls.length > 0 && m.draft.trim() !== "" ? (

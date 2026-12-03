@@ -7,7 +7,9 @@
  *               action that failed (`3 workspaces asked 2✕`); a wait before asking again is one too.
  *               It ends in where the task went (`→ this machine / mist-server-3`).
  *   Starting    what was then done to get it going: its worktree made, its workflow pinned, the agent
- *               launched.
+ *               launched. A start that threw before the run said anything is "Could not start": the
+ *               launch an action that failed, tagged with why (2026-12-03, a run whose setup threw
+ *               read "Launching" for ever, and once that was fixed, "Launched" — neither true).
  *
  * A phase in progress shows its latest actions under it; a finished one rolls up to its chips. While
  * nothing has room the phase is Placing still, in the waiting tone, and keeps counting. A move between
@@ -41,6 +43,8 @@ export interface PlaceRow {
   said: Said[];
   /** Why the action failed, as its tag. */
   refused?: string;
+  /** What went wrong, in full: a line of its own under the action, never cut. */
+  detail?: string;
   wait?: true;
   live?: true;
   /** How long it took; or, going on now, since when. */
@@ -50,8 +54,8 @@ export interface PlaceRow {
 
 export interface PlacePhase {
   name: string;
-  /** `current`: in progress. `waiting`: in progress, and nothing has room. `done`: rolled up. */
-  state: "current" | "waiting" | "done";
+  /** `current`: in progress. `waiting`: in progress, and nothing has room. `done`: rolled up. `failed`: ended, and what failed is shown. */
+  state: "current" | "waiting" | "done" | "failed";
   chips: PlaceChip[];
   /** Its latest actions, drawn under it while it is in progress. */
   rows: PlaceRow[];
@@ -123,10 +127,17 @@ const STEP_WORDS: Record<StartStep["kind"], { icon: PlaceIcon; hue: PlaceHue; ch
 
 /**
  * The summary of a task that is being placed or waits (`queued`), or of one that was placed (`placed`,
- * with `starting` while its run has said nothing yet). Nothing for a task that was never placed: a
- * project with one workspace asks nobody.
+ * with `starting` while its run has said nothing yet, and `failed` — why — when it ended before it
+ * said anything). Nothing for a task that was never placed.
  */
-export function placementSummaryOf(input: { queued?: QueuedPlacement | undefined; placed?: PlacementNote | undefined; starting?: boolean; agent?: string | undefined; selfId?: string | undefined }): PlaceSummary | undefined {
+export function placementSummaryOf(input: {
+  queued?: QueuedPlacement | undefined;
+  placed?: PlacementNote | undefined;
+  starting?: boolean;
+  failed?: string | undefined;
+  agent?: string | undefined;
+  selfId?: string | undefined;
+}): PlaceSummary | undefined {
   const { queued, placed, selfId } = input;
   if (placed !== undefined) {
     const where = `${placed.on.machineId === selfId ? "this machine" : placed.on.label} / ${folderOf(placed.on.dir)}`;
@@ -149,23 +160,27 @@ export function placementSummaryOf(input: { queued?: QueuedPlacement | undefined
     }));
     const last = steps.at(-1);
     const prepared = last !== undefined ? last.at + last.tookMs : placed.at;
-    const starting = input.starting === true;
+    const failed = input.failed;
+    const starting = failed === undefined && input.starting === true;
+    const verb = failed !== undefined ? "Could not launch " : starting ? "Launching " : "Launched ";
     const launch: PlaceRow = {
       key: "launch",
       at: prepared,
       icon: "play",
-      said: [{ text: starting ? "Launching " : "Launched " }, ...(input.agent !== undefined ? [{ code: input.agent }, { text: " in " }] : [{ text: "the agent in " }]), { code: folderOf(placed.on.dir) }],
+      said: [{ text: verb }, ...(input.agent !== undefined ? [{ code: input.agent }, { text: " in " }] : [{ text: "the agent in " }]), { code: folderOf(placed.on.dir) }],
       ...(starting ? { live: true as const, since: prepared } : {}),
+      ...(failed !== undefined ? { refused: "failed", detail: failed } : {}),
     };
     const kinds = [...new Set(steps.map((s) => s.kind))];
+    const launchChip: PlaceChip = starting
+      ? { key: "launch", icon: "play", hue: "launch", label: "launching", failed: 0, live: true }
+      : { key: "launch", icon: "play", hue: "launch", label: input.agent ?? "agent", failed: failed !== undefined ? 1 : 0 };
     const start: PlacePhase = {
-      name: starting ? "Starting" : "Started",
-      state: starting ? "current" : "done",
-      chips: [
-        ...kinds.map((kind) => ({ key: kind, icon: STEP_WORDS[kind].icon, hue: STEP_WORDS[kind].hue, label: count(steps.filter((s) => s.kind === kind).length, STEP_WORDS[kind].chip), failed: 0 })),
-        starting ? { key: "launch", icon: "play" as const, hue: "launch" as const, label: "launching", failed: 0, live: true as const } : { key: "launch", icon: "play" as const, hue: "launch" as const, label: input.agent ?? "agent", failed: 0 },
-      ],
-      rows: starting ? [...stepRows, launch] : [],
+      name: failed !== undefined ? "Could not start" : starting ? "Starting" : "Started",
+      state: failed !== undefined ? "failed" : starting ? "current" : "done",
+      chips: [...kinds.map((kind) => ({ key: kind, icon: STEP_WORDS[kind].icon, hue: STEP_WORDS[kind].hue, label: count(steps.filter((s) => s.kind === kind).length, STEP_WORDS[kind].chip), failed: 0 })), launchChip],
+      // A failed start keeps its actions open, the failed launch last: what the person has to read.
+      rows: starting || failed !== undefined ? [...stepRows, launch] : [],
       since: placed.at,
       ...(starting ? {} : { until: prepared }),
     };
