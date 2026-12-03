@@ -254,7 +254,14 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
         {...({ boxShadow: String(t.v("lift")) } as object)}
         {...(placed !== null ? morphMotion(settled ? "on" : "opening") : {})}
       >
-        <View flexShrink={0} onLayout={(e: { nativeEvent: { layout: { height: number } } }) => setNatural((was) => (was !== null && Math.abs(was - e.nativeEvent.layout.height) < 0.5 ? was : e.nativeEvent.layout.height))}>
+        <View
+          flexShrink={0}
+          onLayout={(e: { nativeEvent: { layout: { height: number } } }) => {
+            // Read now: the updater runs at the next render, when the native event has been let go of (`nativeEvent` is null).
+            const tall = e.nativeEvent.layout.height;
+            setNatural((was) => (was !== null && Math.abs(was - tall) < 0.5 ? was : tall));
+          }}
+        >
           {children}
         </View>
       </View>
