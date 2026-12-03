@@ -1,0 +1,24 @@
+{
+  "id": "t-wdxyhs1w6w",
+  "title": "A few things: 1. if I try and close JaiRA, I want you to…",
+  "workflow": "session",
+  "createdAt": "2026-11-13T04:43:18.408Z",
+  "inputs": {
+    "message": "A few things: 1. if I try and close JaiRA, I want you to pop up a dialog if there are still running workflows/sessions asking me what I want to do: wait for it to finish and then exit, exit immediately, or cancel. 2. The when in the chat list looks wrong. It should list the time of the last message, not creation time. Perhaps a good fix is to have the column have a press + hold create a dropdown that lets you choose between time created vs last message. last message should be default though. 3. the icons for machine / workspace look wrong. fix it."
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

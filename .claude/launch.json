@@ -1,0 +1,36 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mock-assets",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Ofer/AppData/Local/Temp/claude/03a82a2c868e1680/18b5c38e-32eb-4d32-a32d-ff6ffa3ed492/scratchpad/serve.cjs",
+        "C:/UbuntuCode/JaiRA/.claude/worktrees/background-processes",
+        "8731"
+      ],
+      "port": 8731
+    },
+    {
+      "name": "client-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--workspace",
+        "@jaira/client",
+        "run",
+        "dev"
+      ],
+      "port": 8081
+    },
+    {
+      "name": "docs-ui",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Ofer/AppData/Local/Temp/claude/6878485e387f8810/275e9c0e-c397-422d-b730-0b9ce077033e/scratchpad/serve.cjs",
+        "C:/UbuntuCode/JaiRA/docs/ui",
+        "8742"
+      ],
+      "port": 8742
+    }
+  ]
+}

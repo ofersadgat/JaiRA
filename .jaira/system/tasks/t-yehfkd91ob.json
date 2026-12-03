@@ -1,0 +1,24 @@
+{
+  "id": "t-yehfkd91ob",
+  "title": "I want you to test and see that visualizations work prope…",
+  "workflow": "session",
+  "createdAt": "2026-10-20T17:52:20.295Z",
+  "inputs": {
+    "message": "I want you to test and see that visualizations work properly in Jaira. Therefore, I want you to generate a few different visualizations and a few different artifact types to see that everything works."
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  }
+}

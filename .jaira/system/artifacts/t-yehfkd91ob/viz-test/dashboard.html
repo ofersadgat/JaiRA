@@ -1,0 +1,55 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>CI health</title>
+<style>
+.viz-root{color-scheme:light;--surface-1:#fcfcfb;--surface-2:#f3f2ee;--text-primary:#0b0b0b;--text-secondary:#52514e;--text-muted:#7a7974;--grid:#e6e5e0;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--good:#008300;--crit:#c42b2b;
+--q0:#cde2fb;--q1:#9ec5f4;--q2:#6da7ec;--q3:#3987e5;--q4:#256abf;--q5:#184f95;--q6:#0d366b}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-1:#1a1a19;--surface-2:#242423;--text-primary:#fff;--text-secondary:#c3c2b7;--text-muted:#8f8e86;--grid:#2e2e2c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--good:#3fae3f;--crit:#e66767;
+--q0:#0d366b;--q1:#104281;--q2:#184f95;--q3:#1c5cab;--q4:#2a78d6;--q5:#5598e7;--q6:#86b6ef}}
+body{margin:0;font-family:system-ui,sans-serif}
+.viz-root{background:var(--surface-1);color:var(--text-primary);padding:20px 24px}
+h1{font-size:16px;margin:0 0 14px}h2{font-size:13px;margin:0 0 8px;font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.tile{background:var(--surface-2);border-radius:8px;padding:12px 14px}
+.tile .k{font-size:12px;color:var(--text-secondary)}.tile .v{font-size:26px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12px;margin-top:2px;color:var(--text-secondary)}
+.up{color:var(--good)}.down{color:var(--crit)}
+.grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+.card{background:var(--surface-2);border-radius:8px;padding:14px}
+.heat{display:grid;grid-template-columns:40px repeat(12,1fr);gap:2px;font-size:10px;color:var(--text-muted)}
+.heat .c{aspect-ratio:1;border-radius:3px}.heat .lab{display:flex;align-items:center}
+.legend{display:flex;gap:2px;align-items:center;font-size:11px;color:var(--text-muted);margin-top:8px}.legend i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.stack{display:flex;height:14px;gap:2px;margin:6px 0 2px}.stack div{border-radius:0}.stack div:first-child{border-radius:4px 0 0 4px}.stack div:last-child{border-radius:0 4px 4px 0}
+.srow{font-size:12px;margin-bottom:10px}.srow .n{display:flex;justify-content:space-between;color:var(--text-secondary)}
+.key{display:flex;gap:12px;font-size:11px;color:var(--text-secondary);margin-top:6px}.key span{display:inline-flex;gap:5px;align-items:center}.key i{width:10px;height:10px;border-radius:2px}
+</style></head>
+<body><div class="viz-root">
+<h1>CI health — last 7 days</h1>
+<div class="tiles">
+ <div class="tile"><div class="k">Pipelines</div><div class="v">142</div><div class="d"><span class="up">▲ 18%</span> vs prior week</div></div>
+ <div class="tile"><div class="k">Pass rate</div><div class="v">91.5%</div><div class="d"><span class="up">▲ 3.2 pts</span></div></div>
+ <div class="tile"><div class="k">Median duration</div><div class="v">14m 20s</div><div class="d"><span class="down">▲ 1m 05s</span> slower</div></div>
+ <div class="tile"><div class="k">Own-runner share</div><div class="v">78%</div><div class="d">hosted fallback 22%</div></div>
+</div>
+<div class="grid2">
+ <div class="card"><h2>Jobs started, by day and hour (2-hour buckets)</h2>
+  <div class="heat">
+   <div></div><div>0</div><div>2</div><div>4</div><div>6</div><div>8</div><div>10</div><div>12</div><div>14</div><div>16</div><div>18</div><div>20</div><div>22</div>
+   <div class="lab">Mon</div><div class="c" style="background:var(--q0)" title="Mon 00–02: 1"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q5)" title="Mon 10–12: 24"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q6)" title="Mon 14–16: 31"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q1)"></div>
+   <div class="lab">Tue</div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q6)"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q0)"></div>
+   <div class="lab">Wed</div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q6)"></div><div class="c" style="background:var(--q6)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q2)"></div>
+   <div class="lab">Thu</div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q5)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q1)"></div>
+   <div class="lab">Fri</div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q4)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q3)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div>
+   <div class="lab">Sat</div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div>
+   <div class="lab">Sun</div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q0)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q2)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q1)"></div><div class="c" style="background:var(--q0)"></div>
+  </div>
+  <div class="legend">fewer <i style="background:var(--q0)"></i><i style="background:var(--q1)"></i><i style="background:var(--q2)"></i><i style="background:var(--q3)"></i><i style="background:var(--q4)"></i><i style="background:var(--q5)"></i><i style="background:var(--q6)"></i> more (0–31 jobs)</div>
+ </div>
+ <div class="card"><h2>Where jobs ran</h2>
+  <div class="srow"><div class="n"><span>Linux x64</span><span>64 jobs</span></div><div class="stack"><div style="flex:52;background:var(--s1)"></div><div style="flex:12;background:var(--s2)"></div></div></div>
+  <div class="srow"><div class="n"><span>Windows x64</span><span>41 jobs</span></div><div class="stack"><div style="flex:35;background:var(--s1)"></div><div style="flex:6;background:var(--s2)"></div></div></div>
+  <div class="srow"><div class="n"><span>macOS / iOS</span><span>18 jobs</span></div><div class="stack"><div style="flex:18;background:var(--s1)"></div></div></div>
+  <div class="srow"><div class="n"><span>Linux arm64</span><span>19 jobs</span></div><div class="stack"><div style="flex:19;background:var(--s2)"></div></div></div>
+  <div class="key"><span><i style="background:var(--s1)"></i>Own runners</span><span><i style="background:var(--s2)"></i>GitLab hosted</span></div>
+ </div>
+</div>
+</div></body></html>

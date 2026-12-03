@@ -44,6 +44,8 @@
     "executor:install",
     "executor:list",
     "executor:probe",
+    "executor:saveToken",
+    "executor:setUpToken",
     "executor:signIn",
     "executor:signOut",
     "file:check",
@@ -233,10 +235,13 @@
     "workflow:syncStatus",
     "workflow:write",
     "workspace:cancel",
+    "workspace:changes",
+    "workspace:commit",
     "workspace:create",
     "workspace:inspect",
     "workspace:plan",
     "workspace:branches",
+    "workspace:stash",
     "workspace:switchBranch",
     "task:relocate",
     "task:moveOut",
@@ -256,6 +261,8 @@
     "project:join",
     "chat:queue",
     "chat:queueAct",
-    "task:interrupt"
+    "task:interrupt",
+    "workspace:sync",
+    "workspace:syncRun"
   ]
 }

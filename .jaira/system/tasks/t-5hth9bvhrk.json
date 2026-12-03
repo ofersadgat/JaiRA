@@ -1,0 +1,24 @@
+{
+  "id": "t-5hth9bvhrk",
+  "title": "Starting a new release build",
+  "workflow": "session",
+  "createdAt": "2026-11-28T00:25:04.780Z",
+  "inputs": {
+    "message": "start a new release build"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  }
+}

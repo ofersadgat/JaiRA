@@ -1,0 +1,24 @@
+{
+  "id": "t-9lc9b1x387",
+  "title": "UI for ending chat sessions",
+  "workflow": "session",
+  "createdAt": "2026-11-27T00:02:07.059Z",
+  "inputs": {
+    "message": "I want to add / update the ui for chats: you should be able to end a chat session. i am not quite sure how this implementation should work, perhaps make it have input function from the workflow return undefined? or throw? then the workflow can exit and the state can move to ended. this way we can also separate chats in the chat session appropriately. what do you think? what should the implementation do and what should this look like? give me 8 mocks"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "t-i860x1vfmm",
+  "title": "Routing unknown permissions generically",
+  "workflow": "session",
+  "createdAt": "2026-11-26T23:48:55.148Z",
+  "inputs": {
+    "message": "\"This part could not be read well enough to remember an answer about it, so it is asked about every time.\" this shouldnt be a reason to not allow generalizing a permission. this should simply route to an unknown (or something similar, i think one already exists, no?) permission"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

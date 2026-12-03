@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Token usage by route</title>
+<style>
+.viz-root{color-scheme:light;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;--text-muted:#7a7974;--grid:#e6e5e0;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--tip:#ffffff;--tip-border:#d8d7d1}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-1:#1a1a19;--text-primary:#fff;--text-secondary:#c3c2b7;--text-muted:#8f8e86;--grid:#2e2e2c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--tip:#242423;--tip-border:#3a3a38}}
+body{margin:0;font-family:system-ui,sans-serif}
+.viz-root{background:var(--surface-1);color:var(--text-primary);padding:20px 24px;min-height:100vh;box-sizing:border-box}
+h1{font-size:15px;margin:0}.sub{font-size:12px;color:var(--text-secondary);margin:4px 0 12px}
+.controls{display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--grid);border-radius:999px;padding:3px 10px;background:none;color:var(--text-primary);cursor:pointer;font:inherit}
+.chip[aria-pressed="false"]{opacity:.45}.sw{width:10px;height:10px;border-radius:2px}
+.spacer{flex:1}
+svg{display:block;width:100%;height:auto;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--tip);border:1px solid var(--tip-border);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+.tip .row{display:flex;gap:6px;align-items:center}.tip b{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;font-size:12px;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{padding:4px 10px;border-bottom:1px solid var(--grid);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--text-secondary);font-weight:500}
+</style></head>
+<body><div class="viz-root">
+<h1>Tokens per day by route</h1>
+<div class="sub">Thousands of tokens, last 14 days</div>
+<div class="controls" id="controls"><span class="spacer"></span><button class="chip" id="tbl" aria-pressed="false">Table</button></div>
+<div style="position:relative" id="wrap"><svg id="chart" viewBox="0 0 640 280" role="img" aria-label="Line chart of tokens per day by route"></svg><div class="tip" id="tip"></div></div>
+<div id="table" hidden></div>
+</div>
+<script>
+const days=Array.from({length:14},(_,i)=>{const d=new Date(2026,9,7+i);return d.toLocaleDateString('en',{month:'short',day:'numeric'})});
+const series=[
+ {key:'Claude',color:'--s1',v:[120,135,128,160,172,90,84,150,168,181,175,190,110,98]},
+ {key:'Codex (cli)',color:'--s2',v:[60,58,72,80,77,40,35,88,92,85,101,96,52,47]},
+ {key:'Embedded',color:'--s3',v:[12,15,14,20,18,30,28,16,19,22,21,24,33,35]}];
+const on=Object.fromEntries(series.map(s=>[s.key,true]));
+const W=640,H=280,m={l:44,r:84,t:10,b:28},iw=W-m.l-m.r,ih=H-m.t-m.b;
+const svg=document.getElementById('chart'),tip=document.getElementById('tip'),ctr=document.getElementById('controls');
+const css=n=>getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+series.forEach(s=>{const b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed','true');b.innerHTML=`<span class="sw" style="background:var(${s.color})"></span>${s.key}`;b.onclick=()=>{on[s.key]=!on[s.key];b.setAttribute('aria-pressed',on[s.key]);draw()};ctr.insertBefore(b,ctr.querySelector('.spacer'))});
+document.getElementById('tbl').onclick=e=>{const t=document.getElementById('table');t.hidden=!t.hidden;e.currentTarget.setAttribute('aria-pressed',!t.hidden)};
+const ns='http://www.w3.org/2000/svg',el=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+const x=i=>m.l+i*iw/(days.length-1);
+function draw(){
+ svg.innerHTML='';const vis=series.filter(s=>on[s.key]);
+ const max=Math.ceil(Math.max(50,...vis.flatMap(s=>s.v))/50)*50,y=v=>m.t+ih-v/max*ih;
+ for(let t=0;t<=max;t+=50){svg.append(el('line',{x1:m.l,x2:m.l+iw,y1:y(t),y2:y(t),stroke:css('--grid')}));const l=el('text',{x:m.l-8,y:y(t)+4,'text-anchor':'end','font-size':11,fill:css('--text-muted')});l.textContent=t;svg.append(l)}
+ days.forEach((d,i)=>{if(i%2)return;const l=el('text',{x:x(i),y:H-8,'text-anchor':'middle','font-size':11,fill:css('--text-muted')});l.textContent=d;svg.append(l)});
+ vis.forEach(s=>{svg.append(el('path',{d:s.v.map((v,i)=>(i?'L':'M')+x(i)+' '+y(v)).join(''),fill:'none',stroke:css(s.color),'stroke-width':2,'stroke-linejoin':'round'}));
+  const last=s.v.length-1,l=el('text',{x:x(last)+8,y:y(s.v[last])+4,'font-size':12,fill:css('--text-secondary')});l.textContent=s.key;svg.append(l)});
+ const cross=el('line',{y1:m.t,y2:m.t+ih,stroke:css('--text-muted'),'stroke-dasharray':'3 3',visibility:'hidden'});svg.append(cross);
+ const dots=vis.map(s=>{const c=el('circle',{r:4.5,fill:css(s.color),stroke:css('--surface-1'),'stroke-width':2,visibility:'hidden'});svg.append(c);return c});
+ const hit=el('rect',{x:m.l,y:m.t,width:iw,height:ih,fill:'transparent'});svg.append(hit);
+ hit.onmousemove=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width,i=Math.max(0,Math.min(days.length-1,Math.round((px-m.l)/(iw/(days.length-1)))));
+  cross.setAttribute('x1',x(i));cross.setAttribute('x2',x(i));cross.setAttribute('visibility','visible');
+  dots.forEach((c,k)=>{c.setAttribute('cx',x(i));c.setAttribute('cy',y(vis[k].v[i]));c.setAttribute('visibility','visible')});
+  tip.innerHTML=`<div style="color:var(--text-secondary);margin-bottom:4px">${days[i]}</div>`+vis.map(s=>`<div class="row"><span class="sw" style="background:var(${s.color})"></span>${s.key}<b>${s.v[i]}k</b></div>`).join('');
+  tip.style.display='block';const sx=x(i)*r.width/W;tip.style.left=(sx>r.width*0.6?sx-tip.offsetWidth-12:sx+12)+'px';tip.style.top='10px'};
+ hit.onmouseleave=()=>{tip.style.display='none';cross.setAttribute('visibility','hidden');dots.forEach(c=>c.setAttribute('visibility','hidden'))};
+ document.getElementById('table').innerHTML='<table><tr><th>Day</th>'+vis.map(s=>`<th>${s.key}</th>`).join('')+'</tr>'+days.map((d,i)=>`<tr><td>${d}</td>${vis.map(s=>`<td>${s.v[i]}k</td>`).join('')}</tr>`).join('')+'</table>';
+}
+draw();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+</script></body></html>

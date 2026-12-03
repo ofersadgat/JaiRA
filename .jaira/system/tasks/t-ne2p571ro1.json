@@ -1,0 +1,37 @@
+{
+  "id": "t-ne2p571ro1",
+  "title": "Review a conversation for lessons",
+  "workflow": "improve/conversation",
+  "createdAt": "2026-11-27T11:13:44.245Z",
+  "inputs": {
+    "context": {
+      "session": {
+        "id": "01a21bd5-6074-7e7a-a880-441ea69cf99a@2"
+      },
+      "maybes": [
+        {
+          "lesson": "When exploring multiple UI/design options, show visual mockups first before implementing code.",
+          "quote": "i wanted you to show me mocks of how you would implement it"
+        }
+      ]
+    }
+  },
+  "inputProvenance": {
+    "context": {
+      "via": "bound"
+    },
+    "approval": {
+      "via": "bound"
+    }
+  },
+  "origin": {
+    "kind": "started",
+    "taskId": "t-cx6u1rnnkb",
+    "key": "call_5",
+    "index": 0,
+    "state": {
+      "stateId": "session/call_5",
+      "path": "call_5"
+    }
+  }
+}

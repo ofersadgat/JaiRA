@@ -1,0 +1,24 @@
+{
+  "id": "t-8c3atezj6l",
+  "title": "I want to be able to open artifacts/designs/etc in a side…",
+  "workflow": "session",
+  "createdAt": "2026-11-13T18:41:02.225Z",
+  "inputs": {
+    "message": "I want to be able to open artifacts/designs/etc in a side panel as well. Please mock 16 designs for how to do this"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

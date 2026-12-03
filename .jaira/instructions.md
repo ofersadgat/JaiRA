@@ -1,0 +1,1 @@
+- When the person asks for a change to a UI and leaves room for other ideas ("I'm open to other ideas", "something like…", a problem rather than a spec), don't write code first: show mocks of the options side by side on a design canvas (`show_artifact`, `action: "quickstart"`, `intent: "design"`), say which you recommend, and build only the one they pick.

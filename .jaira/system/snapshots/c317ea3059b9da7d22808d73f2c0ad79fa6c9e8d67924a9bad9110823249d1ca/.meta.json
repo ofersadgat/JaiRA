@@ -1,0 +1,8 @@
+{
+  "rootId": "improve/conversation",
+  "hash": "c317ea3059b9da7d22808d73f2c0ad79fa6c9e8d67924a9bad9110823249d1ca",
+  "moduleDigest": "4dbb1dfd5ffcceff278b1e17563a30752e199eea19a1b929965f54c057b56bcb",
+  "modules": {
+    "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/author.ts": "24ba57ae81da93db.cjs"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "t-w0ix8dis99",
+  "title": "Review a conversation for lessons",
+  "workflow": "improve/conversation",
+  "createdAt": "2026-11-27T04:02:29.126Z",
+  "inputs": {
+    "context": {
+      "session": {
+        "id": "01a21a2e-fbf4-769f-8582-98094881c8ce@4"
+      },
+      "maybes": [
+        {
+          "lesson": "When asked for attention features, ask whether the user wants in-app UI or OS-level mechanisms (taskbar, system notifications, tray, sound) before proposing solutions.",
+          "quote": "Sorry, i didnt mean in app. I meant at the OS level, so a notification or perhaps an icon on the taskbar, or perhaps a sound, or something else?"
+        }
+      ]
+    }
+  },
+  "inputProvenance": {
+    "context": {
+      "via": "bound"
+    },
+    "approval": {
+      "via": "bound"
+    }
+  },
+  "origin": {
+    "kind": "started",
+    "taskId": "t-0p7eznkqxm",
+    "key": "call_5",
+    "index": 0,
+    "state": {
+      "stateId": "session/call_5",
+      "path": "call_5"
+    }
+  }
+}

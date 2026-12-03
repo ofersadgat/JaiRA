@@ -1,0 +1,46 @@
+{
+  "id": "d-01a17144-fc36-7d40-bf12-17a588f95222",
+  "kind": "diverged",
+  "rootId": "chat/session",
+  "conversation": "chat/session",
+  "divergedFrom": {
+    "workflow": "chat/session",
+    "snapshotHash": "62e54d890d29a05a210c7486e6534156d28a42805f09adc994a39c0f16bd1dfc"
+  },
+  "createdAt": "2026-10-25T04:15:08.854Z",
+  "versions": [
+    {
+      "version": 1,
+      "snapshotHash": "b57c81e7ca5f79d38ecbe487c162b2ab5b87eac5cae94468364e2a2df26e51b4",
+      "createdAt": "2026-10-25T04:15:08.854Z",
+      "additions": {
+        "children": {
+          "feature": {
+            "state": "feature",
+            "inputs": {
+              "issue": {
+                "json": "# Claude's artifacts and /design canvases in JaiRA (decision 0020)\n\nBuild everything decision 0020 decides: `docs/engineering/decisions/0020-artifacts-and-the-design-canvas.md` (commit f6955550), with its approved mockup `docs/engineering/decisions/0020-canvas-mockup.html`. The Design type's instructions, verbatim, are committed in `packages/shared/builtin/artifact-types/design/` (7ea524c4).\n\nThe owner's goal, in their words: \"claude should produce the same output that the desktop app renders into its ui and we should be able to take that output and render it the same way\"; \"It shouldnt use any of the desktop client code, but should create its own renderer that mirrors as close as possible claudes renderer\"; no claude.ai login, nothing uploaded; \"we should aim to be file compatible. we should also pass claude the exact same instructions\"; the design canvas \"is the main purpose of this feature request\"; \"a person should be able to do all the same things they can in the claude design canvas. it has the pointer tool to move elements, hand tool, text tool, artboard tool, note, pencil/pen, rectangle, oval, arrow, line\".\n\nWhat to build, in the decision's build order:\n\n1. The artifact store: versions (every publish is one) and multi-file artifacts (a canvas is one artifact of many files). Migration; no back-compat readers.\n2. `show_artifact` keeps its name and takes Claude Code's `Artifact` call shape (`action` publish/read/list/quickstart, `url`, `root`, `file_path`, `files`, `type_url`, `title`, `auto_open`, `intent`, `asset`, `path`, `capabilities`, `force`). JaiRA ships the `design` artifact type and answers with the committed results (placeholders filled); `/design <brief>` sends `command.md`. Every permission set lets an agent write and read under the task's own artifact folder.\n3. The page frame: served from `jaira-artifact:` with its own origin per grant, the CSP a Claude Code artifact page is written for (Google Fonts, cdnjs, unpkg, cdn.tailwindcss.com, code.jquery.com, jsDelivr /npm/; data/blob images; connect to own origin and Google Fonts; no downloads), on desktop, web and phone. The view row: always-present toggle gaining an **Artifact** view, a version segment in the toggle's own style, an artifact title bar ABOVE that row; the artifact list as one render function, inline and in the side panel. Markdown stays as today.\n4. JaiRA's own `.dc.html` runtime (`support.js`: `<x-dc>`, `<helmet>`, `{{holes}}`, `sc-for`, `sc-if`, `dc-import`, `DCLogic` on React, `data-props`, links between artboards) and the read-only canvas board over `project/canvas.json` v3 (pinned to contract 0.2.47).\n5. The canvas editor: pan/zoom, frames with name strips, pages, guides, notes; tools pointer, hand, text, artboard, note, pen, rectangle, oval, arrow, line; Properties (writes inline style), Tweaks (`data-props`), Layers; Play; Export PNG/PDF; saving as a version marked the person's, and a model publish over a file the person changed refused, naming the file to re-read.\n6. Downloads (`{type: \"download\", name, mime, data}` from a page that declared the capability).\n\nNo code from Claude desktop or claude.ai is used; the runtime and editor are JaiRA's own. Standing rules apply: mockups in JaiRA's tokens before new UI, floats through popover.tsx, no bespoke forms, no left-border stripes, render functions, no back-compat code.",
+                "provenance": {
+                  "via": "inferred",
+                  "by": "control",
+                  "note": "confidence 0.85"
+                }
+              }
+            }
+          }
+        },
+        "transitions": [
+          {
+            "when": "on_user_event('task_move', { to_state: 'feature' })",
+            "to": "feature",
+            "standing": true
+          }
+        ]
+      },
+      "cause": {
+        "taskId": "t-yehfkd91ob",
+        "target": "feature"
+      }
+    }
+  ]
+}

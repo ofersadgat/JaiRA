@@ -1,0 +1,24 @@
+{
+  "id": "t-nr2yica2s0",
+  "title": "Queued messages with question functions",
+  "workflow": "session",
+  "createdAt": "2026-11-26T23:34:15.804Z",
+  "inputs": {
+    "message": "I want to make sure that if a message is queued, and the current turn asks a question through one of the tools or question functions that the queued message is not used to answer the question. it is kept queued and the user can choose to send it as the response by using the button below the queued message as today or respond to the ui question first at which point the queued message remains queued until the actual turn ends"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

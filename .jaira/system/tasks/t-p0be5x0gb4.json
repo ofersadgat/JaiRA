@@ -1,0 +1,24 @@
+{
+  "id": "t-p0be5x0gb4",
+  "title": "Live artifact rendering and version updates",
+  "workflow": "session",
+  "createdAt": "2026-11-26T23:09:51.955Z",
+  "inputs": {
+    "message": "When claude is rendering multiple designs, it renders them one at a time. If its rendering 3 / 10 and I open it full screen, I want the artifact to update as claude continues filling in the elements. the reason this isnt working is because technically claude is making a new artifact version, but we already have a way for the conversation to artificially join them, we should apply the same thing here. Furthermore, if claude does write a new version in a new turn, the version dropdown should indicate that theres a new version"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

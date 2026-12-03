@@ -1,0 +1,24 @@
+{
+  "id": "t-r23l8kkivd",
+  "title": "Consolidate machines configuration view",
+  "workflow": "session",
+  "createdAt": "2026-11-26T23:47:50.244Z",
+  "inputs": {
+    "message": "i dont like that the \"this phones machines\"/\"pair another machine\" that you see on the phone is a separate view. it should be part of the machines configuration."
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

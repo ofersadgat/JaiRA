@@ -1,0 +1,24 @@
+{
+  "id": "t-0p7eznkqxm",
+  "title": "Chat switching and notification mockups",
+  "workflow": "session",
+  "createdAt": "2026-11-26T23:26:55.542Z",
+  "inputs": {
+    "message": "more things: 1. when you switch projects, jaira should automatically open the latest unopened chat (if you were on the chat tab). however, the seen notification shouldnt be cleared until the actual chat window gets focus. (alternatively, if you click on the chat in the chat list, that should still mark it seen). 2. there should be a better way for jaira to notify the user that something needs attention (i.e. a task is waiting for an answer / has completed / has errored / etc) mock up 8 ideas for this."
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

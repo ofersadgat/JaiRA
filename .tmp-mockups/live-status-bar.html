@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live status bar — five designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eceff4; --panel-3: #e2e7ef; --line: #d4dae3; --rule: #c2cbd9;
+  --text: #1b2130; --dim: #5c6779; --accent: #2563c7; --ok: #0f7a45; --warn: #8a6100; --bad: #c02c1f;
+  --tok-hint: #949cad; --fill-ghost-hover: rgba(24,30,42,.06); --pill-shadow: 0 4px 14px rgba(15,20,30,.12);
+  --sheet-shadow: 0 1px 3px rgba(15,20,30,.06); color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --panel: #161922; --panel-2: #1c2029; --panel-3: #232833; --line: #262b36; --rule: #3b4356;
+  --text: #e6e9ef; --dim: #8b93a7; --accent: #6ea8fe; --ok: #57d38c; --warn: #ffc857; --bad: #ff6b6b;
+  --tok-hint: #5a6274; --fill-ghost-hover: rgba(255,255,255,.055); --pill-shadow: 0 4px 14px rgba(0,0,0,.45);
+  --sheet-shadow: 0 1px 3px rgba(0,0,0,.35); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel-2); color: var(--text); font: 13px/1.5 "DM Sans", system-ui, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 28px 28px 90px; }
+.top { display: flex; align-items: flex-start; gap: 24px; }
+.top > div:first-child { flex: 1; }
+h1 { font-size: 21px; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--dim); max-width: 860px; margin: 0; }
+.lede b { color: var(--text); font-weight: 600; }
+.theme { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); flex-shrink: 0; }
+.theme button { font: 500 12px "DM Sans"; border: 0; background: transparent; color: var(--dim); padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+.theme button.on { background: var(--panel-3); color: var(--text); }
+
+.design { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.design h2 { font-size: 16px; margin: 0 0 14px; }
+.design h2 .n { display: inline-block; min-width: 26px; color: var(--accent); }
+.design.base h2 .n { color: var(--bad); }
+.grid { display: grid; grid-template-columns: 760px 1fr; gap: 26px; align-items: start; }
+.frames { display: flex; flex-direction: column; gap: 12px; }
+.cap { font: 600 10.5px "DM Sans"; color: var(--dim); text-transform: uppercase; letter-spacing: .07em; margin: 0 0 5px; }
+.notes { font-size: 12.5px; color: var(--dim); }
+.notes h3 { font: 600 11px "DM Sans"; text-transform: uppercase; letter-spacing: .07em; color: var(--text); margin: 0 0 4px; }
+.notes p, .notes ul { margin: 0 0 14px; }
+.notes ul { padding-left: 16px; }
+.notes li { margin-bottom: 3px; }
+.notes b { color: var(--text); font-weight: 600; }
+.notes code { font-family: "JetBrains Mono"; font-size: 11px; color: var(--text); }
+.verdict { padding: 9px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+
+/* ---- the chat column ---- */
+.frame { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); width: 760px; }
+.chat { position: relative; display: flex; flex-direction: column; background: var(--bg); }
+.scroll { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.scroll-in { transition: none; }
+.page { padding: 14px 16px 22px; }
+.sheet { position: relative; max-width: 640px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sheet-shadow); padding: 12px 18px 16px; overflow: hidden; }
+.fade { position: absolute; left: 0; right: 0; height: 18px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg)); z-index: 2; }
+.scroll > .fade { bottom: 0; }
+
+.msg-user { display: flex; justify-content: flex-end; margin: 4px 0 10px; }
+.bubble { background: var(--panel-2); border-radius: 14px; padding: 7px 12px; max-width: 72%; font-size: 13.5px; }
+.asst { font-size: 13.5px; line-height: 1.6; margin: 8px 0; }
+.asst p { margin: 0 0 8px; }
+.asst code { font: 12px "JetBrains Mono"; background: var(--panel-2); padding: 1px 4px; border-radius: 4px; }
+.row { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12.5px; }
+.row .ic { width: 14px; height: 14px; color: var(--dim); flex-shrink: 0; display: grid; place-items: center; }
+.row .ic svg { width: 14px; height: 14px; }
+.row .nm { font-weight: 600; flex-shrink: 0; }
+.row .pv { font: 11.5px "JetBrains Mono"; color: var(--dim); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .at { font: 10.5px "JetBrains Mono"; color: var(--tok-hint); }
+.row .mk { width: 14px; color: var(--ok); display: grid; place-items: center; }
+.row .mk svg { width: 13px; height: 13px; }
+.row.live .nm { color: var(--text); }
+.row.ask .ic, .row.ask .mk { color: var(--warn); }
+.row.ask .ask-w { font-size: 11.5px; color: var(--warn); font-weight: 600; }
+
+/* the pulse (Pulse.web.tsx) */
+.pulse { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.pulse i { width: 4px; height: 4px; border-radius: 99px; background: var(--accent); animation: jp 1.25s ease-in-out infinite; }
+.pulse i:nth-child(2) { animation-delay: .18s; } .pulse i:nth-child(3) { animation-delay: .36s; }
+@keyframes jp { 0%,100% { opacity: .2 } 50% { opacity: 1 } }
+
+/* the status words, shared */
+.st { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.st .vb { font-weight: 600; color: var(--accent); flex-shrink: 0; }
+.st .wt { font-family: "JetBrains Mono"; font-size: 11.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st .fg { flex-shrink: 0; }
+.st .jp { color: var(--accent); flex-shrink: 0; cursor: pointer; }
+.st.you .vb { color: var(--warn); }
+.st svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+/* the composer */
+.foot { position: relative; flex-shrink: 0; background: var(--bg); }
+.cx { padding: 10px 16px 14px; }
+.cx-frame { position: relative; max-width: 640px; margin: 0 auto; padding: 1px; border-radius: 22px; background: var(--line); }
+.cx-shell { position: relative; border-radius: 21px; background: var(--panel); display: flex; flex-direction: column; }
+.cx-text { padding: 13px 15px 6px; min-height: 54px; font-size: 13.5px; color: var(--tok-hint); }
+.cx-foot { display: flex; align-items: center; gap: 5px; padding: 5px 7px 7px 8px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.chip svg { width: 13px; height: 13px; color: var(--tok-hint); }
+.grow { flex: 1; }
+.clip { width: 26px; height: 26px; border-radius: 99px; display: grid; place-items: center; color: var(--dim); }
+.clip svg { width: 15px; height: 15px; }
+.stop { width: 30px; height: 30px; border-radius: 99px; background: var(--bad); display: grid; place-items: center; flex-shrink: 0; }
+.stop i { width: 10px; height: 10px; border-radius: 2px; background: var(--panel); }
+
+/* ---- baseline: the bar as it is ---- */
+.bar-now { flex-shrink: 0; padding: 5px 14px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.bar-now.you { background: color-mix(in srgb, var(--warn) 12%, transparent); border-top-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.foot > .fade.now { top: -18px; }
+.flag { position: absolute; z-index: 5; pointer-events: none; }
+.flag .box { position: absolute; border: 1.5px dashed var(--bad); border-radius: 4px; }
+.flag .lbl { position: absolute; white-space: nowrap; font: 600 10.5px "DM Sans"; color: #fff; background: var(--bad); padding: 2px 7px; border-radius: 99px; }
+
+/* ---- 1 pill ---- */
+.pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% - 2px); z-index: 3; display: flex; align-items: center; max-width: 560px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--pill-shadow); }
+.pill .st { padding: 5px 14px 5px 12px; }
+.pill .st .wt { flex: 0 1 auto; }
+.pill.you { background: color-mix(in srgb, var(--warn) 10%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.pill .jump { align-self: stretch; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 10px; border-left: 1px solid var(--line); font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+
+/* ---- 2 composer head ---- */
+.cx-head { padding: 7px 15px 0; }
+.cx-head .st { font-size: 11.5px; }
+.cx-head.you { margin: 0; padding: 7px 15px 7px; border-radius: 21px 21px 0 0; background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.cx-head + .cx-text { padding-top: 6px; }
+.cx-head.you + .cx-text { padding-top: 10px; }
+
+/* ---- 3 frame tab ---- */
+.tab { position: absolute; bottom: calc(100% - 1px); left: 24px; z-index: 3; display: flex; align-items: center; max-width: 460px; padding: 4px 12px 5px; border-radius: 10px 10px 0 0; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; }
+.tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 3px; background: var(--panel); }
+.tab .st .wt { flex: 0 1 auto; }
+.tab.you { background: color-mix(in srgb, var(--warn) 10%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.tab.you::after { background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.cx-frame.you { background: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.tab-jump { position: absolute; bottom: calc(100% + 6px); right: 18px; z-index: 3; font-size: 11.5px; color: var(--accent); padding: 3px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--pill-shadow); }
+
+/* ---- 4 the sheet's last line ---- */
+.sheet-live { margin: 12px -18px -16px; padding: 8px 18px 10px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+.sheet-live.you { background: color-mix(in srgb, var(--warn) 9%, var(--panel)); border-top-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.sheet-live::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%) 0 0 / 40% 100% no-repeat; animation: sweep 1.8s ease-in-out infinite; }
+.sheet-live.you::after { display: none; }
+@keyframes sweep { 0% { background-position: -60% 0 } 100% { background-position: 160% 0 } }
+.mini { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 7px; padding: 3px 11px 3px 9px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--pill-shadow); font-size: 11.5px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mini b { color: var(--accent); font-weight: 600; }
+.mini .ar { color: var(--accent); }
+
+/* ---- 5 the ring ---- */
+@property --sw { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.cx-frame.ring { background: conic-gradient(from var(--sw), var(--line) 0deg, var(--line) 230deg, color-mix(in srgb, var(--accent) 40%, var(--line)) 290deg, var(--accent) 340deg, var(--line) 360deg); animation: ring 2.4s linear infinite; }
+@keyframes ring { to { --sw: 360deg; } }
+.cx-frame.ring.you { animation: none; background: color-mix(in srgb, var(--warn) 70%, var(--line)); }
+.live-note { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 0; margin-right: 4px; }
+.live-note .vb { color: var(--accent); font-weight: 600; }
+.live-note .wt { font: 11px "JetBrains Mono"; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+.live-note.you .vb { color: var(--warn); }
+.live-note svg { width: 13px; height: 13px; }
+.down { position: absolute; bottom: calc(100% + 8px); right: 14px; z-index: 3; width: 30px; height: 30px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--pill-shadow); display: grid; place-items: center; color: var(--accent); }
+.down svg { width: 15px; height: 15px; }
+.down .dot { position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; border-radius: 99px; background: var(--accent); border: 2px solid var(--bg); }
+
+.end { margin-top: 40px; padding: 18px 20px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.end h2 { font-size: 15px; margin: 0 0 8px; }
+.end p { margin: 0 0 8px; color: var(--dim); }
+.end b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>The live status bar: five designs</h1>
+      <p class="lede">Each design is drawn in JaiRA's tokens at the chat's real sizes, in three states: <b>running</b>, <b>waiting for you</b>, and <b>scrolled away</b> from the live edge. The column is drawn at 760 with the sheet and composer at 640, the same proportion as a wide window's 900 limit. <b>In all five the fade belongs to the thread again.</b> It is drawn at the scroller's own bottom, so text that scrolls under the composer fades out, and nothing else is painted over.</p>
+    </div>
+    <div class="theme"><button class="on" data-t="light">Light</button><button data-t="dark">Dark</button></div>
+  </div>
+  <div id="out"></div>
+  <div class="end">
+    <h2>What every design shares</h2>
+    <p><b>The fade's fix is the same in all five.</b> <code class="mono">FootFade</code> stops hanging from the foot (<code class="mono">top: -18</code>) and is drawn as an overlay on the scroller's bottom edge. Today the bar sits between the two, so the fade washes the bar and the thread ends on a hard line.</p>
+    <p><b>The words stay as they are.</b> <code class="mono">liveStatusModel.ts</code> (verb, what, figure, tone) and <code class="mono">stillRunning.ts</code> decide what is said. Only where and how it is drawn changes.</p>
+    <p><b>Recommendation:</b> 1 (the pill) if the status should match the W3 wait pills that already float there, or 3 (the tab) if it should read as the composer's own. Both stay put and take no full-width strip.</p>
+  </div>
+</div>
+
+<script>
+const I = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg>',
+  term: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4-3 6.6-7 9-4-2.4-7-5-7-9V6Z"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 4.4L18 9.2l-4.2 1.8L12 15.4l-1.8-4.4L6 9.2l4.2-1.8Z"/></svg>',
+  tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.6 6.3a1 1 0 0 0 0 1.4l1.7 1.7a1 1 0 0 0 1.4 0l4-4a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9Z"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5 12.5 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m5 12 7 7 7-7"/></svg>',
+  anth: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.3 3.5h-3.7l6.7 16.9H24Zm-10.6 0L0 20.5h3.7l1.4-3.6h7l1.4 3.6h3.7L10.5 3.5Zm-.4 10.2 2.3-5.9 2.3 5.9Z"/></svg>',
+};
+const pulse = '<span class="pulse" aria-hidden="true"><i></i><i></i><i></i></span>';
+
+// The words, as liveStatusModel.ts says them.
+const S = {
+  run: { tone: "work", verb: "Running", what: "Bash · npm test -- workSummary", fig: "run" },
+  you: { tone: "you", verb: "Waiting for you", what: "to approve · Bash · git push origin main", fig: "8.1 seconds" },
+};
+S.away = { ...S.run, away: true };
+const fig = (s) => s.fig === "run" ? '<span class="fg tick">34.2 seconds</span>' : `<span class="fg">${s.fig}</span>`;
+const mark = (s) => s.tone === "you" ? `<span style="color:var(--warn);display:grid">${I.pause}</span>` : pulse;
+const words = (s, jump) => `<div class="st ${s.tone === "you" ? "you" : ""}">${mark(s)}<span class="vb">${s.verb}</span><span class="wt">${s.what}</span>${fig(s)}${jump ? '<span class="jp">Jump to live ↓</span>' : ""}</div>`;
+
+function row(icon, name, pv, at, cls = "", tail) {
+  return `<div class="row ${cls}"><span class="ic">${icon}</span><span class="nm">${name}</span><span class="pv">${pv}</span>${at ? `<span class="at">${at}</span>` : ""}${tail ?? `<span class="mk">${I.check}</span>`}</div>`;
+}
+function thread(s, extra = "") {
+  const last = s.tone === "you"
+    ? row(I.shield, "Bash", "git push origin main", "", "ask", '<span class="ask-w">asks to run</span>')
+    : row(I.term, "Bash", "npm test -- workSummary", "10:32:40", "live", `<span class="mk">${pulse}</span>`);
+  return `
+    <div class="msg-user"><div class="bubble">Run the fold-summary tests and fix whatever fails.</div></div>
+    ${row(I.eye, "Read", "packages/app/src/renderer/workSummary.ts", "10:31:02")}
+    ${row(I.term, "Bash", "npm test -- workSummary", "10:31:09")}
+    <div class="asst"><p>Two tests fail. The phase tail counts a step twice when a call is retried, and "took" reads 0 s for a phase that ended in the second it started. Both come from <code>liveIndexOf</code> treating the retry's call as a new step.</p><p>I'll key the steps by call id and run the suite again.</p></div>
+    ${row(I.edit, "Edit", "workSummary.ts  +6 −3", "10:32:31")}
+    ${last}${extra}`;
+}
+function composer(opts = {}) {
+  const chips = opts.narrowChips
+    ? `<span class="chip">${I.anth}<span>sonnet-5</span></span><span class="chip">${I.spark}</span><span class="chip">${I.shield}</span><span class="chip">${I.tool}</span>`
+    : `<span class="chip">${I.anth}<span>claude-sonnet-5</span></span><span class="chip">${I.spark}<span>high</span></span><span class="chip">${I.shield}<span>ask first</span></span><span class="chip">${I.tool}<span>3 tools</span></span>`;
+  return `<div class="cx"><div class="cx-frame ${opts.frameCls ?? ""}">${opts.inFrame ?? ""}<div class="cx-shell">${opts.head ?? ""}<div class="cx-text">Reply…</div><div class="cx-foot">${chips}<span class="grow"></span>${opts.live ?? ""}<span class="clip">${I.clip}</span><span class="stop"><i></i></span></div></div></div></div>`;
+}
+
+// One chat column. `design` decides where the status goes; the thread is the same in all.
+function chat(design, s, h) {
+  const away = s.away === true;
+  // Scrolled away: the record is pushed down so the paragraph runs under the fade.
+  const shift = away ? 'style="transform: translateY(150px)"' : "";
+  let bar = "", footFade = "", scrollFade = '<div class="fade"></div>', comp, sheetExtra = "", pillSpace = "", flags = "";
+  const youCls = s.tone === "you" ? "you" : "";
+  if (design === "base") {
+    scrollFade = "";
+    bar = `<div class="bar-now ${youCls}">${words(s, away)}</div>`;
+    footFade = '<div class="fade now"></div>' + (away
+      ? `<div class="flag" style="left:0;right:0;top:0"><div class="box" style="left:6px;right:6px;top:-${18 + 26}px;height:26px"></div><div class="lbl" style="left:14px;top:-${18 + 26 + 22}px">a hard edge: the thread is not faded</div></div>`
+      : `<div class="flag" style="left:0;right:0;top:0"><div class="box" style="left:6px;right:6px;top:-19px;height:20px"></div><div class="lbl" style="right:14px;top:-62px">the fade, painted over the bar</div></div>`);
+    comp = composer();
+  } else if (design === "pill") {
+    pillSpace = '<div style="height:30px"></div>';
+    comp = composer();
+    bar = "";
+    footFade = `<div class="pill ${youCls}">${words(s, false)}${away ? `<span class="jump">${I.down.replace('<svg', '<svg width="12" height="12"')} Jump to live</span>` : ""}</div>`;
+  } else if (design === "head") {
+    comp = composer({ head: `<div class="cx-head ${youCls}">${words(s, away)}</div>` });
+  } else if (design === "tab") {
+    pillSpace = '<div style="height:14px"></div>';
+    comp = composer({ frameCls: youCls, inFrame: `<div class="tab ${youCls}">${words(s, false)}</div>${away ? '<span class="tab-jump">Jump to live ↓</span>' : ""}` });
+  } else if (design === "sheet") {
+    sheetExtra = `<div class="sheet-live ${youCls}">${words(s, false)}</div>`;
+    comp = composer({ inFrame: away ? `<div class="mini">${s.tone === "you" ? "" : pulse}<b>${s.verb}</b><span class="mono" style="font-size:11px">npm test</span><span class="tick-short">34 s</span><span class="ar">↓</span></div>` : "" });
+  } else if (design === "ring") {
+    const note = `<span class="live-note ${youCls}">${s.tone === "you" ? `<span style="color:var(--warn);display:grid">${I.pause}</span>` : pulse}<span class="vb">${s.tone === "you" ? "Waiting for you" : "Running"}</span><span class="wt">${s.tone === "you" ? "git push" : "npm test"}</span>${s.tone === "you" ? "" : '<span class="tick-short">34 s</span>'}</span>`;
+    comp = composer({ frameCls: "ring " + youCls, live: note, narrowChips: true, inFrame: away ? `<span class="down">${I.down}<span class="dot"></span></span>` : "" });
+  }
+  return `<div class="frame"><div class="chat" style="height:${h}px">
+    <div class="scroll"><div class="scroll-in" ${shift}><div class="page"><div class="sheet">${thread(s, sheetExtra)}</div>${pillSpace}</div></div>${scrollFade}</div>
+    ${bar}
+    <div class="foot">${footFade}${comp}</div>
+    ${flags}
+  </div></div>`;
+}
+
+const DESIGNS = [
+  { key: "base", n: "0", name: "Today: a full-width strip between the record and the box", notes: `
+      <h3>What is wrong</h3>
+      <ul>
+        <li><b>The fade lands on the bar.</b> <code>FootFade</code> hangs 18 above the foot, and the bar is the thing just above the foot. So the gradient washes the bar's lower two thirds into <code>--bg</code>, and the words sit in a smear.</li>
+        <li><b>The thread ends on a hard line.</b> Scroll away and the text is cut by the bar's top rule, unfaded.</li>
+        <li><b>It looks odd.</b> It is the only thing in the conversation that runs the full column width. The sheet and composer stop at 900, so on a wide window the strip sticks out past both, a 5% blue band with a rule on its top edge only.</li>
+        <li>It shoves the composer down 24px each time a turn starts and pulls it back up when the turn ends.</li>
+      </ul>` },
+  { key: "pill", n: "1", name: "A floating pill over the fade", notes: `
+      <h3>What changes</h3>
+      <p>The status is a pill centred over the thread's last pixels, the same object as the <b>W3 wait pills</b> (<code>WaitPills</code>): <code>--panel</code>, a <code>--line</code> ring, radius 999, a soft drop. Waiting for you turns it the W3 amber. Scrolled away, it grows a second compartment, <b>Jump to live</b>, so it is one control and not two.</p>
+      <h3>The fade</h3>
+      <p>The pill floats over it, so text still fades under it. The thread keeps the pill's height free at its end (<code>pillSpace</code>, which already exists).</p>
+      <h3>Cost</h3>
+      <p>When a child run is also waiting, both pills share the W3 row: the status is just another pill. The composer no longer jumps when a turn starts.</p>` },
+  { key: "head", n: "2", name: "A line inside the composer, over the text", notes: `
+      <h3>What changes</h3>
+      <p>The status becomes the composer's first line, inside the shell and above where you type, at the frame's 640 width. It reads as "what the conversation is doing to the box you are about to send into", which is also why the box is a stop button now.</p>
+      <h3>The fade</h3>
+      <p>Nothing sits between the thread and the composer any more, so the fade is untouched.</p>
+      <h3>Cost</h3>
+      <p>The composer still grows by one line while a turn runs, but inside its own ring, not as a strip across the window. Waiting for you tints the top of the shell amber and drops the rule, matching no-stripes.</p>` },
+  { key: "tab", n: "3", name: "A tab on the composer's ring", notes: `
+      <h3>What changes</h3>
+      <p>The status is a small tab growing out of the composer's top edge, sharing the ring's line: a file-folder tab. It is as wide as its words, never the column. Waiting for you tints the tab and the whole ring amber, so you notice it with your eyes on the box.</p>
+      <h3>The fade</h3>
+      <p>The tab stands in the composer's own 10px of top padding, under the scroller, so the fade runs untouched across the rest of the width.</p>
+      <h3>Cost</h3>
+      <p>Jump to live has no room on the tab, so it becomes a pill at the right. Long "what" text ellipses at about 460.</p>` },
+  { key: "sheet", n: "4", name: "The sheet's last line, with ink still drying", notes: `
+      <h3>What changes</h3>
+      <p>The status goes inside the record: the sheet's foot, below the last entry, with a 2px sweep along the sheet's bottom edge while something runs. It is where the next line will appear, so it says "being written here".</p>
+      <h3>The fade</h3>
+      <p>It scrolls with the record, so nothing fixed is left between the thread and the box at all.</p>
+      <h3>Cost</h3>
+      <p>Scrolled away, the line is out of sight. A small pill at the composer's top says what is running, and pressing it goes back. It breaks the bar's "one fixed place" promise, so it is the most different of the five.</p>` },
+  { key: "ring", n: "5", name: "The composer's ring is the indicator", notes: `
+      <h3>What changes</h3>
+      <p>No bar. While a turn runs, an accent arc travels around the composer's 1px ring, and the words move into the composer's foot. There they take the live note's slot ("joins this turn"), which already drops words in steps as the window narrows (<code>chipStepOf</code>). Waiting for you stops the arc and turns the whole ring amber.</p>
+      <h3>The fade</h3>
+      <p>Untouched: nothing between the thread and the box.</p>
+      <h3>Cost</h3>
+      <p>The words have the least room. The foot is one line, so "what" is cut to the command's first word and the chips step down sooner. Jump to live becomes a round ↓ above the box's corner, with a dot while something is live. Reduced motion holds the arc still.</p>` },
+];
+
+const out = document.getElementById("out");
+out.innerHTML = DESIGNS.map((d) => `
+  <section class="design ${d.key === "base" ? "base" : ""}">
+    <h2><span class="n">${d.n}</span>${d.name}</h2>
+    <div class="grid">
+      <div class="frames">
+        <div><p class="cap">Running, at the live edge</p>${chat(d.key, S.run, 400)}</div>
+        <div><p class="cap">Waiting for you</p>${chat(d.key, S.you, 250)}</div>
+        <div><p class="cap">Scrolled away from the live edge</p>${chat(d.key, S.away, 250)}</div>
+      </div>
+      <div class="notes">${d.notes}</div>
+    </div>
+  </section>`).join("");
+
+// The figure counts up, as useElapsed does.
+let t = 34.2;
+setInterval(() => {
+  t += 0.1;
+  document.querySelectorAll(".tick").forEach((e) => (e.textContent = `${t.toFixed(1)} seconds`));
+  document.querySelectorAll(".tick-short").forEach((e) => (e.textContent = `${Math.floor(t)} s`));
+}, 100);
+
+document.querySelectorAll(".theme button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".theme button").forEach((x) => x.classList.toggle("on", x === b));
+  if (b.dataset.t === "dark") document.documentElement.dataset.theme = "dark";
+  else delete document.documentElement.dataset.theme;
+}));
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "t-cx6u1rnnkb",
+  "title": "Chat list sorting and grouping",
+  "workflow": "session",
+  "createdAt": "2026-11-27T07:08:17.417Z",
+  "inputs": {
+    "message": "I dont like the sort by status for chats. It doesnt make sense. The sort I want is: group by terminated / not terminated (not terminated first) then sort by latest. I am open to other ideas as well. The main issue is that it is hard to separate what is done from what isnt"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

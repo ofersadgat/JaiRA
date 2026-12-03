@@ -1,0 +1,24 @@
+{
+  "id": "t-nu41jekduz",
+  "title": "Design machine space visualization in sidebar",
+  "workflow": "session",
+  "createdAt": "2026-10-05T23:10:40.042Z",
+  "inputs": {
+    "message": "I want you to design a better way of visualizing machines in small spaces. I.e. in the sidebar, a project will have the machine spaces on the right, but it takes a lot of space. Come up with 8 different high fidelity designs that I can look at and choose from for a better experience."
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/ask-first"
+      ]
+    }
+  }
+}

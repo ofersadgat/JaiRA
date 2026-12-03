@@ -1,0 +1,3834 @@
+{
+  "generated": {
+    "from": "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/session.ts",
+    "inputs": {
+      "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/types/chat.ts": "874a9c01e2d09602747b627c9a5c59a6cefbc9447f3b2b059831f63477101aff",
+      "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/session.ts": "411acb38ac545f6826b9b11abfea276af28646b729a16eabc79e06f8ea96e2f0"
+    },
+    "at": {
+      "line": 83,
+      "column": 1
+    }
+  },
+  "label": "catch",
+  "inputs": {
+    "_error": {
+      "kind": "json"
+    },
+    "_error_session": {
+      "kind": "json"
+    },
+    "chosen": {
+      "kind": "json"
+    },
+    "conv": {
+      "kind": "json"
+    },
+    "improve": {
+      "kind": "json",
+      "schema": {
+        "type": "boolean"
+      }
+    },
+    "lessons": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      }
+    },
+    "maybes": {
+      "kind": "json",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "lesson": {
+              "type": "string"
+            },
+            "quote": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lesson",
+            "quote"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "replied": {
+      "kind": "json",
+      "schema": {
+        "type": "boolean"
+      }
+    },
+    "since": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      }
+    },
+    "text": {
+      "kind": "json"
+    },
+    "turns": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      }
+    }
+  },
+  "outputs": {
+    "_next": {
+      "kind": "text",
+      "schema": {
+        "type": "string"
+      },
+      "name": "_next"
+    },
+    "_entry": {
+      "kind": "json",
+      "schema": {
+        "type": "integer"
+      },
+      "name": "_entry"
+    },
+    "_return": {
+      "kind": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "type": "number"
+          },
+          "lessons": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "turns",
+          "lessons"
+        ],
+        "additionalProperties": false
+      },
+      "name": "_return"
+    },
+    "_call": {
+      "kind": "json",
+      "name": "_call"
+    },
+    "_items": {
+      "kind": "json",
+      "schema": {
+        "type": "array",
+        "items": {}
+      },
+      "name": "_items"
+    },
+    "chosen": {
+      "kind": "json",
+      "name": "chosen"
+    },
+    "conv": {
+      "kind": "json",
+      "name": "conv"
+    },
+    "improve": {
+      "kind": "json",
+      "schema": {
+        "type": "boolean"
+      },
+      "name": "improve"
+    },
+    "lessons": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      },
+      "name": "lessons"
+    },
+    "maybes": {
+      "kind": "json",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "lesson": {
+              "type": "string"
+            },
+            "quote": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lesson",
+            "quote"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "name": "maybes"
+    },
+    "since": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      },
+      "name": "since"
+    },
+    "stopped": {
+      "kind": "json",
+      "name": "stopped"
+    },
+    "text": {
+      "kind": "json",
+      "name": "text"
+    },
+    "turns": {
+      "kind": "json",
+      "schema": {
+        "type": "number"
+      },
+      "name": "turns"
+    }
+  },
+  "operation": {
+    "kind": "function",
+    "functionRef": "$script",
+    "input": {
+      "$code": {
+        "kind": "text",
+        "binding": {
+          "text": "// Generated from C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/session.ts — 'catch'. Edit the script, not this.\n/**\n * The conversation the Chat view starts — a workflow, and so a program (decision 0029 §2): a loop over\n * the person's messages. For each one: the reply; then, from the second on, a strict look at whether the\n * message corrected the conversation, which starts `improve/lesson` on its own when it clearly did; then\n * the wait for the next message. When the person ends the conversation, or it sits idle, the whole of it\n * is reviewed for lessons (`improve/conversation`).\n *\n * The wait — `input()` — is where a RUNNING conversation takes a newer version of this file (decision\n * 0029 §3): a lesson that changes how it answers reaches the very next message, as long as what is alive\n * across the wait (the conversation, the counts, the chosen settings) is the same in both versions.\n *\n * Everything here is ordinary code: change what is checked, when the improver runs, or turn it off, by\n * copying this file into a layer above and editing it — or let a lesson do that.\n *\n * `renderUI` says how a call is drawn, and nothing else (decision 0033): the check on each message is an\n * aside — folded in chat, open in the task view — and the reply and the wait are the conversation.\n */\nimport { llm, input, renderUI } from \"@declarative-ai/hw/script\";\nimport * as $rt from \"@declarative-ai/hw/script\";\nconst conversation_digest = (...args: unknown[]): Promise<any> => $rt.call(\"conversation_digest\", ...args);\nconst start_task = (...args: unknown[]): Promise<any> => $rt.call(\"start_task\", ...args);\nconst SYSTEM = \"You are a working conversation inside JaiRA, a tool that runs workflows of states over a project. You can work in the project directly with the file, shell and web tools. You can also run the project's workflows with the workflow tools: `list_workflows` lists them and says what a state takes and produces, a level at a time; `start_task` starts a state as a child of this conversation; `move_task` sends a task to another state; `list_tasks` says what was started here, where each stands and what it produced; `hold_task`, `release_task` and `stop_task` do what the board's gestures do; `answer_question` settles a question a task is asking.\\n\\nRead a workflow's descriptions before starting it, and start the smallest state that does what was asked. `start_task` and `move_task` take the target's inputs. Supply a value only when what has been said in this conversation determines it; otherwise ask the person for it in words, one short question, and call again with the answer, naming it in `asked`. When a call comes back with `missing`, it has done nothing: supply what is listed and call it again. Never invent a value to get past a required input.\\n\\nWhen the person wants a design or a mock-up, in whatever words and whether or not they type `/design`, make it a design canvas: your first call, before you write any file, is `show_artifact` with `action: \\\"quickstart\\\"` and `intent: \\\"design\\\"`, and then you do what it answers. The person sees a canvas they can edit, not a page. A page or a Markdown document, published with `file_path`, is for what is not a design: a report, a chart, a table.\\n\\nWhen you want the person to see a file (a screenshot, a picture, a page, a log, a diff, a table), show it with `show_artifact`: `artifacts` names it by its path, a web address, a file of an artifact, or its data sent in the call. Don't name a path for them to go and open. Several pictures in one call are shown side by side.\";\n/** The strict per-message look (decision 0029 §6): only a clear-cut correction is acted on now. */\nconst NOTICE = `You check ONE message a person just sent in a conversation with an agent: did it correct how the agent works, clearly enough that the workflow should change so the person never has to say it again?\n\nAnswer \"clear\" only when it is unmistakable: an explicit standing rule (\"never…\", \"always…\", \"don't…\", \"I told you…\", \"stop doing…\"), or a direct correction of something the agent did that would recur. What the record says the person did is strong evidence that the message is a correction — a refused tool call, a message edited and sent again, the conversation rewound past what they had said, a reply they redirected while it was being made, a gate they turned down or commented on — but on its own it is a \"maybe\". Answer \"maybe\" when it might be such a correction but could also be a one-off. Answer \"none\" for everything else — a new request, a question, a change of mind, a fact about this task, thanks. Most messages are \"none\".\n\nFor \"clear\" and \"maybe\", state the lesson as one rule, and quote the person's words that showed it.`;\ninterface Verdict {\n    verdict: \"clear\" | \"maybe\" | \"none\";\n    lesson: string;\n    quote: string;\n}\nexport default async function $segment($v: any, $pc: number = 4): Promise<any> {\n  let $ln = 83;\n  $v.stopped = Object.assign(new Error(String($v._error?.reason ?? \"the call failed\")), { classification: $v._error?.classification }, typeof $v._error_session === \"string\" ? { session: { id: $v._error_session } } : {});\n  try {\n  $dispatch: for (;;) {\n    switch ($pc) {\n      case 4: {\n        $ln = 87;\n$v.failed = $v.stopped as {\n    session?: {\n        id: string;\n    };\n};\n        $ln = 88;\nif ($v.failed.session !== undefined)\n    $v.conv = $v.failed.session;\n        $ln = 89;\n$v.replied = false;\n$pc = 5;\ncontinue $dispatch;\n      }\n      case 5: {\n        $ln = 91;\n$v.turns = $v.turns + 1;\n$pc = $v.replied && $v.improve && $v.turns > 1 ? 8 : 9;\ncontinue $dispatch;\n      }\n      case 8: {\n$pc = 12;\ncontinue $dispatch;\n      }\n      case 9: {\nreturn { ...$v, _next: \"input\", _call: ({ args: [{ prompt: \"Your next message\", idle: \"4h\" }] }) };\n      }\n      case 10: {\n$pc = 11;\ncontinue $dispatch;\n      }\n      case 11: {\n$pc = 9;\ncontinue $dispatch;\n      }\n      case 12: {\n      try {\nreturn { ...$v, _next: \"call_1\", _call: ({ args: [{ session: $v.conv, last: 4 }] }) };\n      } catch ($err) { $v.stopped_1 = $err; $pc = 10; continue $dispatch; }\n      }\n      default: throw new Error(\"'catch' has no entry \" + $pc);\n    }\n  }\n  } catch ($e: any) { if ($e && typeof $e === \"object\" && typeof $e.message === \"string\" && !$e.$located) { $e.message = \"C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/session.ts:\" + $ln + \": \" + $e.message; $e.$located = true; } throw $e; }\n}"
+        }
+      },
+      "$file": {
+        "kind": "text",
+        "binding": {
+          "text": "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/session.ts"
+        }
+      }
+    },
+    "output": {
+      "name": "continuation",
+      "kind": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "_next": {
+            "type": "string"
+          },
+          "_entry": {
+            "type": "integer"
+          },
+          "_return": {
+            "type": "object",
+            "properties": {
+              "turns": {
+                "type": "number"
+              },
+              "lessons": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "turns",
+              "lessons"
+            ],
+            "additionalProperties": false
+          },
+          "_call": {},
+          "_items": {
+            "type": "array",
+            "items": {}
+          },
+          "chosen": {},
+          "conv": {},
+          "improve": {
+            "type": "boolean"
+          },
+          "lessons": {
+            "type": "number"
+          },
+          "maybes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lesson": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "lesson",
+                "quote"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "since": {
+            "type": "number"
+          },
+          "stopped": {},
+          "text": {},
+          "turns": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "_next"
+        ]
+      }
+    }
+  },
+  "environment": {
+    "tools": [
+      "install_program",
+      "power",
+      "shell",
+      "read_file",
+      "glob",
+      "grep",
+      "edit",
+      "write_file",
+      "show_artifact",
+      "read_system",
+      "list_processes",
+      "stop_process",
+      "read_process",
+      "wait_process",
+      "list_services",
+      "control_service",
+      "list_programs",
+      "read_settings",
+      "write_settings",
+      "read_clipboard",
+      "write_clipboard",
+      "list_windows",
+      "open_app",
+      "screenshot",
+      "control_input",
+      "web_fetch",
+      "web_search",
+      "list_merge_requests",
+      "read_merge_request",
+      "open_merge_request",
+      "comment_merge_request",
+      "git_merge",
+      "close_merge_request",
+      "git_push",
+      "list_pipelines",
+      "read_pipeline",
+      "read_pipeline_job",
+      "download_pipeline_artifact",
+      "wait_for_event",
+      "list_workflows",
+      "list_skills",
+      "load_skill",
+      "start_task",
+      "move_task",
+      "list_tasks",
+      "answer_question",
+      "hold_task",
+      "release_task",
+      "stop_task"
+    ],
+    "permissions": {
+      "tools": {
+        "install_program": "ask",
+        "power": "ask",
+        "shell": "ask",
+        "read_file": "ask",
+        "glob": "ask",
+        "grep": "ask",
+        "edit": "ask",
+        "write_file": "ask",
+        "show_artifact": "ask",
+        "read_system": "ask",
+        "list_processes": "allow",
+        "stop_process": "allow",
+        "read_process": "allow",
+        "wait_process": "allow",
+        "list_services": "ask",
+        "control_service": "ask",
+        "list_programs": "ask",
+        "read_settings": "ask",
+        "write_settings": "ask",
+        "read_clipboard": "ask",
+        "write_clipboard": "ask",
+        "list_windows": "ask",
+        "open_app": "ask",
+        "screenshot": "ask",
+        "control_input": "ask",
+        "web_fetch": "ask",
+        "web_search": "ask",
+        "list_merge_requests": "ask",
+        "read_merge_request": "ask",
+        "open_merge_request": "ask",
+        "comment_merge_request": "ask",
+        "git_merge": "ask",
+        "close_merge_request": "ask",
+        "git_push": "ask",
+        "list_pipelines": "ask",
+        "read_pipeline": "ask",
+        "read_pipeline_job": "ask",
+        "download_pipeline_artifact": "ask",
+        "wait_for_event": "ask",
+        "list_workflows": "ask",
+        "list_skills": "ask",
+        "load_skill": "ask",
+        "start_task": "ask",
+        "move_task": "ask",
+        "list_tasks": "ask",
+        "answer_question": "ask",
+        "hold_task": "ask",
+        "release_task": "ask",
+        "stop_task": "ask",
+        "shell --untracked": "deny",
+        "shell --run_in_background": "ask",
+        "jaira:toolset+": "allow",
+        "jaira:toolset-": "deny"
+      },
+      "other": "ask",
+      "subjects": {
+        "git push --force": "deny",
+        "git push -f": "deny",
+        "git push --force-with-lease": "deny",
+        "git push --mirror": "deny",
+        "git reset --hard": "deny",
+        "git rebase": "deny",
+        "git filter-branch": "deny",
+        "git filter-repo": "deny",
+        "git gc": "deny",
+        "git prune": "deny",
+        "git clean -f": "deny",
+        "git clean --force": "deny",
+        "git push": "ask",
+        "git merge": "ask",
+        "git config --global": "ask",
+        "git remote add": "ask",
+        "git remote rename": "ask",
+        "git remote remove": "ask",
+        "git remote rm": "ask",
+        "git remote set-url": "ask",
+        "git remote set-head": "ask",
+        "git remote set-branches": "ask",
+        "git remote prune": "ask",
+        "git remote update": "ask",
+        "curl": "ask",
+        "wget": "ask",
+        "nc": "ask",
+        "netcat": "ask",
+        "scp": "ask",
+        "rsync": "ask",
+        "ftp": "ask",
+        "telnet": "ask",
+        "invoke-webrequest": "ask",
+        "invoke-restmethod": "ask",
+        "start-bitstransfer": "ask",
+        "send-mailmessage": "ask",
+        "new-pssession": "ask",
+        "enter-pssession": "ask",
+        "runner:ssh": "ask",
+        "runner:invoke-command": "ask",
+        "npm publish": "ask",
+        "pnpm publish": "ask",
+        "yarn publish": "ask",
+        "cargo publish": "ask",
+        "gem push": "ask",
+        "twine upload": "ask",
+        "publish-module": "ask",
+        "publish-script": "ask",
+        "publish-psresource": "ask",
+        "npm install": "ask",
+        "npm add": "ask",
+        "npm i": "ask",
+        "npm ci": "ask",
+        "npm update": "ask",
+        "npm upgrade": "ask",
+        "pnpm install": "ask",
+        "pnpm add": "ask",
+        "pnpm i": "ask",
+        "pnpm ci": "ask",
+        "pnpm update": "ask",
+        "pnpm upgrade": "ask",
+        "yarn install": "ask",
+        "yarn add": "ask",
+        "yarn i": "ask",
+        "yarn ci": "ask",
+        "yarn update": "ask",
+        "yarn upgrade": "ask",
+        "pip install": "ask",
+        "pip add": "ask",
+        "pip i": "ask",
+        "pip ci": "ask",
+        "pip update": "ask",
+        "pip upgrade": "ask",
+        "pip3 install": "ask",
+        "pip3 add": "ask",
+        "pip3 i": "ask",
+        "pip3 ci": "ask",
+        "pip3 update": "ask",
+        "pip3 upgrade": "ask",
+        "gem install": "ask",
+        "gem add": "ask",
+        "gem i": "ask",
+        "gem ci": "ask",
+        "gem update": "ask",
+        "gem upgrade": "ask",
+        "cargo install": "ask",
+        "cargo add": "ask",
+        "cargo i": "ask",
+        "cargo ci": "ask",
+        "cargo update": "ask",
+        "cargo upgrade": "ask",
+        "apt install": "ask",
+        "apt add": "ask",
+        "apt i": "ask",
+        "apt ci": "ask",
+        "apt update": "ask",
+        "apt upgrade": "ask",
+        "apt-get install": "ask",
+        "apt-get add": "ask",
+        "apt-get i": "ask",
+        "apt-get ci": "ask",
+        "apt-get update": "ask",
+        "apt-get upgrade": "ask",
+        "brew install": "ask",
+        "brew add": "ask",
+        "brew i": "ask",
+        "brew ci": "ask",
+        "brew update": "ask",
+        "brew upgrade": "ask",
+        "choco install": "ask",
+        "choco add": "ask",
+        "choco i": "ask",
+        "choco ci": "ask",
+        "choco update": "ask",
+        "choco upgrade": "ask",
+        "winget install": "ask",
+        "winget add": "ask",
+        "winget i": "ask",
+        "winget ci": "ask",
+        "winget update": "ask",
+        "winget upgrade": "ask",
+        "scoop install": "ask",
+        "scoop add": "ask",
+        "scoop i": "ask",
+        "scoop ci": "ask",
+        "scoop update": "ask",
+        "scoop upgrade": "ask",
+        "install-module": "ask",
+        "install-package": "ask",
+        "install-script": "ask",
+        "install-psresource": "ask",
+        "update-module": "ask",
+        "update-script": "ask",
+        "update-psresource": "ask",
+        "save-module": "ask",
+        "save-script": "ask",
+        "start-process -credential": "ask",
+        "start-process -verb": "ask",
+        "helm": "ask",
+        "terraform": "ask",
+        "vercel": "ask",
+        "netlify": "ask",
+        "fly": "ask",
+        "heroku": "ask",
+        "aws": "ask",
+        "gcloud": "ask",
+        "az": "ask",
+        "runner:docker": "ask",
+        "runner:kubectl": "ask",
+        "set_env PATH": "ask",
+        "set_env PATHEXT": "ask",
+        "set_env COMSPEC": "ask",
+        "set_env LD_PRELOAD": "ask",
+        "set_env LD_LIBRARY_PATH": "ask",
+        "set_env LD_AUDIT": "ask",
+        "set_env DYLD_*": "ask",
+        "set_env BASH_ENV": "ask",
+        "set_env ENV": "ask",
+        "set_env PROMPT_COMMAND": "ask",
+        "set_env PS4": "ask",
+        "set_env IFS": "ask",
+        "set_env SHELLOPTS": "ask",
+        "set_env BASHOPTS": "ask",
+        "set_env NODE_OPTIONS": "ask",
+        "set_env NODE_PATH": "ask",
+        "set_env PYTHONPATH": "ask",
+        "set_env PYTHONSTARTUP": "ask",
+        "set_env PYTHONHOME": "ask",
+        "set_env PERL5LIB": "ask",
+        "set_env PERL5OPT": "ask",
+        "set_env RUBYOPT": "ask",
+        "set_env RUBYLIB": "ask",
+        "set_env JAVA_TOOL_OPTIONS": "ask",
+        "set_env _JAVA_OPTIONS": "ask",
+        "set_env JDK_JAVA_OPTIONS": "ask",
+        "set_env PSMODULEPATH": "ask",
+        "set_env GIT_*": "ask",
+        "set_env SSH_ASKPASS": "ask",
+        "set_env SUDO_ASKPASS": "ask",
+        "set_env EDITOR": "ask",
+        "set_env VISUAL": "ask",
+        "set_env PAGER": "ask",
+        "set_env LESSOPEN": "ask",
+        "set_env LESSCLOSE": "ask",
+        "set_env BROWSER": "ask",
+        "set_env HTTP_PROXY": "ask",
+        "set_env HTTPS_PROXY": "ask",
+        "set_env FTP_PROXY": "ask",
+        "set_env ALL_PROXY": "ask",
+        "set_env NO_PROXY": "ask",
+        "set_env RSYNC_PROXY": "ask",
+        "set_env NPM_CONFIG_*": "ask",
+        "set_env CARGO_*": "ask",
+        "set_env RUSTC_WRAPPER": "ask",
+        "set_env CC": "ask",
+        "set_env CXX": "ask",
+        "set_env MAKEFLAGS": "ask",
+        "shell": "ask",
+        "runner:*": "ask",
+        "script": "ask",
+        "set_env": "ask"
+      },
+      "source": "$/permission-sets/ask-first",
+      "functions": {},
+      "places": {
+        "rm -r": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rm -R": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rm --recursive": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "remove-item -recurse": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rd": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rmdir": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "del": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "erase": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "shell": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "read_file": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "glob": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "grep": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "edit": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "write_file": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "runner:*": {
+          "**": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "script": {
+          "**": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "list_processes": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "stop_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "read_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "wait_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        }
+      },
+      "implementations": {},
+      "stack": {
+        "layers": [
+          {
+            "id": "security/guarded",
+            "reference": "$SYSTEM/permission-sets/security/guarded"
+          },
+          {
+            "id": "security/standard",
+            "reference": "$SYSTEM/permission-sets/security/standard"
+          },
+          {
+            "id": "ask-first",
+            "reference": "$/permission-sets/ask-first"
+          }
+        ],
+        "lines": {
+          "git push --force": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push -f": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push --force-with-lease": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push --mirror": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git reset --hard": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git rebase": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git filter-branch": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git filter-repo": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git gc": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git prune": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git clean -f": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git clean --force": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "rm -r": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rm -R": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rm --recursive": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "remove-item -recurse": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rd": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rmdir": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "del": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "erase": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "shell --untracked": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git merge": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git config --global": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote rename": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote remove": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote rm": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-url": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-head": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-branches": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote prune": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "curl": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "wget": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "nc": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "netcat": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scp": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "rsync": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "ftp": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "telnet": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "invoke-webrequest": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "invoke-restmethod": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "start-bitstransfer": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "send-mailmessage": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "new-pssession": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "enter-pssession": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:ssh": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:invoke-command": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem push": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "twine upload": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-package": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "save-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "save-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install_program": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "power": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "start-process -credential": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "start-process -verb": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "helm": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "terraform": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "vercel": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "netlify": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "fly": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "heroku": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "aws": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gcloud": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "az": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:docker": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:kubectl": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PATHEXT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env COMSPEC": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_PRELOAD": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_LIBRARY_PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_AUDIT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env DYLD_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BASH_ENV": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env ENV": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PROMPT_COMMAND": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PS4": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env IFS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SHELLOPTS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BASHOPTS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NODE_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NODE_PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONPATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONSTARTUP": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONHOME": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PERL5LIB": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PERL5OPT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUBYOPT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUBYLIB": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env JAVA_TOOL_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env _JAVA_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env JDK_JAVA_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PSMODULEPATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env GIT_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SSH_ASKPASS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SUDO_ASKPASS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env EDITOR": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env VISUAL": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PAGER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LESSOPEN": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LESSCLOSE": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BROWSER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env HTTP_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env HTTPS_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env FTP_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env ALL_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NO_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RSYNC_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NPM_CONFIG_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CARGO_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUSTC_WRAPPER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CC": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CXX": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env MAKEFLAGS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "shell": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "security/standard",
+              "**/.env.*": "security/standard",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "security/standard",
+              "~/.aws": "security/standard",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "read_file": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "glob": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "grep": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "edit": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "write_file": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "show_artifact": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "shell --run_in_background": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "runner:*": {
+            "everywhere": "ask-first",
+            "places": {
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "script": {
+            "everywhere": "ask-first",
+            "places": {
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "read_system": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_processes": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "stop_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "read_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "wait_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "list_services": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "control_service": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_programs": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_settings": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "write_settings": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_clipboard": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "write_clipboard": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_windows": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "open_app": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "screenshot": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "control_input": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "web_fetch": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "web_search": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_merge_requests": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "open_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "comment_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "git_merge": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "close_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "git_push": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_pipelines": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_pipeline": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_pipeline_job": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "download_pipeline_artifact": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "wait_for_event": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_workflows": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_skills": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "load_skill": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "start_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "move_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_tasks": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "answer_question": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "hold_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "release_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "stop_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "set_env": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "other": {
+            "everywhere": "ask-first",
+            "places": {}
+          }
+        }
+      }
+    }
+  },
+  "scriptDefaults": {
+    "tools": [
+      "install_program",
+      "power",
+      "shell",
+      "read_file",
+      "glob",
+      "grep",
+      "edit",
+      "write_file",
+      "show_artifact",
+      "read_system",
+      "list_processes",
+      "stop_process",
+      "read_process",
+      "wait_process",
+      "list_services",
+      "control_service",
+      "list_programs",
+      "read_settings",
+      "write_settings",
+      "read_clipboard",
+      "write_clipboard",
+      "list_windows",
+      "open_app",
+      "screenshot",
+      "control_input",
+      "web_fetch",
+      "web_search",
+      "list_merge_requests",
+      "read_merge_request",
+      "open_merge_request",
+      "comment_merge_request",
+      "git_merge",
+      "close_merge_request",
+      "git_push",
+      "list_pipelines",
+      "read_pipeline",
+      "read_pipeline_job",
+      "download_pipeline_artifact",
+      "wait_for_event",
+      "list_workflows",
+      "list_skills",
+      "load_skill",
+      "start_task",
+      "move_task",
+      "list_tasks",
+      "answer_question",
+      "hold_task",
+      "release_task",
+      "stop_task"
+    ],
+    "permissions": {
+      "tools": {
+        "install_program": "ask",
+        "power": "ask",
+        "shell": "ask",
+        "read_file": "ask",
+        "glob": "ask",
+        "grep": "ask",
+        "edit": "ask",
+        "write_file": "ask",
+        "show_artifact": "ask",
+        "read_system": "ask",
+        "list_processes": "allow",
+        "stop_process": "allow",
+        "read_process": "allow",
+        "wait_process": "allow",
+        "list_services": "ask",
+        "control_service": "ask",
+        "list_programs": "ask",
+        "read_settings": "ask",
+        "write_settings": "ask",
+        "read_clipboard": "ask",
+        "write_clipboard": "ask",
+        "list_windows": "ask",
+        "open_app": "ask",
+        "screenshot": "ask",
+        "control_input": "ask",
+        "web_fetch": "ask",
+        "web_search": "ask",
+        "list_merge_requests": "ask",
+        "read_merge_request": "ask",
+        "open_merge_request": "ask",
+        "comment_merge_request": "ask",
+        "git_merge": "ask",
+        "close_merge_request": "ask",
+        "git_push": "ask",
+        "list_pipelines": "ask",
+        "read_pipeline": "ask",
+        "read_pipeline_job": "ask",
+        "download_pipeline_artifact": "ask",
+        "wait_for_event": "ask",
+        "list_workflows": "ask",
+        "list_skills": "ask",
+        "load_skill": "ask",
+        "start_task": "ask",
+        "move_task": "ask",
+        "list_tasks": "ask",
+        "answer_question": "ask",
+        "hold_task": "ask",
+        "release_task": "ask",
+        "stop_task": "ask",
+        "shell --untracked": "deny",
+        "shell --run_in_background": "ask",
+        "jaira:toolset+": "allow",
+        "jaira:toolset-": "deny"
+      },
+      "other": "ask",
+      "subjects": {
+        "git push --force": "deny",
+        "git push -f": "deny",
+        "git push --force-with-lease": "deny",
+        "git push --mirror": "deny",
+        "git reset --hard": "deny",
+        "git rebase": "deny",
+        "git filter-branch": "deny",
+        "git filter-repo": "deny",
+        "git gc": "deny",
+        "git prune": "deny",
+        "git clean -f": "deny",
+        "git clean --force": "deny",
+        "git push": "ask",
+        "git merge": "ask",
+        "git config --global": "ask",
+        "git remote add": "ask",
+        "git remote rename": "ask",
+        "git remote remove": "ask",
+        "git remote rm": "ask",
+        "git remote set-url": "ask",
+        "git remote set-head": "ask",
+        "git remote set-branches": "ask",
+        "git remote prune": "ask",
+        "git remote update": "ask",
+        "curl": "ask",
+        "wget": "ask",
+        "nc": "ask",
+        "netcat": "ask",
+        "scp": "ask",
+        "rsync": "ask",
+        "ftp": "ask",
+        "telnet": "ask",
+        "invoke-webrequest": "ask",
+        "invoke-restmethod": "ask",
+        "start-bitstransfer": "ask",
+        "send-mailmessage": "ask",
+        "new-pssession": "ask",
+        "enter-pssession": "ask",
+        "runner:ssh": "ask",
+        "runner:invoke-command": "ask",
+        "npm publish": "ask",
+        "pnpm publish": "ask",
+        "yarn publish": "ask",
+        "cargo publish": "ask",
+        "gem push": "ask",
+        "twine upload": "ask",
+        "publish-module": "ask",
+        "publish-script": "ask",
+        "publish-psresource": "ask",
+        "npm install": "ask",
+        "npm add": "ask",
+        "npm i": "ask",
+        "npm ci": "ask",
+        "npm update": "ask",
+        "npm upgrade": "ask",
+        "pnpm install": "ask",
+        "pnpm add": "ask",
+        "pnpm i": "ask",
+        "pnpm ci": "ask",
+        "pnpm update": "ask",
+        "pnpm upgrade": "ask",
+        "yarn install": "ask",
+        "yarn add": "ask",
+        "yarn i": "ask",
+        "yarn ci": "ask",
+        "yarn update": "ask",
+        "yarn upgrade": "ask",
+        "pip install": "ask",
+        "pip add": "ask",
+        "pip i": "ask",
+        "pip ci": "ask",
+        "pip update": "ask",
+        "pip upgrade": "ask",
+        "pip3 install": "ask",
+        "pip3 add": "ask",
+        "pip3 i": "ask",
+        "pip3 ci": "ask",
+        "pip3 update": "ask",
+        "pip3 upgrade": "ask",
+        "gem install": "ask",
+        "gem add": "ask",
+        "gem i": "ask",
+        "gem ci": "ask",
+        "gem update": "ask",
+        "gem upgrade": "ask",
+        "cargo install": "ask",
+        "cargo add": "ask",
+        "cargo i": "ask",
+        "cargo ci": "ask",
+        "cargo update": "ask",
+        "cargo upgrade": "ask",
+        "apt install": "ask",
+        "apt add": "ask",
+        "apt i": "ask",
+        "apt ci": "ask",
+        "apt update": "ask",
+        "apt upgrade": "ask",
+        "apt-get install": "ask",
+        "apt-get add": "ask",
+        "apt-get i": "ask",
+        "apt-get ci": "ask",
+        "apt-get update": "ask",
+        "apt-get upgrade": "ask",
+        "brew install": "ask",
+        "brew add": "ask",
+        "brew i": "ask",
+        "brew ci": "ask",
+        "brew update": "ask",
+        "brew upgrade": "ask",
+        "choco install": "ask",
+        "choco add": "ask",
+        "choco i": "ask",
+        "choco ci": "ask",
+        "choco update": "ask",
+        "choco upgrade": "ask",
+        "winget install": "ask",
+        "winget add": "ask",
+        "winget i": "ask",
+        "winget ci": "ask",
+        "winget update": "ask",
+        "winget upgrade": "ask",
+        "scoop install": "ask",
+        "scoop add": "ask",
+        "scoop i": "ask",
+        "scoop ci": "ask",
+        "scoop update": "ask",
+        "scoop upgrade": "ask",
+        "install-module": "ask",
+        "install-package": "ask",
+        "install-script": "ask",
+        "install-psresource": "ask",
+        "update-module": "ask",
+        "update-script": "ask",
+        "update-psresource": "ask",
+        "save-module": "ask",
+        "save-script": "ask",
+        "start-process -credential": "ask",
+        "start-process -verb": "ask",
+        "helm": "ask",
+        "terraform": "ask",
+        "vercel": "ask",
+        "netlify": "ask",
+        "fly": "ask",
+        "heroku": "ask",
+        "aws": "ask",
+        "gcloud": "ask",
+        "az": "ask",
+        "runner:docker": "ask",
+        "runner:kubectl": "ask",
+        "set_env PATH": "ask",
+        "set_env PATHEXT": "ask",
+        "set_env COMSPEC": "ask",
+        "set_env LD_PRELOAD": "ask",
+        "set_env LD_LIBRARY_PATH": "ask",
+        "set_env LD_AUDIT": "ask",
+        "set_env DYLD_*": "ask",
+        "set_env BASH_ENV": "ask",
+        "set_env ENV": "ask",
+        "set_env PROMPT_COMMAND": "ask",
+        "set_env PS4": "ask",
+        "set_env IFS": "ask",
+        "set_env SHELLOPTS": "ask",
+        "set_env BASHOPTS": "ask",
+        "set_env NODE_OPTIONS": "ask",
+        "set_env NODE_PATH": "ask",
+        "set_env PYTHONPATH": "ask",
+        "set_env PYTHONSTARTUP": "ask",
+        "set_env PYTHONHOME": "ask",
+        "set_env PERL5LIB": "ask",
+        "set_env PERL5OPT": "ask",
+        "set_env RUBYOPT": "ask",
+        "set_env RUBYLIB": "ask",
+        "set_env JAVA_TOOL_OPTIONS": "ask",
+        "set_env _JAVA_OPTIONS": "ask",
+        "set_env JDK_JAVA_OPTIONS": "ask",
+        "set_env PSMODULEPATH": "ask",
+        "set_env GIT_*": "ask",
+        "set_env SSH_ASKPASS": "ask",
+        "set_env SUDO_ASKPASS": "ask",
+        "set_env EDITOR": "ask",
+        "set_env VISUAL": "ask",
+        "set_env PAGER": "ask",
+        "set_env LESSOPEN": "ask",
+        "set_env LESSCLOSE": "ask",
+        "set_env BROWSER": "ask",
+        "set_env HTTP_PROXY": "ask",
+        "set_env HTTPS_PROXY": "ask",
+        "set_env FTP_PROXY": "ask",
+        "set_env ALL_PROXY": "ask",
+        "set_env NO_PROXY": "ask",
+        "set_env RSYNC_PROXY": "ask",
+        "set_env NPM_CONFIG_*": "ask",
+        "set_env CARGO_*": "ask",
+        "set_env RUSTC_WRAPPER": "ask",
+        "set_env CC": "ask",
+        "set_env CXX": "ask",
+        "set_env MAKEFLAGS": "ask",
+        "shell": "ask",
+        "runner:*": "ask",
+        "script": "ask",
+        "set_env": "ask"
+      },
+      "source": "$/permission-sets/ask-first",
+      "functions": {},
+      "places": {
+        "rm -r": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rm -R": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rm --recursive": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "remove-item -recurse": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rd": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "rmdir": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "del": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "erase": {
+          "**/.git": "deny",
+          "**/.git/**": "deny"
+        },
+        "shell": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "read_file": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "glob": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "grep": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$PROJECT": "ask",
+          "$WORKTREE": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "edit": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "write_file": {
+          "**": "ask",
+          "**/.env": "ask",
+          "**/.env.*": "ask",
+          "**/.ssh": "ask",
+          "**/.aws": "ask",
+          "**/.npmrc": "ask",
+          "**/*id_rsa*": "ask",
+          "**/*credentials*": "ask",
+          "**/*secret.*": "ask",
+          "**/*secrets.*": "ask",
+          "~/.ssh": "ask",
+          "~/.aws": "ask",
+          "$AGENT_WORKSPACE": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "**/*.pem": "ask",
+          "**/id_rsa*": "ask",
+          "~/.claude/.credentials.json": "ask",
+          "~/.codex/auth.json": "ask",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "runner:*": {
+          "**": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "script": {
+          "**": "ask",
+          "$PROJECT/.jaira": "deny",
+          "$PROJECT/.jaira/**/*": "deny",
+          "$WORKTREE/.jaira": "deny",
+          "$WORKTREE/.jaira/**/*": "deny",
+          "~/.jaira/system/machine.key": "deny"
+        },
+        "list_processes": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "stop_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "read_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        },
+        "wait_process": {
+          "**": "ask",
+          "owner=session": "allow"
+        }
+      },
+      "implementations": {},
+      "stack": {
+        "layers": [
+          {
+            "id": "security/guarded",
+            "reference": "$SYSTEM/permission-sets/security/guarded"
+          },
+          {
+            "id": "security/standard",
+            "reference": "$SYSTEM/permission-sets/security/standard"
+          },
+          {
+            "id": "ask-first",
+            "reference": "$/permission-sets/ask-first"
+          }
+        ],
+        "lines": {
+          "git push --force": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push -f": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push --force-with-lease": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push --mirror": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git reset --hard": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git rebase": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git filter-branch": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git filter-repo": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git gc": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git prune": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git clean -f": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git clean --force": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "rm -r": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rm -R": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rm --recursive": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "remove-item -recurse": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rd": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "rmdir": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "del": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "erase": {
+            "places": {
+              "**/.git": "security/guarded",
+              "**/.git/**": "security/guarded"
+            }
+          },
+          "shell --untracked": {
+            "everywhere": "security/guarded",
+            "places": {}
+          },
+          "git push": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git merge": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git config --global": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote rename": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote remove": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote rm": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-url": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-head": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote set-branches": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote prune": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "git remote update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "curl": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "wget": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "nc": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "netcat": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scp": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "rsync": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "ftp": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "telnet": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "invoke-webrequest": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "invoke-restmethod": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "start-bitstransfer": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "send-mailmessage": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "new-pssession": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "enter-pssession": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:ssh": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:invoke-command": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo publish": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem push": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "twine upload": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "publish-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "npm upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pnpm upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "yarn upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "pip3 upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gem upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "cargo upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "apt-get upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "brew upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "choco upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "winget upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop install": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop add": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop i": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop ci": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop update": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "scoop upgrade": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-package": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "update-psresource": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "save-module": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "save-script": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "install_program": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "power": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "start-process -credential": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "start-process -verb": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "helm": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "terraform": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "vercel": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "netlify": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "fly": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "heroku": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "aws": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "gcloud": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "az": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:docker": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "runner:kubectl": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PATHEXT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env COMSPEC": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_PRELOAD": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_LIBRARY_PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LD_AUDIT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env DYLD_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BASH_ENV": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env ENV": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PROMPT_COMMAND": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PS4": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env IFS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SHELLOPTS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BASHOPTS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NODE_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NODE_PATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONPATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONSTARTUP": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PYTHONHOME": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PERL5LIB": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PERL5OPT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUBYOPT": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUBYLIB": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env JAVA_TOOL_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env _JAVA_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env JDK_JAVA_OPTIONS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PSMODULEPATH": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env GIT_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SSH_ASKPASS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env SUDO_ASKPASS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env EDITOR": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env VISUAL": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env PAGER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LESSOPEN": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env LESSCLOSE": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env BROWSER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env HTTP_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env HTTPS_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env FTP_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env ALL_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NO_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RSYNC_PROXY": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env NPM_CONFIG_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CARGO_*": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env RUSTC_WRAPPER": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CC": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env CXX": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "set_env MAKEFLAGS": {
+            "everywhere": "security/standard",
+            "places": {}
+          },
+          "shell": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "security/standard",
+              "**/.env.*": "security/standard",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "security/standard",
+              "~/.aws": "security/standard",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "read_file": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "glob": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "grep": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$PROJECT": "ask-first",
+              "$WORKTREE": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "edit": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "write_file": {
+            "everywhere": "ask-first",
+            "places": {
+              "**/.env": "ask-first",
+              "**/.env.*": "ask-first",
+              "**/.ssh": "security/standard",
+              "**/.aws": "security/standard",
+              "**/.npmrc": "security/standard",
+              "**/*id_rsa*": "security/standard",
+              "**/*credentials*": "security/standard",
+              "**/*secret.*": "security/standard",
+              "**/*secrets.*": "security/standard",
+              "~/.ssh": "ask-first",
+              "~/.aws": "ask-first",
+              "$AGENT_WORKSPACE": "ask-first",
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "**/*.pem": "ask-first",
+              "**/id_rsa*": "ask-first",
+              "~/.claude/.credentials.json": "ask-first",
+              "~/.codex/auth.json": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "show_artifact": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "shell --run_in_background": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "runner:*": {
+            "everywhere": "ask-first",
+            "places": {
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "script": {
+            "everywhere": "ask-first",
+            "places": {
+              "$PROJECT/.jaira": "ask-first",
+              "$PROJECT/.jaira/**/*": "ask-first",
+              "$WORKTREE/.jaira": "ask-first",
+              "$WORKTREE/.jaira/**/*": "ask-first",
+              "~/.jaira/system/machine.key": "ask-first"
+            }
+          },
+          "read_system": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_processes": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "stop_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "read_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "wait_process": {
+            "everywhere": "ask-first",
+            "places": {
+              "owner": "ask-first"
+            }
+          },
+          "list_services": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "control_service": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_programs": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_settings": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "write_settings": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_clipboard": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "write_clipboard": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_windows": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "open_app": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "screenshot": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "control_input": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "web_fetch": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "web_search": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_merge_requests": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "open_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "comment_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "git_merge": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "close_merge_request": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "git_push": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_pipelines": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_pipeline": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "read_pipeline_job": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "download_pipeline_artifact": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "wait_for_event": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_workflows": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_skills": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "load_skill": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "start_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "move_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "list_tasks": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "answer_question": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "hold_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "release_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "stop_task": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "set_env": {
+            "everywhere": "ask-first",
+            "places": {}
+          },
+          "other": {
+            "everywhere": "ask-first",
+            "places": {}
+          }
+        }
+      }
+    }
+  },
+  "slotMeta": {
+    "inputs._error": {
+      "optional": true,
+      "description": "Why the call failed."
+    },
+    "inputs._error_session": {
+      "optional": true,
+      "description": "Where a failed call that asked for its session ended its conversation."
+    },
+    "inputs.chosen": {
+      "optional": true
+    },
+    "inputs.conv": {
+      "optional": true
+    },
+    "inputs.improve": {
+      "optional": true
+    },
+    "inputs.lessons": {
+      "optional": true
+    },
+    "inputs.maybes": {
+      "optional": true
+    },
+    "inputs.replied": {
+      "optional": true
+    },
+    "inputs.since": {
+      "optional": true
+    },
+    "inputs.text": {
+      "optional": true
+    },
+    "inputs.turns": {
+      "optional": true
+    },
+    "outputs._next": {
+      "description": "Where this state hands on to, or '$return'."
+    },
+    "outputs._entry": {
+      "optional": true
+    },
+    "outputs._return": {
+      "optional": true,
+      "description": "What the script returned, when it returned here."
+    },
+    "outputs._call": {
+      "optional": true,
+      "description": "The arguments of the call this state hands on to."
+    },
+    "outputs._items": {
+      "optional": true,
+      "description": "The items of the fan-out this state hands on to."
+    },
+    "outputs.chosen": {
+      "optional": true
+    },
+    "outputs.conv": {
+      "optional": true
+    },
+    "outputs.improve": {
+      "optional": true
+    },
+    "outputs.lessons": {
+      "optional": true
+    },
+    "outputs.maybes": {
+      "optional": true
+    },
+    "outputs.since": {
+      "optional": true
+    },
+    "outputs.stopped": {
+      "optional": true
+    },
+    "outputs.text": {
+      "optional": true
+    },
+    "outputs.turns": {
+      "optional": true
+    }
+  }
+}

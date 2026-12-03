@@ -1,0 +1,1215 @@
+{
+  "generated": {
+    "from": "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts",
+    "inputs": {
+      "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/author.ts": "a817b799acbd1efb0f724e315ee765b6c561d835f4635932f1663c066d44cae9",
+      "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts": "4909f58de99f9ffdf7fcfe3bc2afb70338b7a6e8fad3ecc614ba96f504bd389c"
+    },
+    "modules": [
+      "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/author.ts"
+    ],
+    "at": {
+      "line": 40,
+      "column": 1
+    }
+  },
+  "label": "lessons_list",
+  "inputs": {
+    "_call": {
+      "kind": "json"
+    },
+    "approval": {
+      "kind": "text",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "propose",
+          "auto",
+          "accept"
+        ]
+      }
+    },
+    "context": {
+      "kind": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "maybes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lesson": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "lesson",
+                "quote"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "digest": {
+      "kind": "json"
+    },
+    "known": {
+      "kind": "json"
+    },
+    "scope": {
+      "kind": "text",
+      "schema": {
+        "type": "string"
+      }
+    },
+    "simulate": {
+      "kind": "json",
+      "schema": {
+        "type": "boolean"
+      }
+    }
+  },
+  "outputs": {
+    "_next": {
+      "kind": "text",
+      "schema": {
+        "type": "string"
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "_next"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "_next"
+    },
+    "_entry": {
+      "kind": "json",
+      "schema": {
+        "type": "integer"
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "_entry"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "_entry"
+    },
+    "_return": {
+      "kind": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "number"
+          },
+          "applied": {
+            "type": "number"
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "found",
+          "applied",
+          "statuses"
+        ],
+        "additionalProperties": false
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "_return"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "_return"
+    },
+    "_call": {
+      "kind": "json",
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "_call"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "_call"
+    },
+    "_items": {
+      "kind": "json",
+      "schema": {
+        "type": "array",
+        "items": {}
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "_items"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "_items"
+    },
+    "approval": {
+      "kind": "text",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "propose",
+          "auto",
+          "accept"
+        ]
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "approval"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "approval"
+    },
+    "digest": {
+      "kind": "json",
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "digest"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "digest"
+    },
+    "known": {
+      "kind": "json",
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "known"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "known"
+    },
+    "scope": {
+      "kind": "text",
+      "schema": {
+        "type": "string"
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "scope"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "scope"
+    },
+    "simulate": {
+      "kind": "json",
+      "schema": {
+        "type": "boolean"
+      },
+      "binding": {
+        "op": {
+          "kind": "function",
+          "functionRef": "op.member",
+          "input": {
+            "value": {
+              "kind": "json",
+              "binding": {
+                "op": {
+                  "kind": "function",
+                  "functionRef": "op.member",
+                  "input": {
+                    "value": {
+                      "kind": "json",
+                      "binding": {
+                        "op": {
+                          "kind": "function",
+                          "functionRef": "at",
+                          "input": {
+                            "value": {
+                              "kind": "json",
+                              "binding": {
+                                "op": {
+                                  "kind": "function",
+                                  "functionRef": "context.get",
+                                  "input": {
+                                    "name": {
+                                      "kind": "text",
+                                      "binding": {
+                                        "text": "operation"
+                                      }
+                                    }
+                                  },
+                                  "output": {
+                                    "name": "value",
+                                    "kind": "json"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "kind": "json",
+                              "binding": {
+                                "json": 1
+                              }
+                            }
+                          },
+                          "output": {
+                            "name": "value",
+                            "kind": "json"
+                          }
+                        }
+                      }
+                    },
+                    "prop": {
+                      "kind": "text",
+                      "binding": {
+                        "text": "output"
+                      }
+                    }
+                  },
+                  "output": {
+                    "name": "value",
+                    "kind": "json"
+                  }
+                }
+              }
+            },
+            "prop": {
+              "kind": "text",
+              "binding": {
+                "text": "simulate"
+              }
+            }
+          },
+          "output": {
+            "name": "value",
+            "kind": "json"
+          }
+        }
+      },
+      "name": "simulate"
+    }
+  },
+  "operation": [
+    {
+      "kind": "function",
+      "functionRef": "$script",
+      "input": {
+        "$code": {
+          "kind": "text",
+          "binding": {
+            "text": "// Generated from C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts — the call 'lessons_list'. Edit the script, not this.\n/**\n * Review a whole conversation for lessons (decision 0029 §6): run when the conversation ends or sits\n * idle. It sees what one message cannot — the same small correction made several times, the person\n * redoing something themselves, a correction that only makes sense in context — and turns each lesson\n * into a change the way `improve/lesson` does (`./author`) — tried first on a copy of the conversation\n * at the message the person corrected, found by their words (§5 step 5) — gathered into ONE review\n * rather than one per lesson.\n */\nimport { llm } from \"@declarative-ai/hw/script\";\nimport { AUTHOR, brief, describe, describeTried, JUDGE, judgeBrief, type Judgement, type Plan, type Tried } from \"./author\";\nimport * as $rt from \"@declarative-ai/hw/script\";\nconst apply_change = (...args: unknown[]): Promise<any> => $rt.call(\"apply_change\", ...args);\nconst choose_option = (...args: unknown[]): Promise<any> => $rt.call(\"choose_option\", ...args);\nconst conversation_digest = (...args: unknown[]): Promise<any> => $rt.call(\"conversation_digest\", ...args);\nconst decline_change = (...args: unknown[]): Promise<any> => $rt.call(\"decline_change\", ...args);\nconst lessons_list = (...args: unknown[]): Promise<any> => $rt.call(\"lessons_list\", ...args);\nconst simulate_change = (...args: unknown[]): Promise<any> => $rt.call(\"simulate_change\", ...args);\nconst workflow_source = (...args: unknown[]): Promise<any> => $rt.call(\"workflow_source\", ...args);\nconst FIND = `You read a conversation between a person and an agent, looking for LESSONS: corrections the person made that the workflow should take into account so they never have to make them again.\n\nA lesson is a correction of how the agent works — \"you keep doing X\", \"don't do Y\", \"always check Z first\", the person redoing something the agent did, the same small fix asked for more than once, a tool call they refused, a message they edited and sent again because of what the agent did with it. It is NOT a new request, a change of mind about this task, or a fact about this one task.\n\nLessons already on record are listed: do not report one again unless it happened again here (then say so in the lesson). One whose status is \"declined\" was proposed before and the person turned the change down — report it again only if it clearly happened again. Report each lesson once, as one sentence a reviewer would accept as a rule, with the person's words that showed it. Report none when there are none — most conversations have none.\n\nLessons the person's OTHER projects have learned are listed too, each naming its project. When a lesson you report is one of those — the same rule, learned again here — name that project in \\`elsewhere\\`: it is a lesson about how they work everywhere, and belongs to every project rather than to each one.`;\nexport default async function $segment($v: any): Promise<any> {\n  return await ($rt.call(\"lessons_list\", ...$v._call.args));\n}"
+          }
+        },
+        "$file": {
+          "kind": "text",
+          "binding": {
+            "text": "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts"
+          }
+        }
+      },
+      "output": {
+        "name": "value",
+        "kind": "json"
+      }
+    },
+    {
+      "kind": "function",
+      "functionRef": "$script",
+      "input": {
+        "_result": {
+          "kind": "json",
+          "binding": {
+            "op": {
+              "kind": "function",
+              "functionRef": "op.member",
+              "input": {
+                "value": {
+                  "kind": "json",
+                  "binding": {
+                    "op": {
+                      "kind": "function",
+                      "functionRef": "at",
+                      "input": {
+                        "value": {
+                          "kind": "json",
+                          "binding": {
+                            "op": {
+                              "kind": "function",
+                              "functionRef": "context.get",
+                              "input": {
+                                "name": {
+                                  "kind": "text",
+                                  "binding": {
+                                    "text": "operation"
+                                  }
+                                }
+                              },
+                              "output": {
+                                "name": "value",
+                                "kind": "json"
+                              }
+                            }
+                          }
+                        },
+                        "index": {
+                          "kind": "json",
+                          "binding": {
+                            "json": 0
+                          }
+                        }
+                      },
+                      "output": {
+                        "name": "value",
+                        "kind": "json"
+                      }
+                    }
+                  }
+                },
+                "prop": {
+                  "kind": "text",
+                  "binding": {
+                    "text": "output"
+                  }
+                }
+              },
+              "output": {
+                "name": "value",
+                "kind": "json"
+              }
+            }
+          }
+        },
+        "$code": {
+          "kind": "text",
+          "binding": {
+            "text": "// Generated from C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts — 'lessons_list'. Edit the script, not this.\n/**\n * Review a whole conversation for lessons (decision 0029 §6): run when the conversation ends or sits\n * idle. It sees what one message cannot — the same small correction made several times, the person\n * redoing something themselves, a correction that only makes sense in context — and turns each lesson\n * into a change the way `improve/lesson` does (`./author`) — tried first on a copy of the conversation\n * at the message the person corrected, found by their words (§5 step 5) — gathered into ONE review\n * rather than one per lesson.\n */\nimport { llm } from \"@declarative-ai/hw/script\";\nimport { AUTHOR, brief, describe, describeTried, JUDGE, judgeBrief, type Judgement, type Plan, type Tried } from \"./author\";\nimport * as $rt from \"@declarative-ai/hw/script\";\nconst apply_change = (...args: unknown[]): Promise<any> => $rt.call(\"apply_change\", ...args);\nconst choose_option = (...args: unknown[]): Promise<any> => $rt.call(\"choose_option\", ...args);\nconst conversation_digest = (...args: unknown[]): Promise<any> => $rt.call(\"conversation_digest\", ...args);\nconst decline_change = (...args: unknown[]): Promise<any> => $rt.call(\"decline_change\", ...args);\nconst lessons_list = (...args: unknown[]): Promise<any> => $rt.call(\"lessons_list\", ...args);\nconst simulate_change = (...args: unknown[]): Promise<any> => $rt.call(\"simulate_change\", ...args);\nconst workflow_source = (...args: unknown[]): Promise<any> => $rt.call(\"workflow_source\", ...args);\nconst FIND = `You read a conversation between a person and an agent, looking for LESSONS: corrections the person made that the workflow should take into account so they never have to make them again.\n\nA lesson is a correction of how the agent works — \"you keep doing X\", \"don't do Y\", \"always check Z first\", the person redoing something the agent did, the same small fix asked for more than once, a tool call they refused, a message they edited and sent again because of what the agent did with it. It is NOT a new request, a change of mind about this task, or a fact about this one task.\n\nLessons already on record are listed: do not report one again unless it happened again here (then say so in the lesson). One whose status is \"declined\" was proposed before and the person turned the change down — report it again only if it clearly happened again. Report each lesson once, as one sentence a reviewer would accept as a rule, with the person's words that showed it. Report none when there are none — most conversations have none.\n\nLessons the person's OTHER projects have learned are listed too, each naming its project. When a lesson you report is one of those — the same rule, learned again here — name that project in \\`elsewhere\\`: it is a lesson about how they work everywhere, and belongs to every project rather than to each one.`;\nexport default async function $segment($v: any, $pc: number = 3): Promise<any> {\n  let $ln = 40;\n  try {\n  $dispatch: for (;;) {\n    switch ($pc) {\n      case 3: {\n        $ln = 40;\n$v.r_2 = $v._result;\n        $ln = 1;\n$v.elsewhere = $v.r_2;\nreturn { ...$v, _next: \"call_3\", _call: ({ prompt: \"## Lessons on record\\n\\n\" + JSON.stringify($v.known, null, 2) +\n            \"\\n\\n## Lessons the person's other projects have learned\\n\\n\" + JSON.stringify($v.elsewhere, null, 2) +\n            \"\\n\\n## The conversation\\n\\n\" + JSON.stringify($v.digest.messages, null, 2) +\n            \"\\n\\n## What the record says the person did\\n\\nTool calls they refused, messages they edited and sent again (with the replies they replaced), what they took back with a rewind, replies they redirected, and gates or changes they turned down or commented on:\\n\\n\" + JSON.stringify($v.digest.signals, null, 2) +\n            \"\\n\\n## Noted during the conversation as possibly a correction\\n\\nEach was a \\\"maybe\\\" when it was said: decide now, with the whole conversation in view.\\n\\n\" + JSON.stringify($v.context.maybes ?? [], null, 2) }) };\n      }\n      default: throw new Error(\"'lessons_list' has no entry \" + $pc);\n    }\n  }\n  } catch ($e: any) { if ($e && typeof $e === \"object\" && typeof $e.message === \"string\" && !$e.$located) { $e.message = \"C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts:\" + $ln + \": \" + $e.message; $e.$located = true; } throw $e; }\n}"
+          }
+        },
+        "$file": {
+          "kind": "text",
+          "binding": {
+            "text": "C:/UbuntuCode/JaiRA/packages/app/dist/builtin/workflows/improve/conversation.ts"
+          }
+        }
+      },
+      "output": {
+        "name": "continuation",
+        "kind": "json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "_next": {
+              "type": "string"
+            },
+            "_entry": {
+              "type": "integer"
+            },
+            "_return": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "number"
+                },
+                "applied": {
+                  "type": "number"
+                },
+                "statuses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "found",
+                "applied",
+                "statuses"
+              ],
+              "additionalProperties": false
+            },
+            "_call": {},
+            "_items": {
+              "type": "array",
+              "items": {}
+            },
+            "approval": {
+              "type": "string",
+              "enum": [
+                "propose",
+                "auto",
+                "accept"
+              ]
+            },
+            "digest": {},
+            "known": {},
+            "scope": {
+              "type": "string"
+            },
+            "simulate": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "_next"
+          ]
+        }
+      }
+    }
+  ],
+  "environment": [
+    {},
+    {}
+  ],
+  "slotMeta": {
+    "inputs._call": {
+      "optional": true,
+      "description": "The call's arguments."
+    },
+    "inputs.approval": {
+      "optional": true
+    },
+    "inputs.context": {
+      "optional": true
+    },
+    "inputs.digest": {
+      "optional": true
+    },
+    "inputs.known": {
+      "optional": true
+    },
+    "inputs.scope": {
+      "optional": true
+    },
+    "inputs.simulate": {
+      "optional": true
+    },
+    "outputs._entry": {
+      "optional": true
+    },
+    "outputs._return": {
+      "optional": true
+    },
+    "outputs._call": {
+      "optional": true
+    },
+    "outputs._items": {
+      "optional": true
+    },
+    "outputs.approval": {
+      "optional": true
+    },
+    "outputs.digest": {
+      "optional": true
+    },
+    "outputs.known": {
+      "optional": true
+    },
+    "outputs.scope": {
+      "optional": true
+    },
+    "outputs.simulate": {
+      "optional": true
+    }
+  }
+}

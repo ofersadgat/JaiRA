@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Unseen tasks — six designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* the page and the board (light) */
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eceff4; --panel-3: #e2e7ef; --line: #d4dae3; --rule: #c2cbd9;
+  --text: #1b2130; --dim: #5c6779; --accent: #2563c7; --ok: #0f7a45; --warn: #8a6100; --bad: #c02c1f;
+  /* the sidebar (dark, as in the app) */
+  --sb: #171a2c; --sb-2: #20243a; --sb-3: #2a2f4a; --sb-line: #2b3050; --sb-text: #e6e9ef; --sb-dim: #8b93a7;
+  --sb-accent: #6ea8fe; --sb-ok: #57d38c; --sb-warn: #ffc857; --sb-bad: #ff6b6b; --sb-new: #a9acf7; --sb-open: rgba(110,168,254,.14);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel-2); color: var(--text); font: 13px/1.5 "DM Sans", system-ui, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 28px 28px 90px; }
+h1 { font-size: 21px; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--dim); max-width: 920px; margin: 0 0 6px; }
+.lede b, .lede code { color: var(--text); }
+code { font: 11.5px "JetBrains Mono", Consolas, ui-monospace, monospace; }
+
+/* ---- the one rule ---- */
+.rule { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.rule h2 { font-size: 14px; margin: 0 0 10px; }
+.flow { display: grid; grid-template-columns: 1fr 40px 1.1fr 40px 1.3fr; align-items: center; gap: 0; }
+.box { border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; background: var(--bg); font-size: 12.5px; }
+.box b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-bottom: 3px; }
+.box.mark { border-color: var(--accent); background: #eef3fc; text-align: center; }
+.box.mark code { font-size: 12.5px; color: var(--accent); }
+.box .new { color: var(--ok); font-weight: 600; }
+.box .fix { color: var(--bad); font-weight: 600; }
+.arrow { text-align: center; color: var(--rule); font-size: 20px; }
+.rule ul { margin: 12px 0 0; padding-left: 18px; color: var(--dim); font-size: 12.5px; }
+.rule li { margin-bottom: 3px; }
+.rule li b { color: var(--text); }
+
+/* ---- a design ---- */
+.design { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.design h2 { font-size: 16px; margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
+.design h2 .n { color: var(--accent); min-width: 22px; }
+.design .sub { color: var(--dim); margin: 0 0 14px 32px; max-width: 900px; }
+.stage { display: grid; grid-template-columns: 350px 250px 1fr; gap: 16px; align-items: start; }
+.cap { font: 600 10.5px "DM Sans", system-ui, sans-serif; color: var(--dim); text-transform: uppercase; letter-spacing: .07em; margin: 0 0 5px; display: flex; gap: 6px; align-items: center; }
+.cap i { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--rule); }
+.tools { display: flex; gap: 8px; margin: 10px 0 0 0; align-items: center; flex-wrap: wrap; }
+.tools button { font: 500 12px "DM Sans", system-ui, sans-serif; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.tools button:hover { background: var(--panel-3); }
+.log { font-size: 11.5px; color: var(--dim); min-height: 18px; }
+.log b { color: var(--text); font-weight: 600; }
+.notes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-top: 14px; font-size: 12.5px; color: var(--dim); }
+.notes h3 { font: 600 11px "DM Sans", system-ui, sans-serif; text-transform: uppercase; letter-spacing: .07em; color: var(--text); margin: 0 0 4px; }
+.notes p, .notes ul { margin: 0; }
+.notes ul { padding-left: 16px; }
+.notes li { margin-bottom: 3px; }
+.notes b { color: var(--text); font-weight: 600; }
+
+/* ---- the sidebar panel ---- */
+.sb { background: var(--sb); color: var(--sb-text); border-radius: 10px; border: 1px solid #0c0e1a; padding: 10px 8px 12px; font-size: 12.5px; }
+.tabs { display: flex; background: var(--sb-2); border-radius: 8px; padding: 3px; margin-bottom: 8px; }
+.tabs span { flex: 1; text-align: center; padding: 3px 0; border-radius: 6px; color: var(--sb-dim); font-size: 12px; position: relative; }
+.tabs span.on { background: var(--sb-3); color: var(--sb-text); font-weight: 600; }
+.tabs .tdot { display: inline-block; width: 6px; height: 6px; border-radius: 9px; background: var(--k); margin-left: 5px; vertical-align: 1px; }
+.tabs .tnum { display: inline-block; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px; background: var(--k); color: var(--sb); font: 700 10px/15px "DM Sans", system-ui, sans-serif; margin-left: 5px; vertical-align: 1px; }
+.head { display: flex; gap: 10px; padding: 2px 8px 6px; color: var(--sb-dim); font-size: 11.5px; border-bottom: 1px solid var(--sb-line); margin-bottom: 4px; }
+.head .sp { flex: 1; }
+.head .on { color: var(--sb-text); font-weight: 600; }
+.grp { display: flex; align-items: center; gap: 6px; padding: 8px 8px 3px; font: 600 11px "JetBrains Mono", Consolas, ui-monospace, monospace; color: var(--sb-dim); }
+.grp .sp { flex: 1; }
+.grp.warn { color: var(--sb-warn); } .grp.bad { color: var(--sb-bad); } .grp.new { color: var(--sb-new); }
+.grp .act { font: 500 11px "DM Sans", system-ui, sans-serif; color: var(--sb-accent); cursor: pointer; }
+.grp .cnt { font-weight: 400; color: var(--sb-dim); }
+
+.trow { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.trow:hover { background: var(--sb-2); }
+.trow.open { background: var(--sb-open); }
+.trow .bar { display: none; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 3px; background: var(--sb-new); }
+.trow .udot { display: none; width: 6px; height: 6px; border-radius: 9px; background: var(--k); flex-shrink: 0; }
+.trow .sq { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+.trow .tx { flex: 1; min-width: 0; padding: 3px 0; }
+.trow .ti { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow .chg { display: none; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+.trow .newc { display: none; font: 600 10.5px "DM Sans", system-ui, sans-serif; color: var(--sb-new); background: rgba(169,172,247,.16); border-radius: 9px; padding: 0 6px; height: 16px; align-items: center; flex-shrink: 0; }
+.trow .wd { font-size: 11px; flex-shrink: 0; }
+.trow .ago { font-size: 11px; color: var(--sb-dim); width: 34px; text-align: right; flex-shrink: 0; }
+/* the ring's inks (StatusRing.RING_INK): running accent, waiting warn, error bad, warning warn, success ok */
+.k-running { --k: var(--sb-accent); --kl: var(--accent); } .k-waiting, .k-warning { --k: var(--sb-warn); --kl: #b07d00; }
+.k-error { --k: var(--sb-bad); --kl: var(--bad); } .k-success { --k: var(--sb-ok); --kl: var(--ok); }
+.t-warn { color: var(--sb-warn); } .t-accent { color: var(--sb-accent); } .t-bad { color: var(--sb-bad); } .t-ok { color: var(--sb-ok); } .t-dim { color: var(--sb-dim); }
+.sq.t-warn { background: var(--sb-warn); } .sq.t-accent { background: var(--sb-accent); } .sq.t-bad { background: var(--sb-bad); } .sq.t-ok { background: var(--sb-ok); } .sq.t-dim { background: var(--sb-dim); }
+
+/* the Chat tab: the dot stands in for its row's ring, in the ring's colours */
+.crow { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.crow:hover { background: var(--sb-2); }
+.crow.open { background: var(--sb-open); }
+.crow .cd { width: 6px; height: 6px; border-radius: 9px; flex-shrink: 0; }
+.crow.unseen .cd { background: var(--k); }
+.crow .ti { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow .ago { font-size: 11px; color: var(--sb-dim); }
+
+/* ---- the board ---- */
+.board { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.lane { font: 700 14px "JetBrains Mono", Consolas, ui-monospace, monospace; display: flex; align-items: baseline; gap: 8px; border-bottom: 2px solid var(--panel-3); padding: 0 4px 6px; margin-bottom: 10px; }
+.lane .sp { flex: 1; }
+.lane .cnt { font: 400 12px "JetBrains Mono", Consolas, ui-monospace, monospace; color: var(--dim); }
+.lane .lnew { display: none; font: 600 11px "DM Sans", system-ui, sans-serif; color: #5b5fd6; }
+.card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px 8px; margin-bottom: 8px; cursor: pointer; transition: opacity .15s; }
+.card:hover { border-color: var(--rule); }
+.card.open { outline: 2px solid var(--accent); outline-offset: -1px; }
+.card .l1 { display: flex; align-items: center; gap: 7px; }
+.card .cdot { display: none; width: 7px; height: 7px; border-radius: 9px; background: var(--kl); flex-shrink: 0; }
+.card .ct { flex: 1; min-width: 0; font: 13px "JetBrains Mono", Consolas, ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .chip { font: 600 11px "JetBrains Mono", Consolas, ui-monospace, monospace; flex-shrink: 0; }
+.card .l2 { display: flex; gap: 8px; font: 11.5px "JetBrains Mono", Consolas, ui-monospace, monospace; color: var(--dim); margin-top: 3px; align-items: center; }
+.card .l2 .sp { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .cnew { display: none; font: 600 10.5px "DM Sans", system-ui, sans-serif; color: #5b5fd6; background: #ecedfd; border-radius: 9px; padding: 0 7px; }
+.card .cedge { display: none; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; border-radius: 9px 0 0 9px; background: #6b6fe0; }
+.c-warn { color: var(--warn); } .c-accent { color: var(--accent); } .c-bad { color: var(--bad); } .c-ok { color: var(--ok); } .c-dim { color: var(--dim); }
+
+/* ============ the six designs, as CSS over one markup ============ */
+
+/* 1 — the Chat dot, carried into Tasks */
+.d1 .trow .udot { display: block; visibility: hidden; }
+.d1 .trow.unseen .udot { visibility: visible; }
+.d1 .trow.unseen .ti { font-weight: 600; }
+.d1 .card.unseen .cdot { display: block; }
+.d1 .card.unseen .ct { font-weight: 600; }
+
+/* 2 — a bar on the edge, and bold */
+.d2 .trow .ti { color: #b9bfcf; }
+.d2 .trow.unseen .ti { color: #fff; font-weight: 600; }
+.d2 .trow.unseen .bar { display: block; }
+.d2 .card.unseen .cedge { display: block; }
+.d2 .card.unseen .ct { font-weight: 600; }
+
+/* 3 — how much is new */
+.d3 .trow.unseen .newc { display: inline-flex; }
+.d3 .card.unseen .cnew { display: inline-block; }
+
+/* 4 — a "New" shelf on top */
+.d4 .trow.unseen .udot { display: block; }
+.d4 .card.unseen .cdot { display: block; }
+.d4 .lane .lnew.on { display: inline; }
+
+/* 5 — what you have seen steps back */
+.d5 .trow:not(.unseen):not(.asks):not(.open) .tx,
+.d5 .trow:not(.unseen):not(.asks):not(.open) .wd,
+.d5 .trow:not(.unseen):not(.asks):not(.open) .sq { opacity: .42; }
+.d5 .trow.unseen .ti { font-weight: 600; }
+.d5 .card:not(.unseen):not(.asks):not(.open) { opacity: .5; }
+
+/* 6 — what changed since you looked */
+.d6 .trow.unseen .chg { display: block; }
+.d6 .trow.unseen .ti { font-weight: 600; }
+.d6 .trow.unseen .udot { display: block; }
+.d6 .card.unseen .l2 .plain { display: none; }
+.card .l2 .since { display: none; }
+.d6 .card.unseen .l2 .since { display: inline; color: #4b4fc4; }
+.d6 .card.unseen { background: #f7f7ff; border-color: #c9cbf5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Which tasks hold something you haven't seen: six designs</h1>
+  <p class="lede">The sidebar's Tasks tab and the board, each with a row that tells you something new is in it. Every design is live. <b>Click a row, a conversation or a card</b> to open it, and it becomes seen in all three places at once. <b>Agent says something</b> makes a task you aren't looking at unseen again.</p>
+
+  <div class="rule">
+    <h2>The rule under all six: a task and its conversation are seen together, by one mark</h2>
+    <div class="flow">
+      <div>
+        <div class="box"><b>Writes</b>The Chat view opens a task <i style="color:var(--dim)">(today)</i></div>
+        <div class="box" style="margin-top:6px"><b>Writes</b>The task view opens it <span class="fix">(new)</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="box mark"><b>One mark per task</b><code>seen[taskId] = seenClockOf(row)</code><div style="font-size:11.5px;color:var(--dim);margin-top:2px">its <code>updatedAt</code>, or its newest reply</div></div>
+      <div class="arrow">→</div>
+      <div class="box"><b>Reads</b>Chat list dot · rail badge · tab pills <i style="color:var(--dim)">(today)</i><br>Tasks list row · board card <span class="new">(new: what these designs draw)</span></div>
+    </div>
+    <ul>
+      <li><b>One key.</b> A conversation is a task (<code>TaskSummary.taskId</code>), so there is nothing separate to keep in sync. Opening either one writes the same mark, and both lists clear together.</li>
+      <li><b>The task view must mark too.</b> Today only <code>ChatView</code> calls <code>useReadMark</code>. Since decision 0033 makes the task view and chat one component, the mark moves into that shared component, and any view that shows a run's thread marks it.</li>
+      <li><b>It clears itself.</b> Unseen means <code>seen &lt; clock</code>, not a flag, so a task you read becomes unseen again the moment it moves. A task open on screen keeps being re-marked, so it never goes unseen underneath you.</li>
+      <li><b>Selecting isn't seeing.</b> A click that only selects a card on the board (for a drag or a menu) doesn't mark it. Only opening its thread does.</li>
+    </ul>
+  </div>
+
+  <div id="designs"></div>
+</div>
+
+<script>
+const ROWS = [
+  { id: "a", title: "Fix the login redirect loop", word: "Asks you", tone: "warn", chip: "? asks you", ago: "2 min", unseen: true, n: 1, change: "asks: may it run npm test?", status: "waiting", lane: "Session" },
+  { id: "b", title: "Migrate the billing tables", word: "Running", tone: "accent", chip: "● running", ago: "now", unseen: true, n: 4, change: "+4 steps · editing schema.sql", status: "running", lane: "Session" },
+  { id: "c", title: "Check the tide tables", word: "Done", tone: "ok", chip: "✓ done", ago: "6 min", unseen: true, n: 2, change: "finished · found 3 tides for Friday", status: "completed", lane: "Session" },
+  { id: "d", title: "Nightly dependency audit", word: "Failed", tone: "bad", chip: "✕ failed", ago: "18 min", unseen: true, n: 1, change: "failed · the registry timed out", status: "failed", lane: "Events" },
+  { id: "e", title: "Plan the lighthouse rota", word: "Done", tone: "ok", chip: "✓ done", ago: "1 h", unseen: false, n: 0, change: "", status: "completed", lane: "Session" },
+  { id: "f", title: "Summarize the release notes", word: "Done", tone: "ok", chip: "✓ done", ago: "3 h", unseen: false, n: 0, change: "", status: "completed", lane: "Session" },
+  { id: "g", title: "Rename the env vars", word: "Paused", tone: "dim", chip: "‖ paused", ago: "40 min", unseen: true, n: 1, change: "interrupted · the machine went to sleep", status: "interrupted", lane: "Session" },
+];
+const OPEN0 = "f";
+/* The ring's kind for a status (pillModel.pillKindOf), and its ink (StatusRing.RING_INK). */
+const KIND = { running: "running", waiting: "waiting", failed: "error", interrupted: "warning", canceled: "warning", completed: "success" };
+const kindOf = (r) => KIND[r.status] ?? "success";
+/* Which kind colours a summary first (ringModel.TINT_ORDER): asks, failed, stopped, done, working. */
+const TINT_ORDER = ["waiting", "error", "warning", "success", "running"];
+const tintOf = (rows) => TINT_ORDER.find((k) => rows.some((r) => r.unseen && kindOf(r) === k));
+const SAYS = [
+  ["replied · \"Rota posted for March\"", "Done", "ok", "✓ done"],
+  ["+2 steps · reading CHANGELOG.md", "Running", "accent", "● running"],
+  ["asks: may it push to main?", "Asks you", "warn", "? asks you"],
+  ["finished · 12 vars renamed", "Done", "ok", "✓ done"],
+];
+
+const DESIGNS = [
+  { n: 1, cls: "d1", title: "The Chat dot, carried into Tasks",
+    sub: "An unseen task gets a dot in front of its status square, coloured like the Chat row's ring: yellow asks you or stopped, red failed, green done, blue working. The title turns bold. A dot in Chat and a dot in Tasks are the same fact, in the same colour.",
+    notes: [
+      ["How it reads", "<p>The dot being there means you haven't looked. Its <b>colour</b> is the ring's colour for what you missed (<code>RING_INK</code>). The tab badge takes the first kind in <code>TINT_ORDER</code>, as the ring's middle does. Note <b>Rename the env vars</b>: its square is grey (Paused, <code>standingOf</code>) but its dot is yellow, because the ring counts an interrupted run as stopped.</p>"],
+      ["Trade-offs", "<ul><li>Dot and square mostly share a colour, so an unseen row shows its state twice. The dot is round and the square isn't, but at 6 px and 8 px the difference is subtle.</li><li>Square and dot disagree on paused and canceled tasks: the square is grey, the dot yellow. <b>Decided (2026-11-22): the dot stays yellow</b>, like the Chat ring, so a dot means the same in Tasks and Chat.</li><li>A gutter is reserved on every row, so titles shift ~12 px right even when nothing is new.</li></ul>"],
+      ["Cost", "<p>Smallest change. <code>isUnread</code> already exists in <code>chatListModel</code>. <code>TaskRow</code> and <code>TaskCard</code> take a <code>seen</code> prop and draw one <code>View</code>.</p>"],
+    ] },
+  { n: 2, cls: "d2", title: "A bar on the edge, and bold",
+    sub: "Like a mail inbox: an unseen row has a bar down its left edge and a bright bold title, and seen rows go a step quieter. No new glyph is added to the row's left side.",
+    notes: [
+      ["How it reads", "<p>You can find unseen rows by scanning the left edge, and the weight difference works in peripheral vision. The board card gets the same edge, so the two read the same.</p>"],
+      ["Trade-offs", "<ul><li>The bar competes with the open row's highlight. The open row has to be seen, so they never show together, but hover plus bar can look busy.</li><li>Seen titles get dimmer, which makes the whole list a bit lower-contrast.</li></ul>"],
+      ["Cost", "<p>Small. Only the edge and the weight change, with no new layout.</p>"],
+    ] },
+  { n: 3, cls: "d3", title: "How much is new",
+    sub: "Instead of a yes/no mark, the row counts what arrived since you looked: messages, finished steps, a question. \"4 new\" tells you how far behind you are.",
+    notes: [
+      ["How it reads", "<p>It answers \"is it worth opening now?\" A running task with 40 new steps and a done task with 1 new reply are different. A mark can't tell them apart, but a count can.</p>"],
+      ["Trade-offs", "<ul><li>Needs a count, not just a clock: the number of transcript entries after <code>seen[taskId]</code>. The summary row would have to carry it (or a cheap <code>entriesAfter(at)</code>).</li><li>Counts on running tasks tick up constantly, which is noisy.</li></ul>"],
+      ["Cost", "<p>Medium. A new field on <code>TaskSummary</code>, computed by the service.</p>"],
+    ] },
+  { n: 4, cls: "d4", title: "A \"New\" shelf on top", shelf: true,
+    sub: "Unseen tasks move out of their status groups into a shelf at the top of the list, like an inbox, with \"Mark all seen\" on its head. The board's lane heads say how many of their cards are new.",
+    notes: [
+      ["How it reads", "<p>Everything you owe a look sits in one place, and nothing scrolls past you. Opening a task moves it down into its usual group, so the shelf empties as you work.</p>"],
+      ["Trade-offs", "<ul><li>Rows <b>move</b> when you open them, so the list reshuffles under the pointer.</li><li>Overrides the user's own grouping and sort, and duplicates the Asks-you group's role.</li><li>\"Mark all seen\" is easy to over-use.</li></ul>"],
+      ["Cost", "<p>Medium. A section in <code>taskListModel</code> ahead of the grouped ones. The lane count comes from <code>unseenRows</code>.</p>"],
+    ] },
+  { n: 5, cls: "d5", title: "What you have seen steps back",
+    sub: "Nothing is added to unseen rows. Instead, seen rows fade. Whatever is at full strength still has something for you. A task that asks you never fades, because it needs you whether you've looked or not.",
+    notes: [
+      ["How it reads", "<p>It's the calmest of the six: no badges, no dots. The list sorts itself visually into \"still live for me\" and \"settled\", and the board's seen cards step back the same way.</p>"],
+      ["Trade-offs", "<ul><li>Faded rows look disabled. People may think a seen task can't be opened or is archived.</li><li>Faded text is hard to read, which needs a contrast check (WCAG AA).</li><li>On a fresh project where everything is seen, the whole list is grey.</li></ul>"],
+      ["Cost", "<p>Smallest: an opacity rule plus the asks exception.</p>"],
+    ] },
+  { n: 6, cls: "d6", title: "What changed since you looked",
+    sub: "An unseen row grows a second line saying what happened since your last look, like a message preview. The board card swaps its \"completed\" line for the same sentence, tinted.",
+    notes: [
+      ["How it reads", "<p>It answers \"what's new\" without opening anything. Often you can read the line and be done, but reading the preview <b>doesn't</b> mark the task seen. Only opening it does, so the rule stays one rule.</p>"],
+      ["Trade-offs", "<ul><li>Rows change height, so the list jumps as tasks become seen.</li><li>Needs a summary of the change: the newest reply's first line, a status transition, or a step count.</li><li>Long lists get tall fast.</li></ul>"],
+      ["Cost", "<p>Largest: a <code>since</code> line on the summary (newest assistant text, or the status it moved to), plus a two-line row.</p>"],
+    ] },
+];
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const groupOf = (r) => r.tone === "warn" ? ["Asks you", "warn", 0] : r.tone === "accent" ? ["Running", "", 1] : r.tone === "bad" ? ["Failed", "bad", 2] : r.tone === "dim" ? ["Paused", "", 3] : ["Done", "", 4];
+
+function taskRow(r, open) {
+  return `<div class="trow k-${kindOf(r)} ${r.unseen ? "unseen" : ""} ${r.id === open ? "open" : ""} ${r.tone === "warn" ? "asks" : ""}" data-id="${r.id}">
+    <span class="bar"></span><span class="udot"></span><span class="sq t-${r.tone}"></span>
+    <div class="tx"><span class="ti">${esc(r.title)}</span><span class="chg t-${r.tone === "dim" ? "dim" : r.tone}">${esc(r.change)}</span></div>
+    <span class="newc">${r.n} new</span><span class="wd t-${r.tone === "ok" ? "dim" : r.tone}">${r.word}</span><span class="ago">${r.ago}</span>
+  </div>`;
+}
+
+function tasksPanel(d, st) {
+  const unseenN = st.rows.filter((r) => r.unseen).length;
+  let body = "";
+  const grouped = (rows) => {
+    const groups = {};
+    rows.forEach((r) => { const [label, tone, rank] = groupOf(r); (groups[label] ??= { tone, rank, rows: [] }).rows.push(r); });
+    return Object.entries(groups).sort((a, b) => a[1].rank - b[1].rank)
+      .map(([label, g]) => `<div class="grp ${g.tone}"><span class="sp">${label}</span><span class="cnt">${g.rows.length}</span></div>` + g.rows.map((r) => taskRow(r, st.open)).join("")).join("");
+  };
+  if (d.shelf) {
+    const fresh = st.rows.filter((r) => r.unseen);
+    if (fresh.length) body += `<div class="grp new"><span class="sp">New since you looked</span><span class="act" data-act="all">Mark all seen</span><span class="cnt">&nbsp;${fresh.length}</span></div>` + fresh.map((r) => taskRow(r, st.open)).join("");
+    body += grouped(st.rows.filter((r) => !r.unseen));
+  } else body = grouped(st.rows);
+  return `<div class="cap">Tasks tab <i>the project panel</i></div>
+    <div class="sb"><div class="tabs"><span>Files</span><span class="on">Tasks${unseenN ? `<span class="tnum k-${tintOf(st.rows)}">${unseenN}</span>` : ""}</span><span>Chat${unseenN ? `<span class="tdot k-${tintOf(st.rows)}"></span>` : ""}</span></div>
+    <div class="head"><span>▤ Status ˅</span><span class="sp"></span><span>State</span><span>Name</span><span class="on">When ↓</span></div>${body}</div>`;
+}
+
+function chatPanel(st) {
+  const rows = [...st.rows].sort((a, b) => order(a) - order(b));
+  return `<div class="cap">Chat tab <i>as today, same mark</i></div>
+    <div class="sb"><div class="tabs"><span>Files</span><span>Tasks</span><span class="on">Chat</span></div>
+    <div class="head"><span>▤ Not grouped ˅</span><span class="sp"></span><span class="on">When ↓</span></div>
+    ${rows.map((r) => `<div class="crow k-${kindOf(r)} ${r.unseen ? "unseen" : ""} ${r.id === st.open ? "open" : ""}" data-id="${r.id}"><span class="cd"></span><span class="ti">${esc(r.title)}</span><span class="ago">${r.ago}</span></div>`).join("")}</div>`;
+}
+const AGO_RANK = { now: 0, "2 min": 2, "6 min": 6, "18 min": 18, "40 min": 40, "1 h": 60, "3 h": 180, "1 d": 1440 };
+const order = (r) => AGO_RANK[r.ago] ?? 0;
+
+function boardPanel(d, st) {
+  const lanes = ["Session", "Events"];
+  return `<div class="cap">Board <i>the same tasks as cards</i></div><div class="board">` + lanes.map((lane) => {
+    const cards = st.rows.filter((r) => r.lane === lane);
+    const fresh = cards.filter((r) => r.unseen).length;
+    return `<div class="lane" ${lane !== "Session" ? 'style="margin-top:14px"' : ""}><span>${lane}</span><span class="lnew ${fresh ? "on" : ""}">● ${fresh} new</span><span class="sp"></span><span class="cnt">${cards.length}</span></div>` +
+      cards.map((r) => `<div class="card k-${kindOf(r)} ${r.unseen ? "unseen" : ""} ${r.id === st.open ? "open" : ""} ${r.tone === "warn" ? "asks" : ""}" data-id="${r.id}">
+        <span class="cedge"></span>
+        <div class="l1"><span class="cdot"></span><span class="ct">${esc(r.title)}</span><span class="chip c-${r.tone}">${r.chip}</span></div>
+        <div class="l2"><span class="sp"><span class="plain">${r.status}</span><span class="since">${esc(r.change)}</span></span><span class="cnew">${r.n} new</span><span>${r.ago} ago</span></div>
+      </div>`).join("");
+  }).join("") + `</div>`;
+}
+
+const states = {};
+function render(d) {
+  const st = states[d.n];
+  const root = document.getElementById("d" + d.n);
+  root.querySelector(".tasks").innerHTML = tasksPanel(d, st);
+  root.querySelector(".chat").innerHTML = chatPanel(st);
+  root.querySelector(".brd").innerHTML = boardPanel(d, st);
+  root.querySelector(".log").innerHTML = st.log;
+}
+function reset(d) { states[d.n] = { rows: ROWS.map((r) => ({ ...r })), open: OPEN0, log: "", says: 0 }; render(d); }
+
+const host = document.getElementById("designs");
+for (const d of DESIGNS) {
+  const sec = document.createElement("section");
+  sec.className = "design " + d.cls; sec.id = "d" + d.n;
+  sec.innerHTML = `<h2><span class="n">${d.n}</span>${d.title}</h2><p class="sub">${d.sub}</p>
+    <div class="stage"><div class="tasks"></div><div class="chat"></div><div><div class="brd"></div>
+      <div class="tools"><button data-act="says">Agent says something</button><button data-act="reset">Reset</button></div>
+      <div class="log" style="margin-top:6px"></div></div></div>
+    <div class="notes">${d.notes.map(([h, b]) => `<div><h3>${h}</h3>${b}</div>`).join("")}</div>`;
+  host.appendChild(sec);
+  reset(d);
+  sec.addEventListener("click", (e) => {
+    const st = states[d.n];
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "reset") return reset(d);
+    if (act === "all") { st.rows.forEach((r) => { r.unseen = false; r.n = 0; }); st.log = "<b>Mark all seen</b>: every row clears, in Tasks and in Chat."; return render(d); }
+    if (act === "says") {
+      const pick = st.rows.filter((r) => r.id !== st.open && !r.unseen);
+      if (!pick.length) { st.log = "Every task you aren't looking at is already unseen."; return render(d); }
+      const r = pick[st.says % pick.length]; const [change, word, tone, chip] = SAYS[st.says % SAYS.length]; st.says++;
+      Object.assign(r, { unseen: true, n: r.n + (tone === "accent" ? 2 : 1), change, word, tone, chip, ago: "now", status: tone === "accent" ? "running" : tone === "warn" ? "waiting" : "completed" });
+      st.log = `<b>${esc(r.title)}</b> moved past your mark, so it's unseen again in Tasks, in Chat and on the board. The open task stays seen: it is re-marked as it moves.`;
+      return render(d);
+    }
+    const row = e.target.closest("[data-id]");
+    if (!row) return;
+    const r = st.rows.find((x) => x.id === row.dataset.id);
+    const where = row.classList.contains("crow") ? "the Chat list" : row.classList.contains("card") ? "the board" : "the Tasks list";
+    const was = r.unseen;
+    st.open = r.id; r.unseen = false; r.n = 0;
+    st.log = was ? `Opened <b>${esc(r.title)}</b> from ${where}: <code>seen[${r.id}]</code> is set, and it clears everywhere at once.` : `Opened <b>${esc(r.title)}</b>. It was already seen.`;
+    render(d);
+  });
+}
+</script>
+</body>
+</html>

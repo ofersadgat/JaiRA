@@ -1,0 +1,24 @@
+{
+  "id": "t-n1rs245hbl",
+  "title": "I want you to create a high fidelity mock up of what the…",
+  "workflow": "session",
+  "createdAt": "2026-11-01T20:04:10.457Z",
+  "inputs": {
+    "message": "I want you to create a high fidelity mock up of what the in progress bar can look like in a chat session. The current issue is that it is improperly interfering with the fade thats built in to the scrolling behavior. Also, it looks a little odd. So I want you to come up with 5 different ideas for how it can look"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/full"
+      ]
+    }
+  }
+}

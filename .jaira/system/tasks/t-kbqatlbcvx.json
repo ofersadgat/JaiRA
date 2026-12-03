@@ -1,0 +1,24 @@
+{
+  "id": "t-kbqatlbcvx",
+  "title": "is there anything in the todo that is important?",
+  "workflow": "session",
+  "createdAt": "2026-11-03T17:17:48.516Z",
+  "inputs": {
+    "message": "is there anything in the todo that is important?"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/read-only"
+      ]
+    }
+  }
+}

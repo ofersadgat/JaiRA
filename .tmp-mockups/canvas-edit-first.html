@@ -1,0 +1,329 @@
+<title>Canvas Opens to Edit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column of numbered frames, each the editor drawn at 1:1 in JaiRA's tokens; today first, then the proposal. */
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eceff4; --panel-3: #e2e7ef; --line: #d4dae3;
+  --text: #1b2130; --dim: #5c6779; --hint: #949cad; --accent: #2563c7; --ok: #0f7a45; --warn: #8a6100; --bad: #c02c1f;
+  /* The editor's own literals, as canvasEditor.tsx ships them */
+  --ed-ink: #4a4fd1; --ed-board: #eceef3; --ed-dot: #cfd3de; --ed-label: #5a5f7a;
+  --run: #0f7a45; --run-soft: rgba(15,122,69,.10);
+  --sans: "DM Sans", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161e; --panel: #1a1f29; --panel-2: #222835; --panel-3: #2a3140; --line: #333b4b;
+  --text: #e3e7ef; --dim: #9aa4b6; --hint: #6b7487; --accent: #6ea2f2; --ok: #4cc28a; --warn: #e0b04a; --bad: #f07a6e;
+  --ed-board: #20252f; --ed-dot: #343b49; --ed-label: #9aa4b6; --ed-ink: #8f93f0; --run: #4cc28a; --run-soft: rgba(76,194,138,.14);
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161e; --panel: #1a1f29; --panel-2: #222835; --panel-3: #2a3140; --line: #333b4b;
+  --text: #e3e7ef; --dim: #9aa4b6; --hint: #6b7487; --accent: #6ea2f2; --ok: #4cc28a; --warn: #e0b04a; --bad: #f07a6e;
+  --ed-board: #20252f; --ed-dot: #343b49; --ed-label: #9aa4b6; --ed-ink: #8f93f0; --run: #4cc28a; --run-soft: rgba(76,194,138,.14);
+  color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 40px }
+h1 { font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; letter-spacing: -.01em }
+h2 { font-size: 18px; margin: 0; text-wrap: balance }
+h3 { font-size: 14px; margin: 0 }
+p { margin: 0; max-width: 68ch }
+.lede { color: var(--dim); font-size: 15px }
+.eyebrow { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
+.sec { display: grid; gap: 14px }
+.sec > header { display: grid; gap: 6px }
+.tag { display: inline-block; font: 500 10.5px/1 var(--mono); padding: 4px 7px; border-radius: 4px; background: var(--panel-2); color: var(--dim); vertical-align: 2px; margin-left: 6px }
+.tag.new { background: var(--run-soft); color: var(--run) }
+.tag.later { background: transparent; border: 1px dashed var(--line) }
+code { font: 12.5px var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 4px }
+.scroll { overflow-x: auto; padding-bottom: 4px }
+.notes { display: grid; gap: 6px; padding-left: 18px; margin: 0; color: var(--text); max-width: 76ch }
+.notes li::marker { color: var(--hint) }
+
+/* ——— the editor, after canvasEditor.tsx ——— */
+.shell { width: 960px; height: 430px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); font-size: 12px }
+.shell.short { height: 360px }
+.bar { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); min-height: 30px; flex-shrink: 0 }
+.bar .t { font-weight: 600; font-size: 11.5px }
+.bar .d { color: var(--ed-label); font-size: 11.5px }
+.bar .sp { flex: 1 }
+.btn { font: inherit; font-size: 11.5px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; white-space: nowrap; cursor: default }
+.btn.small { font-size: 10.5px; padding: 0 6px }
+.btn.run { color: var(--run); border-color: color-mix(in srgb, var(--run) 45%, var(--line)) }
+.btn.on { background: var(--run); border-color: var(--run); color: #fff }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+.seg span { padding: 1px 8px; font-size: 11px; color: var(--dim) }
+.seg span + span { border-left: 1px solid var(--line) }
+.seg span.on { background: var(--panel-3); color: var(--text); font-weight: 600 }
+.body { display: flex; flex: 1; min-height: 0 }
+.rail { width: 44px; flex-shrink: 0; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 }
+.rail.dimmed { opacity: .35 }
+.tool { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--dim) }
+.tool.on { background: var(--panel-3); color: var(--text) }
+.tool.fresh { box-shadow: inset 0 0 0 1.5px var(--run); color: var(--run) }
+.tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.board { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--ed-board); background-image: radial-gradient(var(--ed-dot) 1px, transparent 1px); background-size: 12px 12px }
+.aside { width: 210px; flex-shrink: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column }
+.tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 10px; gap: 2px }
+.tabs span { padding: 8px 6px 7px; color: var(--dim) }
+.tabs span.on { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent) }
+.prop { padding: 10px; display: grid; gap: 7px; color: var(--dim); font-size: 11.5px }
+.prop .row { display: grid; grid-template-columns: 54px 1fr; gap: 6px; align-items: center }
+.prop .f { height: 20px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); padding: 0 6px; color: var(--text); font-size: 11px; line-height: 18px }
+
+/* artboards at ~75% */
+.ab { position: absolute; background: #fff; box-shadow: 0 1px 3px rgba(18,21,38,.12); color: #1b2130; font-size: 10px; overflow: hidden }
+.lab { position: absolute; bottom: 100%; left: 0; padding-bottom: 5px; font-size: 11px; color: var(--ed-label); display: flex; gap: 6px; align-items: center; white-space: nowrap }
+.lab.sel { color: var(--ed-ink) }
+.dot { width: 7px; height: 7px; border-radius: 4px; background: var(--ed-ink); display: inline-block }
+.lab .go { font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--run) 45%, transparent); color: var(--run); background: var(--panel); line-height: 15px }
+.lab .go.on { background: var(--run); border-color: var(--run); color: #fff }
+.selbox { position: absolute; outline: 1.5px solid var(--ed-ink); pointer-events: none }
+.ab.chosen { outline: 2px solid var(--ed-ink) }
+.ab.running { outline: 2px solid var(--run); box-shadow: 0 0 0 6px var(--run-soft) }
+.ab.static { filter: saturate(.85) }
+.handle { position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: #fff; border: 1.5px solid var(--ed-ink) }
+.float { position: absolute; display: flex; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 6px 18px rgba(24,30,42,.16); font-size: 11px; white-space: nowrap; z-index: 2 }
+.float span { padding: 2px 7px; border-radius: 5px; color: var(--text) }
+.float span.run { color: var(--run); font-weight: 600 }
+.float span.on { background: var(--run); color: #fff; font-weight: 600 }
+.float .sep { width: 1px; background: var(--line); padding: 0; margin: 2px 1px }
+.cursor { position: absolute; width: 14px; height: 14px; z-index: 3 }
+.callout { position: absolute; font: 500 10.5px/1.3 var(--mono); color: var(--run); background: var(--panel); border: 1px solid var(--run); border-radius: 5px; padding: 3px 6px; z-index: 3; white-space: nowrap }
+.callout.ink { color: var(--ed-ink); border-color: var(--ed-ink) }
+
+/* the mini app inside the artboards */
+.app-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid #e8ebf0; font-weight: 700; font-size: 10.5px }
+.app-b { padding: 9px 10px; display: grid; gap: 7px }
+.item { display: flex; justify-content: space-between; align-items: center; padding: 6px 7px; border: 1px solid #e8ebf0; border-radius: 6px }
+.item small { color: #5c6779; display: block; font-size: 9px }
+.qty { display: flex; gap: 4px; align-items: center; font-family: var(--mono); font-size: 9.5px }
+.qty b { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #d4dae3; display: grid; place-items: center; font-weight: 500 }
+.cta { background: #1f6f54; color: #fff; text-align: center; padding: 7px; border-radius: 6px; font-weight: 600 }
+.cta.alt { background: #fff; color: #1f6f54; border: 1px solid #1f6f54 }
+.tot { display: flex; justify-content: space-between; font-weight: 600; padding-top: 4px; border-top: 1px dashed #d4dae3 }
+.fieldm { border: 1px solid #d4dae3; border-radius: 5px; padding: 5px 6px; color: #949cad }
+.fieldm.live { border-color: #1f6f54; color: #1b2130; box-shadow: 0 0 0 2px rgba(31,111,84,.15) }
+.check { width: 34px; height: 34px; border-radius: 50%; background: #e3f2ea; color: #1f6f54; display: grid; place-items: center; font-size: 18px; margin: 18px auto 6px }
+.sticky { position: absolute; background: #fde68a; color: #4a3b00; font-size: 10.5px; padding: 7px 8px; width: 120px; box-shadow: 0 1px 2px rgba(0,0,0,.12) }
+.pin { position: absolute; width: 22px; height: 22px; border-radius: 11px 11px 11px 2px; background: var(--accent); color: #fff; font: 600 10px/22px var(--sans); text-align: center; z-index: 3 }
+.cbox { position: absolute; width: 230px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 28px rgba(24,30,42,.2); padding: 9px; display: grid; gap: 7px; z-index: 3; font-size: 11.5px }
+.cbox .in { border: 1px solid var(--line); border-radius: 6px; padding: 6px 7px; min-height: 42px; color: var(--text) }
+.cbox .foot { display: flex; align-items: center; gap: 6px; color: var(--dim) }
+.cbox .cb { width: 13px; height: 13px; border-radius: 3px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 9px }
+.cbox .send { margin-left: auto; background: var(--accent); color: #fff; border-radius: 6px; padding: 2px 9px; font-weight: 600 }
+
+/* comparison table */
+.tbl { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line) }
+.tbl th { font: 500 11px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--dim) }
+.tbl td:first-child { font-weight: 600; width: 150px }
+.tbl .gap { color: var(--bad) }
+.tbl .match { color: var(--ok) }
+.cite { color: var(--dim); font-size: 12px }
+.qs { display: grid; gap: 10px; counter-reset: q }
+.q { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px }
+.q h3 { font-size: 14px }
+.q p { color: var(--dim) }
+a { color: var(--accent) }
+@media (max-width: 640px) { h1 { font-size: 22px } }
+</style>
+
+<div class="wrap">
+  <header class="sec">
+    <span class="eyebrow">JaiRA · decision 0020, revisited · mockup</span>
+    <h1>The canvas opens to edit, and Run makes an artboard or an element real</h1>
+    <p class="lede">Today a canvas opens as a board you can only look at, behind a small Edit button. Claude Design works the other way round: the editor is what you open, and Play turns a piece of the canvas into the working UI. These frames show today first, then the proposal. Everything is drawn to scale after <code>canvasEditor.tsx</code>.</p>
+  </header>
+
+  <!-- ============ COMPARISON ============ -->
+  <section class="sec">
+    <header><span class="eyebrow">What Claude Design does</span><h2>Side by side with the docs</h2></header>
+    <div class="scroll">
+      <table class="tbl">
+        <tr><th></th><th>Claude Design</th><th>JaiRA today</th><th>Proposed</th></tr>
+        <tr><td>On open</td><td>The editor, for anyone who can save. People without write access get a view-and-export preview.</td><td class="gap">A board you can only look at. Pointer events are off on every artboard. The editor is behind "Edit".</td><td class="match">The editor. The board you can only look at stays only where nobody can save: a superseded version, or the phone.</td></tr>
+        <tr><td>Running the UI</td><td>Artboards marked <code>is_interactive</code> get "the blue mark and a Play button". Play runs "in place or full window". Links between artboards move Play from one to the next.</td><td class="gap">Play is in the top bar, and only once something is selected. It replaces the whole canvas with one artboard. It has no in-place mode and no Play on the artboard itself.</td><td class="match">▶ on every artboard's label runs it in place. ⤢ goes full window. ▶ on a selected element runs just that element. "Run canvas" runs every artboard.</td></tr>
+        <tr><td>Tools &amp; panels</td><td>Top bar, canvas, and a properties panel with a list of layers. A floating toolbar over the selection while the panel is closed.</td><td class="match">Ten tools and Properties, Tweaks and Layers, all built.</td><td>Unchanged. The selection gains a small floating bar for Run.</td></tr>
+        <tr><td>Comments</td><td>A comment mode: click an element or artboard, write, and a "Send to Claude" checkbox decides whether Claude acts on it.</td><td class="gap">Not built. Decision 0020 left comments out.</td><td>Frame 5 sketches it. It is a separate decision.</td></tr>
+        <tr><td>Phone</td><td>The docs disagree. One page says you can edit a design in the app; another says to edit on web or desktop.</td><td>The board only, with pinch to zoom.</td><td>The board only, plus ▶ on each artboard. Editing on the phone stays an open question.</td></tr>
+      </table>
+    </div>
+    <p class="cite">Sources: the Design type's own <code>reference/format.md</code> (the is_interactive, Play and links rules), and Anthropic's support pages <a href="https://support.claude.com/en/articles/14604416-get-started-with-claude-design">Get started with Claude Design</a> and <a href="https://support.claude.com/en/articles/17457950-use-artifacts-with-a-keyboard-or-screen-reader">Use artifacts with a keyboard</a>.</p>
+  </section>
+
+  <!-- ============ TODAY ============ -->
+  <section class="sec">
+    <header><span class="eyebrow">Today · 1 of 2</span><h2>What opens: a board you can only look at</h2><p>Every artboard is drawn with <code>pointer-events: none</code>, so nothing can be clicked, selected or run. The only way in is the plain "Edit" button at the far right.</p></header>
+    <div class="scroll"><div class="shell short">
+      <div class="bar"><span class="t">Checkout flow</span><span class="sp"></span><span class="btn">Fit</span><span class="d" style="min-width:34px;text-align:right">74%</span><span class="btn" style="outline:2px dashed var(--bad);outline-offset:2px">Edit</span></div>
+      <div class="board">
+        <div class="ab" style="left:60px;top:44px;width:230px;height:250px"><div class="lab"><span class="dot"></span>Cart</div>
+          <div class="app-h">Your cart <span style="font-weight:400;color:#5c6779">2 items</span></div>
+          <div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>1<b>+</b></span></div><div class="item"><span>Canvas tote<small>Olive</small></span><span class="qty"><b>−</b>2<b>+</b></span></div><div class="tot"><span>Total</span><span>$128.00</span></div><div class="cta">Checkout</div></div></div>
+        <div class="ab" style="left:330px;top:44px;width:230px;height:250px"><div class="lab"><span class="dot"></span>Checkout</div>
+          <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div style="display:flex;gap:6px"><div class="fieldm" style="flex:1">MM / YY</div><div class="fieldm" style="flex:1">CVC</div></div><div class="cta">Pay $128.00</div></div></div>
+        <div class="ab" style="left:600px;top:44px;width:230px;height:250px"><div class="lab">Order placed</div>
+          <div class="check">✓</div><div style="text-align:center;font-weight:700;font-size:12px">Thanks, it's on its way</div><div style="text-align:center;color:#5c6779;margin-top:4px">Order #4471</div></div>
+        <div class="callout" style="right:8px;top:8px;color:var(--bad);border-color:var(--bad)">look only · nothing responds</div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <header><span class="eyebrow">Today · 2 of 2</span><h2>After Edit: the editor, with Play hidden until something is selected</h2><p>Play only appears in the top bar once an artboard or element is selected. Pressing it swaps the whole canvas for that one artboard ("← Back to the canvas"). You can't run an artboard in place, run one element, or run the whole canvas.</p></header>
+    <div class="scroll"><div class="shell short">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn" style="outline:2px dashed var(--bad);outline-offset:2px">▶ Play</span><span class="btn">PNG</span><span class="btn">PDF</span><span class="d" style="min-width:34px;text-align:right">74%</span><span class="btn">Done</span></div>
+      <div class="body">
+        <div class="rail" id="rail-a"></div>
+        <div class="board">
+          <div class="ab chosen" style="left:40px;top:44px;width:230px;height:250px"><div class="lab sel"><span class="dot"></span>Cart</div>
+            <div class="app-h">Your cart <span style="font-weight:400;color:#5c6779">2 items</span></div>
+            <div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>1<b>+</b></span></div><div class="item"><span>Canvas tote<small>Olive</small></span><span class="qty"><b>−</b>2<b>+</b></span></div><div class="tot"><span>Total</span><span>$128.00</span></div><div class="cta">Checkout</div></div><div class="handle"></div></div>
+          <div class="ab" style="left:310px;top:44px;width:230px;height:250px"><div class="lab"><span class="dot"></span>Checkout</div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div class="cta">Pay $128.00</div></div></div>
+        </div>
+        <div class="aside"><div class="tabs"><span class="on">Properties</span><span>Tweaks</span><span>Layers</span></div><div class="prop"><div class="row">Size<span class="f">460 × 500</span></div><div class="row">Expand<span class="f">fixed</span></div><div class="row">Play<span class="f">☑ its controls respond</span></div></div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ============ PROPOSED ============ -->
+  <section class="sec">
+    <header><span class="eyebrow">Proposed · 1</span><h2>A canvas opens straight into the editor <span class="tag new">new</span></h2><p>The look-only board and its Edit button go, and so does "Done". The tools and panels are there from the start. Every artboard label carries ▶. On an artboard marked <code>is_interactive</code> it is outlined in green beside the blue dot, and on the others it shows on hover or when selected. "Run canvas" in the top bar runs everything.</p></header>
+    <div class="scroll"><div class="shell">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn run">▶ Run canvas</span><span class="btn">Export</span><span class="d" style="min-width:34px;text-align:right">74%</span></div>
+      <div class="body">
+        <div class="rail" id="rail-b"></div>
+        <div class="board">
+          <div class="ab" style="left:40px;top:50px;width:230px;height:260px"><div class="lab"><span class="dot"></span>Cart <span class="go">▶</span></div>
+            <div class="app-h">Your cart <span style="font-weight:400;color:#5c6779">2 items</span></div>
+            <div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>1<b>+</b></span></div><div class="item"><span>Canvas tote<small>Olive</small></span><span class="qty"><b>−</b>2<b>+</b></span></div><div class="tot"><span>Total</span><span>$128.00</span></div><div class="cta">Checkout</div></div></div>
+          <div class="ab" style="left:300px;top:50px;width:230px;height:260px"><div class="lab"><span class="dot"></span>Checkout <span class="go">▶</span></div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div style="display:flex;gap:6px"><div class="fieldm" style="flex:1">MM / YY</div><div class="fieldm" style="flex:1">CVC</div></div><div class="cta">Pay $128.00</div></div></div>
+          <div class="ab static" style="left:560px;top:50px;width:150px;height:170px"><div class="lab">Order placed <span class="go" style="opacity:.45">▶</span></div>
+            <div class="check">✓</div><div style="text-align:center;font-weight:700;font-size:11px">Thanks!</div></div>
+          <div class="sticky" style="left:560px;top:240px">Try the qty steppers before the CTA copy</div>
+          <div class="callout" style="left:560px;top:12px">hover ▶ · not marked interactive</div>
+        </div>
+        <div class="aside"><div class="tabs"><span class="on">Properties</span><span>Tweaks</span><span>Layers</span></div><div class="prop" style="color:var(--hint)">Select an artboard or an element.</div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <header><span class="eyebrow">Proposed · 2</span><h2>▶ on an artboard runs it where it sits <span class="tag new">new</span></h2><p>The artboard gets a green ring and its runtime switches to <code>play</code>. Clicks, typing and scrolling reach the UI as they would in a real app. The other artboards stay editable around it. The label becomes "Running · ■ ⤢": ■ or Esc stops it, and ⤢ opens it full window. A link to another artboard (<code>&lt;a href="Checkout.dc.html"&gt;</code>) moves the run there and pans the canvas to it. Each artboard keeps its own state, as the format says.</p></header>
+    <div class="scroll"><div class="shell">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn run">▶ Run canvas</span><span class="btn">Export</span><span class="d" style="min-width:34px;text-align:right">74%</span></div>
+      <div class="body">
+        <div class="rail" id="rail-c"></div>
+        <div class="board">
+          <div class="ab running" style="left:40px;top:50px;width:230px;height:260px"><div class="lab" style="color:var(--run);font-weight:600"><span class="go on">■</span>Cart · running <span class="go">⤢</span></div>
+            <div class="app-h">Your cart <span style="font-weight:400;color:#5c6779">3 items</span></div>
+            <div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>2<b style="background:#e3f2ea;border-color:#1f6f54">+</b></span></div><div class="item"><span>Canvas tote<small>Olive</small></span><span class="qty"><b>−</b>1<b>+</b></span></div><div class="tot"><span>Total</span><span>$171.00</span></div><div class="cta">Checkout</div></div>
+            <svg class="cursor" style="left:200px;top:72px" viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5L9 19z" fill="#1b2130" stroke="#fff" stroke-width="1.5"/></svg></div>
+          <div class="ab" style="left:300px;top:50px;width:230px;height:260px"><div class="lab"><span class="dot"></span>Checkout <span class="go">▶</span></div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div style="display:flex;gap:6px"><div class="fieldm" style="flex:1">MM / YY</div><div class="fieldm" style="flex:1">CVC</div></div><div class="cta">Pay $128.00</div></div>
+            <div class="selbox" style="left:10px;top:36px;width:210px;height:24px"></div></div>
+          <div class="callout" style="left:40px;top:322px">the stepper really counts · total recomputes</div>
+          <div class="callout ink" style="left:300px;top:322px">still editing next door</div>
+        </div>
+        <div class="aside"><div class="tabs"><span class="on">Properties</span><span>Tweaks</span><span>Layers</span></div><div class="prop"><div class="row">Tag<span class="f">div.field</span></div><div class="row">Padding<span class="f">5 6</span></div><div class="row">Border<span class="f">1 · #d4dae3</span></div><div class="row">Radius<span class="f">5</span></div></div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <header><span class="eyebrow">Proposed · 3</span><h2>▶ on a selected element runs only that element <span class="tag new">new</span></h2><p>Select an element and a small bar appears over it: <b>▶ Run</b>, Wrap and Delete. Running it hands that element's subtree to the UI: its inputs take focus, its handlers fire, and its <code>sc-if</code> branches change. The rest of the artboard stays in edit, so you can try a control and keep adjusting the layout around it. Its handlers still update the artboard's <code>state</code>, because state belongs to the artboard, so anything outside the element that reads that state redraws.</p></header>
+    <div class="scroll"><div class="shell">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn run">▶ Run canvas</span><span class="btn">Export</span><span class="d" style="min-width:34px;text-align:right">74%</span></div>
+      <div class="body">
+        <div class="rail" id="rail-d"></div>
+        <div class="board">
+          <div class="ab" style="left:40px;top:50px;width:230px;height:260px"><div class="lab"><span class="dot"></span>Checkout <span class="go">▶</span></div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div style="display:flex;gap:6px"><div class="fieldm" style="flex:1">MM / YY</div><div class="fieldm" style="flex:1">CVC</div></div><div class="cta">Pay $128.00</div></div>
+            <div class="selbox" style="left:10px;top:66px;width:210px;height:24px"></div>
+            <div class="float" style="left:60px;top:38px"><span class="run">▶ Run</span><span class="sep"></span><span>Wrap</span><span>Delete</span></div></div>
+          <div class="ab" style="left:310px;top:50px;width:230px;height:260px"><div class="lab"><span class="dot"></span>Checkout</div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm live">4242 4242 42|</div><div style="display:flex;gap:6px"><div class="fieldm" style="flex:1">MM / YY</div><div class="fieldm" style="flex:1">CVC</div></div><div class="cta">Pay $128.00</div></div>
+            <div class="selbox" style="left:9px;top:65px;width:212px;height:26px;outline-color:var(--run);outline-width:2px"></div>
+            <div class="float" style="left:66px;top:38px"><span class="on">■ Running</span><span class="sep"></span><span>⤢</span></div></div>
+          <div class="callout ink" style="left:40px;top:322px">selected · edit mode</div>
+          <div class="callout" style="left:310px;top:322px">the same element, running: typing goes in</div>
+        </div>
+        <div class="aside"><div class="tabs"><span class="on">Properties</span><span>Tweaks</span><span>Layers</span></div><div class="prop"><div class="row">Tag<span class="f">input</span></div><div class="row">Width<span class="f">fill</span></div><div class="row">Padding<span class="f">5 6</span></div><div class="row">Radius<span class="f">5</span></div></div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <header><span class="eyebrow">Proposed · 4</span><h2>Run canvas: every artboard is real at once <span class="tag new">new</span></h2><p>Every artboard runs, and the tool rail greys out because the canvas is now the product. You can still pan and zoom with the wheel and two fingers. The top bar swaps to "■ Stop" (or Esc). This is the way to try a clickable prototype end to end: each link moves the run to the next screen.</p></header>
+    <div class="scroll"><div class="shell short">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn on">■ Stop · Esc</span><span class="btn">⤢ Full window</span><span class="d" style="min-width:34px;text-align:right">74%</span></div>
+      <div class="body">
+        <div class="rail dimmed" id="rail-e"></div>
+        <div class="board">
+          <div class="ab running" style="left:40px;top:44px;width:230px;height:250px"><div class="lab" style="color:var(--run)">Cart</div>
+            <div class="app-h">Your cart</div><div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>2<b>+</b></span></div><div class="tot"><span>Total</span><span>$116.00</span></div><div class="cta">Checkout</div></div></div>
+          <div class="ab running" style="left:310px;top:44px;width:230px;height:250px"><div class="lab" style="color:var(--run)">Checkout</div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm live">ofer@example.com|</div><div class="fieldm">Card number</div><div class="cta">Pay $116.00</div></div></div>
+          <div class="ab running" style="left:580px;top:44px;width:150px;height:170px"><div class="lab" style="color:var(--run)">Order placed</div><div class="check">✓</div></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <header><span class="eyebrow">Proposed · 5</span><h2>Comments, sketched for scale <span class="tag later">its own decision</span></h2><p>Claude Design has a comment mode. This shows where it would sit in JaiRA so it can be weighed alongside the rest. A Comment tool (C) joins the rail. A press on an element drops a pin and opens a box. "Send to Claude" is ticked by default and sends the comment to this task's conversation, fenced as untrusted, with the file and element id. Unticked, it stays a note for people. Pins are saved in <code>canvas.json</code>.</p></header>
+    <div class="scroll"><div class="shell short">
+      <div class="bar"><span class="t">Checkout flow</span><span class="d">v3</span><span class="sp"></span><span class="btn">2 comments</span><span class="btn run">▶ Run canvas</span><span class="btn">Export</span></div>
+      <div class="body">
+        <div class="rail" id="rail-f"></div>
+        <div class="board">
+          <div class="ab" style="left:40px;top:44px;width:230px;height:250px"><div class="lab"><span class="dot"></span>Cart <span class="go">▶</span></div>
+            <div class="app-h">Your cart</div><div class="app-b"><div class="item"><span>Linen shirt<small>Sand · M</small></span><span class="qty"><b>−</b>1<b>+</b></span></div><div class="tot"><span>Total</span><span>$128.00</span></div><div class="cta">Checkout</div></div></div>
+          <div class="pin" style="left:222px;top:186px">1</div>
+          <div class="ab" style="left:310px;top:44px;width:230px;height:250px"><div class="lab"><span class="dot"></span>Checkout <span class="go">▶</span></div>
+            <div class="app-h">Checkout</div><div class="app-b"><div class="fieldm">Email</div><div class="fieldm">Card number</div><div class="cta">Pay $128.00</div></div>
+            <div class="selbox" style="left:10px;top:98px;width:210px;height:26px"></div></div>
+          <div class="pin" style="left:520px;top:140px">2</div>
+          <div class="cbox" style="left:548px;top:118px"><div class="in">Show the card brand once 4 digits are in, like Stripe does</div><div class="foot"><span class="cb">✓</span>Send to Claude<span class="send">Comment</span></div></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ============ QUESTIONS ============ -->
+  <section class="sec">
+    <header><span class="eyebrow">For you to rule on</span><h2>Four open questions</h2></header>
+    <div class="qs">
+      <div class="q"><h3>1 · Is "run an element" what you meant?</h3><p>Claude Design's docs only describe Play on an artboard. I read "click run on an element" as frame 3: the element runs and the rest stays editable. Another reading is that ▶ on an element runs its whole artboard and scrolls to the element.</p></div>
+      <div class="q"><h3>2 · ▶ on every artboard, or only the interactive ones?</h3><p>The format gives Play only to <code>is_interactive</code> artboards. I propose ▶ on all of them, outlined on interactive ones and shown on hover elsewhere. A static comp that runs just looks the same.</p></div>
+      <div class="q"><h3>3 · Does the look-only board stay anywhere?</h3><p>The proposal keeps it for a superseded version, for an artboard inline in the chat thread at its small size, and on the phone. In the side panel and the main view (⇤) the editor opens.</p></div>
+      <div class="q"><h3>4 · Comments now or later?</h3><p>Decision 0020 left them out. Frame 5 is a sketch. Building them means a new <code>canvas.json</code> field, a comment tool, and a path from a ticked comment into the task's conversation.</p></div>
+    </div>
+  </section>
+</div>
+
+<script>
+// The editor's own tool icons (canvasEditor.tsx TOOLS), drawn into each rail.
+const TOOLS = [
+  ["Pointer","M5 3l13 8-6 1.5L9 19z"],["Hand","M8 12V5a1.5 1.5 0 0 1 3 0v6M11 10V4a1.5 1.5 0 0 1 3 0v7M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2-4a1.5 1.5 0 0 1 2.6-1.5L8 14"],
+  ["Text","M5 6V4h14v2M12 4v16M9 20h6"],["Artboard","M7 3v18M17 3v18M3 7h18M3 17h18"],["Note","M5 4h14v11l-5 5H5zM14 20v-5h5"],
+  ["Pen","M4 20c4-1 6-4 8-8s4-6 8-8M15 4l5 5"],["Rectangle","M4 6h16v12H4z"],["Oval","M4 12a8 6 0 1 0 16 0a8 6 0 1 0-16 0"],
+  ["Arrow","M5 19L19 5M10 5h9v9"],["Line","M5 19L19 5"]];
+const COMMENT = ["Comment","M4 5h16v11H9l-5 4z"];
+for (const id of ["rail-a","rail-b","rail-c","rail-d","rail-e","rail-f"]) {
+  const rail = document.getElementById(id);
+  const list = id === "rail-f" ? [...TOOLS, COMMENT] : TOOLS;
+  list.forEach(([label, d], i) => {
+    const b = document.createElement("div");
+    const chosen = id === "rail-f" ? label === "Comment" : i === 0;
+    b.className = "tool" + (chosen ? " on" : "") + (label === "Comment" ? " fresh" : "");
+    b.title = label;
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+    rail.appendChild(b);
+  });
+}
+</script>
