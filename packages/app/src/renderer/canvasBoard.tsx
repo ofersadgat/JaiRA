@@ -90,6 +90,21 @@ export function frameWheel(data: unknown): { x: number; y: number; dx: number; d
   return { x: d.x, y: d.y, dx: d.dx, dy: d.dy, ctrl: d.ctrl === true };
 }
 
+/**
+ * What an artboard drew past its frame, from its runtime's `dc:ready` (`size`, in its own pixels), or
+ * null. The frame grows to it and never shrinks below the size `canvas.json` gives it (the format's own
+ * rule: "over-tall beats clipped"). A page (`expand: "fill"`) is not grown: it scrolls by design.
+ */
+export function grownSize(data: unknown, b: { w: number; h: number; expand?: string }): { w: number; h: number } | null {
+  const d = data as { type?: unknown; size?: { width?: unknown; height?: unknown } } | null;
+  if (d?.type !== "dc:ready" || b.expand === "fill") return null;
+  const width = d.size?.width;
+  const height = d.size?.height;
+  if (typeof width !== "number" || typeof height !== "number" || !Number.isFinite(width) || !Number.isFinite(height)) return null;
+  // Bounded as `canvas.json`'s own sizes are (40–8000): a runaway page does not make a frame of a mile.
+  return { w: Math.min(8000, Math.max(b.w, Math.ceil(width))), h: Math.min(8000, Math.max(b.h, Math.ceil(height))) };
+}
+
 /** One artboard's entry in `canvas.json`'s `boards`. */
 export interface CanvasBoardEntry {
   x: number;
@@ -191,8 +206,16 @@ export interface CanvasBoardProps {
   chrome?: ReactNode;
 }
 
-export function CanvasBoard({ index, base, style, chrome }: CanvasBoardProps): JSX.Element {
+export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardProps): JSX.Element {
   const box = useRef<HTMLDivElement | null>(null);
+  /** The artboards that drew past their frames, at the size they need (`grownSize`), for this index. */
+  const [grown, setGrown] = useState<{ of: CanvasIndex; sizes: Record<string, { w: number; h: number }> }>({ of: given, sizes: {} });
+  const sizes = grown.of === given ? grown.sizes : NO_SIZES;
+  /** The index as drawn: each artboard at the size it needs. */
+  const index = useMemo<CanvasIndex>(
+    () => (Object.keys(sizes).length === 0 ? given : { ...given, boards: Object.fromEntries(Object.entries(given.boards).map(([file, b]) => [file, sizes[file] !== undefined ? { ...b, ...sizes[file] } : b])) }),
+    [given, sizes],
+  );
   const [page, setPage] = useState<string | undefined>(index.launch?.page ?? first(index));
   const [view, setFreeView] = useState<{ x: number; y: number; z: number } | null>(null);
   /** Every change of view goes through here, kept on the canvas (`boundView`). */
@@ -263,6 +286,20 @@ export function CanvasBoard({ index, base, style, chrome }: CanvasBoardProps): J
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       const data = event.data as { type?: string; href?: string; phase?: string; x?: number; y?: number } | null;
+      // An artboard drew past its frame: the frame grows to what it drew.
+      if (data?.type === "dc:ready") {
+        const file = [...frames.current.entries()].find(([, el]) => el.contentWindow === event.source)?.[0];
+        const b = file !== undefined ? given.boards[file] : undefined;
+        const need = file !== undefined && b !== undefined ? grownSize(data, b) : null;
+        if (file === undefined || need === null) return;
+        setGrown((was) => {
+          const now = was.of === given ? was.sizes : NO_SIZES;
+          const had = now[file] ?? { w: b!.w, h: b!.h };
+          if (had.w === need.w && had.h === need.h) return was.of === given ? was : { of: given, sizes: now };
+          return { of: given, sizes: { ...now, [file]: need } };
+        });
+        return;
+      }
       // The middle button dragged inside a running frame: the board pans by how far the pointer moved on
       // the screen (`framePanPoint`), committed at once.
       if (data?.type === "dc:pan" && typeof data.x === "number" && typeof data.y === "number") {
@@ -318,7 +355,7 @@ export function CanvasBoard({ index, base, style, chrome }: CanvasBoardProps): J
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [index, focused, running, page]);
+  }, [given, index, focused, running, page]);
 
   // The wheel: Ctrl (or a pinch, which Chromium reports as Ctrl) zooms about the pointer; else it pans.
   useEffect(() => {
@@ -539,6 +576,8 @@ export function CanvasBoard({ index, base, style, chrome }: CanvasBoardProps): J
     </div>
   );
 }
+
+const NO_SIZES: Record<string, { w: number; h: number }> = {};
 
 /** The colour of a running artboard's ring and its control. */
 const RUN = "#0f7a45";

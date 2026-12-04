@@ -90,6 +90,12 @@ async function boot(): Promise<void> {
     // `dc:ready` a frame after this render, and after every later one (`afterRender`).
     onReady: () => editing.afterRender(),
   });
+  // A web font that arrives after the first draw lays the text out again, and the size the frame needs
+  // with it: said again once the fonts and the page's other files are in.
+  if (artboard !== null) {
+    void document.fonts?.ready.then(() => editing.afterRender());
+    if (document.readyState !== "complete") window.addEventListener("load", () => editing.afterRender(), { once: true });
+  }
 }
 
 /**
@@ -487,13 +493,18 @@ function scrollsWith(target: EventTarget | null, dx: number, dy: number): boolea
 
 /**
  * The size a frame needs to show what was drawn: from the page's corner to the far edges of the
- * template's top elements (so a body margin counts, as it does in the frame).
+ * template's top elements (so a body margin counts, as it does in the frame), and of whatever spills
+ * out of them — the page's scroll extent. A root of a fixed height whose content runs past it (the
+ * 16 icon ideas, 2026-12-03: a grid ending at 1914 in a root of 1900) draws that content outside its
+ * box, and the frame scrolled, its scrollbars cutting the design's last row. Never less than the frame
+ * itself: the scroll extent is at least the window.
  */
 function measure(container: Element): { width: number; height: number } {
+  const page = document.documentElement;
   const boxes = Array.from(container.children, (el) => el.getBoundingClientRect());
-  if (boxes.length === 0) return { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
+  if (boxes.length === 0) return { width: page.scrollWidth, height: page.scrollHeight };
   return {
-    width: Math.ceil(Math.max(...boxes.map((box) => box.right)) + window.scrollX),
-    height: Math.ceil(Math.max(...boxes.map((box) => box.bottom)) + window.scrollY),
+    width: Math.max(page.scrollWidth, Math.ceil(Math.max(...boxes.map((box) => box.right)) + window.scrollX)),
+    height: Math.max(page.scrollHeight, Math.ceil(Math.max(...boxes.map((box) => box.bottom)) + window.scrollY)),
   };
 }

@@ -223,6 +223,11 @@ export function PublishedView({
           }
         })();
   const shownText = files?.[shownPath];
+  /**
+   * Where Rendered runs a canvas's artboard: from the canvas's grant, beside the runtime that fills its
+   * template (`support.js`). Its text alone, drawn inert, is boxes and `{{item.name}}`s.
+   */
+  const artboardAt = published.kind === "canvas" && frame !== null && shownPath.endsWith(".dc.html") ? `${frame.slice(0, frame.lastIndexOf("project/canvas.json"))}${shownPath.split("/").map(encodeURIComponent).join("/")}` : null;
 
   const openVersions = (e: GestureResponderEvent): void => {
     const el = (e as unknown as { currentTarget?: { getBoundingClientRect?: () => DOMRect } }).currentTarget;
@@ -459,6 +464,7 @@ export function PublishedView({
       <ValueView
         value={{ path: shownPath, mediaType: publishedMime(shownPath), content: shownText ?? "" }}
         hint={{ mime: publishedMime(shownPath) }}
+        runsAt={artboardAt}
         pinned={fill}
         titleBar={titleBar}
         lead={{
