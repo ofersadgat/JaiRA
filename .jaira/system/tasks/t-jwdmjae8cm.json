@@ -1,6 +1,6 @@
 {
   "id": "t-jwdmjae8cm",
-  "title": "I want you to make 16 icons for JaiRA",
+  "title": "Creating 16 icons for JaiRA",
   "workflow": "session",
   "createdAt": "2026-12-03T22:26:18.752Z",
   "inputs": {
@@ -13,5 +13,12 @@
   },
   "startedBy": {
     "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/read-only-scratch"
+      ]
+    }
   }
 }
