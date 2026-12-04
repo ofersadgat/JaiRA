@@ -197,7 +197,7 @@ export interface BarFacts {
 }
 
 const waitingWords = (choice: Choice): string =>
-  choice.kind === "workspace" ? `waiting for room in ${choice.workspace.label}` : choice.kind === "machine" ? `waiting for room on ${machineNameOf(choice.machine)}` : "waiting for a workspace with room";
+  choice.kind === "workspace" ? `waiting for room in ${choice.workspace.label}` : choice.kind === "machine" ? `waiting for workspaces on ${machineNameOf(choice.machine)}` : "waiting for workspaces";
 
 export function barFactsOf(view: EnvironmentView | undefined, stage: EnvironmentStage): BarFacts | undefined {
   if (view === undefined || view.machines.length === 0) return undefined;
@@ -222,11 +222,11 @@ export function barFactsOf(view: EnvironmentView | undefined, stage: Environment
   const open = true;
   const machineId = choice.kind === "auto" ? undefined : choice.machine.id;
   if (stage.kind === "placing") {
-    return { face, machine, workspace: { text: "choosing a workspace", icon: "spinner", dim: true }, open: false, title: `${machine} — choosing a workspace`, chip: `${machine} · choosing` };
+    return { face, machine, workspace: { text: "placing", icon: "spinner", dim: true }, open: false, title: `${machine} — placing: deciding where it runs`, chip: `${machine} · placing` };
   }
   if (stage.kind === "waiting") {
     const words = waitingWords(choice);
-    return { face, machine, ...(machineId !== undefined ? { machineId } : {}), workspace: { text: words, icon: "clock", dim: true }, open, title: `${machine} — ${words}`, chip: `${machine} · waiting for room` };
+    return { face, machine, ...(machineId !== undefined ? { machineId } : {}), workspace: { text: words, icon: "clock", dim: true }, open, title: `${machine} — ${words}`, chip: `${machine} · waiting` };
   }
   if (choice.kind === "workspace") {
     const git = gitFactsOf(choice.workspace.git);

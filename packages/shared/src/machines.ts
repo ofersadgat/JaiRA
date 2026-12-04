@@ -361,7 +361,21 @@ export interface PlacementAsk {
   dir: string;
   /** Why it took no new run; absent when it had room. */
   why?: string;
+  /**
+   * What holds it, when it took no new run but could be started in anyway, by hand (`placement:runOn` —
+   * the waiting phase's "Start in …", 2026-12-03, the person: "there should be a button / way to choose
+   * to force placement even if a workspace isnt free"). Absent when it had room, and when nothing could
+   * start there whatever the person said: offline, without a tag the task requires, with no recent
+   * reading, out of usage.
+   */
+  held?: HoldKind;
 }
+
+/**
+ * What holds a workspace that could be started in anyway, mildest first: its uncommitted changes, a
+ * machine busy or short of memory, a task working in it, its cap on runs at once reached.
+ */
+export type HoldKind = "changes" | "cpu" | "memory" | "working" | "full";
 
 /** One thing done to get a placed task going, once it had somewhere to run. */
 export interface StartStep {
@@ -402,26 +416,12 @@ export interface PlacementNote {
   steps?: StartStep[];
 }
 
-/**
- * A start that waits only because the one workspace it may run in has uncommitted changes — nothing
- * JaiRA can see works in it (decision 0013, amended 2026-11-30). It waits in the queue like any other;
- * the window that started it asks the person whether to start it there anyway (`placement:runOn` with
- * `project` as the target) or let it wait.
- */
-export interface HeldByChanges {
-  /** The workspace, keyed as the engine that placed it keys it. */
-  project: string;
-  label: string;
-  dir: string;
-}
-
-/** What `task:start` answers: where a task went, or that it waits, and when only for uncommitted changes. */
+/** What `task:start` answers: where a task went, or that it waits. */
 export interface StartedTask {
   taskId: string;
   project?: string;
   placedOn?: string;
   queued?: true;
-  heldByChanges?: HeldByChanges;
 }
 
 /** A task that has not started because nothing it may run on has room — or that is being placed now. */

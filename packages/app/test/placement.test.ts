@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initProject } from "@jaira/persistence";
-import { AppService, hostEngine, isOwnRecord, loopbackTailnet, Placement, roomOf, serviceHandlers, whyNot, DEFAULT_THRESHOLDS, workspaceKey, type HostedEngine, type MachineCapacity } from "@jaira/service";
+import { AppService, holdOf, hostEngine, isOwnRecord, loopbackTailnet, Placement, roomOf, serviceHandlers, whyNot, DEFAULT_THRESHOLDS, workspaceKey, type HostedEngine, type MachineCapacity } from "@jaira/service";
 import { pairMachines } from "./pairMachines";
 import type { ProjectSummary } from "@jaira/shared";
 
@@ -45,6 +45,22 @@ describe("whether a machine takes a run", () => {
     expect(why(capacity({ running: { "/src/other": 2 } }))).toBeUndefined();
     expect(why(capacity({ dirty: { "/src/jaira": true } }))).toBe("uncommitted changes");
     expect(why(capacity({ dirty: { "/src/other": true } }))).toBeUndefined();
+  });
+  it("says what holds a workspace that could be started in anyway, and nothing for one that could not (2026-12-03)", () => {
+    const hold = (c: MachineCapacity | undefined, requires: string[] = [], cap?: number) => holdOf(c, "/src/jaira", requires, cap, DEFAULT_THRESHOLDS, now);
+    expect(hold(capacity())).toBeUndefined();
+    expect(hold(capacity({ dirty: { "/src/jaira": true } }))).toBe("changes");
+    expect(hold(capacity({ running: { "/src/jaira": 1 } }))).toBe("working");
+    expect(hold(capacity({ running: { "/src/jaira": 2 } }), [], 2)).toBe("full");
+    expect(hold(capacity({ resources: { cores: 8, cpu: 0.95, freeMemory: 8, totalMemory: 16, at: now } }))).toBe("cpu");
+    expect(hold(capacity({ resources: { cores: 8, cpu: 0.2, freeMemory: 1, totalMemory: 16, at: now } }))).toBe("memory");
+    // Named by the first that holds it, as `whyNot` says it.
+    expect(hold(capacity({ dirty: { "/src/jaira": true }, resources: { cores: 8, cpu: 0.95, freeMemory: 8, totalMemory: 16, at: now } }))).toBe("changes");
+    // Nothing the person could start past: offline, a missing tag, a stale reading, out of usage — alone or behind changes.
+    expect(hold(undefined)).toBeUndefined();
+    expect(hold(capacity(), ["linux"])).toBeUndefined();
+    expect(hold(capacity({ resources: { cores: 8, cpu: 0.2, freeMemory: 8, totalMemory: 16, at: now - 60_000 } }))).toBeUndefined();
+    expect(hold(capacity({ spent: ["claude"], dirty: { "/src/jaira": true } }))).toBeUndefined();
   });
   it("leaves what JaiRA keeps under .jaira/ out of uncommitted changes", () => {
     expect(isOwnRecord(".jaira/system/tasks/t-1.json")).toBe(true);
@@ -111,16 +127,15 @@ describe("choosing among free workspaces", () => {
     const busy = rig({ me: at(0.1, { "/a": 1 }, { "/b": true }) }, []);
     expect((await busy.choose("id", here, [], "me")).chosen).toBeUndefined();
   });
-  it("marks a workspace passed over for its uncommitted changes and nothing else (2026-11-30)", async () => {
+  it("says what holds each workspace it passed over, when it could be started in anyway (2026-12-03)", async () => {
     const p = rig({ me: at(0.1, { "/a": 1 }, { "/a": true, "/b": true }) }, []);
-    expect((await p.choose("id", here, [], "me")).considered.map((c) => [c.why, c.heldByChanges])).toEqual([
-      ["in use (1 working)", undefined],
-      ["uncommitted changes", true],
+    expect((await p.choose("id", here, [], "me")).considered.map((c) => [c.why, c.held])).toEqual([
+      ["in use (1 working)", "working"],
+      ["uncommitted changes", "changes"],
     ]);
-    // Dirty and short of room besides: not the changes alone.
+    // Dirty and its machine busy besides: named by the first, as `whyNot` says it.
     const busy = rig({ me: at(0.95, {}, { "/b": true }) }, []);
-    expect((await busy.choose("id", [member("/b")], [], "me")).considered[0]).toMatchObject({ why: "uncommitted changes" });
-    expect((await busy.choose("id", [member("/b")], [], "me")).considered[0]?.heldByChanges).toBeUndefined();
+    expect((await busy.choose("id", [member("/b")], [], "me")).considered[0]).toMatchObject({ why: "uncommitted changes", held: "changes" });
   });
 });
 

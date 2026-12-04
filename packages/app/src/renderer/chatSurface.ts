@@ -147,6 +147,11 @@ export interface ChatSurface {
   onMove: (taskId: string, project: string, target: RunTarget) => void;
   /** Change what a waiting conversation's first message runs under — the composer's chips, before the start. */
   onQueuedSettings: (overrides: ChatSettings) => void;
+  /**
+   * Start the waiting conversation now in this workspace, by its project key, room or none — its "Start
+   * in …" (`placement:runOn`, 2026-12-03). Absent where nothing can start it.
+   */
+  onStartQueuedIn?: (target: string) => void;
   /** Take a waiting conversation back to the start page, with where it was sent and what it ran under. */
   onTakeBack: (taskId: string, project?: string) => Promise<void>;
   /** What the start page's composer begins with, carried from a conversation taken back. */
@@ -283,6 +288,9 @@ export function chatSurfaceOf(
     onMove: (taskId, project, target) => void actions.relocateConversation(taskId, project, target),
     onQueuedSettings: (overrides) => {
       if (queued !== undefined) void actions.changeQueued(queued.taskId, queued.project, { overrides });
+    },
+    onStartQueuedIn: (target) => {
+      if (queued !== undefined) void actions.runQueuedOn(queued.taskId, queued.project, target);
     },
     onTakeBack: actions.takeBackQueued,
     startSettings: state.chat.settings,

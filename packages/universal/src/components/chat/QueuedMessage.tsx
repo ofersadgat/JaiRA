@@ -1,10 +1,13 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
+import type { MachineFace } from "@jaira/ui/environmentModel";
+import type { StartNow as StartNowOffer } from "@jaira/ui/placementSummary";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
 import { Press, Txt, lengthToken } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Icon } from "../panel/Icon";
+import { StartNow } from "./StartNow";
 
 /**
  * The message that opens a conversation, while it has not been sent: the conversation is being placed,
@@ -16,7 +19,10 @@ import { Icon } from "../panel/Icon";
  *                      waiting for the allowance is
  *   waiting            the bubble --warn 8% into --panel, 1px dashed --warn 50% into --line
  *   the pill           under it, at the end, 6 above: row, gap 4, padding 1 8, round, --warn 13% into
- *                      --panel; a clock 11 and "queued · 2 min 14 s" app 11/12.5 --warn, tabular
+ *                      --panel; a clock 11 and "waiting for workspaces · 2 min 14 s" app 11/12.5 --warn,
+ *                      tabular ("queued · …" for a reply); then, where it could be started in anyway, its
+ *                      "Start in …" (`StartNow`, as the summary's phase draws it — 2026-12-03), padding
+ *                      right 0
  *   the rail           4 above, at least 22 tall, at the end: "Edit" and "Delete", padding 4, app
  *                      11/12.5 on 1, --dim (hovered --text on --fill-ghost-hover); "Send now" before them
  *                      where the reply being written can take the message
@@ -24,7 +30,7 @@ import { Icon } from "../panel/Icon";
  * The same bubble is a message QUEUED for a program's next `input()` (decision 0033 §9, `about: "reply"`):
  * sent while a reply was being written, waiting for it to end — or, with "Send now", joined to it.
  */
-export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, about = "opening", at }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** What it waits for: the conversation to start, or the reply being written to end. */ about?: "opening" | "reply"; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number }): JSX.Element {
+export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, about = "opening", at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** What it waits for: the conversation to start, or the reply being written to end. */ about?: "opening" | "reply"; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
   const t = useTokens();
   const ticking = useNow(waiting && at === undefined);
   const now = at ?? ticking;
@@ -58,11 +64,12 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
       </View>
       {waiting ? (
         <>
-          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={1} paddingHorizontal={8} borderRadius={999} backgroundColor={t.mix(t.v("warn"), 13, t.v("panel")) as never}>
+          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={startNow !== undefined ? 0 : 1} paddingLeft={8} paddingRight={startNow !== undefined ? 0 : 8} borderRadius={999} overflow="hidden" backgroundColor={t.mix(t.v("warn"), 13, t.v("panel")) as never}>
             <Icon name="clock" size={11} color={String(t.v("warn"))} />
             <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "warn", tabular: true }} numberOfLines={1}>
-              {`queued · ${secondsOf(Math.max(0, now - since))}`}
+              {`${about === "opening" ? "waiting for workspaces" : "queued"} · ${secondsOf(Math.max(0, now - since))}`}
             </Txt>
+            {startNow !== undefined ? <StartNow variant="pill" offer={startNow.offer} onStart={startNow.onStart} faces={startNow.faces} /> : null}
           </View>
           {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined ? (
             <View flexDirection="row" alignItems="center" gap={2} marginTop={4} minHeight={22} paddingHorizontal={1}>

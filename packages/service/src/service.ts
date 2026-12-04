@@ -574,7 +574,6 @@ import {
   type MachineOrderView,
   type PlacementWorkspace,
   type QueuedPlacement,
-  type HeldByChanges,
   type StartedTask,
   type RunTarget,
   type StartStep,
@@ -3530,7 +3529,7 @@ export class AppService {
    * than the one chosen was not refused, so it is not told as an ask.) The item comes back with the
    * round counted into it.
    */
-  private async askRound(item: QueuedTask): Promise<{ item: QueuedTask; chosen?: ProjectSummary; heldByChanges?: HeldByChanges }> {
+  private async askRound(item: QueuedTask): Promise<{ item: QueuedTask; chosen?: ProjectSummary }> {
     const selfId = this.fleet.identity().id;
     const candidates = candidatesOf(this.workspacesOf(item.identity), item.target, selfId);
     const at = Date.now();
@@ -3543,6 +3542,7 @@ export class AppService {
       label: c.label,
       dir: parseRemoteProjectKey(c.project)?.dir ?? c.project,
       ...(c.why !== undefined ? { why: c.why } : {}),
+      ...(c.held !== undefined ? { held: c.held } : {}),
     }));
     const counted: QueuedTask = {
       ...item,
@@ -3551,11 +3551,7 @@ export class AppService {
       asks,
       askedAt: at,
     };
-    // The one workspace it may run in — picked, or the only one the filter shows — held by nothing but
-    // its uncommitted changes (amended 2026-11-30): the person is asked whether to start there anyway.
-    const only = candidates.length === 1 && chosen === undefined ? considered[0] : undefined;
-    const held: HeldByChanges | undefined = only?.heldByChanges === true ? { project: only.project, label: only.label, dir: parseRemoteProjectKey(only.project)?.dir ?? only.project } : undefined;
-    return { item: counted, ...(chosen !== undefined ? { chosen } : {}), ...(held !== undefined ? { heldByChanges: held } : {}) };
+    return { item: counted, ...(chosen !== undefined ? { chosen } : {}) };
   }
 
   /**
@@ -3591,7 +3587,7 @@ export class AppService {
     };
     this.placing.set(taskId, first);
     this.placementChanged();
-    let round: { item: QueuedTask; chosen?: ProjectSummary; heldByChanges?: HeldByChanges };
+    let round: { item: QueuedTask; chosen?: ProjectSummary };
     try {
       round = await this.askRound(first);
     } finally {
@@ -3602,7 +3598,7 @@ export class AppService {
       this.log({ level: "info", source: "machines", message: `'${detail.title}' waits for ${waitsForWords(round.item)}`, project: sessionKey(dir), taskId });
       this.publish({ type: "store:invalidate", scope: "tasks" });
       this.placementChanged();
-      return { taskId, queued: true, ...(round.heldByChanges !== undefined ? { heldByChanges: round.heldByChanges } : {}) };
+      return { taskId, queued: true };
     }
     try {
       return await this.startPlaced(round.item, round.chosen);

@@ -7,7 +7,7 @@ import { askDrawnAtItsCall } from "@jaira/ui/approvalCall";
 import { routeDownOf, routeOf } from "@jaira/ui/composerModel";
 import { keepLayersOf } from "@jaira/ui/composerCards";
 import { facesOf } from "@jaira/ui/environmentModel";
-import { placementSummaryOf } from "@jaira/ui/placementSummary";
+import { placementSummaryOf, startNowOf } from "@jaira/ui/placementSummary";
 import { clockOf } from "@jaira/ui/runActivityModel";
 import { Press, Txt } from "../../primitives";
 import { useLook, useTokens } from "../../tokens";
@@ -116,7 +116,10 @@ export function ChatThread({
     agent: m.plan?.effective.model !== undefined && routeOf(m.plan.effective.model) !== "" ? routeOf(m.plan.effective.model) : undefined,
     selfId: env.view?.machines.find((machine) => machine.self)?.id,
   });
-  const placed = placement !== undefined ? <PlacementSummary summary={placement} faces={facesOf(env.view)} clock={clockOf} /> : null;
+  // While it waits for workspaces, "Start in …" — in the summary's phase and in the message's pill alike.
+  const offer = surface.onStartQueuedIn !== undefined ? startNowOf(m.queued, env.view?.machines.find((machine) => machine.self)?.id) : undefined;
+  const startNow = offer !== undefined && surface.onStartQueuedIn !== undefined ? { offer, onStart: surface.onStartQueuedIn, faces: facesOf(env.view) } : undefined;
+  const placed = placement !== undefined ? <PlacementSummary summary={placement} faces={facesOf(env.view)} clock={clockOf} startNow={startNow} /> : null;
   const narrated = m.status !== null ? { narrated: true } : {};
   const doomed = m.doomedFrom !== undefined ? { doomedFrom: m.doomedFrom } : {};
   // What the agent is blocked on — the command it waits to run, the question it asked — drawn where the
@@ -218,7 +221,7 @@ export function ChatThread({
                   // the transcript's own column (padding 12 16 22).
                   <View paddingTop={12} paddingHorizontal={16} paddingBottom={22} minWidth={0}>
                     {placed}
-                    <QueuedMessage message={m.openingMessage ?? ""} since={m.queued.since} waiting={m.queued.phase === "waiting"} onEdit={m.takeBack} onDelete={() => surface.onDelete([m.taskId], m.project)} />
+                    <QueuedMessage message={m.openingMessage ?? ""} since={m.queued.since} waiting={m.queued.phase === "waiting"} onEdit={m.takeBack} onDelete={() => surface.onDelete([m.taskId], m.project)} startNow={startNow} />
                   </View>
                 ) : placed !== null ? (
                   // Over the transcript, in its column; the transcript's own 12 above is taken back.

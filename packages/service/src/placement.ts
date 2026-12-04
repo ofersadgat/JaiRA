@@ -18,7 +18,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { JsonValue } from "@declarative-ai/json";
-import { parseRemoteProjectKey, projectNameOf, type ChatSettings, type PlacementAsk, type ProjectSummary, type QueuedPlacement, type RunTarget } from "@jaira/shared";
+import { parseRemoteProjectKey, projectNameOf, type ChatSettings, type HoldKind, type PlacementAsk, type ProjectSummary, type QueuedPlacement, type RunTarget } from "@jaira/shared";
 import type { Fleet } from "./fleet";
 import type { MachineResources } from "./resources";
 
@@ -152,12 +152,8 @@ export interface Considered {
   machineId: string;
   label: string;
   why?: string;
-  /**
-   * Passed over for its uncommitted changes and nothing else: nothing JaiRA can see works in it, and it
-   * would take the task but for them — what the person is asked about when it is the one place a task
-   * may run (amended 2026-11-30).
-   */
-  heldByChanges?: true;
+  /** What holds it, when it could be started in anyway (`holdOf`). */
+  held?: HoldKind;
 }
 
 export interface PlacementOptions {
@@ -326,8 +322,8 @@ export class Placement {
       const capacity = capacities.get(machineId);
       const cap = caps[workspaceKey(machineId, dir)];
       const why = whyNot(capacity, dir, requires, cap, thresholds, Date.now(), needs);
-      const heldByChanges = why === UNCOMMITTED && capacity !== undefined && whyNot({ ...capacity, dirty: {} }, dir, requires, cap, thresholds, Date.now(), needs) === undefined;
-      considered.push({ project: member.project, machineId, label, ...(why !== undefined ? { why } : {}), ...(heldByChanges ? { heldByChanges: true as const } : {}) });
+      const held = why !== undefined ? holdOf(capacity, dir, requires, cap, thresholds, Date.now(), needs) : undefined;
+      considered.push({ project: member.project, machineId, label, ...(why !== undefined ? { why } : {}), ...(held !== undefined ? { held } : {}) });
       if (why === undefined && capacity !== undefined && !firstFree.some((f) => f.machineId === machineId)) firstFree.push({ member, machineId, room: roomOf(capacity, thresholds) });
     }
     // Spread across machines (2026-11-27): the one with the most room; an earlier one keeps it when level.
@@ -390,6 +386,32 @@ export function roomOf(capacity: MachineCapacity, thresholds: PlacementThreshold
   const free = capacity.resources.totalMemory > 0 ? capacity.resources.freeMemory / capacity.resources.totalMemory : 1;
   const memory = (free - thresholds.memoryFloor) / (1 - thresholds.memoryFloor);
   return Math.max(0, Math.min(cpu, memory));
+}
+
+/**
+ * What holds a workspace that took no new run, when the person could start in it anyway (2026-12-03):
+ * what would free it is something JaiRA can see change — its runs, its changes, the machine's load —
+ * and with all of that set aside it would take the run. Named by the first that holds it, in
+ * `whyNot`'s order. Undefined when it has room, and when something else refuses it: a machine that does
+ * not answer or has no recent reading, a tag it lacks, an account out of usage.
+ */
+export function holdOf(
+  capacity: MachineCapacity | undefined,
+  dir: string,
+  requires: readonly string[],
+  cap: number | undefined,
+  thresholds: PlacementThresholds,
+  now = Date.now(),
+  needs: readonly string[] = [],
+): HoldKind | undefined {
+  if (capacity === undefined || whyNot(capacity, dir, requires, cap, thresholds, now, needs) === undefined) return undefined;
+  const set: MachineCapacity = { ...capacity, running: {}, dirty: {}, resources: { ...capacity.resources, cpu: 0, freeMemory: capacity.resources.totalMemory } };
+  if (whyNot(set, dir, requires, undefined, thresholds, now, needs) !== undefined) return undefined;
+  const running = capacity.running[dir] ?? 0;
+  if (cap !== undefined && running >= cap) return "full";
+  if (running > 0) return "working";
+  if (capacity.dirty?.[dir] === true) return "changes";
+  return capacity.resources.cpu >= thresholds.cpuLimit ? "cpu" : "memory";
 }
 
 /**

@@ -11,11 +11,16 @@
  *               launch an action that failed, tagged with why (2026-12-03, a run whose setup threw
  *               read "Launching" for ever, and once that was fixed, "Launched" — neither true).
  *
- * A phase in progress shows its latest actions under it; a finished one rolls up to its chips. While
- * nothing has room the phase is Placing still, in the waiting tone, and keeps counting. A move between
- * machines, one day, is a third phase in the same grammar.
+ * A phase in progress shows its latest actions under it; a finished one rolls up to its chips. Placing is
+ * the first round of asking, while where it goes is being decided; once a round found no room the phase
+ * is Waiting for workspaces, in the waiting tone, and keeps counting (2026-12-03, the person: "placing
+ * should mean that its trying to decide where to put it, 'waiting for workspaces' should mean that it
+ * cannot place it anywhere"). A move between machines, one day, is a third phase in the same grammar.
+ *
+ * While it waits, `startNowOf` is what its "Start in …" offers: the workspaces it could be started in
+ * anyway, the one suggested first.
  */
-import type { PlacementAsk, PlacementNote, QueuedPlacement, RunTarget, StartStep } from "@jaira/shared/browser";
+import type { HoldKind, PlacementAsk, PlacementNote, QueuedPlacement, RunTarget, StartStep } from "@jaira/shared/browser";
 import { folderOf } from "./environmentModel";
 import type { Said } from "./workSummary";
 
@@ -211,11 +216,75 @@ export function placementSummaryOf(input: {
       : [];
   const chips = askChips(queued.asked, queued.refused, queued.waits);
   const placing: PlacePhase = {
-    name: "Placing",
+    name: waiting ? "Waiting for workspaces" : "Placing",
     state: waiting ? "waiting" : "current",
     chips: chips.length > 0 || waiting ? chips : [{ key: "asking", icon: "folder", hue: "ask", label: "asking", failed: 0, live: true }],
     rows: [...rows, ...wait],
     since: queued.since,
   };
   return { phases: [placing], every: [...earlierRow(queued.asked, queued.asks.length), ...rows, ...wait], steps: queued.asked + queued.waits, since: queued.since };
+}
+
+/** A workspace a waiting conversation was refused by: one it could be started in anyway (`held`), or not. */
+export interface StartChoice {
+  /** The workspace's project key: where `placement:runOn` sends it. */
+  project: string;
+  machineId: string;
+  /** `machine / folder`, the engine's own machine being "this machine". */
+  name: string;
+  /** The folder alone: what the button names. */
+  folder: string;
+  /** Why it took no new run, as it said. */
+  why: string;
+  /** What holds it, when it could be started in anyway. Absent: nothing can start there now. */
+  held?: HoldKind;
+  /** What starting there anyway means, for the tooltip: "beside its uncommitted changes". */
+  words?: string;
+}
+
+/** What a waiting conversation's "Start in …" offers: the suggested workspace, then every one refused. */
+export interface StartNow {
+  suggested: StartChoice;
+  /** The suggested one first, then the others in the order they were asked. */
+  choices: StartChoice[];
+}
+
+/** Mildest first: what the suggestion prefers to start past. */
+const HOLD_ORDER: readonly HoldKind[] = ["changes", "cpu", "memory", "working", "full"];
+
+const HOLD_WORDS: Record<HoldKind, string> = {
+  changes: "beside its uncommitted changes",
+  cpu: "though its machine is busy",
+  memory: "though its machine is short of memory",
+  working: "beside the task working in it",
+  full: "past its cap on runs at once",
+};
+
+const sameKey = (a: string, b: string): boolean => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
+/**
+ * What a conversation that waits for a workspace could be started in now, by hand (2026-12-03, the
+ * person: "there should be a button / way to choose to force placement even if a workspace isnt free"):
+ * every workspace the latest round asked and was refused by, and of them the suggested one — the
+ * workspace it was started from when only its uncommitted changes hold it, else the one held by the
+ * mildest thing (`HOLD_ORDER`), the earlier asked when level. Nothing while it is still being placed, and
+ * nothing when no workspace could be started in (all offline, say).
+ */
+export function startNowOf(queued: QueuedPlacement | undefined, selfId: string | undefined): StartNow | undefined {
+  if (queued === undefined || queued.phase !== "waiting") return undefined;
+  const choices: StartChoice[] = queued.asks
+    .filter((ask) => ask.why !== undefined)
+    .map((ask) => ({
+      project: ask.project,
+      machineId: ask.machineId,
+      name: askNameOf(ask, selfId),
+      folder: folderOf(ask.dir),
+      why: ask.why!,
+      ...(ask.held !== undefined ? { held: ask.held, words: HOLD_WORDS[ask.held] } : {}),
+    }));
+  const rank = (c: StartChoice): number => (c.held === "changes" && sameKey(c.project, queued.project) ? -1 : HOLD_ORDER.indexOf(c.held!));
+  let suggested: StartChoice | undefined;
+  for (const c of choices) if (c.held !== undefined && (suggested === undefined || rank(c) < rank(suggested))) suggested = c;
+  if (suggested === undefined) return undefined;
+  return { suggested, choices: [suggested, ...choices.filter((c) => c !== suggested)] };
 }

@@ -960,7 +960,7 @@ person ruled how placement is to work:
   of one workspace keyed by its own path (`placementKeyOf`, `workspacesOf`). Since a dirty checkout holds
   its only workspace, a conversation meant to commit that checkout waits too; it can be started there by
   hand from its menu (`placement:runQueuedOn`), room or none.
-- **Held by changes alone, the person is asked** (2026-11-30, the person: "if you've selected a
+- **Held by changes alone, the person is asked** (superseded 2026-12-03 by "Start in …", below; 2026-11-30, the person: "if you've selected a
   workspace either deliberately or because there is only one workspace in the filter and that workspace
   is dirty but not in active use by another session (that jaira can tell) the user should be prompted"):
   when a task may run in one workspace only, and that workspace would take it but for its uncommitted
@@ -968,8 +968,32 @@ person ruled how placement is to work:
   start still waits, and `task:start` says so (`StartedTask.heldByChanges`). The window that started it —
   a conversation or a task — asks "This workspace has uncommitted changes. Do you want to start a session
   here or wait for another session to finish?" (`heldByChangesSpec`): **Start here** sends it there by
-  hand (`placement:runOn`, `byHand`), **Wait** — or dismissing — leaves it waiting. Where it may run in
-  several workspaces, or something else holds the one, nobody is asked.
+  hand (`placement:runOn`, `byHand`), **Wait** — or dismissing — leaves it waiting. Where something
+  else holds a workspace (a task working in it, its cap, the machine's room), it frees up by itself, and
+  nobody is asked.
+  - *Amended 2026-12-03* (the person: "it got stuck in 'placing' and didnt do anything"): where it may run
+    in several workspaces and EVERY one is held by its changes alone (two clones, both with changes), the
+    person is asked too — nothing would ever free them. About the one it was started in, else the first in
+    the project's order (`heldOnlyByChanges`, `placement.ts`).
+- *Amended 2026-12-03* (the person: "placing should mean that its trying to decide where to put it,
+  'waiting for workspaces' should mean that it cannot place it anywhere and is waiting for a workspace to
+  open up. Also, there should be a button / way to choose to force placement even if a workspace isnt
+  free"; of the mockups, "1 + 3 with the same split button behavior in both places"):
+  - **Placing** is the first round of asking only. Once a round found no room, the summary's phase, the
+    bar and the pill under the message say **Waiting for workspaces** (`placementSummary.ts`,
+    `environmentModel.ts`, `QueuedMessage.tsx`).
+  - Each workspace asked says what holds it when it could be started in anyway (`PlacementAsk.held`,
+    `holdOf`): its uncommitted changes, a busy machine, one short of memory, a task working in it, its
+    cap. Offline, a missing tag, no recent reading and out of usage hold it whatever the person says.
+  - While it waits, a split button **Start in ‹folder›** ▾ sits in the Waiting for workspaces phase and in
+    the pill under the message, the same in both (`StartNow.tsx`). The main part starts it now in the
+    suggested workspace — the one it was started from when only its changes hold it, else the one held by
+    the mildest thing (`startNowOf`); ▾ lists every workspace that refused it, with why, the ones nothing
+    could start in dimmed. Either is `placement:runOn`, as "Run on…" was.
+  - **The question above is gone** (the person, of keeping it beside the button: "Yes, remove it"): no
+    dialog asks about a start held by changes alone, and `task:start` no longer says so
+    (`StartedTask.heldByChanges`, `heldOnlyByChanges`, `heldByChangesSpec` removed). A conversation that
+    waits shows "Start in …"; a task that waits is started anyway from its menu ("Run on…").
 
 **Not built.**
 

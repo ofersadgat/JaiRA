@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Start now from the waiting line — four ways</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eceff4; --panel-3: #e2e7ef; --line: #d4dae3; --rule: #c2cbd9;
+  --text: #1b2130; --dim: #5c6779; --accent: #2563c7; --ok: #0f7a45; --warn: #8a6100; --bad: #c02c1f; --ws-web: #2f7fd1;
+  --tok-hint: #949cad; --fill-ghost-hover: rgba(24,30,42,.06); --pill-shadow: 0 6px 22px rgba(15,20,30,.16);
+  --sheet-shadow: 0 1px 3px rgba(15,20,30,.06); color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --panel: #161922; --panel-2: #1c2029; --panel-3: #232833; --line: #262b36; --rule: #3b4356;
+  --text: #e6e9ef; --dim: #8b93a7; --accent: #6ea8fe; --ok: #57d38c; --warn: #ffc857; --bad: #ff6b6b; --ws-web: #7cb8ff;
+  --tok-hint: #5a6274; --fill-ghost-hover: rgba(255,255,255,.055); --pill-shadow: 0 6px 22px rgba(0,0,0,.5);
+  --sheet-shadow: 0 1px 3px rgba(0,0,0,.35); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel-2); color: var(--text); font: 13px/1.5 "DM Sans", system-ui, sans-serif; }
+code, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 28px 90px; }
+.top { display: flex; align-items: flex-start; gap: 24px; }
+.top > div:first-child { flex: 1; }
+h1 { font-size: 21px; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--dim); max-width: 880px; margin: 0 0 6px; }
+.lede b { color: var(--text); font-weight: 600; }
+.theme { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); flex-shrink: 0; }
+.theme button { font: 500 12px "DM Sans"; border: 0; background: transparent; color: var(--dim); padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+.theme button.on { background: var(--panel-3); color: var(--text); }
+
+.design { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.design h2 { font-size: 16px; margin: 0 0 14px; }
+.design h2 .n { display: inline-block; min-width: 26px; color: var(--accent); }
+.design.words h2 .n { color: var(--warn); }
+.grid { display: grid; grid-template-columns: 760px 1fr; gap: 26px; align-items: start; }
+.frames { display: flex; flex-direction: column; gap: 14px; }
+.cap { font: 600 10.5px "DM Sans"; color: var(--dim); text-transform: uppercase; letter-spacing: .07em; margin: 0 0 5px; }
+.notes { font-size: 12.5px; color: var(--dim); }
+.notes h3 { font: 600 11px "DM Sans"; text-transform: uppercase; letter-spacing: .07em; color: var(--text); margin: 0 0 4px; }
+.notes p, .notes ul { margin: 0 0 14px; }
+.notes ul { padding-left: 16px; }
+.notes li { margin-bottom: 3px; }
+.notes b { color: var(--text); font-weight: 600; }
+.notes code { font-size: 11px; color: var(--text); }
+.verdict { padding: 10px 13px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+table.reasons { border-collapse: collapse; font-size: 12px; margin-bottom: 14px; }
+table.reasons td { padding: 2px 10px 2px 0; vertical-align: top; }
+
+/* ---- a chat column ---- */
+.frame { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); width: 760px; }
+.bar { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); border-radius: 10px 10px 0 0; position: relative; }
+.bar .title { font-weight: 600; font-size: 13px; }
+.bar .title.dim { color: var(--dim); font-weight: 500; }
+.env { margin-left: auto; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--text); }
+.env.open, .env.hov { background: var(--fill-ghost-hover); }
+.env svg { width: 14px; height: 14px; }
+.env .sl { color: var(--tok-hint); }
+.env .w { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
+.env .w.wait { color: var(--warn); }
+.env .ch { width: 12px; height: 12px; color: var(--tok-hint); }
+.page { padding: 14px 16px 18px; }
+.sheet { position: relative; max-width: 660px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sheet-shadow); padding: 10px 18px 12px; }
+.empty { color: var(--tok-hint); text-align: center; padding: 40px 0; font-size: 12.5px; }
+.composer { position: relative; margin: 0 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 10px 8px 14px; display: flex; align-items: flex-end; gap: 8px; }
+.composer .tx { flex: 1; color: var(--tok-hint); font-size: 13px; padding-bottom: 4px; }
+.composer .tx.typed { color: var(--text); }
+.send { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: #fff; flex-shrink: 0; }
+.send svg { width: 15px; height: 15px; stroke-width: 2.2; }
+.split { display: inline-flex; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.split .send { border-radius: 0; }
+.split .more { width: 20px; height: 28px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 82%, #000); color: #fff; }
+.split .more svg { width: 11px; height: 11px; stroke-width: 2.4; }
+
+/* the pulse */
+.pulse { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.pulse i { width: 4px; height: 4px; border-radius: 99px; background: var(--accent); animation: jp 1.25s ease-in-out infinite; }
+.pulse i:nth-child(2) { animation-delay: .18s; } .pulse i:nth-child(3) { animation-delay: .36s; }
+@keyframes jp { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+.spin { width: 12px; height: 12px; border-radius: 99px; border: 1.6px solid color-mix(in srgb, var(--dim) 35%, transparent); border-top-color: var(--dim); animation: sp .9s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+
+/* ---- the placement summary (PlacementSummary.tsx) ---- */
+.ps { margin: 6px -6px 10px; }
+.ps-ph { display: flex; flex-direction: column; gap: 2px; padding: 5px 6px; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
+.ph { border-radius: 7px; }
+.ph.cur { background: color-mix(in srgb, var(--accent) 5%, transparent); padding-bottom: 3px; }
+.ph.wait { background: color-mix(in srgb, var(--warn) 7%, transparent); padding-bottom: 3px; }
+.ph-h { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 6px; }
+.ph-n { font: 600 10px "JetBrains Mono"; color: var(--tok-hint); width: 14px; text-align: right; flex-shrink: 0; }
+.ph-name { display: flex; align-items: center; gap: 5px; min-width: 92px; font-weight: 600; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.ph-name svg { width: 13px; height: 13px; }
+.ph.cur .ph-name { color: var(--accent); }
+.ph.wait .ph-name { color: var(--warn); }
+.ph-t { margin-left: auto; font: 10.5px "JetBrains Mono"; padding-left: 8px; }
+.ph.cur .ph-t { color: var(--accent); } .ph.wait .ph-t { color: var(--warn); }
+.chips { display: flex; gap: 4px; }
+.chip { --hue: var(--ws-web); height: 22px; padding: 0 8px 0 6px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--hue) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent); }
+.chip svg { width: 12px; height: 12px; color: var(--hue); }
+.chip.live { --hue: var(--accent); box-shadow: inset 0 0 0 1.5px var(--hue); }
+.chip.waits { --hue: var(--warn); }
+.chip.refused { --hue: var(--bad); }
+.chip .x { font: 700 10px "JetBrains Mono"; color: var(--bad); }
+.rows { margin: 1px 0 0 22px; }
+.act { position: relative; display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 6px; min-height: 24px; font-size: 12px; }
+.act.hov { background: var(--fill-ghost-hover); }
+.act .clk { font: 10px "JetBrains Mono"; color: var(--tok-hint); flex-shrink: 0; }
+.act .g { width: 18px; display: grid; place-items: center; flex-shrink: 0; color: var(--dim); }
+.act .g svg { width: 13px; height: 13px; }
+.act.hard .g { color: var(--bad); } .act.soft .g { color: var(--warn); } .act.waitrow .g, .act.waitrow .s { color: var(--warn); }
+.act .s { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.act code { font-size: 11.5px; }
+.act .t { font: 10.5px "JetBrains Mono"; color: var(--dim); flex-shrink: 0; }
+.act.waitrow .t { color: var(--warn); }
+.tag { flex-shrink: 0; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.tag.hard { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+.tag.soft { background: color-mix(in srgb, var(--warn) 13%, transparent); color: var(--warn); }
+.foot { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 0 0 8px 8px; background: color-mix(in srgb, var(--panel-2) 55%, transparent); font-size: 11.5px; color: var(--dim); }
+.foot .n { margin-left: auto; font: 10.5px "JetBrains Mono"; }
+.foot svg { width: 13px; height: 13px; color: var(--tok-hint); }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; font: 500 11.5px "DM Sans"; white-space: nowrap; border: 1px solid var(--line); background: var(--panel); color: var(--text); flex-shrink: 0; }
+.btn svg { width: 12px; height: 12px; }
+.btn.go { background: var(--warn); border-color: var(--warn); color: var(--panel); font-weight: 600; }
+:root[data-theme="dark"] .btn.go { color: #1b1606; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--dim); }
+.btn.mini { height: 20px; padding: 0 7px; font-size: 11px; }
+.btn.hov { box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+
+/* the callout (idea D) */
+.callout { display: flex; align-items: center; gap: 8px; margin: 1px 6px 4px 28px; padding: 7px 8px 7px 10px; border-radius: 7px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); font-size: 12px; }
+.callout .ct { flex: 1; min-width: 0; color: var(--text); line-height: 1.45; }
+.callout .ct .sub { color: var(--dim); }
+.callout code { font-size: 11.5px; }
+.callout > svg { width: 15px; height: 15px; color: var(--warn); flex-shrink: 0; align-self: flex-start; margin-top: 2px; }
+
+/* ---- the queued message (QueuedMessage.tsx) ---- */
+.qm { position: relative; display: flex; flex-direction: column; align-items: flex-end; margin: 14px 0 6px; }
+.qb { max-width: 78%; padding: 8px 13px; border-radius: 16px 16px 5px 16px; border: 1px dashed color-mix(in srgb, var(--warn) 50%, var(--line)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); font-size: 13px; line-height: 1.6; }
+.qb.placing { border-color: color-mix(in srgb, var(--accent) 24%, var(--line)); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); opacity: .7; }
+.pill { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 13%, var(--panel)); color: var(--warn); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pill svg { width: 11px; height: 11px; }
+.rail { position: relative; display: flex; align-items: center; gap: 2px; margin-top: 4px; min-height: 22px; }
+.rail .r { font-size: 11px; color: var(--dim); padding: 2px 5px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; }
+.rail .r svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.rail .r.strong { color: var(--warn); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); }
+.rail .r.strong.open { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+
+/* ---- menus ---- */
+.menu { position: absolute; z-index: 10; width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pill-shadow); padding: 4px; text-align: left; }
+.menu .hd { font: 600 10.5px "DM Sans"; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; padding: 6px 8px 3px; }
+.menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.mi { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; font-size: 12.5px; min-height: 30px; }
+.mi.hov { background: var(--fill-ghost-hover); }
+.mi > svg { width: 14px; height: 14px; color: var(--dim); flex-shrink: 0; }
+.mi .nm { white-space: nowrap; }
+.mi .nm.grow { flex: 1; min-width: 0; }
+.mi .nm .sl { color: var(--tok-hint); }
+.mi .why { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.mi .why.soft { color: var(--warn); } .mi .why.hard { color: var(--bad); } .mi .why.ok { color: var(--ok); }
+.mi.off { opacity: .5; }
+.mi.ind { padding-left: 30px; }
+.mi .tick { width: 14px; height: 14px; color: var(--accent); }
+.badge { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.mi .sub { display: block; font-size: 11px; color: var(--dim); }
+.menu .fn { font-size: 11px; color: var(--dim); padding: 4px 8px 5px; line-height: 1.45; }
+.kbd { font: 10.5px "JetBrains Mono"; color: var(--tok-hint); margin-left: auto; white-space: nowrap; }
+.ph-h { position: relative; }
+.ph-h .sb { margin-left: auto; }
+.ph-h .sb + .ph-t, .ph-h .sb ~ .ph-t { margin-left: 0; }
+.sb { display: inline-flex; border-radius: 6px; overflow: hidden; flex-shrink: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.sb > span { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font: 600 11.5px "DM Sans"; color: var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); white-space: nowrap; }
+.sb > span svg { width: 11px; height: 11px; }
+.sb > span.dd { padding: 0 5px; border-left: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+.sb > span.open { background: color-mix(in srgb, var(--warn) 24%, transparent); }
+.pill.ctl { position: relative; padding-right: 3px; }
+.pseg { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 6px; border-left: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-weight: 600; }
+.pseg.open { background: color-mix(in srgb, var(--warn) 18%, transparent); border-radius: 0 99px 99px 0; }
+.pseg svg { width: 10px; height: 10px; }
+.ph-name.dd { padding: 1px 6px; margin-left: -6px; border-radius: 6px; background: var(--fill-ghost-hover); }
+.ph-name.dd.open { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.ph-name .nc { width: 11px; height: 11px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+  <symbol id="auto" viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .7-.8 2-.7-2-2-.7 2-.8z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.4v.1"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 14H11l-1 7.5L18.5 10H12z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Start now, from the “Waiting for workspaces” line</h1>
+      <p class="lede">A new conversation in <b>jaira</b>, which is open in four workspaces. This machine has two checkouts: <code>jaira</code> has uncommitted changes and <code>jaira-2</code> has another conversation working in it. <code>mist-server-3</code> is at 94% CPU, and <code>pi-lab</code> is offline. Nothing has room, so the conversation waits.</p>
+      <p class="lede">Four ways to put a button or dropdown on the waiting line itself. Each is shown closed and open. All four use the same list: every workspace with why it is busy, the suggested one first, and the ones that can’t be started past dimmed. When nothing can be started past (every workspace offline, say), the control is not shown.</p>
+    </div>
+    <div class="theme"><button class="on" data-t="light">Light</button><button data-t="dark">Dark</button></div>
+  </div>
+  <div id="out"></div>
+</div>
+
+<script>
+const ic = (id, cls = "") => `<svg class="${cls}"><use href="#${id}"/></svg>`;
+const pulse = `<span class="pulse"><i></i><i></i><i></i></span>`;
+const MSG = "Add a retry button to the sync status pill, and make it say when the last sync failed.";
+
+/** The workspaces asked in the latest round: soft ones can be started in anyway, hard ones cannot. */
+const WS = [
+  { m: "this machine", face: "desktop", f: "jaira", why: "uncommitted changes", soft: true, at: "14:02:41" },
+  { m: "this machine", face: "desktop", f: "jaira-2", why: "in use · 1 working", soft: true, at: "14:02:41" },
+  { m: "mist-server-3", face: "server", f: "jaira", why: "busy · 94% CPU", soft: true, at: "14:02:42" },
+  { m: "pi-lab", face: "server", f: "jaira", why: "offline", soft: false, at: "14:02:42" },
+];
+const wsName = (w) => `${w.m} / ${w.f}`;
+
+function bar(state, { open = false, hov = false, list = "" } = {}) {
+  const w = state === "placing"
+    ? `<span class="w"><span class="spin"></span>placing…</span>`
+    : state === "waiting" ? `<span class="w wait">${ic("clock")}waiting for workspaces</span>` : `<span class="w">${ic("folder")}choose</span>`;
+  return `<div class="bar"><span class="title ${state === "new" ? "dim" : ""}">${state === "new" ? "New conversation" : "Retry button on the sync pill"}</span>
+    <span class="env ${open ? "open" : ""} ${hov ? "hov" : ""}">${ic("auto")}automatic<span class="sl">/</span>${w}${ic("chev", "ch")}${list}</span></div>`;
+}
+
+function row(w, { hov = false, extra = "", tone = true } = {}) {
+  const kind = tone ? (w.soft ? "soft" : "hard") : "hard";
+  return `<div class="act ${kind} ${hov ? "hov" : ""}"><span class="clk">${w.at}</span><span class="g">${ic(w.face)}</span>
+    <span class="s">Asked <code>${wsName(w)}</code><span class="tag ${kind}">${w.why}</span></span>${extra}</div>`;
+}
+
+function summary(state, { tone = true, rowExtra = () => "", hovRow = -1, callout = "", name, head = "", nameHtml } = {}) {
+  if (state === "placing") {
+    return `<div class="ps"><div class="ps-ph"><div class="ph cur"><div class="ph-h"><span class="ph-n">1</span>
+      <span class="ph-name">${pulse}Placing</span><span class="chips"><span class="chip live">${pulse}asking 4 workspaces</span></span><span class="ph-t">0.6 s</span></div></div></div>
+      <div class="foot">Every step<span class="n">0.6 s so far</span>${ic("chev")}</div></div>`;
+  }
+  const rows = WS.map((w, i) => row(w, { hov: i === hovRow, extra: rowExtra(w, i), tone })).join("");
+  const wait = `<div class="act waitrow"><span class="clk">14:02:42</span><span class="g">${ic("clock")}</span><span class="s">Waiting 30 s before asking again</span><span class="t">18 s</span></div>`;
+  return `<div class="ps"><div class="ps-ph"><div class="ph wait"><div class="ph-h"><span class="ph-n">1</span>
+    ${nameHtml ?? `<span class="ph-name">${ic("clock")}${name ?? "Waiting for workspaces"}</span>`}
+    <span class="chips"><span class="chip refused">${ic("folder")}8 workspaces asked<span class="x">8✕</span></span><span class="chip waits">${ic("clock")}2 waits</span></span>
+    ${head}<span class="ph-t">1 min 12 s</span></div>${callout}<div class="rows">${rows}${wait}</div></div></div>
+    <div class="foot">Every step<span class="n">10 steps · 1 min 12 s so far</span>${ic("chev")}</div></div>`;
+}
+
+function queued(state, { rail = ["Edit", "Delete"], lead = "", menu = "", pill } = {}) {
+  if (state === "placing") return `<div class="qm"><div class="qb placing">${MSG}</div></div>`;
+  return `<div class="qm"><div class="qb">${MSG}</div>
+    ${pill ?? `<span class="pill">${ic("clock")}waiting for workspaces · 1 min 12 s</span>`}
+    <div class="rail">${lead}${rail.map((r) => `<span class="r">${r}</span>`).join("")}${menu}</div></div>`;
+}
+
+function composer({ typed = false, split = false, menu = "" } = {}) {
+  const send = split ? `<span class="split"><span class="send">${ic("up")}</span><span class="more">${ic("chev")}</span></span>` : `<span class="send">${ic("up")}</span>`;
+  return `<div class="composer"><span class="tx ${typed ? "typed" : ""}">${typed ? MSG : "Reply…"}</span>${send}${menu}</div>`;
+}
+
+const frame = (barHtml, sheetHtml, comp = composer()) => `<div class="frame">${barHtml}<div class="page"><div class="sheet">${sheetHtml}</div></div>${comp}</div>`;
+
+/** The menu of workspaces to start in anyway, the suggested one first. */
+function wsMenu({ style, hd = "Start now in…", hov = 0, foot = true } = {}) {
+  const items = WS.map((w, i) => `<div class="mi ${w.soft ? "" : "off"} ${i === hov ? "hov" : ""}">${ic(w.face)}<span class="nm">${w.m}<span class="sl"> / </span>${w.f}</span>
+    ${i === 0 ? `<span class="badge">suggested</span>` : ""}<span class="why ${w.soft ? "soft" : "hard"}">${w.why}</span></div>`).join("");
+  return `<div class="menu" style="${style}"><div class="hd">${hd}</div>${items}
+    ${foot ? `<div class="sep"></div><div class="fn">It starts at once, beside whatever holds that workspace. <b>pi-lab</b> is offline, so nothing can start there.</div>` : ""}</div>`;
+}
+
+/** The bar's workspace list (environmentModel's listRowsOf), while it waits: each row says why it is not free. */
+function barList() {
+  const mrow = (face, name, note) => `<div class="mi">${ic(face)}<span class="nm"><b>${name}</b></span><span class="why ${note === "offline" ? "hard" : "ok"}" style="color:${note === "offline" ? "" : "var(--dim)"}">${note}</span></div>`;
+  const wrow = (w, i) => `<div class="mi ind ${i === 1 ? "hov" : ""} ${w.soft ? "" : "off"}">${ic("folder")}<span class="nm">${w.f}</span><span class="why ${w.soft ? "soft" : "hard"}">${w.why}</span>
+    ${i === 1 ? `<span class="btn mini go">${ic("bolt")}Start now</span>` : ""}</div>`;
+  return `<div class="menu" style="top:32px; right:-4px; width:400px">
+    <div class="mi"><span class="tick">${ic("check")}</span><span class="nm"><b>Automatic</b> <span class="sl">· the first with room</span></span><span class="why soft">waiting</span></div>
+    <div class="sep"></div>
+    ${mrow("desktop", "this machine", "2 workspaces")}${wrow(WS[0], 0)}${wrow(WS[1], 1)}
+    ${mrow("server", "mist-server-3", "94% CPU")}${wrow(WS[2], 2)}
+    ${mrow("server", "pi-lab", "offline")}${wrow(WS[3], 3)}
+    <div class="sep"></div><div class="fn">Click a row to wait for that workspace alone. <b>Start now</b> starts there at once.</div></div>`;
+}
+
+const sug = WS[0];
+const split = (open = false) => `<span class="sb"><span title="Start now in ${wsName(sug)}, beside its ${sug.why}">${ic("bolt")}Start in ${sug.f}</span><span class="dd ${open ? "open" : ""}">${ic("chev")}</span></span>`;
+const drop = (open = false) => `<span class="sb"><span class="${open ? "open" : ""}">${ic("bolt")}Start now${ic("chev")}</span></span>`;
+const headMenu = (style = "top:30px; right:4px") => wsMenu({ style, hov: 0 });
+const pillCtl = (open = false) => `<span class="pill ctl">${ic("clock")}waiting for workspaces · 1 min 12 s<span class="pseg ${open ? "open" : ""}">${ic("bolt")}Start now${ic("chev")}</span>${open ? wsMenu({ style: "top:24px; right:0", hov: 0 }) : ""}</span>`;
+const nameDrop = (open = false) => `<span class="ph-name dd ${open ? "open" : ""}">${ic("clock")}Waiting for workspaces${ic("chev", "nc")}</span>`;
+const tall = (html, px) => `<div style="padding-bottom:${px}px">${html}</div>`;
+
+const DESIGNS = [
+  {
+    key: "a", n: "1", name: "A split button in its header: the suggestion, and ▾ for the rest",
+    frames: [
+      ["Closed", frame(bar("waiting"), summary("waiting", { head: split() }) + queued("waiting"))],
+      ["▾ open", frame(bar("waiting"), summary("waiting", { head: split(true) + headMenu() }) + queued("waiting"))],
+    ],
+    notes: `
+      <h3>How it works</h3>
+      <p>The button's main part names the suggested workspace: <b>Start in jaira</b>. One click starts the conversation there at once. Its tooltip says what it would start past ("beside its uncommitted changes").</p>
+      <p>The <b>▾</b> opens every workspace with why it is busy. Ones that can't be started past, like an offline one, are listed but dimmed.</p>
+      <h3>Which one is suggested</h3>
+      <p>The workspace the conversation was started from, when uncommitted changes are its only problem. Otherwise the mildest reason wins: uncommitted, then busy CPU, then low memory, then in use, then at its run limit.</p>
+      <h3>For</h3>
+      <ul><li>One click for the usual case, and the button says where it will go.</li><li>It sits on the "Waiting for workspaces" line itself.</li></ul>
+      <h3>Against</h3>
+      <ul><li>The header gets busier. On a narrow window the chips would have to shrink first.</li></ul>`,
+  },
+  {
+    key: "b", n: "2", name: "One dropdown in its header: “Start now ▾”",
+    frames: [
+      ["Closed", frame(bar("waiting"), summary("waiting", { head: drop() }) + queued("waiting"))],
+      ["Open", frame(bar("waiting"), summary("waiting", { head: drop(true) + headMenu() }) + queued("waiting"))],
+    ],
+    notes: `
+      <h3>How it works</h3>
+      <p>Same place as 1, but a single button. It always opens the list, with the suggested workspace first and marked, and nothing starts until you pick one.</p>
+      <h3>For</h3>
+      <ul><li>Calmer and shorter than 1.</li><li>You always see where it will go before it starts.</li></ul>
+      <h3>Against</h3>
+      <ul><li>Two clicks even when the answer is obvious, such as your own checkout held only by your own changes.</li></ul>`,
+  },
+  {
+    key: "c", n: "3", name: "On the “waiting for workspaces” pill under the message",
+    frames: [
+      ["Closed", frame(bar("waiting"), summary("waiting") + queued("waiting", { pill: pillCtl() }))],
+      ["Open", tall(frame(bar("waiting"), summary("waiting") + queued("waiting", { pill: pillCtl(true) })), 150)],
+    ],
+    notes: `
+      <h3>How it works</h3>
+      <p>The pill under the waiting message gets a second part: <b>Start now ▾</b>. It opens the same list.</p>
+      <h3>For</h3>
+      <ul><li>It sits on the message that will be sent, next to Edit and Delete.</li><li>It is there even when the summary above has scrolled away.</li></ul>
+      <h3>Against</h3>
+      <ul><li>A small target in small type.</li><li>It is far from the reasons, which are up in the summary.</li></ul>`,
+  },
+  {
+    key: "d", n: "4", name: "The phase’s name is the dropdown",
+    frames: [
+      ["Hovered", frame(bar("waiting"), summary("waiting", { nameHtml: nameDrop() }) + queued("waiting"))],
+      ["Open", frame(bar("waiting"), summary("waiting", { nameHtml: nameDrop(true), head: headMenu("top:30px; left:22px") }) + queued("waiting"))],
+    ],
+    notes: `
+      <h3>How it works</h3>
+      <p>"Waiting for workspaces ▾" is itself the control, and clicking it opens the list.</p>
+      <h3>For</h3>
+      <ul><li>It adds the least: one chevron.</li></ul>
+      <h3>Against</h3>
+      <ul><li>A name doesn't look like a button, so most people would never find it.</li><li>Other phases' names, such as Placed and Started, do nothing when clicked.</li></ul>`,
+  },
+];
+
+const out = document.getElementById("out");
+out.innerHTML = DESIGNS.map((d) => `
+  <section class="design ${d.key === "words" ? "words" : ""}">
+    <h2><span class="n">${d.n}</span>${d.name}</h2>
+    <div class="grid">
+      <div class="frames">${d.frames.map(([cap, html]) => `<div><p class="cap">${cap}</p>${html}</div>`).join("")}</div>
+      <div class="notes">${d.notes}</div>
+    </div>
+  </section>`).join("") + `
+  <section class="design"><h2><span class="n">→</span>What I’d do</h2><div class="verdict"><b>1, the split button.</b> It puts the way out on the line that says it is waiting. It takes one click for the usual case and says where it will go. The ▾ is there when you want somewhere else. If the header feels crowded, 2 is the same idea in less room, at the cost of a second click.</div></section>`;
+
+document.querySelectorAll(".theme button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".theme button").forEach((x) => x.classList.toggle("on", x === b));
+  if (b.dataset.t === "dark") document.documentElement.dataset.theme = "dark";
+  else delete document.documentElement.dataset.theme;
+}));
+</script>
+</body>
+</html>

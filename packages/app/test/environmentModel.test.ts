@@ -25,7 +25,7 @@ import {
   workTitleOf,
 } from "../src/renderer/environmentModel";
 import { MACHINE_ANCHORS, MACHINE_MARKS, MACHINE_SHAPES, WORK_RING, machineIconAt, machineIconSizes } from "../src/renderer/machineIcons";
-import { askNameOf, placementSummaryOf } from "../src/renderer/placementSummary";
+import { askNameOf, placementSummaryOf, startNowOf } from "../src/renderer/placementSummary";
 import { conversationsAt } from "../src/renderer/chatSurface";
 
 const GB = 1024 ** 3;
@@ -159,9 +159,9 @@ describe("the bar under the composer", () => {
   });
 
   it("being placed, it says so and cannot be changed; waiting, it says what for and can", () => {
-    expect(barFactsOf(VIEW, { kind: "placing", queued: queued({ phase: "placing" }) })).toMatchObject({ machine: "automatic", workspace: { text: "choosing a workspace", icon: "spinner" }, open: false, chip: "automatic · choosing" });
-    expect(barFactsOf(VIEW, { kind: "waiting", queued: queued() })).toMatchObject({ machine: "automatic", workspace: { text: "waiting for a workspace with room", icon: "clock" }, open: true });
-    expect(barFactsOf(VIEW, { kind: "waiting", queued: queued({ target: { machine: "m-self" } }) })).toMatchObject({ machine: "this machine", workspace: { text: "waiting for room on this machine" }, chip: "this machine · waiting for room" });
+    expect(barFactsOf(VIEW, { kind: "placing", queued: queued({ phase: "placing" }) })).toMatchObject({ machine: "automatic", workspace: { text: "placing", icon: "spinner" }, open: false, chip: "automatic · placing" });
+    expect(barFactsOf(VIEW, { kind: "waiting", queued: queued() })).toMatchObject({ machine: "automatic", workspace: { text: "waiting for workspaces", icon: "clock" }, open: true });
+    expect(barFactsOf(VIEW, { kind: "waiting", queued: queued({ target: { machine: "m-self" } }) })).toMatchObject({ machine: "this machine", workspace: { text: "waiting for workspaces on this machine" }, chip: "this machine · waiting" });
     expect(barFactsOf(VIEW, { kind: "waiting", queued: queued({ target: { project: HERE } }) })).toMatchObject({ workspace: { text: "waiting for room in mist-server-3" } });
   });
 
@@ -307,7 +307,7 @@ describe("placing and starting, as phases of actions", () => {
     const asks = [ask("C:/code/mist-server", "low on memory"), ask(HERE, "low on memory")];
     const summary = placementSummaryOf({ queued: queued({ asked: 28, refused: 28, waits: 13, asks, askedAt: 5_000, nextAt: 15_000, target: { machine: "m-self" } }), selfId: "m-self" })!;
     const [placing] = summary.phases;
-    expect(placing).toMatchObject({ name: "Placing", state: "waiting", since: 1_000 });
+    expect(placing).toMatchObject({ name: "Waiting for workspaces", state: "waiting", since: 1_000 });
     expect(placing!.chips).toEqual([
       { key: "asked", icon: "folder", hue: "ask", label: "28 workspaces asked", failed: 28 },
       { key: "waits", icon: "clock", hue: "wait", label: "13 waits", failed: 0 },
@@ -322,6 +322,21 @@ describe("placing and starting, as phases of actions", () => {
     // The rounds before the latest are one line of "Every step".
     expect(summary.every[0]!.said).toEqual([{ text: "Asked 26 workspaces before that: none had room" }]);
     expect(summary.every).toHaveLength(4);
+  });
+
+  it("offers to start it anyway where only something that frees up holds it, suggesting the mildest (2026-12-03)", () => {
+    const held = (dir: string, why: string, kind: NonNullable<QueuedPlacement["asks"][number]["held"]>, machineId = "m-self", label = "desk") => ({ ...ask(dir, why, machineId, label), held: kind });
+    const asks = [held("C:/code/mist-server", "in use (1 working)", "working"), held("/srv/mist", "busy (94% CPU)", "cpu", "m-box", "box"), ask("/srv/mist", "offline", "m-pi", "pi")];
+    // Still being placed, or nothing that could be started in: nothing offered.
+    expect(startNowOf(queued({ phase: "placing", asks }), "m-self")).toBeUndefined();
+    expect(startNowOf(queued({ asks: [ask("/srv/mist", "offline", "m-pi", "pi")] }), "m-self")).toBeUndefined();
+    // The mildest suggested — busy before in use — and every refusal listed, the offline one not startable.
+    const now = startNowOf(queued({ asks }), "m-self")!;
+    expect(now.suggested).toMatchObject({ project: "/srv/mist", name: "box / mist", folder: "mist", held: "cpu", words: "though its machine is busy" });
+    expect(now.choices.map((c) => [c.name, c.held])).toEqual([["box / mist", "cpu"], ["this machine / mist-server", "working"], ["pi / mist", undefined]]);
+    // The workspace it was started from wins, when only its own changes hold it.
+    const mine = startNowOf(queued({ asks: [held("/srv/mist", "busy (94% CPU)", "cpu", "m-box", "box"), held(HERE, "uncommitted changes", "changes")] }), "m-self")!;
+    expect(mine.suggested).toMatchObject({ project: HERE, words: "beside its uncommitted changes" });
   });
 
   it("says what the wait is before: the workspace, the machine, or everything", () => {
