@@ -277,8 +277,8 @@ export function OpenProject({
   };
 
   return (
-    <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"}>
-      <View flexDirection="column" height={isWeb ? 640 : undefined} margin={-16} minHeight={0}>
+    <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"} height={640}>
+      <View flexDirection="column" flexGrow={1} flexShrink={1} margin={-16} minHeight={0}>
         <Stepper step={step} answers={answers} onStep={(s) => (s !== "go" && OPEN_STEPS.indexOf(s) < OPEN_STEPS.indexOf(step) ? setStep(s) : undefined)} />
         <View flexDirection="row" flexGrow={1} flexShrink={1} minHeight={0}>
           {step === "project" ? (

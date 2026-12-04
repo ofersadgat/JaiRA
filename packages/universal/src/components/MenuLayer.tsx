@@ -16,6 +16,8 @@ export function MenuLayer({ onClose, children }: {
   through?: string;
   /** Whether the window resizing closes it, on web (`MenuLayer.web.tsx`). */
   closeOnResize?: boolean;
+  /** Whether the layer covers the window, a dialog on its scrim: JaiRA for Windows hides the pages under it (`MenuLayer.windows.tsx`); here, nothing to do. */
+  covers?: boolean;
   children: ReactNode;
 }): JSX.Element {
   return (

@@ -1,5 +1,6 @@
 import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, type JSX } from "react";
 import { TextInput, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from "react-native";
+import { usePageCovered } from "../../universal/src/components/floats/overlay";
 import { PagePress } from "../../universal/src/components/pagePress";
 import JairaWebView, { Commands } from "../src/native/JairaWebViewNativeComponent";
 import { log } from "../src/host";
@@ -64,6 +65,8 @@ let live = 0;
 export const WebView = forwardRef<WebViewHandle, WebViewProps>(function WebView({ source, onMessage, onLoadEnd, scrollEnabled, style }, ref): JSX.Element {
   const native = useRef<React.ComponentRef<typeof JairaWebView>>(null);
   const pane = useContext(PagePress);
+  // A window of its own, the page draws over a dialog: under one it hides (`useCoverPages`).
+  const covered = usePageCovered();
   const address = addressOf(source);
   useEffect(() => {
     live += 1;
@@ -91,6 +94,7 @@ export const WebView = forwardRef<WebViewHandle, WebViewProps>(function WebView(
         ref={native}
         source={addressOf(source)}
         scrollEnabled={scrollEnabled ?? true}
+        shown={!covered}
         {...(onMessage !== undefined ? { onMessage: onMessage as never } : {})}
         {...(onLoadEnd !== undefined ? { onLoadEnd: onLoadEnd as never } : {})}
         onPagePress={() => pagePressed(pane)}

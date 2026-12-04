@@ -85,8 +85,8 @@ export function FolderBrowser({
   const verb = mode === "init" ? "Make a project of" : mode === "folder" ? "Use" : "Open";
   const shown = view !== undefined ? { ...view, machines: view.machines.filter((m) => browsable.some((b) => b.id === m.id)) } : undefined;
   return (
-    <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"}>
-      <View flexDirection="column" height={isWeb ? 600 : undefined} margin={-16} minHeight={0}>
+    <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"} height={600}>
+      <View flexDirection="column" flexGrow={1} flexShrink={1} margin={-16} minHeight={0}>
         <View paddingVertical={14} paddingHorizontal={20} {...(edge(t, { bottom: 1 }) as object)}>
           <Txt spec={{ voice: "app", scale: 15 / 12.5, weight: 700 }}>{title}</Txt>
         </View>

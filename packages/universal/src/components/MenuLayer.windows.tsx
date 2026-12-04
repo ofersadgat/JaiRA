@@ -1,7 +1,7 @@
 import { useEffect, useRef, type JSX, type ReactNode } from "react";
 import { Pressable } from "react-native";
 import { onWindowKey } from "../desktop";
-import { Overlay } from "./floats/overlay";
+import { CoverOrder, Overlay, useCoverPages } from "./floats/overlay";
 
 /**
  * `MenuLayer.tsx` in JaiRA for Windows: the window's overlay (`floats/overlay.tsx`) rather than a
@@ -14,15 +14,21 @@ const OPEN: { close: () => void }[] = [];
 
 export const FLOATS: Record<string, unknown> = {};
 
-export function MenuLayer({ onClose, z = 1100, children }: {
+export function MenuLayer({ onClose, z = 1100, covers = false, children }: {
   onClose: () => void;
   z?: number;
   through?: string;
   closeOnResize?: boolean;
+  /**
+   * The layer covers the window (a dialog on its scrim): the pages, windows of their own that draw over
+   * anything React Native draws, hide while it is open, but for those inside it (`useCoverPages`).
+   */
+  covers?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const latest = useRef(onClose);
   latest.current = onClose;
+  const order = useCoverPages(covers);
   useEffect(() => {
     const me = { close: () => latest.current() };
     OPEN.push(me);
@@ -43,7 +49,7 @@ export function MenuLayer({ onClose, z = 1100, children }: {
   return (
     <Overlay z={z} pointerEvents="box-none">
       <Pressable onPress={() => latest.current()} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} accessibilityLabel="close the menu" />
-      {children}
+      <CoverOrder.Provider value={order}>{children}</CoverOrder.Provider>
     </Overlay>
   ) as unknown as JSX.Element;
 }

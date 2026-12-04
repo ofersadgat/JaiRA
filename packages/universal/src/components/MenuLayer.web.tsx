@@ -61,6 +61,8 @@ export function MenuLayer({ onClose, z = 1000, through, closeOnResize = true, ch
    * resize must not throw that away.
    */
   closeOnResize?: boolean;
+  /** Whether the layer covers the window, a dialog on its scrim: JaiRA for Windows hides the pages under it (`MenuLayer.windows.tsx`); here, nothing to do. */
+  covers?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const root = useRef<HTMLElement | null>(null);
