@@ -15,6 +15,7 @@ import { SvgTest } from "./SvgTest";
 import { FloatsTest } from "./FloatsTest";
 import { SelfTest } from "./SelfTest";
 import { SelectTest } from "./SelectTest";
+import { TableTest } from "./TableTest";
 import { TranscriptTest } from "./TranscriptTest";
 
 /**
@@ -54,6 +55,19 @@ export function WindowsApp(): JSX.Element {
           <Replayed>
             <TokenRoot palette="ink" scheme="light">
               <TranscriptTest mode={test.slice("transcript:".length)} />
+            </TokenRoot>
+          </Replayed>
+        </TamaguiProvider>
+      </View>
+    );
+  }
+  if (test === "table") {
+    return (
+      <View style={{ flex: 1 }} onLayout={laidOut}>
+        <TamaguiProvider config={config} defaultTheme="light">
+          <Replayed>
+            <TokenRoot palette="ink" scheme="light">
+              <TableTest />
             </TokenRoot>
           </Replayed>
         </TamaguiProvider>

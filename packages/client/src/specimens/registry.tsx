@@ -28,6 +28,21 @@ export interface Specimen {
   rn: ComponentType;
 }
 
+const WIDE_TABLE = [
+  "Before the table.",
+  "",
+  "| File | Change | Owner |",
+  "| --- | --- | --- |",
+  "| `packages/universal/src/components/Markdown.tsx` | tables scroll sideways | universal |",
+  "| packages/app/src/renderer/styles.css | the same, in the Electron renderer's own markdown | app |",
+  "",
+  "| Short | Table |",
+  "| --- | --- |",
+  "| fits | as wide as it needs |",
+  "",
+  "After the tables.",
+].join("\n");
+
 const PROSE = [
   "# Review notes",
   "",
@@ -128,6 +143,12 @@ export const SPECIMENS: Record<string, Specimen> = {
   markdown: {
     width: 520,
     rn: () => <Markdown text={PROSE} />,
+  },
+  // A table wider than its column: cells that cannot wrap narrower than a path or a code span. It
+  // scrolls sideways inside the column instead of running off its right edge.
+  "markdown-wide-table": {
+    width: 360,
+    rn: () => <Markdown text={WIDE_TABLE} />,
   },
 };
 

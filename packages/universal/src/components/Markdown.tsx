@@ -1,9 +1,9 @@
 import { Fragment, createContext, memo, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Linking, Platform, ScrollView } from "react-native";
+import { Linking, PixelRatio, Platform, ScrollView } from "react-native";
 import { View } from "@tamagui/core";
 import { HREF_SCHEMES, SRC_SCHEMES, attr, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
-import { InkContext, Press, Txt, edge, type FontSpec } from "../primitives";
+import { InkContext, Press, Txt, edge, viewScrollbarProps, type FontSpec } from "../primitives";
 import { useTokens } from "../tokens";
 import { SELECTABLE } from "../desktop";
 import { LongText } from "./LongText";
@@ -600,8 +600,16 @@ function LinePicture({ src, alt, ink, marginTop, marginBottom }: { src: string; 
  * other way it ran every cell out on one line: a README's table went off the side of its pane, and the
  * document under it stood 353px short of its reference picture.)
  *
- * A phone has no table layout: there it is still drawn column by column, each column as wide as its
- * widest cell and nothing wrapping — TODO, a measured layout of its own.
+ * A cell that cannot wrap narrower than its words (a long path, a code span) would still have run the
+ * table out past the pane's right edge: the table stands in a box no wider than its column, which
+ * scrolls sideways when the table is wider than that and is the table's own width when it is not.
+ *
+ * A phone (and JaiRA for Windows) has no table layout: there it is drawn column by column, each column
+ * as wide as its widest cell and nothing wrapping, in a sideways scroll view, so a wide table scrolls
+ * instead of running off the side. A column stacks its own cells, so a row is lined up across them by
+ * measure: each cell's text is measured, and every cell of a row is as tall as the row's tallest, its
+ * words at the middle, as a browser's row is. (Unmeasured, a code span's line, a different face and
+ * height, set a column's rows off from the next one's.)
  */
 function Table({ node, ctx, marginTop, marginBottom }: { node: Extract<Node, { attrs: unknown }>; ctx: Ctx; marginTop: number; marginBottom: number }): JSX.Element {
   const t = useTokens();
@@ -617,46 +625,83 @@ function Table({ node, ctx, marginTop, marginBottom }: { node: Extract<Node, { a
   };
   walk(node, false);
   const columns = Math.max(0, ...rows.map((r) => r.cells.length));
+  const [room, setRoom] = useState(0);
+  const [width, setWidth] = useState(0);
+  const wide = room > 0 && width > room + 0.5;
+  // Each cell's text, as tall as it is of itself (`natural[row][column]`), and each row's tallest.
+  const natural = useRef<number[][]>([]);
+  const [tall, setTall] = useState<readonly number[]>([]);
+  const measured = (r: number, col: number, height: number): void => {
+    const row = (natural.current[r] ??= []);
+    row[col] = height;
+    const most = Math.max(0, ...row.filter((h) => h !== undefined));
+    // A text measures a device pixel taller or shorter by where in its row it is drawn (layout rounds
+    // edges to whole pixels); the row's new height moves it, and it measures the other way — the table
+    // grew and shrank by that pixel for ever. Within a pixel and a half a row only grows, so it settles,
+    // on the larger, which every cell of it can hold.
+    const near = 1.5 / PixelRatio.get();
+    setTall((was) => {
+      const old = was[r];
+      const next = old !== undefined && Math.abs(old - most) < near ? Math.max(old, most) : most;
+      return old !== undefined && Math.abs(next - old) < 0.001 ? was : Object.assign([...was], { [r]: next });
+    });
+  };
   if (Platform.OS === "web") {
     return (
-      <View alignSelf="flex-start" marginTop={marginTop} marginBottom={marginBottom} style={{ display: "table", borderCollapse: "collapse" } as never}>
-        {rows.map((row, r) => (
-          <View key={r} style={{ display: "table-row" } as never}>
-            {Array.from({ length: columns }, (_, col) => {
+      <View alignSelf="flex-start" maxWidth="100%" marginTop={marginTop} marginBottom={marginBottom} {...({ overflowX: "auto", overflowY: "hidden" } as object)} {...(viewScrollbarProps(t) as object)}>
+        <View style={{ display: "table", borderCollapse: "collapse" } as never}>
+          {rows.map((row, r) => (
+            <View key={r} style={{ display: "table-row" } as never}>
+              {Array.from({ length: columns }, (_, col) => {
+                const cell = row.cells[col];
+                const ink = { ...ctx.ink, ...(row.head ? { weight: 700 } : {}) };
+                return (
+                  <View key={col} paddingVertical={3} paddingHorizontal={7} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} style={{ display: "table-cell", verticalAlign: "middle" } as never}>
+                    {/* A block, so the cell's lines are of this font and not of the page's own. */}
+                    <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} display="block" textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
+                      {cell === undefined ? "" : inlines(cell.children, ink)}
+                    </Txt>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  }
+  return (
+    // React Native for Windows lays its scroll bar over the content, 12 high along the bottom: wider than
+    // its column, the table stands that much above it, as the browser's own bar takes its room below.
+    <ScrollView
+      horizontal
+      style={{ alignSelf: "stretch", flexGrow: 0, marginTop, marginBottom }}
+      contentContainerStyle={{ alignItems: "flex-start", paddingBottom: wide ? 12 : 0 }}
+      onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
+      onContentSizeChange={(w) => setWidth(w)}
+    >
+      <View flexDirection="row" alignSelf="flex-start" {...(edge(t, { top: 1, left: 1 }) as object)}>
+        {Array.from({ length: columns }, (_, col) => (
+          <View key={col} flexDirection="column">
+            {rows.map((row, r) => {
               const cell = row.cells[col];
               const ink = { ...ctx.ink, ...(row.head ? { weight: 700 } : {}) };
+              // The row's tallest text, and the cell's own padding (3 above and below) and bottom line.
+              const height = tall[r];
               return (
-                <View key={col} paddingVertical={3} paddingHorizontal={7} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} style={{ display: "table-cell", verticalAlign: "middle" } as never}>
-                  {/* A block, so the cell's lines are of this font and not of the page's own. */}
-                  <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} display="block" textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
-                    {cell === undefined ? "" : inlines(cell.children, ink)}
-                  </Txt>
+                <View key={r} paddingVertical={3} paddingHorizontal={7} justifyContent="center" {...(height !== undefined ? { minHeight: height + 7 } : {})} {...(edge(t, { right: 1, bottom: 1 }) as object)}>
+                  <View onLayout={(e) => measured(r, col, e.nativeEvent.layout.height)}>
+                    <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
+                      {cell === undefined ? "" : inlines(cell.children, ink)}
+                    </Txt>
+                  </View>
                 </View>
               );
             })}
           </View>
         ))}
       </View>
-    );
-  }
-  return (
-    <View flexDirection="row" alignSelf="flex-start" marginTop={marginTop} marginBottom={marginBottom} {...(edge(t, { top: 1, left: 1 }) as object)}>
-      {Array.from({ length: columns }, (_, col) => (
-        <View key={col} flexDirection="column">
-          {rows.map((row, r) => {
-            const cell = row.cells[col];
-            const ink = { ...ctx.ink, ...(row.head ? { weight: 700 } : {}) };
-            return (
-              <View key={r} paddingVertical={3} paddingHorizontal={7} {...(edge(t, { right: 1, bottom: 1 }) as object)}>
-                <Txt spec={{ voice: "app", ...ink }} {...unitless(ink)} textAlign={(cell?.attrs["align"] as never) ?? "left"} {...SELECTABLE}>
-                  {cell === undefined ? "" : inlines(cell.children, ink)}
-                </Txt>
-              </View>
-            );
-          })}
-        </View>
-      ))}
-    </View>
+    </ScrollView>
   );
 }
 

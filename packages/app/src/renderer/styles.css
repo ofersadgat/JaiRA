@@ -890,6 +890,13 @@ code {
 }
 .markdown table {
   border-collapse: collapse;
+  /* A cell that cannot wrap narrower than its words (a long path, a code span) ran the table off the
+     pane's right edge: the table is a box no wider than its column that scrolls sideways, and lays its
+     rows out in an anonymous table inside it, which still shares the room and wraps its cells first. */
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
 }
 .markdown th,
 .markdown td {
