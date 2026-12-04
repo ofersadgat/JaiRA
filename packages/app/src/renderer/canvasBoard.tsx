@@ -288,6 +288,9 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
       const data = event.data as { type?: string; href?: string; phase?: string; x?: number; y?: number } | null;
       // An artboard drew past its frame: the frame grows to what it drew.
       if (data?.type === "dc:ready") {
+        // An artboard on the board is looked at: its wheel is the board's (`dc:wheel`). A page alone is
+        // itself until told so, and its runtime listens only once it has drawn: each `dc:ready` is answered.
+        (event.source as Window | null)?.postMessage({ type: "dc:mode", mode: "view" }, "*");
         const file = [...frames.current.entries()].find(([, el]) => el.contentWindow === event.source)?.[0];
         const b = file !== undefined ? given.boards[file] : undefined;
         const need = file !== undefined && b !== undefined ? grownSize(data, b) : null;

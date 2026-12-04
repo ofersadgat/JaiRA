@@ -42,7 +42,7 @@ To the page, from `window.parent` only:
 | Message | Effect |
 | --- | --- |
 | `{ type: "dc:props", props }` | the tweak values: `this.props` becomes the declared defaults overridden by `props`. Each message replaces the last one's set; it is not merged. |
-| `{ type: "dc:mode", mode }` | `view` (the default) and `play`: the page is itself. `edit`: the pointer is the editor's (below). |
+| `{ type: "dc:mode", mode }` | `play` (the default): the page is itself, its wheel its own. `view`: the page is itself, but a plain wheel is passed up (`dc:wheel`) for a board to pan — a board answers every `dc:ready` with it. `edit`: the pointer is the editor's (below). |
 | `{ type: "dc:source", text }` | the editor's change: the artboard is drawn again from `text` in place, no reload; the same script keeps its class and its `state`. |
 | `{ type: "dc:select", id }` | the element the editor has selected (`null`: none): its box is reported after every render and resize. |
 

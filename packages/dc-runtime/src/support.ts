@@ -105,7 +105,10 @@ async function boot(): Promise<void> {
  * template element's id. `play` and `view` let the page be itself.
  */
 function editMode(source: () => string, container: Element): { setMode: (mode: "edit" | "play" | "view") => void; select: (id: number | null) => void; afterRender: () => void; measure: (req: unknown) => void } {
-  let mode: "edit" | "play" | "view" = "view";
+  // Until a board says otherwise the page is itself, and its wheel scrolls it: an artboard shown alone
+  // (a published canvas's Rendered view, full screen) has no board listening for `dc:wheel`, and a wheel
+  // passed up to nobody scrolled nothing (2026-12-03). A board answers each `dc:ready` with its mode.
+  let mode: "edit" | "play" | "view" = "play";
   let selected: number | null = null;
   let hoverFrame = 0;
 
