@@ -11,6 +11,7 @@ import { installQuitGuard, quitAnswers } from "./quit";
 import { pluginInstall, pluginList, pluginRemove } from "./plugins";
 import { artifactAddressOf, installArtifactServing, type Served } from "./artifacts";
 import { installFreshening } from "./freshen";
+import { installDrawReports } from "./drawReports";
 
 /**
  * `window.jaira` for the Windows app: what Electron's preload gives its window (`preload.ts`), so the
@@ -319,5 +320,6 @@ export function installDesktopBridge(): void {
     return (await current.invoke("engine:servedArtifact" as never, { token, path } as never)) as Served | null;
   });
   updater.start();
+  installDrawReports((level, message, detail) => bridge.invoke("engine:recordApp" as IpcChannel, { level, message, detail } as never));
   installFreshening((channel) => (current === undefined || !connected ? Promise.resolve() : current.invoke(channel as never, undefined as never)));
 }

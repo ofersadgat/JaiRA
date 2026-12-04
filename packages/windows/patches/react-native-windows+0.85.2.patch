@@ -1281,11 +1281,120 @@ index d8194db..5e54f2b 100644
    }
    if (oldViewProps.testId != newViewProps.testId) {
      Visual().Comment(winrt::to_hstring(newViewProps.testId));
+diff --git a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
+index 010de13..43c86f6 100644
+--- a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
++++ b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
+@@ -11,6 +11,7 @@
+ #include <react/renderer/attributedstring/AttributedStringBox.h>
+ #include <react/renderer/components/text/ParagraphProps.h>
+ #include <windows.ui.composition.interop.h>
++#include <winrt/Microsoft.UI.Dispatching.h>
+ #include <winrt/Windows.UI.Composition.h>
+ #include <chrono>
+ #include "CompositionHelpers.h"
+@@ -63,6 +64,10 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+   // Called when losing focus, when another text starts selection, or when clicking outside text bounds.
+   void ClearSelection() noexcept;
+ 
++  // JaiRA: what is selected in this text (RootComponentView::SelectedText joins those of a selection that
++  // covers several).
++  std::string GetSelectedText() const noexcept;
++
+   // Text selection pointer event handlers
+   void OnPointerPressed(
+       const winrt::Microsoft::ReactNative::Composition::Input::PointerRoutedEventArgs &args) noexcept override;
+@@ -93,7 +98,19 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+   bool IsTextSelectableAtPoint(facebook::react::Point pt) noexcept;
+   std::optional<int32_t> GetTextPositionAtPoint(facebook::react::Point pt) noexcept;
+   std::optional<int32_t> GetClampedTextPosition(facebook::react::Point pt) noexcept;
+-  std::string GetSelectedText() const noexcept;
++
++  // JaiRA (2026-12-04): a drag that leaves this text goes on into the selectable texts before or after it,
++  // in page order, as on web (RootComponentView keeps which texts it covers); a third click selects the
++  // whole text, and dragging on from it adds whole texts.
++  void JairaExtendSelection(
++      const winrt::Microsoft::ReactNative::Composition::Input::PointerRoutedEventArgs &args) noexcept;
++  void JairaSetRange(int32_t start, int32_t end) noexcept;
++  int32_t JairaTextLength() const noexcept;
++  // What is selected: across texts when this text's selection is part of one that covers several.
++  std::string JairaSelectedText() noexcept;
++  bool m_isBlockSelecting{false};
++  int32_t m_dragAnchor{0};
++  uint32_t m_clickCount{0};
+ 
+   // Copies currently selected text to the system clipboard
+   void CopySelectionToClipboard() noexcept;
+@@ -115,6 +132,12 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+   bool m_requireRedraw{true};
+   winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush m_drawingSurface;
+ 
++  // JaiRA: a draw that could not begin (`DrawText`) is tried again a moment later, rather than the text
++  // left blank until something else redraws it.
++  void ScheduleRedraw() noexcept;
++  winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_redrawTimer{nullptr};
++  uint32_t m_redrawTries{0};
++
+   std::optional<int32_t> m_selectionStart;
+   std::optional<int32_t> m_selectionEnd;
+   bool m_isSelecting{false};
 diff --git a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
-index 8362cc7..2e6b47b 100644
+index 8362cc7..3533316 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
-@@ -540,7 +540,8 @@ void ParagraphComponentView::DrawText() noexcept {
+@@ -8,6 +8,7 @@
+ #include <react/renderer/textlayoutmanager/WindowsTextLayoutManager.h>
+ 
+ #include <AutoDraw.h>
++#include <atomic>
+ #include <Fabric/ReactTaggedView.h>
+ #include <Utils/IcuUtils.h>
+ #include <Utils/ValueUtils.h>
+@@ -21,6 +22,19 @@
+ #include "RootComponentView.h"
+ #include "TextDrawing.h"
+ 
++// JaiRA (2026-12-04): who hears of a text whose draw did not begin (`DrawText`) — the app, which puts it in
++// its log (JaiRA's Settings → Logs). `outcome`: 0 it failed and will be tried again, 1 it was drawn after
++// `tries` tries, 2 it was given up on after `tries`. Called on the UI thread.
++using JairaDrawReport = void(__cdecl *)(int32_t hr, float scale, uint32_t tries, int32_t outcome);
++static std::atomic<JairaDrawReport> g_jairaDrawReport{nullptr};
++extern "C" __declspec(dllexport) void __cdecl JairaSetDrawReport(JairaDrawReport report) noexcept {
++  g_jairaDrawReport = report;
++}
++static void JairaReportDraw(HRESULT hr, float scale, uint32_t tries, int32_t outcome) noexcept {
++  if (auto report = g_jairaDrawReport.load())
++    report(static_cast<int32_t>(hr), scale, tries, outcome);
++}
++
+ namespace winrt::Microsoft::ReactNative::Composition::implementation {
+ 
+ // Automatically restores the original DPI of a render target
+@@ -123,6 +137,8 @@ void ParagraphComponentView::updateState(
+   m_paragraphAttributes = facebook::react::ParagraphAttributes(newState.getData().paragraphAttributes);
+ 
+   m_textLayout = nullptr;
++  // JaiRA: new text gets its own tries (`ScheduleRedraw`).
++  m_redrawTries = 0;
+ }
+ 
+ void ParagraphComponentView::updateLayoutMetrics(
+@@ -514,10 +530,14 @@ void ParagraphComponentView::DrawText() noexcept {
+   }
+ 
+   POINT offset;
++  bool drawn = false;
++  HRESULT began = S_OK;
+   {
+     ::Microsoft::ReactNative::Composition::AutoDrawDrawingSurface autoDraw(
+         m_drawingSurface, m_layoutMetrics.pointScaleFactor, &offset);
++    began = autoDraw.Result();
+     if (auto d2dDeviceContext = autoDraw.GetRenderTarget()) {
++      drawn = true;
+       d2dDeviceContext->Clear(
+           viewProps()->backgroundColor ? theme()->D2DColor(*viewProps()->backgroundColor)
+                                        : D2D1::ColorF(D2D1::ColorF::Black, 0.0f));
+@@ -540,19 +560,59 @@ void ParagraphComponentView::DrawText() noexcept {
            *theme());
  
        if (!isnan(props.opacity)) {
@@ -1294,7 +1403,349 @@ index 8362cc7..2e6b47b 100644
 +        OuterVisual().Opacity(props.opacity);
        }
      }
++  }
++  // JaiRA (2026-12-04): a draw that could not begin left the surface blank and was counted as done, so the
++  // text stayed missing until something else redrew it — a resize, then opening other screens, left labels
++  // blank here and there. It stays owed and is tried again shortly, and the app is told (`JairaReportDraw`).
++  if (drawn) {
++    if (m_redrawTries > 0)
++      JairaReportDraw(S_OK, m_layoutMetrics.pointScaleFactor, m_redrawTries, 1);
      m_requireRedraw = false;
++    m_redrawTries = 0;
++  } else {
++    m_requireRedraw = true;
++    JairaReportDraw(
++        FAILED(began) ? began : E_POINTER, m_layoutMetrics.pointScaleFactor, m_redrawTries, m_redrawTries >= 40 ? 2 : 0);
++    ScheduleRedraw();
+   }
+ }
+ 
++void ParagraphComponentView::ScheduleRedraw() noexcept {
++  // 50 ms, doubling to 2 s between tries; after a minute of failing it waits for the next update instead.
++  if (m_redrawTimer || m_redrawTries >= 40)
++    return;
++  auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
++  if (!queue)
++    return;
++  const auto wait = std::chrono::milliseconds((std::min)(2000u, 50u << (std::min)(m_redrawTries, 6u)));
++  ++m_redrawTries;
++  m_redrawTimer = queue.CreateTimer();
++  m_redrawTimer.Interval(wait);
++  m_redrawTimer.IsRepeating(false);
++  m_redrawTimer.Tick([weakThis = get_weak()](auto const &, auto const &) {
++    if (auto self = weakThis.get()) {
++      self->m_redrawTimer = nullptr;
++      // On a new surface: the one that would not begin may never again.
++      if (self->m_requireRedraw) {
++        self->m_textLayout = nullptr;
++        self->updateVisualBrush();
++      }
++    }
++  });
++  m_redrawTimer.Start();
++}
++
+ void ParagraphComponentView::ClearSelection() noexcept {
+   const bool hadSelection = (m_selectionStart || m_selectionEnd || m_isSelecting);
+   m_selectionStart = std::nullopt;
+   m_selectionEnd = std::nullopt;
+   m_isSelecting = false;
+   m_isWordSelecting = false;
++  m_isBlockSelecting = false;
+   if (hadSelection) {
+     // Clears selection highlight
+     DrawText();
+@@ -594,14 +654,28 @@ void ParagraphComponentView::OnPointerPressed(
+     auto now = std::chrono::steady_clock::now();
+     auto timeSinceLastClick = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastClickTime);
+     const UINT doubleClickTime = GetDoubleClickTime();
+-    const bool isDoubleClick = (timeSinceLastClick.count() < static_cast<long long>(doubleClickTime)) &&
++    // JaiRA: counted, so a third click in a row selects the whole text (a fourth keeps it), as on web.
++    const bool isRepeatClick = (timeSinceLastClick.count() < static_cast<long long>(doubleClickTime)) &&
+         m_lastClickPosition && (std::abs(*charPosition - *m_lastClickPosition) <= 1);
++    m_clickCount = isRepeatClick ? m_clickCount + 1 : 1;
++    const bool isDoubleClick = m_clickCount == 2;
++    m_isWordSelecting = false;
++    m_isBlockSelecting = false;
+ 
+     // Update last click tracking
+     m_lastClickTime = now;
+     m_lastClickPosition = charPosition;
+ 
+-    if (isDoubleClick) {
++    if (m_clickCount >= 3) {
++      const int32_t length = JairaTextLength();
++      if (length > 0) {
++        SetSelection(0, length);
++        DrawText();
++        m_isBlockSelecting = true;
++        m_isSelecting = true;
++        CapturePointer(args.Pointer());
++      }
++    } else if (isDoubleClick) {
+       SelectWordAtPosition(*charPosition);
+       if (m_selectionStart && m_selectionEnd) {
+         m_isWordSelecting = true;
+@@ -612,6 +686,7 @@ void ParagraphComponentView::OnPointerPressed(
+       }
+     } else {
+       // Single-click: start drag selection
++      m_dragAnchor = *charPosition;
+       m_selectionStart = charPosition;
+       m_selectionEnd = charPosition;
+       m_isSelecting = true;
+@@ -648,35 +723,155 @@ void ParagraphComponentView::OnPointerMoved(
+     return;
+   }
+ 
+-  auto pp = args.GetCurrentPoint(static_cast<int32_t>(Tag()));
+-  auto position = pp.Position();
++  // JaiRA: within this text as before, or on into the texts around it (`JairaExtendSelection`).
++  JairaExtendSelection(args);
++  args.Handled(true);
++}
+ 
+-  facebook::react::Point localPt{position.X, position.Y};
+-  std::optional<int32_t> charPosition = GetClampedTextPosition(localPt);
++namespace {
++// The selectable texts under `view`, in page order (a text's own children are runs of it, not views).
++void JairaCollectSelectableTexts(
++    const winrt::Microsoft::ReactNative::ComponentView &view,
++    std::vector<winrt::com_ptr<ParagraphComponentView>> &out) noexcept {
++  if (auto paragraph = view.try_as<ParagraphComponentView>()) {
++    if (paragraph->paragraphProps().isSelectable)
++      out.push_back(paragraph);
++    return;
++  }
++  for (const auto &child :
++       winrt::get_self<winrt::Microsoft::ReactNative::implementation::ComponentView>(view)->Children()) {
++    JairaCollectSelectableTexts(child, out);
++  }
++}
++} // namespace
+ 
+-  if (charPosition) {
+-    if (m_isWordSelecting) {
++int32_t ParagraphComponentView::JairaTextLength() const noexcept {
++  const std::wstring utf16Text{facebook::react::WindowsTextLayoutManager::GetTransformedText(m_attributedStringBox)};
++  return static_cast<int32_t>(utf16Text.length());
++}
++
++void ParagraphComponentView::JairaSetRange(int32_t start, int32_t end) noexcept {
++  const int32_t lo = std::min(start, end);
++  const int32_t hi = std::max(start, end);
++  if (m_selectionStart == lo && m_selectionEnd == hi)
++    return;
++  m_selectionStart = lo;
++  m_selectionEnd = hi;
++  DrawText();
++}
++
++std::string ParagraphComponentView::JairaSelectedText() noexcept {
++  if (auto root = rootComponentView()) {
++    if (root->HasViewWithTextSelection(*get_strong()))
++      return root->SelectedText();
++  }
++  return GetSelectedText();
++}
++
++void ParagraphComponentView::JairaExtendSelection(
++    const winrt::Microsoft::ReactNative::Composition::Input::PointerRoutedEventArgs &args) noexcept {
++  const auto own = args.GetCurrentPoint(static_cast<int32_t>(Tag())).Position();
++  const auto &ownSize = m_layoutMetrics.frame.size;
++  auto *root = rootComponentView();
++
++  // Which text the pointer is at: this one while it is over it; else the one under it, or the nearest.
++  ParagraphComponentView *focus = this;
++  facebook::react::Point focusPt{own.X, own.Y};
++  std::vector<winrt::com_ptr<ParagraphComponentView>> texts;
++  const bool overOwn = own.X >= 0 && own.Y >= 0 && own.X <= ownSize.width && own.Y <= ownSize.height;
++  if (!overOwn && root) {
++    for (const auto &child : root->Children()) {
++      JairaCollectSelectableTexts(child, texts);
++    }
++    const auto onRoot = args.GetCurrentPoint(-1).Position();
++    facebook::react::Point rootPt{
++        onRoot.X + root->layoutMetrics().frame.origin.x, onRoot.Y + root->layoutMetrics().frame.origin.y};
++    facebook::react::Point hitLocal;
++    const auto hitTag = root->hitTest(rootPt, hitLocal);
++    float best = (std::numeric_limits<float>::max)();
++    for (const auto &text : texts) {
++      const auto p = args.GetCurrentPoint(static_cast<int32_t>(text->Tag())).Position();
++      const auto &size = text->m_layoutMetrics.frame.size;
++      float distance = -1;
++      if (text->Tag() != hitTag) {
++        const float dx = (std::max)({0.0f, -p.X, p.X - size.width});
++        const float dy = (std::max)({0.0f, -p.Y, p.Y - size.height});
++        distance = dx * dx + dy * dy;
++      }
++      if (distance < best) {
++        best = distance;
++        focus = text.get();
++        focusPt = {p.X, p.Y};
++      }
++    }
++  }
++
++  const std::optional<int32_t> focusPos = focus->GetClampedTextPosition(focusPt);
++  if (!focusPos)
++    return;
++
++  if (focus == this) {
++    int32_t start = m_dragAnchor;
++    int32_t end = *focusPos;
++    if (m_isBlockSelecting) {
++      start = 0;
++      end = JairaTextLength();
++    } else if (m_isWordSelecting) {
+       // Extend selection by whole words
+-      auto [wordStart, wordEnd] = GetWordBoundariesAtPosition(*charPosition);
+-
+-      if (*charPosition < m_wordAnchorStart) {
+-        m_selectionStart = wordStart;
+-        m_selectionEnd = m_wordAnchorEnd;
+-      } else if (*charPosition >= m_wordAnchorEnd) {
+-        m_selectionStart = m_wordAnchorStart;
+-        m_selectionEnd = wordEnd;
+-      } else {
+-        m_selectionStart = m_wordAnchorStart;
+-        m_selectionEnd = m_wordAnchorEnd;
++      auto [wordStart, wordEnd] = GetWordBoundariesAtPosition(*focusPos);
++      start = m_wordAnchorStart;
++      end = m_wordAnchorEnd;
++      if (*focusPos < m_wordAnchorStart) {
++        start = wordStart;
++      } else if (*focusPos >= m_wordAnchorEnd) {
++        end = wordEnd;
+       }
+-      DrawText();
+-      args.Handled(true);
+-    } else if (charPosition != m_selectionEnd) {
+-      m_selectionEnd = charPosition;
+-      DrawText();
+-      args.Handled(true);
+     }
++    JairaSetRange(start, end);
++    if (root)
++      root->SetViewWithTextSelection(*get_strong());
++    return;
++  }
++
++  // Across texts: this one from where it was pressed, those between whole, the one at the pointer to it.
++  const auto indexOf = [&](ParagraphComponentView *view) {
++    for (size_t i = 0; i < texts.size(); ++i) {
++      if (texts[i].get() == view)
++        return static_cast<int64_t>(i);
++    }
++    return int64_t{-1};
++  };
++  const int64_t anchorIndex = indexOf(this);
++  const int64_t focusIndex = indexOf(focus);
++  if (anchorIndex < 0 || focusIndex < 0)
++    return;
++  const bool forward = focusIndex > anchorIndex;
++  std::vector<winrt::Microsoft::ReactNative::ComponentView> covered;
++  for (int64_t i = (std::min)(anchorIndex, focusIndex); i <= (std::max)(anchorIndex, focusIndex); ++i) {
++    auto *text = texts[static_cast<size_t>(i)].get();
++    const int32_t length = text->JairaTextLength();
++    int32_t start = 0;
++    int32_t end = length;
++    if (!m_isBlockSelecting) {
++      if (text == this) {
++        if (forward)
++          start = m_isWordSelecting ? m_wordAnchorStart : m_dragAnchor;
++        else
++          end = m_isWordSelecting ? m_wordAnchorEnd : m_dragAnchor;
++      } else if (text == focus) {
++        if (forward)
++          end = (m_isWordSelecting && *focusPos > 0) ? focus->GetWordBoundariesAtPosition(*focusPos).second
++                                                      : *focusPos;
++        else
++          start = (m_isWordSelecting && *focusPos < length) ? focus->GetWordBoundariesAtPosition(*focusPos).first
++                                                             : *focusPos;
++      }
++    }
++    text->JairaSetRange(start, end);
++    covered.push_back(*text->get_strong());
+   }
++  if (root)
++    root->SetViewsWithTextSelection(covered);
+ }
+ 
+ void ParagraphComponentView::OnPointerReleased(
+@@ -700,6 +895,7 @@ void ParagraphComponentView::OnPointerReleased(
+ 
+   m_isSelecting = false;
+   m_isWordSelecting = false;
++  m_isBlockSelecting = false;
+ 
+   ReleasePointerCapture(args.Pointer());
+ 
+@@ -715,7 +911,13 @@ void ParagraphComponentView::OnPointerReleased(
+ 
+ void ParagraphComponentView::onLostFocus(
+     const winrt::Microsoft::ReactNative::Composition::Input::RoutedEventArgs &args) noexcept {
+-  ClearSelection();
++  // JaiRA: all of a selection that covers several texts goes, not only this text's part of it.
++  auto root = rootComponentView();
++  if (root && root->HasViewWithTextSelection(*get_strong())) {
++    root->ClearCurrentTextSelection();
++  } else {
++    ClearSelection();
++  }
+ 
+   Super::onLostFocus(args);
+ }
+@@ -725,6 +927,7 @@ void ParagraphComponentView::OnPointerCaptureLost() noexcept {
+   if (m_isSelecting) {
+     m_isSelecting = false;
+     m_isWordSelecting = false;
++    m_isBlockSelecting = false;
+ 
+     if (!m_selectionStart || !m_selectionEnd || *m_selectionStart == *m_selectionEnd) {
+       m_selectionStart = std::nullopt;
+@@ -762,7 +965,8 @@ std::string ParagraphComponentView::GetSelectedText() const noexcept {
+ }
+ 
+ void ParagraphComponentView::CopySelectionToClipboard() noexcept {
+-  const std::string selectedText = GetSelectedText();
++  // JaiRA: all of a selection that covers several texts.
++  const std::string selectedText = JairaSelectedText();
+   if (selectedText.empty()) {
+     return;
+   }
+@@ -841,7 +1045,7 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+     return;
+   }
+ 
+-  const bool hasSelection = (m_selectionStart && m_selectionEnd && *m_selectionStart != *m_selectionEnd);
++  const bool hasSelection = !JairaSelectedText().empty();
+   const std::wstring utf16Text{facebook::react::WindowsTextLayoutManager::GetTransformedText(m_attributedStringBox)};
+   const bool hasText = !utf16Text.empty();
+ 
+@@ -862,7 +1066,13 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+     // Copy
+     CopySelectionToClipboard();
+   } else if (cmd == 2) {
++    if (auto root = rootComponentView()) {
++      root->ClearCurrentTextSelection();
++    }
+     SetSelection(0, static_cast<int32_t>(utf16Text.length()));
++    if (auto root = rootComponentView()) {
++      root->SetViewWithTextSelection(*get_strong());
++    }
+     DrawText();
+   }
+ 
+@@ -877,7 +1087,7 @@ void ParagraphComponentView::OnKeyDown(
+ 
+   // Handle Ctrl+C for copy
+   if (isCtrlDown && args.Key() == winrt::Windows::System::VirtualKey::C) {
+-    if (m_selectionStart && m_selectionEnd && *m_selectionStart != *m_selectionEnd) {
++    if (!JairaSelectedText().empty()) {
+       CopySelectionToClipboard();
+       args.Handled(true);
+       return;
 diff --git a/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp b/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp
 index 81a1e69..857588b 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp
@@ -1443,3 +1894,133 @@ diff --git a/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.cpp b/Micr
          manager->AddDelayedPropsNode(Tag(), m_context);
        }
      }
+diff --git a/Microsoft.ReactNative.Cxx/AutoDraw.h b/Microsoft.ReactNative.Cxx/AutoDraw.h
+index 48c39f1..084394d 100644
+--- a/Microsoft.ReactNative.Cxx/AutoDraw.h
++++ b/Microsoft.ReactNative.Cxx/AutoDraw.h
+@@ -17,6 +17,7 @@ class AutoDrawDrawingSurface {
+     drawingSurface.as(m_drawingSurfaceInterop);
+     auto dpi = scaleFactor * 96.0f;
+     auto hr = m_drawingSurfaceInterop->BeginDraw(m_d2dDeviceContext.put(), dpi, dpi, offset);
++    m_hr = hr;
+     if (FAILED(hr)) {
+       m_d2dDeviceContext = nullptr;
+     }
+@@ -42,9 +43,15 @@ class AutoDrawDrawingSurface {
+     return m_d2dDeviceContext != nullptr;
+   }
+ 
++  // JaiRA (2026-12-04): what BeginDraw said, so a caller whose draw did not begin can say why.
++  HRESULT Result() const noexcept {
++    return m_hr;
++  }
++
+  private:
+   winrt::com_ptr<Experimental::ICompositionDrawingSurfaceInterop> m_drawingSurfaceInterop;
+   winrt::com_ptr<ID2D1DeviceContext> m_d2dDeviceContext;
++  HRESULT m_hr{S_OK};
+ };
+ 
+ } // namespace Microsoft::ReactNative::Composition
+diff --git a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.h b/Microsoft.ReactNative/Fabric/Composition/RootComponentView.h
+index bd067c7..31517a1 100644
+--- a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.h
++++ b/Microsoft.ReactNative/Fabric/Composition/RootComponentView.h
+@@ -91,6 +91,12 @@ struct RootComponentView : RootComponentViewT<RootComponentView, ViewComponentVi
+ 
+   void ClearCurrentTextSelection() noexcept;
+   void SetViewWithTextSelection(const winrt::Microsoft::ReactNative::ComponentView &view) noexcept;
++  // JaiRA (2026-12-04): a selection dragged across several texts, as on web: the texts it covers, in the
++  // order they come in the page. Those it no longer covers lose theirs.
++  void SetViewsWithTextSelection(const std::vector<winrt::Microsoft::ReactNative::ComponentView> &views) noexcept;
++  bool HasViewWithTextSelection(const winrt::Microsoft::ReactNative::ComponentView &view) const noexcept;
++  // What is selected across them, a line apart; empty when nothing is.
++  std::string SelectedText() const noexcept;
+ 
+   winrt::Microsoft::ReactNative::FocusState focusState() const noexcept;
+ 
+@@ -107,8 +113,7 @@ struct RootComponentView : RootComponentViewT<RootComponentView, ViewComponentVi
+   bool m_visualAddedToIsland{false};
+   bool m_useKeyboardForProgrammaticFocus{true};
+ 
+-  ::Microsoft::ReactNative::ReactTaggedView m_viewWithTextSelection{
+-      winrt::Microsoft::ReactNative::ComponentView{nullptr}};
++  std::vector<::Microsoft::ReactNative::ReactTaggedView> m_viewsWithTextSelection;
+ };
+ 
+ } // namespace winrt::Microsoft::ReactNative::Composition::implementation
+diff --git a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp
+index c546f30..4d5d6fc 100644
+--- a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp
++++ b/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp
+@@ -410,17 +410,65 @@ HWND RootComponentView::GetHwndForParenting() noexcept {
+ }
+ 
+ void RootComponentView::ClearCurrentTextSelection() noexcept {
+-  if (auto view = m_viewWithTextSelection.view()) {
++  auto views = std::move(m_viewsWithTextSelection);
++  m_viewsWithTextSelection.clear();
++  for (const auto &tagged : views) {
++    if (auto view = tagged.view()) {
++      if (auto paragraphView = view.try_as<ParagraphComponentView>()) {
++        paragraphView->ClearSelection();
++      }
++    }
++  }
++}
++
++void RootComponentView::SetViewWithTextSelection(const winrt::Microsoft::ReactNative::ComponentView &view) noexcept {
++  SetViewsWithTextSelection({view});
++}
++
++void RootComponentView::SetViewsWithTextSelection(
++    const std::vector<winrt::Microsoft::ReactNative::ComponentView> &views) noexcept {
++  auto old = std::move(m_viewsWithTextSelection);
++  m_viewsWithTextSelection.clear();
++  for (const auto &view : views) {
++    m_viewsWithTextSelection.emplace_back(view);
++  }
++  for (const auto &tagged : old) {
++    auto view = tagged.view();
++    if (!view || std::any_of(views.begin(), views.end(), [&](const auto &v) { return v.Tag() == tagged.Tag(); }))
++      continue;
+     if (auto paragraphView = view.try_as<ParagraphComponentView>()) {
+       paragraphView->ClearSelection();
+     }
+   }
+-  m_viewWithTextSelection =
+-      ::Microsoft::ReactNative::ReactTaggedView{winrt::Microsoft::ReactNative::ComponentView{nullptr}};
+ }
+ 
+-void RootComponentView::SetViewWithTextSelection(const winrt::Microsoft::ReactNative::ComponentView &view) noexcept {
+-  m_viewWithTextSelection = ::Microsoft::ReactNative::ReactTaggedView{view};
++bool RootComponentView::HasViewWithTextSelection(
++    const winrt::Microsoft::ReactNative::ComponentView &view) const noexcept {
++  for (const auto &tagged : m_viewsWithTextSelection) {
++    if (tagged.Tag() == view.Tag() && tagged.view())
++      return true;
++  }
++  return false;
++}
++
++std::string RootComponentView::SelectedText() const noexcept {
++  std::string text;
++  bool any = false;
++  for (const auto &tagged : m_viewsWithTextSelection) {
++    auto view = tagged.view();
++    if (!view)
++      continue;
++    if (auto paragraphView = view.try_as<ParagraphComponentView>()) {
++      const auto part = paragraphView->GetSelectedText();
++      if (part.empty())
++        continue;
++      if (any)
++        text += "\r\n";
++      text += part;
++      any = true;
++    }
++  }
++  return text;
+ }
+ 
+ } // namespace winrt::Microsoft::ReactNative::Composition::implementation

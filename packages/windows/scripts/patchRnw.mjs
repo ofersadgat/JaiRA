@@ -26,7 +26,11 @@ export function patchRnw() {
     const wanted = file.slice("react-native-windows+".length, -".patch".length);
     if (wanted !== version) throw new Error(`patches/${file} is for react-native-windows ${wanted}, and ${version} is installed: bring the patch to ${version}`);
     const patch = join(patches, file);
-    const git = (args) => execFileSync("git", ["apply", "--whitespace=nowarn", ...args, patch], { cwd: rnw, stdio: "pipe" });
+    // Not as part of the checkout the package is installed in (2026-12-04): inside a repository, git reads a
+    // `diff --git` patch's paths from the repository's top, skips every one ("Skipped patch") and says it
+    // succeeded — both ways, so the patch passed as "already in" and was never applied.
+    const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(rnw) };
+    const git = (args) => execFileSync("git", ["apply", "--whitespace=nowarn", ...args, patch], { cwd: rnw, stdio: "pipe", env });
     try {
       git(["--reverse", "--check"]);
       continue; // already in

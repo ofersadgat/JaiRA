@@ -63,6 +63,17 @@ namespace JairaHostImpl {
 inline std::function<void(int button)> g_mouseButton;
 
 /**
+ * A text React Native for Windows could not draw (this package's patch to it: `JairaSetDrawReport`), said
+ * to the script as `jairaDrawReport`, which puts it in the engine's log (Settings → Logs, `drawReports.ts`).
+ * Heard on the UI thread.
+ */
+inline std::function<void(int32_t hr, float scale, uint32_t tries, int32_t outcome)> g_drawReport;
+inline void __cdecl DrawReported(int32_t hr, float scale, uint32_t tries, int32_t outcome) noexcept {
+  if (g_drawReport)
+    g_drawReport(hr, scale, tries, outcome);
+}
+
+/**
  * The title row's regions, in the window's client pixels (`setNonClientRegions`), for the content
  * window's hit test below: WinAppSDK's own non-client window is layered with nothing drawn, so the
  * mouse falls through it to the content (the DesktopChildSiteBridge), which says "client" everywhere.
@@ -390,6 +401,18 @@ struct JairaHost {
       body["button"] = button;
       Emit(context, L"jairaMouseButton", std::move(body));
     };
+    JairaHostImpl::g_drawReport = [context](int32_t hr, float scale, uint32_t tries, int32_t outcome) {
+      winrt::Microsoft::ReactNative::JSValueObject body;
+      body["hr"] = static_cast<int64_t>(static_cast<uint32_t>(hr));
+      body["scale"] = static_cast<double>(scale);
+      body["tries"] = static_cast<int64_t>(tries);
+      body["outcome"] = outcome;
+      Emit(context, L"jairaDrawReport", std::move(body));
+    };
+    using SetDrawReport = void(__cdecl *)(void(__cdecl *)(int32_t, float, uint32_t, int32_t));
+    if (auto set = reinterpret_cast<SetDrawReport>(
+            GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaSetDrawReport")))
+      set(&JairaHostImpl::DrawReported);
     // A web view's request for a granted artifact (on the UI thread), to the script that fetches it.
     g_jairaArtifactAsk = [context](int64_t id, std::string token, std::string path) {
       winrt::Microsoft::ReactNative::JSValueObject body;
