@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EngineConnections } from "@jaira/service/connections";
-import { connectEngine, whoAt, type EngineClient } from "@jaira/service/engineClient";
-import { discoverEngine, listProcesses } from "@jaira/service/engineDiscovery";
+import { connectEngine, deniedByRights, EngineUnavailable, whoAt, type EngineClient } from "@jaira/service/engineClient";
+import { discoverEngine, listProcesses, stuckWords } from "@jaira/service/engineDiscovery";
 import { claimEngine } from "@jaira/service/engineHost";
 import { engineFilePath, enginePipePath, homeHash, readEngineFile, writeEngineFile } from "@jaira/service/enginePipe";
 import { hostEngine, type HostedEngine } from "@jaira/service/hostEngine";
@@ -194,6 +194,18 @@ describe("discovery", () => {
     });
     const found = await discoverEngine({ baseDir: base, port: PORT, processes: async () => [{ pid: process.pid, name: "JaiRA" }] });
     expect(found).toMatchObject({ kind: "stuck", pid: process.pid, name: "JaiRA" });
+    expect((found as { denied?: true }).denied).toBeUndefined();
+    expect(stuckWords(found as { pid: number; name?: string })).toBe(`JaiRA process ${process.pid} (JaiRA) holds the engine but does not answer`);
+  });
+
+  it("says a stuck engine whose pipe refused this process runs with other rights, not that it does not answer (2026-12-03)", () => {
+    // Windows answers EPERM to a pipe an elevated process made, opened by one that is not.
+    expect(deniedByRights(new EngineUnavailable("nothing answers", "EPERM"))).toBe(true);
+    expect(deniedByRights(new EngineUnavailable("nothing answers", "ENOENT"))).toBe(false);
+    expect(deniedByRights(new EngineUnavailable("no answer"))).toBe(false);
+    expect(stuckWords({ pid: 51992, name: "electron", denied: true })).toBe(
+      "JaiRA process 51992 (electron) holds the engine, but runs with other rights than this one (as administrator, most likely), so this one may not reach it",
+    );
   });
 
   it("removes an engine.json whose process is gone, and finds nobody", async () => {

@@ -17,7 +17,7 @@
  */
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
-import { describeAddress, whoAt, type EngineAddress } from "./engineClient";
+import { deniedByRights, describeAddress, whoAt, type EngineAddress } from "./engineClient";
 import { ENGINE_PORT, engineFilePath, enginePipePath, homeHash, readEngineFile, type EngineHostInfo } from "./enginePipe";
 
 export interface EngineProcess {
@@ -28,8 +28,12 @@ export interface EngineProcess {
 export type EngineDiscovery =
   /** A host answered. */
   | { kind: "found"; host: EngineHostInfo; address: EngineAddress; via: "pipe" | "port" | "file" }
-  /** `engine.json` names a process that is alive, and nothing answers for it. */
-  | { kind: "stuck"; pid: number; name?: string; address: string }
+  /**
+   * `engine.json` names a process that is alive, and nothing answers for it. `denied`: its pipe refused
+   * THIS process — the host runs with other rights (as administrator, from an elevated terminal), and
+   * answers its own kind; nothing is wrong with it, and ending it is not this process's to do.
+   */
+  | { kind: "stuck"; pid: number; name?: string; address: string; denied?: true }
   /**
    * Nobody hosts the engine. `others` (only when asked for, with `listOthers`): JaiRA-looking processes
    * that are not a host — older builds, or one still starting.
@@ -93,6 +97,18 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/**
+ * What a stuck engine is, in a sentence: one that does not answer, or one whose pipe this process may not
+ * open (2026-12-03: `npm run app:native` from an administrator's terminal started the engine elevated,
+ * and the JaiRA opened after it was told the engine "does not answer" and offered to end it).
+ */
+export function stuckWords(found: { pid: number; name?: string; denied?: true }): string {
+  const who = `JaiRA process ${found.pid}${found.name !== undefined ? ` (${found.name})` : ""}`;
+  return found.denied === true
+    ? `${who} holds the engine, but runs with other rights than this one (as administrator, most likely), so this one may not reach it`
+    : `${who} holds the engine but does not answer`;
+}
+
 export async function discoverEngine(options: DiscoverOptions): Promise<EngineDiscovery> {
   // 1. Started first; awaited only if nothing answers below.
   const stopListing = new AbortController();
@@ -104,9 +120,13 @@ export async function discoverEngine(options: DiscoverOptions): Promise<EngineDi
   const home = homeHash(options.baseDir);
   const timeoutMs = options.timeoutMs ?? 1500;
   const tried = new Set<string>();
+  let denied = false;
   const ask = async (address: EngineAddress): Promise<EngineHostInfo | undefined> => {
     tried.add(describeAddress(address));
-    const host = await whoAt(address, timeoutMs).catch(() => undefined);
+    const host = await whoAt(address, timeoutMs).catch((e: unknown) => {
+      if ("pipe" in address && deniedByRights(e)) denied = true;
+      return undefined;
+    });
     return host?.home === home ? host : undefined;
   };
 
@@ -134,7 +154,7 @@ export async function discoverEngine(options: DiscoverOptions): Promise<EngineDi
       const name = processes.find((p) => p.pid === file.pid)?.name;
       // A pid reused by something that is not JaiRA is not a stuck engine; the file is stale.
       if (name === undefined || looksLikeJaira(name)) {
-        return { kind: "stuck", pid: file.pid, ...(name !== undefined ? { name } : {}), address: file.port !== undefined ? `127.0.0.1:${file.port}` : file.pipe };
+        return { kind: "stuck", pid: file.pid, ...(name !== undefined ? { name } : {}), address: file.port !== undefined ? `127.0.0.1:${file.port}` : file.pipe, ...(denied ? { denied: true as const } : {}) };
       }
     }
     // Stale: its host died without removing it. Only the file this read, never one written since.

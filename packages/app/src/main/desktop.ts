@@ -42,6 +42,7 @@ import {
   HOST_CHANNELS,
   connectEngine,
   discoverEngine,
+  stuckWords,
   ENGINE_PROTOCOL,
   hostEngine,
   machineIdentity,
@@ -1324,6 +1325,19 @@ async function answerMismatch(client: EngineClient): Promise<"retry" | "quit"> {
 
 /** `engine.json` names a JaiRA process that is alive and answers nothing: the person decides (§4). */
 async function answerStuck(found: EngineDiscovery & { kind: "stuck" }): Promise<"retry" | "quit"> {
+  // Its pipe refused this process: it runs elevated, and answers its own kind. Ending it is not on offer —
+  // this process may not, and nothing is wrong with it (2026-12-03).
+  if (found.denied === true) {
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      buttons: ["Try again", "Quit"],
+      defaultId: 0,
+      cancelId: 1,
+      message: `${stuckWords(found)}.`,
+      detail: "Quit that JaiRA (or the terminal it was started from), then try again — or start this one the same way, as administrator.",
+    });
+    return response === 0 ? "retry" : "quit";
+  }
   const { response } = await dialog.showMessageBox({
     type: "warning",
     buttons: ["End it and continue", "Try again", "Quit"],

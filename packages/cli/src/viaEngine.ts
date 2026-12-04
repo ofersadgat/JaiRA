@@ -21,6 +21,7 @@ import {
   pidAlive,
   protocolMismatch,
   resolveBaseDir,
+  stuckWords,
   type EngineClient,
   type EngineClientInfo,
   type EngineHostInfo,
@@ -90,8 +91,10 @@ export async function withEngine<T>(
     const found = await discoverEngine({ baseDir });
     if (found.kind === "stuck") {
       throw new Error(
-        `JaiRA process ${found.pid}${found.name !== undefined ? ` (${found.name})` : ""} holds the engine but does not answer at ${found.address}; ` +
-          "end it, and run this again — a second engine is not started beside it",
+        `${stuckWords(found)} (${found.address}); ` +
+          (found.denied === true
+            ? "run this the way it was started (from an administrator's terminal), or quit it and run this again"
+            : "end it, and run this again — a second engine is not started beside it"),
       );
     }
     if (found.kind === "found") {
@@ -449,7 +452,7 @@ export async function serveCommand(options: { detach: boolean; home?: string }, 
     return 3;
   }
   if (found.kind === "stuck") {
-    io.stderr(`error: JaiRA process ${found.pid} holds the engine but does not answer; end it first\n`);
+    io.stderr(`error: ${stuckWords(found)}; ${found.denied === true ? "quit it, or run this the way it was started" : "end it first"}\n`);
     return 3;
   }
   const home = process.env["JAIRA_HOME"] ? ["--home", process.env["JAIRA_HOME"]] : [];
@@ -537,7 +540,7 @@ export async function serverCommand(sub: string | undefined, io: EngineIo): Prom
   const baseDir = resolveBaseDir(process.env["JAIRA_HOME"] || undefined);
   const found = await discoverEngine({ baseDir, listOthers: sub !== "stop" });
   if (found.kind === "stuck") {
-    io.stdout(json({ running: false, stuck: { pid: found.pid, ...(found.name !== undefined ? { name: found.name } : {}), address: found.address } }));
+    io.stdout(json({ running: false, stuck: { pid: found.pid, ...(found.name !== undefined ? { name: found.name } : {}), address: found.address, ...(found.denied === true ? { denied: true } : {}) } }));
     return 2;
   }
   if (found.kind === "none") {

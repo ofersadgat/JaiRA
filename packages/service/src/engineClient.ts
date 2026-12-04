@@ -31,7 +31,7 @@ export function openChannel(address: EngineAddress, timeoutMs = 10_000): Promise
     });
     socket.once("error", (e) => {
       clearTimeout(timer);
-      reject(new EngineUnavailable(`nothing answers on ${describeAddress(address)}: ${e.message}`));
+      reject(new EngineUnavailable(`nothing answers on ${describeAddress(address)}: ${e.message}`, (e as NodeJS.ErrnoException).code));
     });
   });
 }
@@ -52,7 +52,24 @@ export interface EngineClientOptions {
 }
 
 /** The engine refused this client, or could not be reached. */
-export class EngineUnavailable extends Error {}
+export class EngineUnavailable extends Error {
+  /**
+   * The system's code, when connecting failed: `EPERM`/`EACCES` on Windows is a pipe this process may not
+   * open — its host runs with other rights (as administrator) — not one that is gone or silent.
+   */
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether connecting failed because this process may not open the host's pipe: it runs with other rights. */
+export function deniedByRights(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "EPERM" || code === "EACCES";
+}
 
 export class EngineClient {
   private nextId = 1;
