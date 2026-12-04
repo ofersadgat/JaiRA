@@ -31,6 +31,20 @@
         "8742"
       ],
       "port": 8742
+    },
+    {
+      "name": "client-web-8095",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--workspace",
+        "@jaira/client",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "8095"
+      ],
+      "port": 8095
     }
   ]
 }
