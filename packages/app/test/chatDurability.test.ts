@@ -398,6 +398,43 @@ describe("2. a reply whose process died", { timeout: 60_000 }, () => {
       "assistant: second answer",
     ]);
   });
+
+  // An INTERRUPTED conversation is resumed by the person writing, and the message goes to the `input()`
+  // the run reaches — whatever the dead process left stored. 2026-12-04: with the stored question gone
+  // (a resume that refused had taken it), a message queued for an `input()` no run was coming to.
+  for (const question of ["still stored", "gone"] as const) {
+    it(`takes up a conversation that died waiting, its question ${question}, when the person writes`, async () => {
+      const taskId = await talking([ONE, { promptIncludes: "two", output: "second answer" }]);
+      expect(await crashAndReopen(taskId)).toEqual([taskId]);
+      const storedIds = (): string[] => {
+        const project = openProject(dir, { baseDir: testHome() });
+        try {
+          return project.interactions.forTask(taskId).map((r) => r.requestId);
+        } finally {
+          project.close();
+        }
+      };
+      const dead = storedIds();
+      expect(dead).toHaveLength(1);
+      if (question === "gone") {
+        const project = openProject(dir, { baseDir: testHome() });
+        try {
+          project.db.prepare(`DELETE FROM pending_interactions WHERE task_id = ?`).run(taskId);
+        } finally {
+          project.close();
+        }
+      }
+
+      await service.sendChatMessage({ taskId, instanceId: "", message: "two", fake: [{ promptIncludes: "two", output: "second answer" }] as never });
+      await eventually(() => said(taskId).includes("assistant: second answer") && parked(taskId), "the reply to 'two'", 20_000);
+      expect(said(taskId)).toEqual(["user: one", "assistant: first answer", "user: two", "assistant: second answer"]);
+      expect(service.queued.list({ taskId })).toEqual([]);
+      // One question: the run's own, waiting for the next message — the dead process's is gone.
+      const now = storedIds();
+      expect(now).toHaveLength(1);
+      expect(now).not.toEqual(dead);
+    });
+  }
 });
 
 describe("2b. a turn that died, and the next message's turn", () => {

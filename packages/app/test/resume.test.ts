@@ -364,3 +364,98 @@ describe("a workflow whose calls take a seat in a conversation", () => {
     expect(plan.loaded).toBe(1);
   }, 30000);
 });
+
+/**
+ * A task runs in the project that OWNS it (`task_owners`), whatever project its resume is handed.
+ *
+ * 2026-12-04: a conversation waited in one project when the app died, and another project was open
+ * too. The person's answer found the stored question by asking each open project in turn, the first
+ * one wrongly said yes, and the resume was built there — "cannot resume unknown task" — so the message
+ * vanished. Here the OTHER project is opened first, so that asking in turn meets it first.
+ */
+describe("with several projects open", () => {
+  let other: string;
+
+  beforeEach(() => {
+    other = mkdtempSync(join(tmpdir(), "jaira-resume-other-"));
+    initProject(other, testHome());
+  });
+
+  // The services first: on Windows a project a service still holds open cannot be deleted. The outer
+  // `afterEach` runs after this one, and closing again there is forgiven.
+  afterEach(async () => {
+    for (const dead of abandoned) await dead.close().catch(() => undefined);
+    await service.close().catch(() => undefined);
+    rmSync(other, { recursive: true, force: true });
+  });
+
+  /** {@link crashAndReopen}, with the other project open before this one. */
+  async function crashAndReopenBehindOther(taskId: string): Promise<void> {
+    abandoned.push(service);
+    const project = openProject(dir, { baseDir: testHome() });
+    try {
+      project.db.prepare(`UPDATE jobs SET heartbeat_at = 0, owner_token = owner_token || ':dead' WHERE task_id = ? AND ended_at IS NULL`).run(taskId);
+    } finally {
+      project.close();
+    }
+    service = new AppService({ baseDir: testHome(), publish: (m) => pushes.push(m) });
+    await service.open(other);
+    const { recovered } = await service.open(dir);
+    expect(recovered).toEqual([taskId]);
+    seen.clear();
+  }
+
+  it("answers a question left by a dead process in the task's own project", async () => {
+    const taskId = await start();
+    await answer(); // a
+    await answer(); // b
+    await parked(); // c — the question the process dies on
+    await crashAndReopenBehindOther(taskId);
+
+    const stored = service.pendingInteractions().find((p) => p.resumes !== undefined);
+    expect(stored).toBeDefined();
+    pushes = [];
+    service.submitInteraction(stored!.requestId, { confirmed: true });
+    await until(() => pushes.some((p) => p.type === "run:finished"), "the answered run to finish");
+    expect(statusOf(taskId)).toBe("completed");
+  }, 30000);
+
+  it("keeps a stored question whose answer's resume is refused, and offers it again", async () => {
+    const taskId = await start();
+    await answer(); // a
+    await parked(); // b — the question the process dies on
+    await crashAndReopenBehindOther(taskId);
+    const stored = service.pendingInteractions().find((p) => p.resumes !== undefined)!;
+    // A resume that will refuse: the task says it finished.
+    const project = openProject(dir, { baseDir: testHome() });
+    try {
+      project.db.prepare(`UPDATE task_runtime SET status = 'completed' WHERE task_id = ?`).run(taskId);
+    } finally {
+      project.close();
+    }
+
+    pushes = [];
+    service.submitInteraction(stored.requestId, { confirmed: true });
+    await until(() => pushes.some((p) => p.type === "interaction:requested"), "the question to be offered again");
+    const after = openProject(dir, { baseDir: testHome() });
+    try {
+      expect(after.interactions.forTask(taskId).map((r) => r.requestId)).toEqual([stored.requestId]);
+    } finally {
+      after.close();
+    }
+  }, 30000);
+
+  it("resumes in the owner's project when handed another", async () => {
+    const taskId = await start();
+    await answer(); // a
+    await parked(); // b
+    await crashAndReopenBehindOther(taskId);
+
+    pushes = [];
+    await service.resumeTask({ taskId, project: other });
+    await answer(); // b
+    await answer(); // c
+    await until(() => pushes.some((p) => p.type === "run:finished"), "the resumed run to finish");
+    expect(statusOf(taskId)).toBe("completed");
+  }, 30000);
+});

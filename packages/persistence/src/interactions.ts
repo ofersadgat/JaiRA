@@ -133,18 +133,24 @@ export class InteractionStore {
     return rows.map(toStored);
   }
 
+  /**
+   * One of THIS project's gates. Scoped like {@link list}: the table holds every workspace's, and the
+   * service asks each open project in turn whose a request id is (`findStoredInteraction`) — an
+   * unscoped read made the first project open claim every other's, and resumed the task there, where
+   * it is unknown (2026-12-04: a message to a waiting conversation vanished).
+   */
   get(requestId: string): StoredInteraction | undefined {
-    const row = this.db.prepare(`SELECT * FROM pending_interactions WHERE request_id = ?`).get(requestId) as
-      | RawInteraction
-      | undefined;
+    const row = this.db
+      .prepare(`SELECT * FROM pending_interactions WHERE request_id = ? AND ${OWNED_BY}`)
+      .get(requestId, this.workspace) as RawInteraction | undefined;
     return row === undefined ? undefined : toStored(row);
   }
 
-  /** One task's gates, oldest first. */
+  /** One of this project's tasks' gates, oldest first. */
   forTask(taskId: string): StoredInteraction[] {
     const rows = this.db
-      .prepare(`SELECT * FROM pending_interactions WHERE task_id = ? ORDER BY created_at, rowid`)
-      .all(taskId) as RawInteraction[];
+      .prepare(`SELECT * FROM pending_interactions WHERE task_id = ? AND ${OWNED_BY} ORDER BY created_at, rowid`)
+      .all(taskId, this.workspace) as RawInteraction[];
     return rows.map(toStored);
   }
 

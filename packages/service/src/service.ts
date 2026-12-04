@@ -5602,6 +5602,25 @@ export class AppService {
   }
 
   /**
+   * The open project a task RUNS in: its owner's ({@link homeOf}), whatever the caller named.
+   *
+   * What `handlers.ts`'s `withHome` does for a window's request, for the engine's own calls, which
+   * never pass through it. A run is built from the task's record, and the record is its owner's, so a
+   * caller's `project` is a hint at most: wrong, it used to build the run in a project that does not
+   * hold the task — 2026-12-04, a message answering a conversation that had waited since the app last
+   * closed resumed it in the first project open, "cannot resume unknown task", and the message was gone.
+   *
+   * Only a project open HERE: another machine's task is that machine's to run. Its id owned nowhere
+   * (a task not made yet, a test's fixture), the named project, as before.
+   */
+  private taskSession(taskId: string, named?: string): ProjectSession {
+    const home = this.homeOf(taskId, named);
+    const owner = home !== undefined ? this.sessionOf(home) : undefined;
+    if (owner !== undefined && this.sessions.get(owner.key) === owner) return owner;
+    return this.session(named);
+  }
+
+  /**
    * A copy of another machine's workspace, opened to be READ (decision 0013 §6). Never among the
    * sessions: nothing resumes, watches, supervises or answers for it here — its owner does all of that
    * once it is back, and whatever a person gives it meanwhile waits in the outbox.
@@ -8832,18 +8851,33 @@ export class AppService {
       if (!open.hub.submit(live.requestId, answer)) open.hub.seed(taskId, INPUT_FUNCTION, answer);
       return { ...at, ...PROGRAM_ANSWERED };
     }
+    const status = running ? undefined : open.project.runtime.get(taskId)?.status;
+    // INTERRUPTED — its process died, in the middle of a reply or waiting for this message — and the
+    // person writes: the run is taken up again, and the message is QUEUED, for the `input()` the run
+    // reaches (decision 0033 §9). A question the dead process left stored is not answered: the resume
+    // clears it as the run starts (`runFromStart`), and the run asks again, which is what takes the queue.
+    // One rule for every way a run can be cut — no wait need be found, and none can be lost (2026-12-04: a
+    // stored question deleted by a resume that refused left the next messages queued for no run at all).
+    if (status === "interrupted" && !reopened) {
+      const queued = this.queued.add(open.key, taskId, request.message, request.overrides);
+      await this.resumeTask({
+        taskId,
+        ...(request.project !== undefined ? { project: request.project } : {}),
+        ...(request.fake !== undefined ? { fake: request.fake as JsonValue } : {}),
+      });
+      return { ...at, ...PROGRAM_ANSWERED, queued };
+    }
     if (stored !== undefined) {
       await this.submitInteraction(stored.requestId, answer);
       return { ...at, ...PROGRAM_ANSWERED };
     }
     if (!running && !reopened) {
-      const status = open.project.runtime.get(taskId)?.status;
-      // CUT in the middle of a reply — the app closed or died while it was being made, or the run was
-      // stopped then — and the person writes again: the run is taken up where it was cut, so the reply
-      // is made again in its own record, at its own place, and the message it answers stays in the
-      // conversation; this one is held for the `input()` after it. Rewinding to the last wait instead
-      // would take back the message the reply was cut on.
-      if (status !== undefined && (status === "interrupted" || isTerminalStatus(status)) && endedMidReply(open.project, taskId)) {
+      // CUT in the middle of a reply — the run was stopped while it was being made — and the person
+      // writes again: the run is taken up where it was cut, so the reply is made again in its own
+      // record, at its own place, and the message it answers stays in the conversation; this one is
+      // held for the `input()` after it. Rewinding to the last wait instead would take back the message
+      // the reply was cut on.
+      if (status !== undefined && isTerminalStatus(status) && endedMidReply(open.project, taskId)) {
         open.hub.seed(taskId, INPUT_FUNCTION, answer);
         await this.resumeTask({
           taskId,
@@ -10877,7 +10911,7 @@ export class AppService {
    * nobody asked for. Better to say so and let the caller start over deliberately.
    */
   async resumeTask(request: StartRunRequest): Promise<{ taskId: string }> {
-    const open = this.session(request.project);
+    const open = this.taskSession(request.taskId, request.project);
     const taskId = request.taskId;
     const at = { project: open.key, taskId };
     const row = open.project.runtime.get(taskId);
@@ -13626,31 +13660,43 @@ export class AppService {
   /**
    * Answer a gate whose run is no longer in this process — see {@link submitInteraction}.
    *
-   * The row goes FIRST, inside the same call that starts the resume, because the resumed run parks
-   * a fresh request the moment it gets there and a stale row beside it is two questions where there
-   * is one. If the resume then refuses — a task somebody deleted, a snapshot that will not load —
-   * the seed is dropped with it, so nothing is left holding an answer for a run that never comes.
+   * The answer is SEEDED and the task resumed; the resumed run takes the seed where it would have
+   * asked. The stored row is not deleted here: the run deletes it as it starts (`runFromStart` clears
+   * what an earlier process left), so it goes exactly when the question has a run to answer it. If the
+   * resume refuses — a task somebody deleted, a snapshot that will not load — the seed is dropped and
+   * the question is offered again, still stored (2026-12-04: deleted up front, a refused resume took
+   * the question, and the person's message with it). Answered twice while the resume starts, the
+   * second is refused: one answer, one resume.
    */
   private answerRecoveredInteraction(requestId: string, value: JsonValue): { requestId: string } {
     const found = this.findStoredInteraction(requestId);
-    if (found === undefined) throw this.refusal("run", `no pending interaction '${requestId}'`);
+    if (found === undefined || this.answeringRecovered.has(requestId)) throw this.refusal("run", `no pending interaction '${requestId}'`);
     const { session, row } = found;
+    this.answeringRecovered.add(requestId);
     session.hub.seed(row.taskId, row.component, value);
-    session.project.interactions.close(requestId);
     this.publish({ type: "interaction:resolved", requestId });
-    void this.resumeTask({ taskId: row.taskId, project: session.dir }).catch((e: unknown) => {
-      session.hub.unseed(row.taskId);
-      this.log({
-        level: "error",
-        source: "run",
-        message: `answering ${row.component} could not continue ${row.taskId}: ${(e as Error).message}`,
-        project: session.key,
-        taskId: row.taskId,
-        ...stackDetail(e),
+    void this.resumeTask({ taskId: row.taskId, project: session.dir })
+      .then(() => this.answeringRecovered.delete(requestId))
+      .catch((e: unknown) => {
+        this.answeringRecovered.delete(requestId);
+        session.hub.unseed(row.taskId);
+        // Offered again only while its project is still open: one closing has a database that is not.
+        const still = !this.closed && this.sessions.get(session.key) === session ? session.project.interactions.get(requestId) : undefined;
+        if (still !== undefined) this.publish({ type: "interaction:requested", pending: this.pendingOfStored(session.key, still) });
+        this.log({
+          level: "error",
+          source: "run",
+          message: `answering ${row.component} could not continue ${row.taskId}: ${(e as Error).message}`,
+          project: session.key,
+          taskId: row.taskId,
+          ...stackDetail(e),
+        });
       });
-    });
     return { requestId };
   }
+
+  /** Stored gates whose answer is starting their resume — see {@link answerRecoveredInteraction}. */
+  private readonly answeringRecovered = new Set<string>();
 
   /** Which session is holding a stored gate, and the row itself. */
   private findStoredInteraction(requestId: string): { session: ProjectSession; row: StoredInteraction } | undefined {
