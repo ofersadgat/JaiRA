@@ -67,6 +67,7 @@
     "files:whyHidden",
     "forge:branches",
     "forge:cancelSignIn",
+    "forge:installApp",
     "forge:repositories",
     "forge:signIn",
     "forge:signIns",

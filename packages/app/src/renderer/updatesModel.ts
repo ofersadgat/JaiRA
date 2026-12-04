@@ -385,6 +385,8 @@ export function healthFixLabel(action: HealthAction): string {
       return "Open logs";
     case "reconnect":
       return "Reconnect";
+    case "install-app":
+      return "Choose repositories";
   }
 }
 

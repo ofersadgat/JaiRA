@@ -9,7 +9,10 @@ import {
   FORGE_CLIS,
   FORGE_LABELS,
   connectionForHost,
+  githubAppInstallUrl,
+  githubAppOf,
   type ForgeCheck,
+  type ForgeGithubApp,
   type ForgeProvider,
   type JairaForgeConnection,
   type JairaIntegrationsConfig,
@@ -130,7 +133,8 @@ export async function checkForge(name: string, connection: JairaForgeConnection,
   const credential = { source: hit.source, ...(hit.file !== undefined ? { file: hit.file } : {}) };
   const via = connection.credential !== undefined && options.signedIn?.(connection.credential) === hit.source ? ("oauth" as const) : ("token" as const);
   try {
-    const identity = await forgeProvider(connection, hit.value, options).whoami();
+    const provider = forgeProvider(connection, hit.value, options);
+    const identity = await provider.whoami();
     // A classic GitHub token says what it may do. One that can sign in and cannot touch a repository
     // would pass this check and fail at the first push — so it fails here, where the fix is a sentence.
     if (connection.provider === "github" && identity.scopes !== undefined && !identity.scopes.includes("repo")) {
@@ -144,7 +148,8 @@ export async function checkForge(name: string, connection: JairaForgeConnection,
         via,
       };
     }
-    return { ...base, status: "ok", detail: `signed in as @${identity.login}`, identity, credential, via };
+    const githubApp = via === "oauth" ? await githubAppInstallOf(connection, provider, identity.login) : undefined;
+    return { ...base, status: "ok", detail: `signed in as @${identity.login}`, identity, credential, via, ...(githubApp !== undefined ? { githubApp } : {}) };
   } catch (error) {
     if (error instanceof ForgeError && (error.status === 401 || error.status === 403)) {
       // A token from a sign-in is not replaced by hand — the sign-in that made it is done again.
@@ -154,6 +159,28 @@ export async function checkForge(name: string, connection: JairaForgeConnection,
     const label = FORGE_LABELS[connection.provider].name;
     const why = error instanceof ForgeError ? `${label} answered ${error.status}` : (error as Error).message;
     return { ...base, status: "failed", detail: `could not reach ${connection.host} — ${why}`, fix: "check the host and the network, then re-check", credential, via };
+  }
+}
+
+/**
+ * Where JaiRA's GitHub App is installed for a sign-in through it: on the signed-in account, for every
+ * repository or for those picked, or not at all. Never throws. Undefined when the connection does not
+ * sign in through the app, or the token is not the app's (`/user/installations` refuses it with 403:
+ * a token pasted over the sign-in's). An install on an organisation is not looked for: whether the
+ * person may install there is the organisation's, and a repository it leaves out says so where it is
+ * refused (`ForgeCheck.unreachable`).
+ */
+async function githubAppInstallOf(connection: JairaForgeConnection, provider: ForgeProvider, login: string): Promise<ForgeGithubApp | undefined> {
+  const app = githubAppOf(connection);
+  if (app === undefined || !(provider instanceof GitHubProvider)) return undefined;
+  const install = githubAppInstallUrl(app, connection.host);
+  try {
+    const own = (await provider.appInstallations()).find((one) => one.account.toLowerCase() === login.toLowerCase());
+    if (own === undefined) return { app, install: "missing", url: install };
+    return { app, install: own.selection, url: own.url !== "" ? own.url : install };
+  } catch (error) {
+    if (error instanceof ForgeError && error.status === 403) return undefined;
+    return { app, install: "unknown", url: install };
   }
 }
 

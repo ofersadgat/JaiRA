@@ -658,6 +658,9 @@ import {
   LEFT_EVENT,
   questionKeyOf,
   oauthClientIdFor,
+  githubAppOf,
+  githubAppInstallUrl,
+  githubAppNeedsInstall,
   isMoveQuestion,
   type TaskActivity,
   type NextMove,
@@ -1705,6 +1708,10 @@ const CALLER_RETRY_MS = 100;
 
 /** How long after one check of the forge connections a failure may ask for the next (`AppService.forgeFailed`). */
 const FORGE_RECHECK_MS = 60_000;
+
+/** How often, and for how long, a connection is re-checked while its GitHub App is installed on GitHub (`AppService.watchGithubApp`). */
+const GITHUB_APP_WATCH_EVERY_MS = 10_000;
+const GITHUB_APP_WATCH_MS = 10 * 60_000;
 /** A process that runs git, gh or glab: the program itself, or a shell line naming one. */
 const FORGE_PROGRAM = /(?:^|[\s"'\\/;&|(])(?:git|gh|glab)(?:\.exe)?(?=[\s"';&|)]|$)/i;
 
@@ -2331,6 +2338,11 @@ export class AppService {
    */
   private readonly repoRefusals = new Map<string, { connection: string; host: string; repository: string; projects: Set<string>; detail: string; at: number }>();
 
+  /** The GitHub App warning raised per connection (`noteGithubApp`), by what it said — so a check that finds the same does not redraw the board. */
+  private readonly githubAppNoted = new Map<string, string>();
+  /** Connections re-checked until their GitHub App install covers every repository (`watchGithubApp`), with when to stop. */
+  private readonly githubAppWatches = new Map<string, { timer: ReturnType<typeof setTimeout>; until: number }>();
+
   /** When a failure last had the forge connections checked again (`forgeFailed`), and the one waiting. */
   private forgeRecheckAt = 0;
   private forgeRecheckTimer?: ReturnType<typeof setTimeout>;
@@ -2398,6 +2410,108 @@ export class AppService {
       const forge = forges.find((one) => one.name === name);
       return { title: forge !== undefined ? `${name} (${forge.host})` : name, action: "sign-in", subject: name };
     });
+    for (const check of forges) this.noteGithubApp(check);
+  }
+
+  /**
+   * A sign-in through JaiRA's GitHub App whose install leaves repositories out (`ForgeCheck.githubApp`):
+   * a warning on Settings' board whose button opens the install page. Once the install covers every
+   * repository, the repositories refused under it are forgotten, so they are looked at afresh rather
+   * than reported refused until the next look.
+   */
+  private noteGithubApp(check: ForgeCheck): void {
+    const id = `forge-app:${check.name}`;
+    const app = check.githubApp;
+    const said = app !== undefined ? `${app.install}\u0000${app.url}\u0000${check.identity?.login ?? ""}` : undefined;
+    const was = this.githubAppNoted.get(check.name);
+    if (said === was) return;
+    if (said === undefined) this.githubAppNoted.delete(check.name);
+    else this.githubAppNoted.set(check.name, said);
+    // What a refused repository's error says depends on the app (`raiseRepoRefusal`): said again.
+    for (const [key, held] of this.repoRefusals) if (held.connection === check.name) this.raiseRepoRefusal(key, held, check);
+    if (app === undefined || !githubAppNeedsInstall(app)) {
+      this.health.clear(id);
+      if (app?.install === "all" && was !== undefined && /^(selected|missing)\u0000/.test(was)) this.forgetRepoRefusals(check.name);
+      return;
+    }
+    const who = check.identity !== undefined ? `@${check.identity.login}` : "your account";
+    const detail =
+      app.install === "missing"
+        ? `JaiRA's GitHub App is not installed on ${who}, so it sees none of your repositories`
+        : `JaiRA's GitHub App sees only the repositories picked for it on ${who}, so a repository you create later is not reached`;
+    this.health.set({
+      id,
+      level: "warning",
+      page: "connections",
+      title: `${check.name} (${check.host})`,
+      detail,
+      fix: "on GitHub, install the app for All repositories, and every repository you create later is included too",
+      action: "install-app",
+      subject: check.name,
+      url: app.url,
+    });
+  }
+
+  /** Drop the refusals held for a connection, with their items, so the next look says whether it reaches them. */
+  private forgetRepoRefusals(connection: string): void {
+    let dropped = false;
+    for (const [key, held] of this.repoRefusals) {
+      if (held.connection !== connection) continue;
+      this.repoRefusals.delete(key);
+      this.health.clear(`forge-repo:${held.connection}:${held.host}/${held.repository}`);
+      dropped = true;
+    }
+    if (dropped) this.publish({ type: "store:invalidate", scope: "availability" });
+  }
+
+  /**
+   * Open where the connection's GitHub App is installed, or its repositories chosen, and watch for the
+   * install (`forge:installApp`). `url` is opened instead only when it is a page of the connection's
+   * host: a window does not get to open anything through the engine.
+   */
+  installGithubApp(name: string, url?: string): void {
+    const connection = this.forgeConnection(name);
+    const app = githubAppOf(connection);
+    if (app === undefined) throw this.refusal("config", `the ${name} connection does not sign in through JaiRA's GitHub App`);
+    const check = this.availability.forges?.find((one) => one.name === name);
+    const page = url !== undefined && url.startsWith(`https://${connection.host}/`) ? url : (check?.githubApp?.url ?? githubAppInstallUrl(app, connection.host));
+    this.openPage(page);
+    this.watchGithubApp(name);
+  }
+
+  /**
+   * Re-check the forge connections every {@link GITHUB_APP_WATCH_EVERY_MS} while the person is on
+   * GitHub's install page, until the connection's install covers every repository or
+   * {@link GITHUB_APP_WATCH_MS} passes. GitHub tells nobody when an install changes, and the connection
+   * should clear on its own when the person comes back. A second call extends the one watching.
+   */
+  private watchGithubApp(name: string): void {
+    const until = Date.now() + GITHUB_APP_WATCH_MS;
+    const watching = this.githubAppWatches.get(name);
+    if (watching !== undefined) {
+      watching.until = until;
+      return;
+    }
+    const next = (): void => {
+      const timer = setTimeout(() => {
+        void this.recheckForges()
+          .catch(() => undefined)
+          .then(() => {
+            const entry = this.githubAppWatches.get(name);
+            const check = this.availability.forges?.find((one) => one.name === name);
+            if (this.closed || entry === undefined || !githubAppNeedsInstall(check?.githubApp) || Date.now() >= entry.until) {
+              this.githubAppWatches.delete(name);
+              return;
+            }
+            next();
+          });
+      }, GITHUB_APP_WATCH_EVERY_MS);
+      (timer as { unref?: () => void }).unref?.();
+      const entry = this.githubAppWatches.get(name);
+      if (entry !== undefined) entry.timer = timer;
+      else this.githubAppWatches.set(name, { timer, until });
+    };
+    next();
   }
 
   /** A look or a push at a repository: refused there (`refused`, one line), or reached. */
@@ -2415,21 +2529,50 @@ export class AppService {
     const projects = held?.projects ?? new Set<string>();
     if (project !== undefined) projects.add(basename(this.sessions.get(project)?.dir ?? project));
     const same = held !== undefined && held.detail === refused;
-    this.repoRefusals.set(key, { ...where, projects, detail: refused, at: Date.now() });
+    const entry = { ...where, projects, detail: refused, at: Date.now() };
+    this.repoRefusals.set(key, entry);
     if (same) return;
-    const forge = this.availability.forges?.find((check) => check.name === where.connection);
-    const named = projects.size > 0 ? `, which ${[...projects].join(" and ")} ${projects.size === 1 ? "uses" : "use"},` : "";
+    this.raiseRepoRefusal(key, entry);
+    this.publish({ type: "store:invalidate", scope: "availability" });
+  }
+
+  /**
+   * A refused repository's error on Settings' board. Through JaiRA's GitHub App, a 404 is a repository
+   * the app is not installed on — GitHub hides a private repository the token may not see — so the fix
+   * is the install page, not another sign-in: the person signed in again and the 404s went on
+   * (2026-12-04, ofersadgat/topodiff). Its own account's install is chosen in that install's settings;
+   * another owner's is made on the app's install page, where an organisation is picked.
+   */
+  private raiseRepoRefusal(
+    key: string,
+    held: { connection: string; host: string; repository: string; projects: Set<string>; detail: string },
+    // The connection's check, when it is newer than the snapshot (a check being observed).
+    forge = this.availability.forges?.find((check) => check.name === held.connection),
+  ): void {
+    if (this.repoRefusals.get(key) !== held) return;
+    const named = held.projects.size > 0 ? `, which ${[...held.projects].join(" and ")} ${held.projects.size === 1 ? "uses" : "use"},` : "";
+    const app = forge?.githubApp;
+    const hidden = app !== undefined && /\b404\b/.test(held.detail);
+    const owner = held.repository.split("/")[0]!.toLowerCase();
+    const ownAccount = forge?.identity !== undefined && forge.identity.login.toLowerCase() === owner;
     this.health.set({
-      id,
+      id: `forge-repo:${held.connection}:${held.host}/${held.repository}`,
       level: "error",
       page: "connections",
-      title: `${where.connection} (${where.host})`,
-      detail: `can't reach ${where.repository}${named} — ${refused}${forge?.identity !== undefined ? ` (signed in as @${forge.identity.login})` : ""}`,
-      fix: `give the ${where.connection} connection access to ${where.repository}: sign in again with an account that has it, or use a token that includes it`,
-      action: "sign-in",
-      subject: where.connection,
+      title: `${held.connection} (${held.host})`,
+      detail: `can't reach ${held.repository}${named} — ${held.detail}${forge?.identity !== undefined ? ` (signed in as @${forge.identity.login})` : ""}`,
+      ...(hidden
+        ? {
+            fix: `add ${held.repository} to JaiRA's GitHub App on GitHub: choose All repositories there, and every repository you create later is included too`,
+            action: "install-app" as const,
+            url: ownAccount ? app.url : githubAppInstallUrl(app.app, held.host),
+          }
+        : {
+            fix: `give the ${held.connection} connection access to ${held.repository}: sign in again with an account that has it, or use a token that includes it`,
+            action: "sign-in" as const,
+          }),
+      subject: held.connection,
     });
-    this.publish({ type: "store:invalidate", scope: "availability" });
   }
 
   /**
@@ -5112,6 +5255,8 @@ export class AppService {
     clearTimeout(this.eventsKick);
     // A sign-in still polling ends as canceled; a renewal timer set for later is nobody's now.
     for (const waiting of this.forgeSignIns.values()) waiting.controller.abort();
+    for (const watching of this.githubAppWatches.values()) clearTimeout(watching.timer);
+    this.githubAppWatches.clear();
     if (this.forgeRenewal !== undefined) clearTimeout(this.forgeRenewal);
     if (this.catalogTimer !== undefined) clearInterval(this.catalogTimer);
     this.catalogStore?.close();
@@ -14553,9 +14698,18 @@ export class AppService {
       this.forgeSignIns.delete(name);
       // Awaited, so the push below arrives after the check that names the account.
       const snapshot = this.closed ? undefined : await this.refreshAvailability().catch(() => undefined);
-      const login = snapshot?.forges?.find((check) => check.name === name)?.identity?.login;
+      const check = snapshot?.forges?.find((one) => one.name === name);
+      const login = check?.identity?.login;
       outcome = { ok: true, connection: name, ...(login !== undefined ? { login } : {}) };
       this.log({ level: "info", source: "config", message: `signed in to ${connection.host}${login !== undefined ? ` as @${login}` : ""} through the browser` });
+      // The sign-in's second half, while the person is still in the browser: an app that is not
+      // installed on their account, or only on repositories they picked, is installed for All
+      // repositories on the page this opens — once — and the connection clears when they have.
+      if (check?.githubApp !== undefined && githubAppNeedsInstall(check.githubApp)) {
+        this.log({ level: "info", source: "config", message: `JaiRA's GitHub App is ${check.githubApp.install === "missing" ? "not installed" : "installed on picked repositories only"} for @${login ?? "?"}: opening ${check.githubApp.url}` });
+        this.openPage(check.githubApp.url);
+        this.watchGithubApp(name);
+      }
     } catch (e) {
       const code = e instanceof DeviceFlowError ? e.code : "failed";
       outcome = { ok: false, connection: name, code, reason: (e as Error).message };

@@ -2,7 +2,7 @@ import { useContext, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { SECRET_SOURCE_LABELS, SECRET_TARGET_LABELS, type ForgeCheck, type JairaForgeConnection, type SecretTarget } from "@jaira/shared/browser";
 import { layerWriter } from "@jaira/ui/configWriter";
-import { BUILTIN_FORGE_SCHEMA, CUSTOM_FORGE_SCHEMA, NEW_FORGE_SCHEMA, forgeActionOf, forgeChipOf, forgeLineOf, forgePlaceOf, forgeRefusalsOf, forgeRowOf, forgeSshOf, forgesOf, gitToolsSentence, newForgeOf, schemaGistOf, secretTargetsOf, stateWord, type ForgeSshView } from "@jaira/ui/connectionsModel";
+import { BUILTIN_FORGE_SCHEMA, CUSTOM_FORGE_SCHEMA, NEW_FORGE_SCHEMA, forgeActionOf, forgeAppFactOf,forgeChipOf, forgeLineOf, forgePlaceOf, forgeRefusalsOf, forgeRowOf, forgeSshOf, forgesOf, gitToolsSentence, newForgeOf, schemaGistOf, secretTargetsOf, stateWord, type ForgeSshView } from "@jaira/ui/connectionsModel";
 import type { IntegrationsPaneProps } from "@jaira/ui/integrationsPaneTypes";
 import { Txt } from "../../../primitives";
 import { SchemaForm } from "../../form/SchemaForm";
@@ -118,6 +118,7 @@ function ForgeRow({
   const line = forgeLineOf(state, check);
   const action = forgeActionOf(row, check, connection.host, canSignIn);
   const chip = forgeChipOf(row);
+  const appFact = forgeAppFactOf(check);
 
   const slot = open ? null : action !== undefined ? (
     <ActionSlot
@@ -126,6 +127,7 @@ function ForgeRow({
       disabled={locked}
       onPress={() => {
         if (action.kind === "sign-in") oauth?.onSignIn(name);
+        else if (action.kind === "install-app") oauth?.onInstallApp(name);
         else {
           setOpen(true);
           setTokenOpen(true);
@@ -150,10 +152,16 @@ function ForgeRow({
             ...(check?.credential ? [`${tokenName} · ${SECRET_SOURCE_LABELS[check.credential.source]}`] : []),
             // No token here: the account is the command line's, and `<cli> auth logout` is what signs it out.
             ...(viaCli !== undefined ? [`signed in through ${viaCli} · \`${viaCli} auth logout\` signs out`] : []),
+            ...(appFact !== undefined ? [appFact] : []),
           ]}
         />
         {oauth !== undefined && viaCli === undefined ? (
           <CardActions>
+            {check?.githubApp !== undefined ? (
+              <SmallButton kind="ghost" disabled={locked} onPress={() => oauth.onInstallApp(name)}>
+                Choose repositories
+              </SmallButton>
+            ) : null}
             <SmallButton kind="ghost" disabled={locked} onPress={() => oauth.onDisconnect(name)}>
               Disconnect
             </SmallButton>

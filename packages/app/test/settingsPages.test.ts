@@ -93,6 +93,7 @@ describe("Connections → Forges", () => {
     onSignIn: () => undefined,
     onCancel: () => undefined,
     onDisconnect: () => undefined,
+    onInstallApp: () => undefined,
   });
   const row = (name: string, signIn: ForgeRowOAuth | undefined) => forgeRowOf(name, forges[name]!, checks.find((check) => check.name === name), signIn);
 

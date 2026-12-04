@@ -14,7 +14,7 @@ const { fixHealthItem } = await import("../src/renderer/settingsShell");
 
 function fixers(viaOAuth: string[] = ["github"]) {
   return {
-    forgeOAuth: { viaOAuth: new Set(viaOAuth), onSignIn: vi.fn() },
+    forgeOAuth: { viaOAuth: new Set(viaOAuth), onSignIn: vi.fn(), onInstallApp: vi.fn() },
     signIn: vi.fn(),
     recheck: vi.fn(),
     setView: vi.fn(),
@@ -53,5 +53,16 @@ describe("a Needs-attention item's Sign in again", () => {
     expect(f.forgeOAuth.onSignIn).not.toHaveBeenCalled();
     expect(f.signIn).not.toHaveBeenCalled();
     expect(f.setView).toHaveBeenCalledWith("settings");
+  });
+});
+
+describe("a Needs-attention item's Choose repositories", () => {
+  it("opens the GitHub App's install page through the engine, for the connection and page the item names, signing nothing in", () => {
+    const f = fixers();
+    const url = "https://github.com/apps/jairaapp/installations/new";
+    fixHealthItem({ ...item("forge-repo:github:github.com/acme/app", "github"), action: "install-app", url }, f);
+    expect(f.forgeOAuth.onInstallApp).toHaveBeenCalledWith("github", url);
+    expect(f.forgeOAuth.onSignIn).not.toHaveBeenCalled();
+    expect(f.setSection).toHaveBeenCalledWith("connections");
   });
 });

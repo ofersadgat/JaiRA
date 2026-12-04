@@ -2498,6 +2498,13 @@ export interface IpcContract {
   "forge:signIn": { request: { connection: string }; response: ForgeSignInStart };
   /** Give up on a forge sign-in still waiting; it ends as `canceled`. Nothing waiting is not an error. */
   "forge:cancelSignIn": { request: { connection: string }; response: void };
+  /**
+   * Open the page where the connection's GitHub App is installed, or its repositories chosen
+   * (`ForgeCheck.githubApp`), and re-check the connection every few seconds until the install covers
+   * every repository — so the row and Settings' board clear on their own once it is made there. `url`,
+   * a page of the connection's host to open instead (a repository's owner, `forge-repo:` items).
+   */
+  "forge:installApp": { request: { connection: string; url?: string }; response: void };
   /** The forge sign-ins waiting on the person now — for a page opened while one is under way. */
   "forge:signIns": { request: void; response: ForgeSignInPending[] };
   /**
@@ -3162,6 +3169,7 @@ export const IPC_CHANNELS = [
   "gitCli:cancelInstall",
   "forge:signIn",
   "forge:cancelSignIn",
+  "forge:installApp",
   "forge:signIns",
   "forge:signOut",
   "availability:refresh",

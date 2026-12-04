@@ -29,6 +29,8 @@ let tokenAnswers: ForgeResponse[];
 let now: number;
 /** Set to hold every wait until the test releases it — what a sign-in still waiting looks like. */
 let holding: Array<() => void> | undefined;
+/** What github.com says of the GitHub App's installs: refused (403), as for any token not the app's, unless a test says otherwise. */
+let installs: ForgeResponse;
 
 const answer = (body: unknown, status = 200): ForgeResponse => ({ status, headers: {}, body });
 
@@ -49,6 +51,7 @@ const forge: ForgeHttp = async (request) => {
   if (url.pathname === "/oauth/token" || url.pathname === "/login/oauth/access_token") {
     return tokenAnswers.shift() ?? answer({ error: "authorization_pending" }, 400);
   }
+  if (url.host === "api.github.com" && url.pathname === "/user/installations") return installs;
   if (url.pathname === "/api/v4/user" || (url.host === "api.github.com" && url.pathname === "/user")) {
     const token = request.headers["Authorization"]?.replace(/^Bearer /, "");
     if (token === undefined || !token.startsWith("access")) return answer({ message: "401 Unauthorized" }, 401);
@@ -94,6 +97,7 @@ beforeEach(async () => {
   tokenAnswers = [];
   now = 1_700_000_000_000;
   holding = undefined;
+  installs = answer({ message: "You must authenticate with an access token authorized to a GitHub App in order to list installations" }, 403);
   service = new AppService({
     baseDir: home,
     watchWorkflows: false,
@@ -240,6 +244,72 @@ describe("how a sign-in ends", () => {
     expect(service.pendingForgeSignIns()).toEqual([]);
     // Nothing waiting is not an error.
     expect(() => service.cancelForgeSignIn("github")).not.toThrow();
+  });
+});
+
+describe("signing in through JaiRA's GitHub App (2026-12-04)", () => {
+  const signIn = async (): Promise<void> => {
+    tokenAnswers = [answer({ access_token: "access-1", token_type: "bearer" })];
+    const done = finished();
+    await service.signInForge("github");
+    expect(await done).toMatchObject({ ok: true, connection: "github" });
+  };
+  const appItem = () => service.health.list().find((item) => item.id === "forge-app:github");
+
+  it("opens the install page once signed in, while the app sees only the repositories picked — and clears once it sees them all", async () => {
+    installs = answer({ installations: [{ id: 7, account: { login: "me-access-1" }, repository_selection: "selected", html_url: "https://github.com/settings/installations/7" }] });
+    await signIn();
+    // The device page, then the install's own settings, where All repositories is chosen.
+    expect(opened).toEqual(["https://github.com/device", "https://github.com/settings/installations/7"]);
+    expect(service.readAvailability().forges?.find((f) => f.name === "github")?.githubApp).toEqual({ app: "jairaapp", install: "selected", url: "https://github.com/settings/installations/7" });
+    expect(appItem()).toMatchObject({ level: "warning", action: "install-app", subject: "github", url: "https://github.com/settings/installations/7" });
+
+    installs = answer({ installations: [{ id: 7, account: { login: "me-access-1" }, repository_selection: "all", html_url: "https://github.com/settings/installations/7" }] });
+    await service.refreshAvailability();
+    expect(appItem()).toBeUndefined();
+  });
+
+  it("opens the app's install page when it is not installed on the account at all", async () => {
+    installs = answer({ installations: [] });
+    await signIn();
+    expect(opened.at(-1)).toBe(`https://github.com/apps/${BUILTIN_OAUTH_APPS.github.githubApp}/installations/new`);
+    expect(appItem()?.detail).toBe("JaiRA's GitHub App is not installed on @me-access-1, so it sees none of your repositories");
+  });
+
+  it("opens nothing more where the app already sees every repository", async () => {
+    installs = answer({ installations: [{ id: 7, account: { login: "me-access-1" }, repository_selection: "all", html_url: "https://github.com/settings/installations/7" }] });
+    await signIn();
+    expect(opened).toEqual(["https://github.com/device"]);
+    expect(appItem()).toBeUndefined();
+  });
+
+  it("says a repository hidden from the app (404) is added on GitHub, not by signing in again", async () => {
+    installs = answer({ installations: [{ id: 7, account: { login: "me-access-1" }, repository_selection: "all", html_url: "https://github.com/settings/installations/7" }] });
+    await signIn();
+    const note = (service as unknown as { noteRepoAccess(where: { connection: string; host: string; repository: string }, refused: string | undefined): void }).noteRepoAccess.bind(service);
+    note({ connection: "github", host: "github.com", repository: "acme/app" }, "listing the pull requests of acme/app: the forge answered 404 — Not Found");
+    expect(service.health.list().find((item) => item.id === "forge-repo:github:github.com/acme/app")).toMatchObject({
+      action: "install-app",
+      // Another owner's: the app's install page, where the organisation is picked.
+      url: "https://github.com/apps/jairaapp/installations/new",
+      fix: "add acme/app to JaiRA's GitHub App on GitHub: choose All repositories there, and every repository you create later is included too",
+    });
+    note({ connection: "github", host: "github.com", repository: "me-access-1/tool" }, "listing the pull requests of me-access-1/tool: the forge answered 404 — Not Found");
+    expect(service.health.list().find((item) => item.id === "forge-repo:github:github.com/me-access-1/tool")).toMatchObject({ action: "install-app", url: "https://github.com/settings/installations/7" });
+    // Refused for another reason: signing in again is still the fix.
+    note({ connection: "github", host: "github.com", repository: "acme/locked" }, "remote: Write access to repository not granted.");
+    expect(service.health.list().find((item) => item.id === "forge-repo:github:github.com/acme/locked")).toMatchObject({ action: "sign-in" });
+  });
+
+  it("opens the install page from Settings only for a page of the connection's host", async () => {
+    installs = answer({ installations: [] });
+    await signIn();
+    opened = [];
+    service.installGithubApp("github", "https://evil.example/phish");
+    service.installGithubApp("github", "https://github.com/apps/jairaapp/installations/new?x=1");
+    expect(opened).toEqual(["https://github.com/apps/jairaapp/installations/new", "https://github.com/apps/jairaapp/installations/new?x=1"]);
+    withApps();
+    expect(() => service.installGithubApp("github")).toThrow(/does not sign in through JaiRA's GitHub App/);
   });
 });
 

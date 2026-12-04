@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BUILTIN_FORGES,
+  githubAppNeedsInstall,
   FORGE_CLIS,
   FORGE_LABELS,
   SECRET_SOURCE_LABELS,
@@ -883,6 +884,7 @@ export interface ForgeRowOAuth {
   onSignIn: (connection: string) => void;
   onCancel: (connection: string) => void;
   onDisconnect: (connection: string) => void;
+  onInstallApp: (connection: string) => void;
 }
 
 /** What one forge row says: its path, state, title, the token's name and who it signs in as. */
@@ -967,6 +969,10 @@ export function forgeLineOf(state: ProviderState, check: ForgeCheck | undefined)
   if (check === undefined || state === "off" || state === "unchecked") return { word, rest: undefined };
   const refused = state === "available" ? (check.unreachable ?? []) : [];
   if (refused.length > 0) return { word, rest: `can't reach ${refused[0]!.repository}${refused.length > 1 ? ` and ${refused.length - 1} more` : ""}` };
+  // Signed in through JaiRA's GitHub App, whose install leaves repositories out (`ForgeCheck.githubApp`).
+  if (state === "available" && githubAppNeedsInstall(check.githubApp)) {
+    return { word, rest: check.githubApp!.install === "missing" ? "the GitHub App is not installed on your account" : "sees only the repositories you picked" };
+  }
   if (state === "available") {
     const scopes = check.identity?.scopes;
     return { word, rest: scopes !== undefined && scopes.length > 0 ? scopes.join(", ") : undefined };
@@ -982,8 +988,31 @@ export function forgeRefusalsOf(check: ForgeCheck | undefined): string[] {
   return (check?.unreachable ?? []).map((one) => `Can't reach ${one.repository}${one.projects.length > 0 ? ` (used by ${one.projects.join(", ")})` : ""} — ${one.detail}`);
 }
 
+/** What an opened forge row's account card says of JaiRA's GitHub App install (`ForgeCheck.githubApp`), or nothing for a connection that does not sign in through it. */
+export function forgeAppFactOf(check: ForgeCheck | undefined): string | undefined {
+  switch (check?.githubApp?.install) {
+    case undefined:
+      return undefined;
+    case "all":
+      return "JaiRA's GitHub App sees all your repositories, new ones included";
+    case "selected":
+      return "JaiRA's GitHub App sees only the repositories you picked: one you create later is not reached";
+    case "missing":
+      return "JaiRA's GitHub App is not installed on your account, so it sees none of your repositories";
+    case "unknown":
+      return "could not read where JaiRA's GitHub App is installed";
+  }
+}
+
 /** The one button a closed forge row carries: sign in through the browser, or store a token where there is no sign-in. */
-export function forgeActionOf(row: ReturnType<typeof forgeRowOf>, check: ForgeCheck | undefined, host: string, canSignIn: boolean): { kind: "sign-in" | "token"; label: string; title: string } | undefined {
+export function forgeActionOf(row: ReturnType<typeof forgeRowOf>, check: ForgeCheck | undefined, host: string, canSignIn: boolean): { kind: "sign-in" | "token" | "install-app"; label: string; title: string } | undefined {
+  // Signed in through JaiRA's GitHub App, and its install leaves repositories out — or a repository is
+  // hidden from it (404): installing it for All repositories is the fix, not another sign-in, which
+  // signs in through the same app and sees the same repositories.
+  if (check?.githubApp !== undefined && row.state === "available" && canSignIn) {
+    const hidden = (check.unreachable ?? []).some((one) => /\b404\b/.test(one.detail));
+    if (githubAppNeedsInstall(check.githubApp) || hidden) return { kind: "install-app", label: "Choose repositories", title: `opens ${host} to install JaiRA's GitHub App for All repositories` };
+  }
   // Signed in, and refused at a repository it is used for: signing in again — another account, a wider token — is the fix.
   if (check !== undefined && row.state === "available" && (check.unreachable?.length ?? 0) > 0 && canSignIn) return { kind: "sign-in", label: "Sign in again", title: `opens ${host} with a code to enter` };
   if (check === undefined || row.state === "available" || row.state === "off" || row.state === "unchecked") return undefined;

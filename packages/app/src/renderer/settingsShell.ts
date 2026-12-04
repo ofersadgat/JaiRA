@@ -21,6 +21,8 @@ export interface ForgeOAuth {
   onSignIn: (connection: string) => void;
   onCancel: (connection: string) => void;
   onDisconnect: (connection: string) => void;
+  /** Open where the connection's GitHub App is installed (`url`, a page of its host, else its own), and watch for the install. */
+  onInstallApp: (connection: string, url?: string) => void;
 }
 
 /**
@@ -77,12 +79,16 @@ export function useForgeOAuth(forges: readonly ForgeCheck[] | undefined, readAva
         (e: unknown) => forgeError(connection, e instanceof Error ? e.message : String(e)),
       );
     },
+    onInstallApp: (connection: string, url?: string) => {
+      forgeError(connection, undefined);
+      void invoke("forge:installApp", { connection, ...(url !== undefined ? { url } : {}) }).catch((e: unknown) => forgeError(connection, e instanceof Error ? e.message : String(e)));
+    },
   };
 }
 
 /** What a fix needs of the shell. */
 export interface HealthFixers {
-  forgeOAuth: Pick<ForgeOAuth, "viaOAuth" | "onSignIn">;
+  forgeOAuth: Pick<ForgeOAuth, "viaOAuth" | "onSignIn" | "onInstallApp">;
   signIn: (name: string) => void;
   recheck: () => void;
   setView: (view: "settings" | "logs") => void;
@@ -125,6 +131,11 @@ export function fixHealthItem(item: HealthItem, f: HealthFixers): void {
       return;
     case "open-logs":
       f.setView("logs");
+      return;
+    case "install-app":
+      // Opened from the engine, which watches for the install so the item clears on its own.
+      if (item.subject !== undefined) f.forgeOAuth.onInstallApp(item.subject, item.url);
+      openHealthPage(item.page, f);
       return;
     case "reconnect":
       void invoke("machines:signIn", undefined).catch(() => undefined);

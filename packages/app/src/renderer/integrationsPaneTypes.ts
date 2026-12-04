@@ -41,6 +41,8 @@ export interface IntegrationsPaneProps {
     onSignIn: (connection: string) => void;
     onCancel: (connection: string) => void;
     onDisconnect: (connection: string) => void;
+    /** Open where the connection's GitHub App is installed, and watch for the install (`forge:installApp`). */
+    onInstallApp: (connection: string) => void;
   };
   /** Go to Settings → Tools, where the Git tools a connection serves are governed. Absent ⇒ the name is plain text. */
   onOpenTools?: (() => void) | undefined;

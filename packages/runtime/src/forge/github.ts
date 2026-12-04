@@ -511,6 +511,23 @@ export class GitHubProvider implements ForgeProvider {
   }
 
   /**
+   * `GET /user/installations`: where the GitHub App this token signed in through is installed, of the
+   * accounts the person can see, and whether each install covers every repository. Only a GitHub App's
+   * user token may ask; any other token is refused (403), which the caller reads as "not an app".
+   */
+  async appInstallations(): Promise<{ account: string; selection: "all" | "selected"; url: string }[]> {
+    const rows = await this.listed("/user/installations?per_page=100", "listing the app's installations", () => false, "installations");
+    return rows.map((row) => {
+      const install = asRecord(row);
+      return {
+        account: asText(asRecord(install["account"])["login"]),
+        selection: asText(install["repository_selection"]) === "all" ? ("all" as const) : ("selected" as const),
+        url: asText(install["html_url"]),
+      };
+    });
+  }
+
+  /**
    * `GET /user/repos`, most recently pushed first. A GitHub App's user token (JaiRA's own sign-in)
    * sees only the repositories the app is installed on; where that list comes back empty, each of the
    * account's installations is asked for its repositories instead.

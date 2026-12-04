@@ -84,8 +84,8 @@ export const FORGE_CLIS: Record<ForgeProviderKind, "gh" | "glab"> = { github: "g
  * on, and carries its permissions rather than scopes. GitLab's allows `api`, which is what JaiRA asks.
  * Each is registered on its public host and means nothing to a self-hosted instance.
  */
-export const BUILTIN_OAUTH_APPS: Record<ForgeProviderKind, { host: string; clientId: string }> = {
-  github: { host: "github.com", clientId: "Iv23liJYmSQiRIpe6dPS" },
+export const BUILTIN_OAUTH_APPS: Record<ForgeProviderKind, { host: string; clientId: string; githubApp?: string }> = {
+  github: { host: "github.com", clientId: "Iv23liJYmSQiRIpe6dPS", githubApp: "jairaapp" },
   gitlab: { host: "gitlab.com", clientId: "3324ddfef98706458b7a650cc4c26e8f406c9c486bc46679fc06c24c6a26c963" },
 };
 
@@ -98,6 +98,24 @@ export function oauthClientIdFor(connection: Pick<JairaForgeConnection, "provide
   if (connection.oauthClientId !== undefined) return connection.oauthClientId;
   const builtIn = BUILTIN_OAUTH_APPS[connection.provider];
   return connection.host === builtIn.host ? builtIn.clientId : undefined;
+}
+
+/**
+ * The GitHub App a connection signs in through, by the name in its URL (`github.com/apps/<name>`):
+ * JaiRA's own, for the built-in github.com connection with no client ID of its own. A sign-in through
+ * it sees only the repositories the app is INSTALLED on, so this is what the install step points at
+ * (`ForgeCheck.githubApp`). Undefined for any other connection: a client ID named by hand may be an
+ * OAuth app, and its app's name is not known.
+ */
+export function githubAppOf(connection: Pick<JairaForgeConnection, "provider" | "host" | "oauthClientId">): string | undefined {
+  const builtIn = BUILTIN_OAUTH_APPS.github;
+  if (connection.provider !== "github" || connection.oauthClientId !== undefined || connection.host !== builtIn.host) return undefined;
+  return builtIn.githubApp;
+}
+
+/** The page where a GitHub App is installed on an account, and an install's repositories are chosen. */
+export function githubAppInstallUrl(app: string, host = "github.com"): string {
+  return `https://${host}/apps/${app}/installations/new`;
 }
 
 /** The window the decision names; what `functions.review_artifacts.settleAfter` is when nobody set it. */
@@ -862,6 +880,14 @@ export interface ForgeCheck {
   /** Which of this machine's ssh keys let it in to the host — checked once the connection is `ok`. */
   ssh?: ForgeSshKeys;
   /**
+   * A sign-in through JaiRA's GitHub App ({@link githubAppOf}): the app, and whether its install on the
+   * signed-in account covers every repository. The token sees only what the app is installed on, so a
+   * repository the install leaves out answers 404 though the sign-in works. An install on ALL
+   * repositories covers each one created later too (the person, 2026-12-04: "I want this app to be able
+   * to access the users repos without having to do anything special whenever they add a new repo").
+   */
+  githubApp?: ForgeGithubApp;
+  /**
    * Repositories this connection was REFUSED at though it signs in fine: a project's remote whose look
    * the forge answered 401, 403 or 404 (the repository watcher), or a push it would not take
    * (`git_push`). Signing in only asks who the token is, which a token scoped to other repositories
@@ -878,6 +904,26 @@ export interface ForgeCheck {
    * and properly show the user that they need to login in again").
    */
   signedOut?: string;
+}
+
+/** A GitHub App sign-in's install on the signed-in account — see {@link ForgeCheck.githubApp}. */
+export interface ForgeGithubApp {
+  /** The app, by the name in its URL. */
+  app: string;
+  /**
+   * `all`: installed on the account for every repository, new ones included. `selected`: installed on
+   * the repositories picked, so one created later is not seen until it is picked too. `missing`: not
+   * installed on the account, so none of its repositories is seen. `unknown`: the installs could not be
+   * read, so nothing is said about them.
+   */
+  install: "all" | "selected" | "missing" | "unknown";
+  /** Where the install is made, or its repositories chosen: the install's own settings when there is one. */
+  url: string;
+}
+
+/** Whether a GitHub App install leaves repositories out that the person would expect it to see. */
+export function githubAppNeedsInstall(app: ForgeGithubApp | undefined): boolean {
+  return app?.install === "selected" || app?.install === "missing";
 }
 
 /** A repository a forge connection was refused at — see {@link ForgeCheck.unreachable}. */

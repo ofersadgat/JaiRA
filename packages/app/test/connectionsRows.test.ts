@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { parseConfig, type ConfigView, type ForgeCheck, type LocalServerProbe, type McpDetectedSource, type McpServerConfig, type McpServerStatus, type ProbeResult } from "@jaira/shared";
-import { forgeActionOf, forgeChipOf, forgeLineOf, forgePlaceOf, forgeRefusalsOf, forgeRowOf, forgeSshOf, forgesOf, foundServersOf, lookedInOf, mcpActionOf, mcpChipOf, routeActionOf, routeChipOf, routeLineOf, schemaGistOf, NEW_SERVER_SCHEMA } from "../src/renderer/connectionsModel";
+import { forgeActionOf, forgeAppFactOf, forgeChipOf, forgeLineOf, forgePlaceOf, forgeRefusalsOf, forgeRowOf, forgeSshOf, forgesOf, foundServersOf, lookedInOf, mcpActionOf, mcpChipOf, routeActionOf, routeChipOf, routeLineOf, schemaGistOf, NEW_SERVER_SCHEMA } from "../src/renderer/connectionsModel";
 import { MODEL_PROVIDERS } from "../src/renderer/providerSpecs";
 
 const spec = (id: string) => MODEL_PROVIDERS.find((one) => one.id === id)!;
@@ -99,7 +99,7 @@ describe("a forge, closed", () => {
     github: { name: "github", provider: "github", host: "github.com", status: "ok", detail: "signed in as @sam", identity: { login: "samstudio", scopes: ["repo", "workflow"] }, credential: { source: "keychain" }, via: "oauth" },
     gitlab: { name: "gitlab", provider: "gitlab", host: "gitlab.com", status: "unconfigured", detail: "no token stored under GITLAB_TOKEN" },
   };
-  const oauth = { signingIn: new Set<string>(), pending: new Map<string, string>(), errors: new Map<string, string>(), viaOAuth: new Set(["github"]), onSignIn: () => undefined, onCancel: () => undefined, onDisconnect: () => undefined };
+  const oauth = { signingIn: new Set<string>(), pending: new Map<string, string>(), errors: new Map<string, string>(), viaOAuth: new Set(["github"]), onSignIn: () => undefined, onCancel: () => undefined, onDisconnect: () => undefined, onInstallApp: () => undefined };
 
   it("puts a connection with no token at all on the shelf, and keeps one refused or turned off a row", () => {
     expect(forgePlaceOf(true, checks["gitlab"])).toBe("shelf");
@@ -139,6 +139,29 @@ describe("a forge, closed", () => {
     expect(forgeActionOf(row, check, "github.com", true)).toEqual({ kind: "sign-in", label: "Sign in again", title: "opens github.com with a code to enter" });
     // Nothing refused: nothing said, and no button.
     expect(forgeRefusalsOf(checks["github"])).toEqual([]);
+  });
+
+  it("offers JaiRA's GitHub App install, not another sign-in, where the install leaves repositories out (2026-12-04)", () => {
+    const app = (install: "all" | "selected" | "missing" | "unknown") => ({ app: "jairaapp", install, url: "https://github.com/settings/installations/7" });
+    const choose = { kind: "install-app", label: "Choose repositories", title: "opens github.com to install JaiRA's GitHub App for All repositories" };
+    const selected: ForgeCheck = { ...checks["github"]!, identity: { login: "samstudio" }, githubApp: app("selected") };
+    const row = forgeRowOf("github", forges["github"]!, selected, oauth);
+    expect(forgeLineOf(row.state, selected)).toEqual({ word: "ready", rest: "sees only the repositories you picked" });
+    expect(forgeActionOf(row, selected, "github.com", true)).toEqual(choose);
+    expect(forgeAppFactOf(selected)).toBe("JaiRA's GitHub App sees only the repositories you picked: one you create later is not reached");
+    const missing: ForgeCheck = { ...selected, githubApp: app("missing") };
+    expect(forgeLineOf(row.state, missing).rest).toBe("the GitHub App is not installed on your account");
+    // All repositories: nothing to do, until a repository is hidden from it (another owner's, 404).
+    const all: ForgeCheck = { ...selected, githubApp: app("all") };
+    expect(forgeLineOf(row.state, all).rest).toBeUndefined();
+    expect(forgeActionOf(row, all, "github.com", true)).toBeUndefined();
+    expect(forgeAppFactOf(all)).toBe("JaiRA's GitHub App sees all your repositories, new ones included");
+    const hidden: ForgeCheck = { ...all, unreachable: [{ repository: "acme/app", detail: "listing the pull requests of acme/app: the forge answered 404 — Not Found", projects: [], at: 1 }] };
+    expect(forgeActionOf(row, hidden, "github.com", true)).toEqual(choose);
+    // Refused for another reason than not being seen: signing in again is still the fix.
+    const denied: ForgeCheck = { ...all, unreachable: [{ repository: "acme/app", detail: "remote: Write access to repository not granted.", projects: [], at: 1 }] };
+    expect(forgeActionOf(row, denied, "github.com", true)).toMatchObject({ kind: "sign-in" });
+    expect(forgeAppFactOf(checks["github"])).toBeUndefined();
   });
 
   it("keeps a connection whose command line was signed out a row that offers to sign in again", () => {

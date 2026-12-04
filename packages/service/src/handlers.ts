@@ -344,6 +344,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "gitCli:cancelInstall": ((request: { name: GitCliName }) => service.cancelGitCliInstall(request.name)) as Handler,
     "forge:signIn": ((request: { connection: string }) => service.signInForge(request.connection)) as Handler,
     "forge:cancelSignIn": ((request: { connection: string }) => service.cancelForgeSignIn(request.connection)) as Handler,
+    "forge:installApp": ((request: { connection: string; url?: string }) => service.installGithubApp(request.connection, request.url)) as Handler,
     "forge:signIns": (() => service.pendingForgeSignIns()) as Handler,
     "forge:signOut": ((request: { connection: string }) => service.signOutForge(request.connection)) as Handler,
     "availability:refresh": ((request: { recheck?: boolean } | undefined) => service.refreshAvailability(request ?? {})) as Handler,

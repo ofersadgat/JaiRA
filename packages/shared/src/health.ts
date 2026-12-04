@@ -34,7 +34,9 @@ export type HealthAction =
   /** Open the Logs panel. */
   | "open-logs"
   /** Bring this machine back onto the tailnet now, rather than at JaiRA's next try. */
-  | "reconnect";
+  | "reconnect"
+  /** Open the GitHub App's install page (`url`) for the forge connection `subject`, and watch for the install. */
+  | "install-app";
 
 export interface HealthItem {
   /** Stable per problem: `executor:<name>`, `route:<name>`, `forge:<name>`, `plugin:<id>`, `update`, `tailnet`, `log:errors`, `log:warnings`. */
@@ -50,6 +52,8 @@ export interface HealthItem {
   action?: HealthAction;
   /** The agent, connection or plugin the action is for. */
   subject?: string;
+  /** The page an `install-app` action opens. */
+  url?: string;
   /** Since when, epoch ms. */
   since: number;
   /** How many, for an item that counts (the log's errors and warnings since they were last dismissed). */
