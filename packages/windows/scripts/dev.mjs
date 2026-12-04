@@ -33,18 +33,25 @@
  * neither recompiles for the other. Each closes only its own window, to replace it.
  *
  * The window is a client of this machine's engine (decision 0034): it finds the one the desktop or
- * `jaira serve` hosts. So first the engine is made this checkout's, as it is now (`scripts/ensureEngine.ts`):
- * built, and a server running anything else replaced by one running that build. A window that hosts it
- * is the person's to quit (2026-12-03: the window had joined the installed nightly from twelve days
- * before, which still had bugs the checkout had fixed; the person: "running `npm run app:native` should
- * make sure that everything has been compiled / is up to date before starting the client").
+ * `jaira serve` hosts. So first the engine is made this checkout's, as it is now: built (`build:main`),
+ * staged beside the window as the installer stages it (`engine.mjs`: `<build>\engine\`, the pinned Node
+ * and the CLI bundle), and a server running anything else replaced by that one (`scripts/ensureEngine.ts`).
+ * A window that hosts it is the person's to quit (2026-12-03: the window had joined the installed nightly
+ * from twelve days before, which still had bugs the checkout had fixed; the person: "running `npm run
+ * app:native` should make sure that everything has been compiled / is up to date before starting the
+ * client"). The window then finds its own `engine\jaira.cmd` as an installed one does, and starts that
+ * engine itself when none runs. Until 2026-12-03 the engine was the checkout's Electron as a windowless
+ * main, which no JaiRA for Windows install has; the person: "it should be as close to possible as how the
+ * real build works".
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
 import { patchRnw } from "./patchRnw.mjs";
+import { stageEngine } from "./engine.mjs";
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -63,12 +70,62 @@ const arch = process.env.JAIRA_ARCH ?? process.arch;
 if (arch !== "x64" && arch !== "arm64") throw new Error(`JaiRA for Windows is built for x64 or arm64, not ${arch}`);
 const platform = arch === "arm64" ? "ARM64" : "x64";
 
-// The engine the window will join: this checkout's, built as it is now.
+// Where this run's window is built: the folder it runs from, whose `engine\` it finds as an installed one
+// does (`localEngine.ts` `findOwnCommand`). `--debug` deploys its window elsewhere (an MSIX), so its
+// engine is staged beside the build and started from there, and the window falls back to the `jaira`
+// on the PATH when it has to start one itself.
+const buildDir = join(pkg, "windows", platform, debug ? "Debug" : production ? "Release" : "Dev");
+
+// The engine the window will join: this checkout's, built as it is now, staged as the installer stages it.
 {
   const repo = resolve(pkg, "..", "..");
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  say("building the engine (packages/app, build:main)");
+  const main = spawnSync(npm, ["--workspace", "@jaira/app", "run", "build:main"], { cwd: repo, stdio: "inherit", shell: true });
+  if (main.status !== 0) process.exit(main.status ?? 1);
+  const version = JSON.parse(readFileSync(join(repo, "packages", "app", "package.json"), "utf8")).version;
+  const engineDir = join(buildDir, "engine");
+  say(`staging the engine as an install has it (${engineDir})`);
+  await stageEngine(engineDir, { arch, version, reuseModules: true, fresh: false });
   const tsx = createRequire(join(repo, "package.json")).resolve("tsx/cli");
-  const engine = spawnSync(process.execPath, [tsx, join(repo, "scripts", "ensureEngine.ts"), "--as", production ? "app:native" : "dev:native", ...own.filter((flag) => flag === "--any-engine" || flag === "--force")], { cwd: repo, stdio: "inherit" });
+  const engine = spawnSync(process.execPath, [tsx, join(repo, "scripts", "ensureEngine.ts"), "--engine", engineDir, "--as", production ? "app:native" : "dev:native", ...own.filter((flag) => flag === "--any-engine" || flag === "--force")], { cwd: repo, stdio: "inherit" });
   if (engine.status !== 0) process.exit(engine.status ?? 1);
+}
+
+// The island pages (the code view, the editors, a published page, a canvas's board) as this checkout has
+// them. They are web pages the build copies in beside the app (`JaiRA.vcxproj`, from
+// `packages/client/dist-island`), and nothing rebuilt them: on 2026-12-03 the window still drew the
+// canvas of Nov 6, without the bounded scroll or the middle-button pan its source had had for weeks.
+// Built again when a source they are made from is newer than the last build.
+{
+  const repo = resolve(pkg, "..", "..");
+  const built = join(repo, "packages", "client", "dist-island");
+  const stamp = join(built, ".built");
+  const newest = (dir) => {
+    let at = 0;
+    if (!existsSync(dir)) return at;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const path = join(dir, entry.name);
+      at = Math.max(at, entry.isDirectory() ? newest(path) : statSync(path).mtimeMs);
+    }
+    return at;
+  };
+  const sources = [
+    join(repo, "packages", "client", "island"),
+    join(repo, "packages", "app", "src", "renderer"),
+    join(repo, "packages", "shared", "src"),
+    join(repo, "packages", "dc-runtime", "src"),
+    // The editors, shared with topodiff and compiled with the page (`island/vite.config.ts`).
+    join(repo, "node_modules", "codeview", "src"),
+  ];
+  const last = existsSync(stamp) ? statSync(stamp).mtimeMs : 0;
+  if (Math.max(...sources.map(newest)) > last) {
+    say("building the island pages (their sources changed since the last build): a minute or two");
+    const islands = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:island"], { cwd: join(repo, "packages", "client"), stdio: "inherit", shell: true });
+    if (islands.status !== 0) process.exit(islands.status ?? 1);
+    writeFileSync(stamp, new Date().toISOString());
+  }
 }
 
 // This package's own React Native (0.85, for react-native-windows), not the root's.
@@ -117,7 +174,7 @@ if (debug) {
   );
   if (run.status !== 0) fail(run.status);
 } else {
-  const exe = join(pkg, "windows", platform, production ? "Release" : "Dev", "JaiRA.exe");
+  const exe = join(buildDir, "JaiRA.exe");
   // The one this build replaces, if it is running: its files cannot be written while it is. Ended, not
   // closed: a close would run its exit step, which stops a server started for a window, the one
   // `ensureEngine.ts` has just made this checkout's. What that window knew of starting its server is not
@@ -170,13 +227,11 @@ if (debug) {
   delete env.JAIRA_JS;
   delete env.JAIRA_DEBUGGER;
   if (!production) Object.assign(env, { JAIRA_JS: prodJs ? "prod" : "dev", JAIRA_DEBUGGER: debuggerOn ? "on" : "off" });
-  // An engine the window has to start itself (none answers: another window's close stopped it) is this
-  // checkout's too, not the `jaira` on the PATH, which is the installed app's (`localEngine.ts`).
-  if (!own.includes("--any-engine")) {
-    const appDir = resolve(pkg, "..", "app");
-    const electron = createRequire(join(appDir, "package.json"))("electron");
-    env.JAIRA_ENGINE_COMMAND = `"${electron}" "${appDir}" --serve`;
-  }
+  // An engine the window has to start itself (none answers: another window's close stopped it), and the
+  // `jaira` that stops it when the window closes, are its own `engine\` staged above, found as an installed
+  // window finds them (`localEngine.ts`): nothing here points it elsewhere.
+  delete env.JAIRA_COMMAND;
+  delete env.JAIRA_ENGINE_COMMAND;
   const window = spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: "ignore", env });
   window.unref();
   if (prodJs) say("the first start after a change compiles the bundle to bytecode: about half a minute before the window draws");

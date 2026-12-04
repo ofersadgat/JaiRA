@@ -29,12 +29,10 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stageCli } from "../../app/packageCli.mjs";
-import { buildTailnet, TAILNET_OUT } from "../../app/buildTailnet.mjs";
-import { prune, RUNTIME_MODULES, installedVersion } from "../../app/runtimeModules.mjs";
+import { stageEngine } from "./engine.mjs";
 import { msixVersion } from "./msixVersion.mjs";
 import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
 import { patchRnw } from "./patchRnw.mjs";
@@ -44,9 +42,6 @@ const pkg = join(here, "..");
 const repo = join(pkg, "..", "..");
 const appDir = join(repo, "packages", "app");
 const args = new Set(process.argv.slice(2));
-
-/** The Node the engine runs on: the current LTS, as development runs on (checked against Node's own sums). */
-export const NODE_VERSION = "26.13.1";
 
 const arch = process.env.JAIRA_ARCH ?? process.arch;
 if (arch !== "x64" && arch !== "arm64") throw new Error(`JaiRA for Windows is built for x64 or arm64, not ${arch}`);
@@ -102,33 +97,6 @@ async function makensis() {
   return (await getMakeNsisPath("1.2.1")).path;
 }
 
-/** The official Node for this architecture, checked against its SHASUMS256.txt, cached between builds. */
-async function nodeExe() {
-  const name = `node-v${NODE_VERSION}-win-${arch}`;
-  const cache = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "jaira-build", name);
-  const exe = join(cache, "node.exe");
-  if (existsSync(exe)) return exe;
-  const base = `https://nodejs.org/dist/v${NODE_VERSION}`;
-  const sums = await (await fetch(`${base}/SHASUMS256.txt`)).text();
-  const want = sums.split(/\r?\n/).find((l) => l.endsWith(`  ${name}.zip`))?.split(/\s+/)[0];
-  if (want === undefined) throw new Error(`Node's sums do not list ${name}.zip`);
-  say(`downloading ${name}.zip`);
-  const zip = Buffer.from(await (await fetch(`${base}/${name}.zip`)).arrayBuffer());
-  const got = createHash("sha256").update(zip).digest("hex");
-  if (got !== want) throw new Error(`${name}.zip does not match Node's SHASUMS256.txt`);
-  const scratch = mkdtempSync(join(tmpdir(), "jaira-node-"));
-  writeFileSync(join(scratch, "node.zip"), zip);
-  // Windows' own tar (bsdtar) reads a zip, and by its full path: a Git Bash GNU tar earlier on the PATH (as
-  // on GitHub's machines) takes `C:` for a remote host (as buildTailnet.mjs found).
-  const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-  run(tar, ["-xf", join(scratch, "node.zip"), "-C", scratch, `${name}/node.exe`, `${name}/LICENSE`]);
-  mkdirSync(cache, { recursive: true });
-  copyFileSync(join(scratch, name, "node.exe"), exe);
-  copyFileSync(join(scratch, name, "LICENSE"), join(cache, "LICENSE"));
-  rmSync(scratch, { recursive: true, force: true });
-  return exe;
-}
-
 // --- the builds ------------------------------------------------------------------------------------
 
 /** Release, for this architecture, as `run-windows` builds it but with the given packaging properties. */
@@ -167,33 +135,13 @@ const NOT_SHIPPED = [/\.pdb$/i, /^sourcemaps$/i, /^onnxruntime/i, /^DirectML\.dl
 function stageApp(stage) {
   const built = join(pkg, "windows", platform, "Release");
   if (!existsSync(join(built, "JaiRA.exe"))) throw new Error(`no JaiRA.exe under ${built}`);
-  cpSync(built, stage, { recursive: true, filter: (src) => src === built || !NOT_SHIPPED.some((re) => re.test(basename(src))) });
+  // Not its `engine\`: `npm run app:native` stages one there, as an install has it (`dev.mjs`); the
+  // release stages its own below.
+  const devEngine = join(built, "engine");
+  cpSync(built, stage, { recursive: true, filter: (src) => src === built || (src !== devEngine && !NOT_SHIPPED.some((re) => re.test(basename(src)))) });
   for (const needed of ["Bundle\\index.windows.bundle", "licenses\\third-party-licenses.json", "Fonts", "Microsoft.ReactNative.dll"]) {
     if (!existsSync(join(stage, needed))) throw new Error(`the staged app has no ${needed}`);
   }
-}
-
-/** The engine beside the app (§2): `engine\{node.exe, cli\, node_modules\, builtin\, tailnet\, jaira.cmd}`. */
-async function stageEngine(engine) {
-  mkdirSync(engine, { recursive: true });
-  const node = await nodeExe();
-  copyFileSync(node, join(engine, "node.exe"));
-  copyFileSync(join(dirname(node), "LICENSE"), join(engine, "node.LICENSE"));
-  await stageCli(engine, Object.keys(RUNTIME_MODULES));
-  const dependencies = Object.fromEntries(Object.keys(RUNTIME_MODULES).map((name) => [name, installedVersion(name)]));
-  writeFileSync(join(engine, "package.json"), `${JSON.stringify({ name: "jaira-engine", version, private: true, type: "module", dependencies }, null, 2)}\n`);
-  run("npm.cmd", ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts", "--no-package-lock"], { cwd: engine });
-  for (const name of Object.keys(RUNTIME_MODULES)) {
-    if (!existsSync(join(engine, "node_modules", name, "package.json"))) throw new Error(`the engine did not install ${name}`);
-  }
-  prune(engine, "win32", arch);
-  cpSync(join(appDir, "dist", "builtin"), join(engine, "builtin"), { recursive: true });
-  await buildTailnet();
-  cpSync(TAILNET_OUT, join(engine, "tailnet"), { recursive: true });
-  writeFileSync(
-    join(engine, "jaira.cmd"),
-    ["@echo off", "rem JaiRA for Windows' command line: the CLI on the Node this install ships (decision 0034 §2).", "setlocal", '"%~dp0node.exe" "%~dp0cli\\jaira.mjs" %*', "exit /b %ERRORLEVEL%", ""].join("\r\n"),
-  );
 }
 
 /** The packaged engine answers: its command lists the plugins, and it serves and stops on a scratch root. */
@@ -373,7 +321,7 @@ const stage = join(staging, "app");
 try {
   stageApp(stage);
   const engine = join(stage, "engine");
-  await stageEngine(engine);
+  await stageEngine(engine, { arch, version });
   writeFileSync(join(stage, "build.json"), `${JSON.stringify({ version, flavor: "unpackaged", arch }, null, 2)}\n`);
   const size = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(join(dir, e.name)) : statSync(join(dir, e.name)).size), 0);
   say(`staged: ${Math.round(size(stage) / 1e6)} MB (the engine ${Math.round(size(engine) / 1e6)} MB)`);

@@ -216,7 +216,8 @@ person's clicks; restart drains work as a quit does; `updates.channel` picks sta
     engine;
   - the engine: Node 26.13.1 (Node's own zip, checked against `SHASUMS256.txt`, cached), the CLI bundle
     (`stageCli`), the runtime modules (`packages/app/runtimeModules.mjs`, now shared with `package.mjs`),
-    `builtin/`, the Tailscale helper, `jaira.cmd`;
+    `builtin/`, Tailscale (`tailnet\jaira-tailnet.node`, loaded into the engine's process since
+    2026-12-03, decision 0022), `jaira.cmd`;
   - **two smoke tests:** the engine's own command lists the plugins, serves on a scratch root and stops;
     then the staged app, on a scratch root, starts **its own** engine (checked by the engine process's
     path) and stops it when closed;
@@ -272,3 +273,27 @@ published version to the next in either flavour, and an arm64 build.
 - A signing account exists: sign both native installers, and the MSIX needs no certificate step.
 - Two installs a protocol apart are common: the app that finds an engine it can only use `limited`
   could offer to restart it as its own when no work is running.
+
+## A build from this checkout runs the engine an install runs (2026-12-03)
+
+`npm run app:native` and `npm run dev:native` had made the engine this checkout's by starting the
+checkout's Electron as a windowless main (`electron packages/app --serve`), which no JaiRA for Windows
+install has. The person: "it should be as close to possible as how the real build works".
+
+- `packages/windows/scripts/engine.mjs` is the one staging of the engine, for the release (`dist.mjs`)
+  and for `dev.mjs`: the pinned Node, the CLI bundle, the runtime modules installed by npm, `builtin\`,
+  Tailscale and `jaira.cmd`.
+- `dev.mjs` builds the engine's parts (`build:main`) and stages them beside the window it runs, in
+  `windows\<platform>\<Release|Dev|Debug>\engine\`, where an installed window has its own. The runtime
+  modules are installed again only when their versions change; a file a running engine holds
+  (`node.exe`, the Tailscale addon) is left when it is the same, and moved aside when it is not.
+- `scripts/ensureEngine.ts --engine <dir>` then starts that engine as a window would
+  (`<dir>\node.exe <dir>\cli\jaira.mjs serve --detach`), unless the one running is it, staged the same
+  (`<dir>\started.json`).
+- The window gets no `JAIRA_ENGINE_COMMAND` or `JAIRA_COMMAND`: it finds its own `engine\jaira.cmd`, as an
+  installed one does. `dist.mjs` leaves a staged `engine\` out of the app it copies.
+
+**Verified.** On a scratch home: staged (6 s, then 0.4 s with the modules kept), started on the staged
+Node (`engine.json`'s `exe` is it), kept when nothing changed, replaced when the CLI bundle changed, and
+stopped by its own `jaira server stop`. Not run here: a whole `npm run app:native`, which replaces the
+engine the person's window uses.

@@ -1,46 +1,50 @@
 /**
- * Make this machine's engine the one this checkout builds, as it is now. `npm run app:native` and
- * `npm run dev:native` run this before they open the window.
+ * Make this machine's engine the one this checkout builds, as it is now, run as an installed JaiRA for
+ * Windows runs it. `npm run app:native` and `npm run dev:native` (`packages/windows/scripts/dev.mjs`)
+ * build it, stage it beside the window as the installer does (`packages/windows/scripts/engine.mjs`:
+ * `<build>\engine\{node.exe, cli\, node_modules\, builtin\, tailnet\, jaira.cmd}`), and run this.
  *
  * The window is only a client of the engine (decision 0034): it joins whatever engine this machine runs.
  * Before this, that was whatever happened to be running. On 2026-12-03 it was the installed 2026-11-21
  * nightly, which still had two bugs the checkout had fixed a week earlier, so a conversation hung where
  * the source said it would fail, and showed nothing. The person: "running `npm run app:native` should
- * make sure that everything has been compiled / is up to date before starting the client".
+ * make sure that everything has been compiled / is up to date before starting the client". Then, of the
+ * engine this script started on the checkout's Electron as a windowless main: "switch to node. it should
+ * be as close to possible as how the real build works".
  *
- *  1. Build the engine (`@jaira/app`'s `build:main`): the bundle `JaiRA --serve` runs.
- *  2. Keep the running engine if this script started it from that same bundle
- *     (`packages/app/dist/engine-started.json`: its pid and the bundle's hash).
- *  3. Otherwise stop a server (`engine:stop` drains its runs; they resume on the new one) and start one
- *     from this checkout: `electron packages/app --serve`, detached, so it outlives this command, marked
- *     as started for a window (`ENGINE_FOR_WINDOW_FILE`): closing the window stops it, unless
+ *  1. Keep the running engine if this script started it from that same stage
+ *     (`<engine>\started.json`: its pid and the stage's hash).
+ *  2. Otherwise stop a server (`engine:stop` drains its runs; they resume on the new one) and start the
+ *     staged one as the window would: `<engine>\node.exe <engine>\cli\jaira.mjs serve --detach`,
+ *     marked as started for a window (`ENGINE_FOR_WINDOW_FILE`): closing the window stops it, unless
  *     `engine.keepServerRunning` keeps it. A JaiRA window that hosts the engine is the person's to quit:
  *     the script says so and stops, unless `--any-engine`.
  *
- *   tsx scripts/ensureEngine.ts [--as <label>] [--any-engine] [--force]
+ *   tsx scripts/ensureEngine.ts --engine <dir> [--as <label>] [--any-engine] [--force]
  *
- * `--any-engine`: build, then use whatever engine runs, as it is (or start this checkout's if none does).
+ * `--any-engine`: use whatever engine runs, as it is (or start the staged one if none does).
  * `--force`: end a server that agreed to stop and has not ended within a minute, or one that holds the
  * engine and does not answer. Without it the script names the process and stops. 2026-12-03: the
  * installed 2026-11-21 engine took the stop, closed one project, and then waited for ever on the
  * next. Its close waits for every live run to settle, and a run whose start had thrown stayed live with
  * nothing to settle it; the checkout gives such a run back (`StartUnwind`).
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jairaBasePaths } from "@jaira/shared";
 import { connectEngine } from "@jaira/service/engineClient";
 import { markEngineForWindow } from "@jaira/service/enginePipe";
-import { discoverEngine, pidAlive } from "@jaira/service/engineDiscovery";
+import { discoverEngine, pidAlive, stuckWords } from "@jaira/service/engineDiscovery";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = join(root, "packages", "app");
 const argv = process.argv.slice(2);
 const asIndex = argv.indexOf("--as");
+const engineIndex = argv.indexOf("--engine");
+const engineDir = engineIndex >= 0 ? argv[engineIndex + 1] : undefined;
 const label = asIndex >= 0 ? (argv[asIndex + 1] ?? "engine") : "engine";
 const anyEngine = argv.includes("--any-engine");
 const force = argv.includes("--force");
@@ -48,8 +52,8 @@ const force = argv.includes("--force");
 const STOP_WAIT_MS = 60_000;
 const say = (line: string): void => console.log(`${label}: ${line}`);
 
-/** Where this script notes the engine it started, and from which bundle. */
-const STAMP = join(appDir, "dist", "engine-started.json");
+/** Where this script notes the engine it started, and from which stage. */
+const stampFile = (engine: string): string => join(engine, "started.json");
 interface Stamp {
   pid: number;
   hash: string;
@@ -74,19 +78,9 @@ function baseDirOf(): string {
   return jairaBasePaths().baseDir;
 }
 
-function npm(args: string[]): void {
-  // Under npm, the npm that ran us; else whichever is on PATH (a shell, for npm.cmd on Windows).
-  const execPath = process.env["npm_execpath"];
-  const done =
-    execPath !== undefined && execPath !== ""
-      ? spawnSync(process.execPath, [execPath, ...args], { cwd: root, stdio: "inherit" })
-      : spawnSync("npm", args, { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
-  if (done.status !== 0) throw new Error(`npm ${args.join(" ")} failed (${done.status ?? done.signal})`);
-}
-
-function readStamp(): Stamp | undefined {
+function readStamp(engine: string): Stamp | undefined {
   try {
-    return JSON.parse(readFileSync(STAMP, "utf8")) as Stamp;
+    return JSON.parse(readFileSync(stampFile(engine), "utf8")) as Stamp;
   } catch {
     return undefined;
   }
@@ -125,25 +119,48 @@ async function endWedged(pid: number, what: string): Promise<void> {
   if (pidAlive(pid)) throw new Error(`process ${pid} is still running after it was ended`);
 }
 
+/**
+ * What the engine runs, as one hash: everything staged but Node's own modules (installed for named
+ * versions, which `package.json` names) and `node.exe` (named by its size). The built-in layer is in it:
+ * the engine reads the `.dc.html` runtime it serves to every artboard once and keeps it
+ * (`designRuntime.ts`), so a change to that alone must replace it too.
+ */
+function stageHash(engine: string): string {
+  const hash = createHash("sha256");
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, entry.name);
+      if (dir === engine && (entry.name === "node_modules" || entry.name === "node.exe" || entry.name === "started.json")) continue;
+      if (entry.isDirectory()) walk(path);
+      else hash.update(path.slice(engine.length)).update(readFileSync(path));
+    }
+  };
+  walk(engine);
+  hash.update(String(statSync(join(engine, "node.exe")).size));
+  return hash.digest("hex");
+}
+
 async function main(): Promise<void> {
-  say("building the engine (packages/app, build:main)");
-  npm(["--workspace", "@jaira/app", "run", "build:main"]);
-  const bundle = join(appDir, "dist", "main.cjs");
-  if (!existsSync(bundle)) throw new Error(`the build left no ${bundle}`);
-  const hash = createHash("sha256").update(readFileSync(bundle)).digest("hex");
+  if (engineDir === undefined) throw new Error("--engine <dir> names the staged engine to run");
+  const engine = resolve(engineDir);
+  const node = join(engine, "node.exe");
+  const cli = join(engine, "cli", "jaira.mjs");
+  if (!existsSync(node) || !existsSync(cli)) throw new Error(`no staged engine at ${engine}`);
+  const hash = stageHash(engine);
   const version = (JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")) as { version: string }).version;
-  const electron = createRequire(join(appDir, "package.json"))("electron") as unknown as string;
 
   const baseDir = baseDirOf();
   const found = await discoverEngine({ baseDir });
   if (found.kind === "stuck") {
+    // Elevated (started from an administrator's terminal): this one may not reach it, nor end it.
+    if (found.denied === true) throw new Error(`${stuckWords(found)}: run this from the same kind of terminal, or quit that JaiRA and run this again`);
     await endWedged(found.pid, `process ${found.pid}${found.name !== undefined ? ` (${found.name})` : ""} holds the engine and does not answer at ${found.address}`);
   }
   if (found.kind === "found") {
     const host = found.host;
-    const stamp = readStamp();
+    const stamp = readStamp(engine);
     if (stamp !== undefined && stamp.pid === host.pid && stamp.hash === hash) {
-      say(`the engine this checkout built is running as built (pid ${host.pid}): using it`);
+      say(`the engine this checkout staged is running as staged (pid ${host.pid}): using it`);
       return;
     }
     const whose = `JaiRA ${host.version}, pid ${host.pid}, ${host.exe}`;
@@ -151,7 +168,7 @@ async function main(): Promise<void> {
       say(`using the engine that runs (${host.kind}: ${whose}), as it is (--any-engine)`);
       return;
     }
-    const why = resolve(host.exe).toLowerCase() !== resolve(electron).toLowerCase() ? "it is not this checkout's" : "it runs an older build of this checkout";
+    const why = resolve(host.exe).toLowerCase() !== node.toLowerCase() ? "it is not this checkout's" : "it runs an older build of this checkout";
     if (host.kind !== "server") {
       const what = host.kind === "desktop" ? "a JaiRA window" : "a jaira command";
       throw new Error(`${what} hosts this machine's engine (${whose}), and ${why}: quit it and run again, or pass --any-engine to use it as it is`);
@@ -160,32 +177,32 @@ async function main(): Promise<void> {
     await stopServer(baseDir, found.address, host.pid, version);
   }
 
+  // As the window starts its own (`localEngine.ts` `jairaCommand`): this Node on this CLI, not through
+  // `jaira.cmd`. `serve --detach` starts `node.exe cli\jaira.mjs serve` and answers once it serves.
+  say(`starting this checkout's engine (${node})`);
   const env = { ...process.env };
   delete env["ELECTRON_RUN_AS_NODE"];
-  const child = spawn(electron, [appDir, "--serve"], { detached: true, stdio: "ignore", windowsHide: true, env });
-  child.unref();
-  const pid = child.pid;
-  if (pid === undefined) throw new Error(`${electron} could not be started`);
-  say(`starting this checkout's engine (pid ${pid})`);
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    await sleep(400);
-    const now = await discoverEngine({ baseDir });
-    if (now.kind !== "found") {
-      if (!pidAlive(pid)) throw new Error(`this checkout's engine (pid ${pid}) ended as it started: run \`${electron} ${appDir} --serve\` to see why`);
-      continue;
-    }
-    if (now.host.pid !== pid) {
-      throw new Error(`another JaiRA took the engine as this one started (${now.host.kind}: JaiRA ${now.host.version}, pid ${now.host.pid}, ${now.host.exe}) — an installed window, most likely: quit it, then run again`);
-    }
-    writeFileSync(STAMP, `${JSON.stringify({ pid, hash, startedAt: now.host.startedAt } satisfies Stamp)}\n`);
-    // Started for the window this command opens: closing a window stops it (`ENGINE_FOR_WINDOW_FILE`),
-    // unless `engine.keepServerRunning` keeps it, as it would one the window had started itself.
-    markEngineForWindow(baseDir, pid, label);
-    say(`this checkout's engine is running (pid ${pid})`);
-    return;
+  const served = spawnSync(node, [cli, "serve", "--detach"], { cwd: engine, encoding: "utf8", env, windowsHide: true, timeout: 90_000 });
+  let answer: { serving?: boolean; pid?: number } | undefined;
+  try {
+    answer = JSON.parse(served.stdout ?? "") as { serving?: boolean; pid?: number };
+  } catch {
+    answer = undefined;
   }
-  throw new Error(`this checkout's engine (pid ${pid}) did not answer within 60 seconds`);
+  if (served.status !== 0 || answer?.serving !== true || typeof answer.pid !== "number") {
+    throw new Error(`this checkout's engine did not start (exit ${served.status ?? served.signal}): ${(served.stderr ?? "").trim() || (served.stdout ?? "").trim()}. Run \`"${node}" "${cli}" serve\` to see why`);
+  }
+  const pid = answer.pid;
+  const now = await discoverEngine({ baseDir });
+  if (now.kind !== "found" || now.host.pid !== pid || resolve(now.host.exe).toLowerCase() !== node.toLowerCase()) {
+    const other = now.kind === "found" ? `${now.host.kind}: JaiRA ${now.host.version}, pid ${now.host.pid}, ${now.host.exe}` : "none answers now";
+    throw new Error(`another JaiRA took the engine as this one started (${other}) — an installed window, most likely: quit it, then run again`);
+  }
+  writeFileSync(stampFile(engine), `${JSON.stringify({ pid, hash, startedAt: now.host.startedAt } satisfies Stamp)}\n`);
+  // Started for the window this command opens: closing a window stops it (`ENGINE_FOR_WINDOW_FILE`),
+  // unless `engine.keepServerRunning` keeps it, as it would one the window had started itself.
+  markEngineForWindow(baseDir, pid, label);
+  say(`this checkout's engine is running on Node (pid ${pid})`);
 }
 
 main().then(
