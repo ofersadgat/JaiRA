@@ -1,0 +1,24 @@
+{
+  "id": "t-4ie0csdelq",
+  "title": "JaiRA chats missing end buttons",
+  "workflow": "session",
+  "createdAt": "2026-12-04T08:43:56.931Z",
+  "inputs": {
+    "message": "why do a lot of the jaira chats not have an end button?"
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/read-only-scratch"
+      ]
+    }
+  }
+}

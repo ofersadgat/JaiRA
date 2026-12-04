@@ -1,0 +1,32 @@
+{
+  "id": "t-yajzmy66wj",
+  "title": "Review a conversation for lessons",
+  "workflow": "improve/conversation",
+  "createdAt": "2026-12-04T12:45:07.667Z",
+  "inputs": {
+    "context": {
+      "session": {
+        "id": "01a24039-a5c7-7961-985d-7d769ed74d40@1"
+      },
+      "maybes": []
+    }
+  },
+  "inputProvenance": {
+    "context": {
+      "via": "bound"
+    },
+    "approval": {
+      "via": "bound"
+    }
+  },
+  "origin": {
+    "kind": "started",
+    "taskId": "t-4ie0csdelq",
+    "key": "call_5",
+    "index": 0,
+    "state": {
+      "stateId": "session/call_5",
+      "path": "call_5"
+    }
+  }
+}

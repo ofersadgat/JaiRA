@@ -17,7 +17,7 @@
   "chatSettings": {
     "permissionSet": {
       "layers": [
-        "$/permission-sets/read-only-scratch"
+        "$SYSTEM/permission-sets/full"
       ]
     }
   }

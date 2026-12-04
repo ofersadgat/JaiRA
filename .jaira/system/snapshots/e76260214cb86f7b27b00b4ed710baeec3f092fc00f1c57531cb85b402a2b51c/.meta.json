@@ -1,0 +1,8 @@
+{
+  "rootId": "improve/conversation",
+  "hash": "e76260214cb86f7b27b00b4ed710baeec3f092fc00f1c57531cb85b402a2b51c",
+  "moduleDigest": "4dbb1dfd5ffcceff278b1e17563a30752e199eea19a1b929965f54c057b56bcb",
+  "modules": {
+    "C:/UbuntuCode/JaiRA/packages/windows/windows/x64/Release/engine/builtin/workflows/improve/author.ts": "f6a09ef28c387f11.cjs"
+  }
+}
