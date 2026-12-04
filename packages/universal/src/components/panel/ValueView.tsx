@@ -3,7 +3,7 @@ import { useViewCarry } from "../viewCarry";
 
 /** Inside a value view's body: a value view there is part of another, and takes no carried choice. */
 const InsideValueContext = createContext(false);
-import { ScrollView, TextInput, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { Platform, ScrollView, TextInput, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import {
   artifactOf,
@@ -513,6 +513,13 @@ function CodeReading({ text, mime, inline, t }: { text: string; mime: string; in
   const [room, setRoom] = useState<number | null>(null);
   // Its lines are `code`'s face: data 11/12 (the island stylesheet's `code` rule), inside markdown `.markdown code`'s 12/12.
   const face = inline ? 1 : 11 / 12;
+  // JaiRA for Windows is a computer, not a phone: a value's code view is coloured there as on web — one
+  // page, sized to the reading (no `height`: a page sized to what it holds hands the wheel it does not use
+  // to the scroller round it, `JairaWebView.cpp`). A fence stays the plain box: a page per fenced block is
+  // a window and a browser page each (2026-12-03: an artifact's Code view was plain text on Windows).
+  if (!isWeb && Platform.OS === "windows" && !inline) {
+    return <Island component="code" under={READING_UNDER} props={{ text, mime, reading: true, autoHeight: true }} />;
+  }
   if (isWeb) {
     const size = Number(t.scaled("size-data", face)) || 12 * face;
     const px = hairline();

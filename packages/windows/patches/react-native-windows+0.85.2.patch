@@ -1390,3 +1390,56 @@ index 69c9775..960cb75 100644
    winrt::Microsoft::ReactNative::ReactPropertyBag m_properties;
  };
  
+diff --git a/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.h b/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.h
+--- a/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.h
++++ b/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.h
+@@ -12,6 +12,9 @@
+ 
+ #include <Fabric/Composition/CompositionViewComponentView.h>
+ 
++#include <chrono>
++#include <optional>
++
+ namespace Microsoft::ReactNative {
+ struct ShadowNodeBase;
+ }
+@@ -59,6 +62,8 @@ class PropsAnimatedNode final : public AnimatedNode {
+   comp::CompositionPropertySet m_subchannelPropertySet{nullptr};
+   comp::CompositionAnimation m_translationCombined{nullptr};
+   comp::CompositionAnimation m_scaleCombined{nullptr};
++  // JaiRA: when the animations' start first waited for its view to mount (`StartAnimations`).
++  std::optional<std::chrono::steady_clock::time_point> m_waitingForViewSince{};
+ 
+   static constexpr int64_t s_connectedViewTagUnset{-1};
+ };
+diff --git a/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.cpp b/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.cpp
+--- a/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.cpp
++++ b/Microsoft.ReactNative/Modules/Animated/PropsAnimatedNode.cpp
+@@ -133,6 +133,7 @@ void PropsAnimatedNode::StartAnimations() {
+   if (m_expressionAnimations.size()) {
+     AnimationView view = GetAnimationView();
+     if (view) {
++      m_waitingForViewSince.reset();
+       for (const auto &anim : m_expressionAnimations) {
+         if (anim.second.Target() == L"Translation.X") {
+           m_subchannelPropertySet.StartAnimation(L"TranslationX", anim.second);
+@@ -173,7 +174,18 @@ void PropsAnimatedNode::StartAnimations() {
+         StartAnimation(view, m_centerPointAnimation);
+       }
+     } else {
+-      if (const auto manager = m_manager.lock()) {
++      // JaiRA (2026-12-03): the view is not mounted yet, so the start is tried again after the next UI
++      // batch — but not for ever. A node disconnected from its view (the view unmounted while the start
++      // waited) has no view to find, and one whose view never mounts never does: each try queued the next
++      // at once, and the UI thread spun on them until the window stopped answering. A disconnected node
++      // stops here (`ConnectToView` starts it again); a connected one gives up after two seconds.
++      const auto now = std::chrono::steady_clock::now();
++      if (!m_waitingForViewSince) {
++        m_waitingForViewSince = now;
++      }
++      if (m_connectedViewTag == s_connectedViewTagUnset || now - *m_waitingForViewSince > std::chrono::seconds(2)) {
++        m_waitingForViewSince.reset();
++      } else if (const auto manager = m_manager.lock()) {
+         manager->AddDelayedPropsNode(Tag(), m_context);
+       }
+     }

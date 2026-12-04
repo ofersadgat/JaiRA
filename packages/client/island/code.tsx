@@ -27,8 +27,10 @@ mountIsland({
     const mime = String(p["mime"] ?? "text/plain");
     const file = typeof p["file"] === "string" ? p["file"] : undefined;
     if (p["reading"] === true) {
+      // `autoHeight`: as tall as its text, the page sized to it (JaiRA for Windows' code view, `ValueView`),
+      // so a wheel it has no use for goes on to what scrolls round it.
       return (
-        <div className="file-edit" style={{ height: "100vh" }}>
+        <div className="file-edit" style={p["autoHeight"] === true ? {} : { height: "100vh" }}>
           <CodeText text={text} mime={mime} {...(typeof p["theme"] === "string" ? { theme: p["theme"] } : {})} />
         </div>
       );

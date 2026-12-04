@@ -1,5 +1,5 @@
 import { Children, createContext, isValidElement, useCallback, useContext, useLayoutEffect, useState, type JSX, type ReactNode } from "react";
-import { View } from "@tamagui/core";
+import { View, isWeb } from "@tamagui/core";
 import type { LayoutChangeEvent } from "react-native";
 import type { LiveStatus } from "@jaira/ui/transcript";
 import { useLook, useTokens } from "../../tokens";
@@ -133,9 +133,12 @@ function FlatPaper({ children }: { children: ReactNode }): JSX.Element {
             pointerEvents="none"
             borderRadius={12}
             // No ground of its own: in a browser a box placed absolutely is painted over the slices after it,
-            // and the sheet's ground covered the conversation (2026-12-01). Its edge and shadow only.
+            // and the sheet's ground covered the conversation (2026-12-01). Its edge and shadow only — the
+            // shadow in a browser alone: react-native-windows paints a shadow under the whole of a box with
+            // no ground, so on Windows the sheet's top lay under a grey film (2026-12-03, the person: "the
+            // first message has a weird grey background to it").
             {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
-            {...({ boxShadow: look.scheme === "dark" ? "0px 1px 3px rgba(0, 0, 0, 0.35)" : "0px 1px 3px rgba(15, 20, 30, 0.06)" } as object)}
+            {...((isWeb ? { boxShadow: look.scheme === "dark" ? "0px 1px 3px rgba(0, 0, 0, 0.35)" : "0px 1px 3px rgba(15, 20, 30, 0.06)" } : {}) as object)}
           />
         ) : null}
       </View>
