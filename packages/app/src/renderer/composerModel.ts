@@ -5,6 +5,7 @@
 import {
   agentDownOf,
   declaresTools,
+  EXECUTOR_TITLES,
   DEFAULT_PERMISSION_SET_BUCKET,
   heldTools,
   matchPermissionSet,
@@ -203,6 +204,10 @@ export interface RouteDown {
   signIn: boolean;
   /** Its sign-in is on file and stopped working: the button says Sign in again. */
   again?: boolean;
+  /** Who it is, as the agents are named (`EXECUTOR_TITLES`): the down chip's first words. */
+  agent: string;
+  /** What is wrong, in a few words: the down chip's last words, and all of them when it is short. */
+  state: "signed out" | "sign-in expired" | "can't run here";
 }
 
 /**
@@ -214,6 +219,24 @@ export interface RouteDown {
  */
 export function routeDownOf(route: string | undefined, probes: Readonly<Record<string, ProbeResult>> | undefined): RouteDown | undefined {
   if (route === undefined || route === "") return undefined;
-  const down = agentDownOf(probes?.[route]);
-  return down === undefined ? undefined : { route, ...down };
+  const probe = probes?.[route];
+  const down = agentDownOf(probe);
+  if (down === undefined) return undefined;
+  const state = !down.signIn ? "can't run here" : down.again === true ? "sign-in expired" : "signed out";
+  return { route, ...down, agent: EXECUTOR_TITLES[probe!.name] ?? probe!.name, state };
+}
+
+/**
+ * The model chip's words while its route is down (2026-12-04, the person picked design B of the
+ * signed-out composer: a split chip, "Claude Code · signed out" with Sign in beside it): who and what is
+ * wrong in full, what is wrong alone when short. The route itself stays in the chip's title.
+ */
+export function downChipWords(down: RouteDown): { full: string; short: string } {
+  return { full: `${down.agent} · ${down.state}`, short: down.state };
+}
+
+/** The half joined to the down chip, which fixes it there: sign in (again), or check again. */
+export function downFixWordsOf(down: RouteDown, signing: boolean, checking: boolean): string {
+  if (down.signIn) return signing ? "Signing in…" : down.again === true ? "Sign in again" : "Sign in";
+  return checking ? "Checking…" : "Check again";
 }

@@ -17,7 +17,7 @@ import {
 } from "@jaira/shared/browser";
 import { fileFromText, mentionAt, withFiles, withMention, type ComposerFile } from "@jaira/ui/composerCards";
 import { useKeptDraft } from "@jaira/ui/composerDrafts";
-import { canSendOf, chipValuesOf, chipWordsAt, composerFactsOf, mapOfSettings, routeDownOf, routeOf, sendTitleOf, shortChipWords, type ChipStep, type RouteDown } from "@jaira/ui/composerModel";
+import { canSendOf, chipValuesOf, chipWordsAt, composerFactsOf, downChipWords, downFixWordsOf, mapOfSettings, routeDownOf, routeOf, sendTitleOf, shortChipWords, type ChipStep, type RouteDown } from "@jaira/ui/composerModel";
 import { commandGroupsOf, type Parked } from "@jaira/ui/composerPermissionSet";
 import {
   collapsedOf,
@@ -224,6 +224,10 @@ export function Composer({
   const shell = useShellOrNull();
   const down = off ? undefined : routeDownOf(route, shell?.state.probes);
   const canSend = canSendOf(disabled, busy, joinable, down);
+  // Down, the model chip says who and what is wrong (its title still names the route), and a half joined
+  // to it fixes it there: Sign in, or Check again (design B, 2026-12-04). No shell to act through, no half.
+  const downWords = down !== undefined ? downChipWords(down) : undefined;
+  const fixWords = down !== undefined && shell !== null ? downFixWordsOf(down, shell.state.signingIn.includes(down.route), shell.state.rechecking) : undefined;
   /** Stop ends the conversation in Send's place: nothing typed or attached, nothing answering, not disabled. */
   const ending = onEnd !== undefined && !off && busy !== true && draft.trim() === "" && files.length === 0;
   /** The card open, and the box it was opened from — for the stack, the segment's key and what its panel opens on (none: the tools segment's card). */
@@ -393,7 +397,9 @@ export function Composer({
         : { lead: <BrandIcon name={routeOf(effective.model ?? "")} size={13} ink={origin.model === "override" ? "accent" : "tok-hint"} />, own: origin.model === "override" },
     thinking: { icon: "think" as IconName, own: origin.reasoning === "override" },
   };
-  const short = shortChipWords(chips);
+  // What the chips' faces say: the model chip's words are the trouble while its route is down.
+  const faces = downWords !== undefined ? { ...chips, model: downWords.full } : chips;
+  const short = downWords !== undefined ? { ...shortChipWords(faces), model: downWords.short } : shortChipWords(faces);
   const noteWords = live !== undefined && ruler["note"] !== undefined ? ruler["note"] + 6 : 0;
   // The stack's segments: whole, folded (the first layer, `⋯ {n}`, tools, +), and collapsed to the shield.
   const answers = runtimeAnswersOf(stack.runtime);
@@ -412,14 +418,16 @@ export function Composer({
   );
   const runtime = { rows: runRows, ...(stackHost?.taskId !== undefined ? { onForget: (keys: string[]) => void stack.forget(keys) } : {}) };
   const stackMeasured = ruler["stack:full"] !== undefined && ruler["stack:folded"] !== undefined && ruler["stack:collapsed"] !== undefined;
-  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && stackMeasured && FOOT_CHIPS.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
+  const fixWidth = fixWords !== undefined ? ruler["fix"] : 0;
+  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && fixWidth !== undefined && stackMeasured && FOOT_CHIPS.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
   // The foot's padding (8 + 7), the gap before the controls, and the figure with its gap.
-  const room = footWidth - 15 - (controls.width - controls.words) - 5 - (figure ? figureWidth + 5 : 0);
+  const room = footWidth - 15 - (controls.width - controls.words) - 5 - (figure ? figureWidth + 5 : 0) - (fixWidth ?? 0);
   const fit = !measured
     ? { step: 0 as ChipStep, look: "whole" as const }
     : footFitOf(room, FOOT_CHIPS.map((name) => ({ full: ruler[`${name}:full`]!, short: ruler[`${name}:short`]!, icon: ruler["icon"]! })), { full: ruler["stack:full"]!, folded: ruler["stack:folded"]!, collapsed: ruler["stack:collapsed"]! }, 5, noteWords);
   const step = fit.step;
-  const shown = chipWordsAt(chips, step);
+  const shownWords = chipWordsAt(faces, step);
+  const shown = downWords !== undefined && (step === 1 || step === 2) ? { ...shownWords, model: downWords.short } : shownWords;
   const noteShown = live !== undefined && step <= 1;
   const bar = fit.look === "folded" && foldableOf(stack.layers) ? foldedBar : whole;
   /** The segment open, as the bar knows it — the fold's when a folded layer's card is open; any, collapsed. */
@@ -460,7 +468,6 @@ export function Composer({
         {/* Positioned: painted after the conversation above it, with what else is. */}
         <View position="relative" flexDirection="column" borderRadius={21} backgroundColor={t.v(off ? "panel-2" : "panel") as never}>
           {!off ? <SpentLine route={route} /> : null}
-          {down !== undefined ? <DownLine down={down} /> : null}
           {head}
           {/* The ruler: each chip in each of its looks, and the live note's words, laid out where nothing
               shows them — a box of no size that clips — for the foot to be fitted by. */}
@@ -469,7 +476,7 @@ export function Composer({
               {FOOT_CHIPS.flatMap((name) =>
                 (["full", "short"] as const).map((look) => (
                   <View key={`${name}:${look}`} {...CHIP_BOX} borderColor="transparent" onLayout={measure(`${name}:${look}`)}>
-                    <ChipFace t={t} {...chipLooks[name]} words={look === "full" ? chips[name] : short[name]} lit={false} />
+                    <ChipFace t={t} {...chipLooks[name]} words={look === "full" ? faces[name] : short[name]} lit={false} />
                   </View>
                 )),
               )}
@@ -482,6 +489,11 @@ export function Composer({
               <View onLayout={measure("stack:collapsed")}>
                 <StackBar segments={foldedBar} collapsed={collapsed} open={undefined} onOpen={NO_OPEN} />
               </View>
+              {fixWords !== undefined ? (
+                <View onLayout={measure("fix")}>
+                  <DownFix t={t} words={fixWords} busy={false} onPress={NO_PRESS} />
+                </View>
+              ) : null}
               <View {...CHIP_BOX} borderColor="transparent" onLayout={measure("icon")}>
                 <ChipFace t={t} icon="think" own={false} words={null} lit={false} />
               </View>
@@ -598,7 +610,21 @@ export function Composer({
           {/* One line at every width: the chips' words drop in steps as the room narrows (`chipStepOf`).
               Folded, the model's chip and ⋯, the model's chip giving way. */}
           <View flexDirection="row" alignItems="center" gap={5} paddingTop={5} paddingRight={7} paddingBottom={7} paddingLeft={8} minWidth={0} onLayout={(e) => setFootWidth(e.nativeEvent.layout.width)}>
-            <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? chips.model : shown.model} open={card?.which === "Model"} onOpen={opener("Model")} floor={ruler["icon"]} />
+            {down !== undefined && fixWords !== undefined && shell !== null ? (
+              // The split chip: the model's (why, and the card with every fix) and its fix, one pill.
+              <View flexDirection="row" alignItems="stretch" flexShrink={1} minWidth={0}>
+                <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={card?.which === "Model"} onOpen={opener("Model")} floor={ruler["icon"]} joined />
+                <DownFix
+                  t={t}
+                  words={fixWords}
+                  busy={down.signIn ? shell.state.signingIn.includes(down.route) : shell.state.rechecking}
+                  title={down.signIn ? "Sign in, in the browser" : "Check this agent again"}
+                  onPress={() => void (down.signIn ? shell.actions.signIn(down.route) : shell.actions.recheckAvailability())}
+                />
+              </View>
+            ) : (
+              <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={card?.which === "Model"} onOpen={opener("Model")} floor={ruler["icon"]} />
+            )}
             {folded ? (
               <Press onPress={() => Keyboard.dismiss()} label="Show every setting" title="show every setting" height={26} paddingHorizontal={8} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999} backgroundColor={t.v("panel-2") as never}>
                 <Txt spec={{ voice: "app", scale: 1, color: "dim" }}>⋯</Txt>
@@ -714,6 +740,7 @@ export function Composer({
       ) : null}
       {card?.which === "Model" ? (
         <ChipCard anchor={card.at} label="Model" origin={origin.model} from={plan?.from} onReset={() => clear("model")} onClose={close}>
+          {down !== undefined ? <DownNote down={down} /> : null}
           <RouteCascade routes={plan?.available.routes ?? []} models={plan?.available.models ?? []} current={current} onPick={(model) => set({ model })} />
         </ChipCard>
       ) : null}
@@ -839,6 +866,7 @@ const LIVE_WORDS = { steerable: "queued · can join this turn", busy: "queued fo
 const FOOT_CHIPS = ["model", "thinking"] as const;
 const EMPTY_SETTINGS: ChatSettings = {};
 const NO_OPEN = (): void => undefined;
+const NO_PRESS = (): void => undefined;
 /** Everything is read, never written. */
 const NO_WRITE = (): void => undefined;
 const NO_PARK = (): void => undefined;
@@ -864,7 +892,7 @@ function ChipFace({ t, icon, lead, own, words, lit, bad }: { t: Tokens; icon?: I
  * A chip: one question, its icon and its answer; open, its card's ground and edge. `words`: the answer
  * as the foot's step has it — shorter, or none — while its title says it in full.
  */
-function Chip({ t, icon, lead, label, value, words, own, open, onOpen, floor = 0, bad }: { t: Tokens; icon?: IconName; lead?: ReactNode; label: string; value: string; words: string | null; own: boolean; open: boolean; onOpen: (at: FloatRect) => void; floor?: number | undefined; bad?: string | undefined }): JSX.Element {
+function Chip({ t, icon, lead, label, value, words, own, open, onOpen, floor = 0, bad, joined = false }: { t: Tokens; icon?: IconName; lead?: ReactNode; label: string; value: string; words: string | null; own: boolean; open: boolean; onOpen: (at: FloatRect) => void; floor?: number | undefined; bad?: string | undefined; joined?: boolean }): JSX.Element {
   const [ref, press] = useOpener(onOpen);
   return (
     // The chip stretches to its wrap rather than sizing to its words, so a wrap squeezed below them (the
@@ -880,6 +908,7 @@ function Chip({ t, icon, lead, label, value, words, own, open, onOpen, floor = 0
       minWidth={0}
       flexShrink={1}
       {...CHIP_BOX}
+      {...(joined ? { borderTopRightRadius: 0, borderBottomRightRadius: 0, borderRightWidth: 0 } : {})}
       box={({ hovered }) =>
         bad !== undefined
           ? { backgroundColor: t.mix(t.v("bad"), hovered || open ? 18 : 10, "transparent"), borderColor: t.mix(t.v("bad"), 45, "transparent") }
@@ -999,23 +1028,57 @@ function SendButton({ t, spent, title, disabled, onPress }: { t: Tokens; spent: 
 }
 
 /**
- * The route a message would go to is down: why, over the box, with what fixes it — the way a spent
- * allowance is said (`SpentLine`). While it shows, nothing is sent (`canSendOf`).
+ * The route a message would go to is down, at the head of the Model card the down chip opens: why, and
+ * what fixes it (`RouteFixes`) — the models under it are the other way to send. It used to stand over
+ * the composer's box; the split chip (`DownFix`) says it there now.
  *
- *   a line   margins 8 8 0, padding 6 10, radius 8, --tint-bad; the alert icon in --bad, the words in
- *            --text, the buttons at its right end (Sign in, filled --bad; Check again, a ghost)
+ *   a note   padding 8 10, radius 8, --bad at 10%, 8 under it; the alert icon in --bad, the words app
+ *            12/12.5 --text, line 1.4; the fixes under them, at the right
  */
-function DownLine({ down }: { down: RouteDown }): JSX.Element {
+function DownNote({ down }: { down: RouteDown }): JSX.Element {
   const t = useTokens();
-  const size = Number(t.scaled("size-app", 1)) || 12.5;
   return (
-    <View role="alert" flexDirection="row" alignItems="center" flexWrap="wrap" gap={8} marginTop={8} marginHorizontal={8} paddingVertical={6} paddingHorizontal={10} borderRadius={8} backgroundColor={t.v("tint-bad") as never}>
-      <Icon name="alert" size={size} color={String(t.v("bad"))} />
-      <Txt spec={{ voice: "app", scale: 1 }} flexGrow={1} flexShrink={1} flexBasis={200} minWidth={0}>
-        {down.why}
-      </Txt>
+    <View role="alert" flexDirection="column" gap={8} marginBottom={8} paddingVertical={8} paddingHorizontal={10} borderRadius={8} backgroundColor={t.mix(t.v("bad"), 10, "transparent") as never}>
+      <View flexDirection="row" alignItems="flex-start" gap={8}>
+        <Icon name="alert" size={13} color={String(t.v("bad"))} />
+        <Txt spec={{ voice: "app", scale: 12 / 12.5, lineHeight: 1.4 }} flexShrink={1} minWidth={0}>
+          {down.why}
+        </Txt>
+      </View>
       <RouteFixes down={down} />
     </View>
+  );
+}
+
+/**
+ * The down chip's other half: what fixes it, at once — Sign in (again), or Check again. Joined to the
+ * chip's right edge: its square left side against the chip, round on the right, --bad solid, the words
+ * app 11.5/12.5 600 in --panel; busy (the browser open, a check running), at 60%.
+ */
+function DownFix({ t, words, busy, title, onPress }: { t: Tokens; words: string; busy: boolean; title?: string; onPress: () => void }): JSX.Element {
+  return (
+    <Press
+      onPress={onPress}
+      disabled={busy}
+      {...(title !== undefined ? { title } : {})}
+      label={words}
+      flexShrink={0}
+      flexDirection="row"
+      alignItems="center"
+      paddingHorizontal={10}
+      borderTopLeftRadius={0}
+      borderBottomLeftRadius={0}
+      borderTopRightRadius={999}
+      borderBottomRightRadius={999}
+      borderWidth={1}
+      borderStyle="solid"
+      opacity={busy ? 0.6 : 1}
+      box={({ hovered }) => ({ backgroundColor: hovered && !busy ? t.mix(t.v("bad"), 85, t.v("text")) : t.v("bad"), borderColor: t.v("bad") })}
+    >
+      <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 600, color: "panel" }} numberOfLines={1}>
+        {words}
+      </Txt>
+    </Press>
   );
 }
 

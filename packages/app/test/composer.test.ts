@@ -28,7 +28,7 @@ import {
   type PermissionSetDecl,
 } from "@jaira/shared/browser";
 import { KEEP_WHERE, keepLayersOf, originWordsOf, permissionsHintOf } from "../src/renderer/composerCards";
-import { canSendOf, chipValuesOf, composerFactsOf, routeDownOf, sendTitleOf, type ComposerFacts } from "../src/renderer/composerModel";
+import { canSendOf, chipValuesOf, composerFactsOf, downChipWords, downFixWordsOf, routeDownOf, sendTitleOf, type ComposerFacts } from "../src/renderer/composerModel";
 import {
   commandGroupsOf,
   commandSubjectOf,
@@ -322,13 +322,28 @@ describe("the composer's route, when it is down", () => {
 
   it("is down while its last check says signed out, with why and that signing in fixes it", () => {
     const down = routeDownOf("claude-cli", { "claude-cli": signedOut });
-    expect(down).toEqual({ route: "claude-cli", why: "Claude (cli) is signed out. Sign in to it (Settings → Connections → Agents), then send again.", signIn: true });
+    expect(down).toEqual({ route: "claude-cli", why: "Claude (cli) is signed out. Sign in to it (Settings → Connections → Agents), then send again.", signIn: true, agent: "Claude (cli)", state: "signed out" });
     expect(canSendOf(undefined, undefined, undefined, down)).toBe(false);
     expect(sendTitleOf(false, undefined, down)).toBe(`Cannot send: ${down!.why}`);
   });
 
   it("is down, with the check's own words, when it cannot run at all — and signing in is not the fix", () => {
-    expect(routeDownOf("codex-cli", { "codex-cli": missing })).toEqual({ route: "codex-cli", why: "Codex (cli) cannot run here: 'codex' could not be started: ENOENT — install it", signIn: false });
+    expect(routeDownOf("codex-cli", { "codex-cli": missing })).toEqual({ route: "codex-cli", why: "Codex (cli) cannot run here: 'codex' could not be started: ENOENT — install it", signIn: false, agent: "Codex (cli)", state: "can't run here" });
+  });
+
+  // 2026-12-04, design B of the signed-out composer: the chip says who and what, a half joined to it fixes it.
+  it("puts who and what is wrong on the chip, and the fix on the half joined to it", () => {
+    const out = routeDownOf("claude-cli", { "claude-cli": signedOut })!;
+    expect(downChipWords(out)).toEqual({ full: "Claude (cli) · signed out", short: "signed out" });
+    expect(downFixWordsOf(out, false, false)).toBe("Sign in");
+    expect(downFixWordsOf(out, true, false)).toBe("Signing in…");
+    const lapsed = routeDownOf("claude-cli", { "claude-cli": { ...signedOut, lapsed: true } })!;
+    expect(lapsed.state).toBe("sign-in expired");
+    expect(downFixWordsOf(lapsed, false, false)).toBe("Sign in again");
+    const broken = routeDownOf("codex-cli", { "codex-cli": missing })!;
+    expect(downChipWords(broken).full).toBe("Codex (cli) · can't run here");
+    expect(downFixWordsOf(broken, false, false)).toBe("Check again");
+    expect(downFixWordsOf(broken, false, true)).toBe("Checking…");
   });
 
   it("is up when it works, when nothing has checked it, and for a route that names nothing", () => {
