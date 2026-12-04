@@ -56,10 +56,6 @@ void JairaExportPage(std::wstring const &url, int width, int height, bool pdf, s
 namespace JairaHostImpl {
 
 /**
- * What runs once the window has closed (`setExitCommand`): stopping the server this window started,
- * as Electron's quit does unless `engine.keepServerRunning` says to keep it. Empty: nothing.
- */
-/**
  * The mouse's back and forward buttons let go over the window's content (3 and 4, as web numbers
  * them), said to the script as `jairaMouseButton`: React Native for Windows raises no pointer event
  * for them. Heard on the island's pointer source (JaiRA.cpp).
@@ -139,6 +135,10 @@ inline bool AllowClosing() noexcept {
   tell();
   return false;
 }
+/**
+ * What runs once the window has closed (`setExitCommand`): stopping the server this window started,
+ * as Electron's quit does unless `engine.keepServerRunning` says to keep it. Empty: nothing.
+ */
 inline std::mutex g_exitLock;
 inline std::wstring g_exitCommand;
 
@@ -149,10 +149,17 @@ inline void RunExitCommand() noexcept {
     line = g_exitCommand;
   }
   if (line.empty()) return;
+  // Run from the person's profile, not this window's folder: `cmd.exe` looks for a bare command in the
+  // folder it runs in before the PATH, and `.EXE` before `.CMD`, so there `jaira` was this app's own
+  // `JaiRA.exe`, and closing the window opened another (2026-12-03).
+  PWSTR profile = nullptr;
+  std::wstring dir;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &profile))) dir = profile;
+  CoTaskMemFree(profile);
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION process{};
-  if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &startup, &process)) {
+  if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, dir.empty() ? nullptr : dir.c_str(), &startup, &process)) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
   }

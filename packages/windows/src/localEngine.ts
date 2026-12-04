@@ -79,7 +79,7 @@ export async function machineId(): Promise<string> {
 
 /**
  * This install's own `jaira` (decision 0034 §2): `<app>\engine\jaira.cmd`, the CLI on the Node the
- * install ships. Absent in a development build, which uses the `jaira` on the PATH.
+ * install ships. `npm run app:native` stages one beside the window it builds, as an install has it.
  */
 let ownCommand: string | null | undefined;
 export async function findOwnCommand(): Promise<string | null> {
@@ -94,15 +94,21 @@ export async function findOwnCommand(): Promise<string | null> {
  * This install's own runs its Node directly, not through `jaira.cmd`: inside the MSIX a shell may not
  * run the package's own script (2026-11-30: the `cmd.exe` the app started ended at once and nothing
  * served), while a package's executable started by the package's app runs.
+ *
+ * Without one of its own (`npm run app:native` stages one, `scripts/dev.mjs`): `JAIRA_COMMAND` when it
+ * names one, as `JAIRA_ENGINE_COMMAND` names a server, else the `jaira.cmd` on the PATH. Named with its `.cmd`:
+ * `cmd.exe` takes a bare `jaira` for a `JaiRA.exe` in the folder it runs in first — this app's own,
+ * when that is the window's folder (2026-12-03: closing the window opened another).
  */
 export function jairaCommand(args: string): string {
+  const home = homeOverride !== undefined ? ` --home "${homeOverride}"` : "";
   if (typeof ownCommand === "string") {
     const engine = ownCommand.replace(/\\jaira\.cmd$/i, "");
-    const home = homeOverride !== undefined ? ` --home "${homeOverride}"` : "";
     return `"${engine}\\node.exe" "${engine}\\cli\\jaira.mjs"${home} ${args}`;
   }
-  const home = homeOverride !== undefined ? `set "JAIRA_HOME=${homeOverride}" && ` : "";
-  return `cmd.exe /d /s /c "${home}jaira ${args}"`;
+  const checkout = host.env("JAIRA_COMMAND");
+  if (checkout !== "") return `${checkout}${home} ${args}`;
+  return `cmd.exe /d /s /c "jaira.cmd${home} ${args}"`;
 }
 
 const forWindowPath = (base: string): string => join(base, "system", ENGINE_FOR_WINDOW_FILE);
