@@ -18,7 +18,7 @@
 import type { JSX } from "react";
 import { monacoGrammarOf, type RenderView } from "@jaira/shared/browser";
 import { codeviewChanged, configureCodeview } from "codeview/host";
-import { CodeText as CodeviewText, MonacoCodePane as CodeviewCodePane, MonacoDiffPane as CodeviewDiffPane } from "codeview/monaco";
+import { CodeText as CodeviewText, MonacoCodePane as CodeviewCodePane, MonacoDiffPane as CodeviewDiffPane, monaco } from "codeview/monaco";
 import { editorLook, onEditorLook } from "./editorLook";
 import { EDITOR_THEME_APP } from "./editorThemes";
 import { onRenderChoice, renderChoicesNow, useRenderChoice } from "./renderChoice";
@@ -69,6 +69,12 @@ onEditorLook(codeviewChanged);
 // Theme and typography are both written onto the root, one as data attributes and the other as
 // inline custom properties, so one observer follows a palette switch and a size slider as they move.
 new MutationObserver(codeviewChanged).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-editor-theme", "style"] });
+// Monaco measures the face's character widths once and keeps the reading for good. JetBrains Mono is
+// a bundled webfont that starts loading only when something first asks for it, and on an island page
+// (JaiRA for Windows, a phone) the first to ask is the editor itself, so it measured the fallback
+// (Consolas: 6.6px a character at 12px, against 7.2px) and placed the caret, a click and a selection
+// by those widths over text drawn in the real face. Measured again whenever a face finishes loading.
+document.fonts?.addEventListener?.("loadingdone", () => monaco.editor.remeasureFonts());
 
 /**
  * Where a side-by-side pane's palette lives: the `Side by side` renderer's own key. True of every host
