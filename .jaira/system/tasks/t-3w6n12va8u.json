@@ -1,0 +1,31 @@
+{
+  "id": "t-3w6n12va8u",
+  "title": "New release build",
+  "workflow": "session",
+  "createdAt": "2026-12-04T22:00:29.719Z",
+  "inputs": {
+    "message": "start a new release build",
+    "settings": {
+      "permissionSet": {
+        "layers": [
+          "$/permission-sets/read-only"
+        ]
+      }
+    }
+  },
+  "inputProvenance": {
+    "message": {
+      "via": "asked"
+    }
+  },
+  "startedBy": {
+    "by": "chat"
+  },
+  "chatSettings": {
+    "permissionSet": {
+      "layers": [
+        "$/permission-sets/auto"
+      ]
+    }
+  }
+}
