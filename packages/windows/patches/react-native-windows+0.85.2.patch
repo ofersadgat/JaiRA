@@ -1953,7 +1953,22 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp b/Mi
 index c546f30..4d5d6fc 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/RootComponentView.cpp
-@@ -410,17 +410,65 @@ HWND RootComponentView::GetHwndForParenting() noexcept {
+@@ -93,6 +93,14 @@ void RootComponentView::SetFocusedComponent(
+         ->onLostFocus(args);
+   }
+ 
++  // JaiRA (2026-12-04): focus given to nothing (a `blur`) leaves nothing focused. The view that lost it
++  // was kept as the focused one, so a press on it again found it "already focused": it never took the
++  // window's keys back to the island (`TrySetFocus`), nor said it had the focus.
++  if (!value) {
++    m_focusedComponent = nullptr;
++    return;
++  }
++
+   if (value) {
+     if (auto rootView = m_wkRootView.get()) {
+       winrt::get_self<winrt::Microsoft::ReactNative::implementation::ReactNativeIsland>(rootView)->TrySetFocus();
+@@ -410,17 +418,65 @@ HWND RootComponentView::GetHwndForParenting() noexcept {
  }
  
  void RootComponentView::ClearCurrentTextSelection() noexcept {

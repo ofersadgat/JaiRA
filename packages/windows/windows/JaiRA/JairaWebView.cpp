@@ -406,6 +406,14 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
         if (m_controller) m_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         SetCapture(m_host);
         send(static_cast<Kind>(message));
+        // React Native never hears this press, and still holds what it had focused (a composer, which
+        // goes on showing its caret): told, it lets go of it, and a press there after is a focus that
+        // brings the keys back (React Native takes them back only when what it has focused changes).
+        if (auto emitter = EventEmitter()) {
+          Codegen::JairaWebViewEventEmitter::OnPagePress event;
+          event.button = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK ? 1 : message == WM_MBUTTONDOWN || message == WM_MBUTTONDBLCLK ? 2 : 0;
+          emitter->onPagePress(std::move(event));
+        }
         return true;
       case WM_LBUTTONUP:
       case WM_RBUTTONUP:

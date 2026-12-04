@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { GestureResponderEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { PanelEntry } from "@jaira/ui/panelStack";
@@ -37,6 +37,7 @@ import { PANE, PANEL_RAIL, paneDefault, paneOf } from "@jaira/ui/uiState";
 import { Splitter } from "../components/files/Splitter";
 import { anchorRectOf } from "../components/floats/anchor";
 import { ContextMenu, type MenuAt } from "../components/Menu";
+import { PagePress } from "../components/pagePress";
 import { panelOnStack } from "../components/panel/panelBridge";
 import { PanelEmpty } from "../components/panel/PanelViews";
 import { SpIcon } from "../components/panel/SidePanel";
@@ -83,9 +84,18 @@ import { usePhone } from "./phone";
  *                    `ContextMenu`, through the menu layer) — the same on either pane
  */
 
-/** Which pane a press landed in: it is focused. A capture, so whatever the press is on still gets it. */
+/** The pane `pane` focused. */
+function focusPane(pane: number): void {
+  splitView.set(focusOn(splitView.get(), pane));
+}
+
+/**
+ * Which pane a press landed in: it is focused. A capture, so whatever the press is on still gets it.
+ * A press on a page drawn in a window of its own (Windows' web view) is not a press React Native hears:
+ * that page says it through `PagePress`, which the pane provides.
+ */
 function focusProps(pane: number): Record<string, unknown> {
-  const focus = (): void => splitView.set(focusOn(splitView.get(), pane));
+  const focus = (): void => focusPane(pane);
   return isWeb
     ? { onPointerDownCapture: focus }
     : {
@@ -286,6 +296,8 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
   const phone = usePhone();
   const roomCrumbs = useRoomCrumbs();
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  // A press on a page in the pane that the pane's own capture does not hear (`PagePress`).
+  const pagePressed = useCallback(() => focusPane(pane), [pane]);
   const path = split.panes[pane];
   const face = faces?.[pane] ?? null;
   const titleOf = (entry: PaneEntry): string => (isRoom(entry) ? roomCrumbs.join(" › ") : face !== null ? face(entry).titleText : entry.kind === "preview" ? entry.preview.title : entry.key);
@@ -384,15 +396,17 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
       <View height={2} flexShrink={0} backgroundColor={(splitOn && !narrow && split.focus === pane ? t.v("accent") : "transparent") as never} />
       {splitOn && narrow ? <SplitTabs shown={pane} gutter={gutter} /> : null}
       <PaneHead pane={pane} path={path} crumbs={crumbs} closable={splitOn} lead={lead} gutter={splitOn && narrow ? 0 : gutter} strip={!(splitOn && narrow)} onStep={onStep} onPath={onPath} onMenu={onMenu} onClose={close} />
-      <View flex={1} minWidth={0} minHeight={0} position="relative" flexDirection="column">
-        {room !== null ? (
-          // The room, kept mounted under what is put on top of it: back finds it where it was.
-          <View flex={1} minWidth={0} minHeight={0} position="relative" {...roomBox} {...((!isRoom(top) ? { display: "none" } : {}) as object)}>
-            {room}
-          </View>
-        ) : null}
-        {isRoom(top) ? null : face === null ? <PanelEmpty>Opening…</PanelEmpty> : <PaneBody key={bodyKeyOf(top)} entry={top} face={face} onOpen={(entry) => splitView.set(openInPane(splitView.get(), pane, entry))} />}
-      </View>
+      <PagePress.Provider value={splitOn ? pagePressed : null}>
+        <View flex={1} minWidth={0} minHeight={0} position="relative" flexDirection="column">
+          {room !== null ? (
+            // The room, kept mounted under what is put on top of it: back finds it where it was.
+            <View flex={1} minWidth={0} minHeight={0} position="relative" {...roomBox} {...((!isRoom(top) ? { display: "none" } : {}) as object)}>
+              {room}
+            </View>
+          ) : null}
+          {isRoom(top) ? null : face === null ? <PanelEmpty>Opening…</PanelEmpty> : <PaneBody key={bodyKeyOf(top)} entry={top} face={face} onOpen={(entry) => splitView.set(openInPane(splitView.get(), pane, entry))} />}
+        </View>
+      </PagePress.Provider>
       {menu !== null ? <ContextMenu anchor={menu} onClose={() => setMenu(null)} /> : null}
     </View>
   );

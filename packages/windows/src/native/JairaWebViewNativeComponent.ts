@@ -18,11 +18,13 @@
  */
 import { codegenNativeCommands, codegenNativeComponent } from "react-native";
 import type { HostComponent, ViewProps } from "react-native";
-import type { DirectEventHandler, Float } from "react-native/Libraries/Types/CodegenTypes";
+import type { DirectEventHandler, Float, Int32 } from "react-native/Libraries/Types/CodegenTypes";
 import type * as React from "react";
 
 type MessageEvent = Readonly<{ data: string }>;
 type LoadEvent = Readonly<{ url: string }>;
+/** A button pressed on the page: 0 the left, 1 the right, 2 the middle. */
+type PressEvent = Readonly<{ button: Int32 }>;
 
 export interface NativeProps extends ViewProps {
   /** What to load: an address, `https://island.jaira/<component>/index.html` for an island page. */
@@ -42,6 +44,12 @@ export interface NativeProps extends ViewProps {
   shown?: boolean;
   onMessage?: DirectEventHandler<MessageEvent>;
   onLoadEnd?: DirectEventHandler<LoadEvent>;
+  /**
+   * A press on the page. It never reaches React Native's touch handling (the page is a window of its
+   * own), and the keys go to the page after it (`JairaWebView.cpp`, `Mouse`): what React Native had
+   * focused is told so here.
+   */
+  onPagePress?: DirectEventHandler<PressEvent>;
 }
 
 type ComponentType = HostComponent<NativeProps>;

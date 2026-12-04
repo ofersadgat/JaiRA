@@ -37,7 +37,8 @@ struct JairaWebViewProps : winrt::implements<JairaWebViewProps, winrt::Microsoft
        clipHeight = cloneFromProps->clipHeight;
        shown = cloneFromProps->shown;
        onMessage = cloneFromProps->onMessage;
-       onLoadEnd = cloneFromProps->onLoadEnd;  
+       onLoadEnd = cloneFromProps->onLoadEnd;
+       onPagePress = cloneFromProps->onPagePress;  
      }
   }
 
@@ -85,7 +86,16 @@ struct JairaWebViewProps : winrt::implements<JairaWebViewProps, winrt::Microsoft
   REACT_FIELD(onLoadEnd)
   bool onLoadEnd{false};
 
+  REACT_FIELD(onPagePress)
+  bool onPagePress{false};
+
   const winrt::Microsoft::ReactNative::ViewProps ViewProps;
+};
+
+REACT_STRUCT(JairaWebViewSpec_onPagePress)
+struct JairaWebViewSpec_onPagePress {
+  REACT_FIELD(button)
+  int32_t button{};
 };
 
 REACT_STRUCT(JairaWebViewSpec_onLoadEnd)
@@ -106,6 +116,7 @@ struct JairaWebViewEventEmitter {
 
   using OnMessage = JairaWebViewSpec_onMessage;
   using OnLoadEnd = JairaWebViewSpec_onLoadEnd;
+  using OnPagePress = JairaWebViewSpec_onPagePress;
 
   void onMessage(OnMessage &&value) const {
     m_eventEmitter.DispatchEvent(L"message", [value = std::move(value)](const winrt::Microsoft::ReactNative::IJSValueWriter writer) {
@@ -115,6 +126,12 @@ struct JairaWebViewEventEmitter {
 
   void onLoadEnd(OnLoadEnd &&value) const {
     m_eventEmitter.DispatchEvent(L"loadEnd", [value = std::move(value)](const winrt::Microsoft::ReactNative::IJSValueWriter writer) {
+      winrt::Microsoft::ReactNative::WriteValue(writer, value);
+    });
+  }
+
+  void onPagePress(OnPagePress &&value) const {
+    m_eventEmitter.DispatchEvent(L"pagePress", [value = std::move(value)](const winrt::Microsoft::ReactNative::IJSValueWriter writer) {
       winrt::Microsoft::ReactNative::WriteValue(writer, value);
     });
   }

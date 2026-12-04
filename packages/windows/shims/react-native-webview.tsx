@@ -1,5 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, type JSX } from "react";
-import { View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from "react-native";
+import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, type JSX } from "react";
+import { TextInput, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from "react-native";
+import { PagePress } from "../../universal/src/components/pagePress";
 import JairaWebView, { Commands } from "../src/native/JairaWebViewNativeComponent";
 import { log } from "../src/host";
 
@@ -44,11 +45,25 @@ function addressOf(source: WebViewProps["source"]): string {
   return source.uri.replace(/^https:\/\/jaira\.bundle\/island\//, "https://island.jaira/");
 }
 
+/**
+ * A press on the page (`JairaWebView.cpp`, `Mouse`), which React Native never hears, and after which the
+ * keys are the page's. What React Native had focused lets go: a composer kept its caret and took no
+ * keys, and a press on it changed nothing (React Native gives the window's keys back to itself only when
+ * what it has focused changes); let go, a press there is a focus again, and brings them back. The split
+ * pane the page stands in is focused, as a press on its own content focuses it (`PagePress`).
+ */
+function pagePressed(pane: (() => void) | null): void {
+  const focused = TextInput.State.currentlyFocusedInput();
+  if (focused != null) TextInput.State.blurTextInput(focused);
+  pane?.();
+}
+
 /** How many web views stand at once: each is a browser page and a window, so the log says it. */
 let live = 0;
 
 export const WebView = forwardRef<WebViewHandle, WebViewProps>(function WebView({ source, onMessage, onLoadEnd, scrollEnabled, style }, ref): JSX.Element {
   const native = useRef<React.ComponentRef<typeof JairaWebView>>(null);
+  const pane = useContext(PagePress);
   const address = addressOf(source);
   useEffect(() => {
     live += 1;
@@ -78,6 +93,7 @@ export const WebView = forwardRef<WebViewHandle, WebViewProps>(function WebView(
         scrollEnabled={scrollEnabled ?? true}
         {...(onMessage !== undefined ? { onMessage: onMessage as never } : {})}
         {...(onLoadEnd !== undefined ? { onLoadEnd: onLoadEnd as never } : {})}
+        onPagePress={() => pagePressed(pane)}
         style={{ flex: 1 }}
       />
     </View>
