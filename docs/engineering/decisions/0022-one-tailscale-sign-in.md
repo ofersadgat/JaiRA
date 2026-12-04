@@ -281,3 +281,32 @@ again, and pairs again by a code. `machinesModel.test.ts`: the switch's words an
 - Not seen between two real machines on the person's tailnet.
 - A machine on the local network that is not on the tailnet is not found: every connection is the
   tailnet's (§5).
+
+## Inside the engine's process (2026-12-03)
+
+The person: "tailscale should, by default be part of the process. we can have an option make it spawn as
+a separate process, but that should be off by default".
+
+- **One addon.** `packages/tailnet/addon` builds `jaira-tailnet.node`, a Node-API addon (Go with cgo,
+  `-buildmode=c-shared`), in place of the `jaira-tailnet[.exe]` program. `driver/` is the command loop
+  the program had. `napi.c` finds Node-API's functions in the loading process by name, so the same file
+  loads in Node (`jaira serve`, JaiRA for Windows) and in Electron's main process (the desktop).
+- **In-process by default.** `HelperTailnet` (`service/src/tailnetHelper.ts`) loads it with
+  `process.dlopen` and speaks the same JSON objects through it. Events reach JavaScript through a
+  thread-safe function. `close` waits up to 3 s for the node to let its files go, so Remove can delete
+  them at once.
+- **The option.** `engine.separateTailscale` (Settings → About → Engine, off by default) runs the same
+  addon in a process of its own: the engine's own executable as Node (`ELECTRON_RUN_AS_NODE=1` under
+  Electron), relaying over stdin and stdout (`RELAY`). It is read at each start, so it applies the next
+  time Tailscale connects. Where the Tailscale app is installed it means nothing.
+- **Building it** needs a C compiler (`buildTailnet.mjs`): `CC`, Xcode's `clang`, Linux's `gcc`, or on
+  Windows a MinGW compiler on the PATH, else llvm-mingw 20261202, downloaded and checked against its
+  published SHA-256. A newer addon is put beside one a running engine holds, and the old one moved aside
+  (`replaceLoaded`); installers ship only the addon.
+
+**Verified (Windows x64).** The addon loads in Node 26, in Electron's main process and in Electron as
+Node, and comes up to Tailscale's sign-in page in each. `tailnetHelper.test.ts` with
+`JAIRA_TAILNET_LIVE=1`: in this process and in a separate one, a sign-in page from Tailscale's control
+plane, then stopped and its files removed. The pure-Go packages compile for all six platforms. Not run
+here: the addon's build and load on macOS and Linux (`.github/workflows/tailnet.yml` does), and a
+sign-in carried through to `running`.

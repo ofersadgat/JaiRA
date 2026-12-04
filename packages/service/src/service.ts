@@ -1780,6 +1780,8 @@ export class AppService {
           ? this.health.clear(TAILNET_HEALTH)
           : this.health.set({ id: TAILNET_HEALTH, level: "error", page: "machines", title: "Tailscale", detail: down.detail, fix: down.fix, ...(down.reconnect ? { action: "reconnect" as const } : {}) }),
       ...(options.tailnet !== undefined ? { tailnet: options.tailnet } : {}),
+      // Read at each start, so a change applies the next time Tailscale comes up (a Reconnect, at the latest).
+      separateTailscale: () => machineSettings(this.baseDir).engine.separateTailscale === true,
       ...(options.announce !== undefined ? { announce: options.announce } : {}),
       ...(options.lanBindHost !== undefined ? { lanBindHost: options.lanBindHost } : {}),
       openPage: (url) => this.openPage(url),

@@ -290,12 +290,16 @@ export function useEngineStatus(): EngineStatus | undefined {
   return status;
 }
 
-/** The Engine section's two switches in effect, and each one's ↺ while this machine's layer (or Just you, before it) states it. */
-export function engineSwitchesOf(config: ConfigView | null): { separate: boolean; keep: boolean; resetLabel: (path: "engine.separateServer" | "engine.keepServerRunning") => string | undefined } {
+/** An Engine switch's place in the settings. */
+export type EngineSwitchPath = "engine.separateServer" | "engine.keepServerRunning" | "engine.separateTailscale";
+
+/** The Engine section's switches in effect, and each one's ↺ while this machine's layer (or Just you, before it) states it. */
+export function engineSwitchesOf(config: ConfigView | null): { separate: boolean; keep: boolean; tailscale: boolean; resetLabel: (path: EngineSwitchPath) => string | undefined } {
   const effective = (config?.effective as { engine?: JairaEngineConfig } | undefined)?.engine ?? {};
   return {
     separate: effective.separateServer === true,
     keep: effective.keepServerRunning === true,
+    tailscale: effective.separateTailscale === true,
     resetLabel: (path) => {
       if (config === null || !statesHere(config, path)) return undefined;
       const below = inheritedValue(config, path, machineLayerOf(config));

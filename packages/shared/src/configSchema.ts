@@ -304,6 +304,12 @@ export const CONFIG_SECTIONS: ConfigSectionSpec[] = [
           title: "keep the server running",
           description: "Whether the server the desktop started keeps running after the desktop quits. Only with a separate server.",
         },
+        separateTailscale: {
+          type: "boolean",
+          title: "separate Tailscale process",
+          description:
+            "Off, JaiRA's own Tailscale runs inside the engine's process. On, it runs in a process of its own. Applies the next time Tailscale connects. Not used where the Tailscale app is installed.",
+        },
       },
     },
   },

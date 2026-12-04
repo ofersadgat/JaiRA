@@ -1,9 +1,10 @@
 /**
  * This machine on the tailnet (decision 0022): the one Tailscale sign-in, whichever Tailscale does it.
  *
- * - **The bundled helper** (`tailnetHelper.ts`) where the Tailscale app is not installed: JaiRA's own
- *   node, which JaiRA signs in and out, and which opens local doors for this process to reach the other
- *   devices, since only the helper is on the tailnet.
+ * - **JaiRA's own** (`tailnetHelper.ts`) where the Tailscale app is not installed: its own node, inside
+ *   the engine's process (or one of its own, `engine.separateTailscale`), which JaiRA signs in and out,
+ *   and which opens local doors for this process to reach the other devices, since only that node is on
+ *   the tailnet.
  * - **The Tailscale app** (`tailscale.ts`) where it is: the app signs in and out, and the OS routes to
  *   the other devices.
  * - **Loopback**, `JAIRA_REACH=loopback`: no tailnet at all, for trying the fleet with several homes on
@@ -151,8 +152,8 @@ function otherHome(baseDir: string): TailnetPort {
 }
 
 /** The Tailscale this engine uses: loopback when asked for, none in another home, else the app or the helper. */
-export function defaultTailnet(baseDir: string, label: () => string): TailnetPort {
+export function defaultTailnet(baseDir: string, label: () => string, separate?: () => boolean): TailnetPort {
   if (process.env["JAIRA_REACH"] === "loopback") return loopbackTailnet();
   if (!isDefaultHome(baseDir)) return otherHome(baseDir);
-  return tailscaleCli() !== undefined ? tailscaleApp() : new HelperTailnet(baseDir, () => helperNodeName(label()));
+  return tailscaleCli() !== undefined ? tailscaleApp() : new HelperTailnet(baseDir, () => helperNodeName(label()), separate !== undefined ? { separate } : {});
 }

@@ -53,7 +53,7 @@ describe("the Tailscale helper", () => {
       JSON.stringify({ devices: [{ id: "n1", name: "mac-mini", dnsName: "mac-mini.tail4c2e.ts.net", os: "macOS", online: true, ips: ["100.64.0.3"] }, { id: "n2", name: "nas", dnsName: "nas.tail4c2e.ts.net", os: "linux", online: false, lastSeen: 1700000000000, ips: [] }] }),
       JSON.stringify({ state: "dropped" }),
     ]);
-    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { exe: helper.exe, prefix: helper.prefix });
+    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { command: { exe: helper.exe, prefix: helper.prefix } });
     const heard: TailnetEvent[] = [];
     await tailnet.start(47318, (event) => heard.push(event));
     await expect.poll(() => heard.length, { timeout: 5000 }).toBe(4);
@@ -74,7 +74,7 @@ describe("the Tailscale helper", () => {
 
   it("opens a door to a device, once per address", async () => {
     const helper = standIn([]);
-    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { exe: helper.exe, prefix: helper.prefix });
+    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { command: { exe: helper.exe, prefix: helper.prefix } });
     await tailnet.start(47318, () => undefined);
     const door = await tailnet.door("https://mac-mini.tail4c2e.ts.net");
     expect(door).toBe(`http://127.0.0.1:5${"https://mac-mini.tail4c2e.ts.net".length}`);
@@ -85,7 +85,7 @@ describe("the Tailscale helper", () => {
 
   it("signs out and waits for it to leave, and forgets its identity on Remove", async () => {
     const helper = standIn([]);
-    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { exe: helper.exe, prefix: helper.prefix });
+    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { command: { exe: helper.exe, prefix: helper.prefix } });
     const heard: TailnetEvent[] = [];
     await tailnet.start(47318, (event) => heard.push(event));
     await tailnet.logout();
@@ -97,10 +97,44 @@ describe("the Tailscale helper", () => {
 
   it("says why it stopped when it stops unasked", async () => {
     const helper = standIn([JSON.stringify({ state: "error", message: "tailnet key expired" })]);
-    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { exe: helper.exe, prefix: helper.prefix });
+    const tailnet = new HelperTailnet(helper.base, () => "jaira-desk", { command: { exe: helper.exe, prefix: helper.prefix } });
     const heard: TailnetEvent[] = [];
     await tailnet.start(47318, (event) => heard.push(event));
     await expect.poll(() => heard, { timeout: 5000 }).toContainEqual({ kind: "error", message: "tailnet key expired" });
     tailnet.close();
   });
+});
+
+/**
+ * The real addon (`packages/app/dist/tailnet/jaira-tailnet.node`, `build:main` builds it), inside this
+ * process and in one of its own (`engine.separateTailscale`): each comes up far enough for Tailscale's
+ * control plane to hand it a sign-in page. Reaching Tailscale, so only with `JAIRA_TAILNET_LIVE=1`, as
+ * the phone's Go tests (`packages/tailnet/mobile`).
+ */
+const addon = join(__dirname, "..", "dist", "tailnet", "jaira-tailnet.node");
+const live = process.env["JAIRA_TAILNET_LIVE"] === "1" && existsSync(addon);
+
+describe.skipIf(!live)("JaiRA's own Tailscale, live", () => {
+  for (const separate of [false, true]) {
+    it(`asks for a sign-in ${separate ? "from a process of its own" : "inside this process"}, and stops when told`, async () => {
+      const base = mkdtempSync(join(tmpdir(), "jaira-tailnet-live-"));
+      dirs.push(base);
+      const before = process.env["JAIRA_TAILNET_HELPER"];
+      process.env["JAIRA_TAILNET_HELPER"] = addon;
+      try {
+        const tailnet = new HelperTailnet(base, () => `jaira-test-${process.pid}`, { separate: () => separate });
+        const heard: TailnetEvent[] = [];
+        await tailnet.start(47318, (event) => heard.push(event));
+        await expect.poll(() => heard.find((e) => e.kind === "sign-in"), { timeout: 30_000 }).toMatchObject({ kind: "sign-in", url: expect.stringMatching(/^https:\/\/login\.tailscale\.com\//) });
+        tailnet.close();
+        expect(heard.filter((e) => e.kind === "stopped" || e.kind === "error")).toEqual([]);
+        // Its files let go: what Remove does next.
+        tailnet.forget();
+        await expect.poll(() => existsSync(join(base, "system", "tailnet")), { timeout: 10_000 }).toBe(false);
+      } finally {
+        if (before === undefined) delete process.env["JAIRA_TAILNET_HELPER"];
+        else process.env["JAIRA_TAILNET_HELPER"] = before;
+      }
+    }, 60_000);
+  }
 });

@@ -86,6 +86,8 @@ export interface FleetOptions {
   health?: (down: { detail: string; fix: string; reconnect: boolean } | undefined) => void;
   /** Which Tailscale (`tailnet.ts`); absent ⇒ the one this machine has — a seam for tests. */
   tailnet?: TailnetPort;
+  /** JaiRA's own Tailscale in a process of its own (`engine.separateTailscale`), asked at each start; absent ⇒ in this one. */
+  separateTailscale?: () => boolean;
   /**
    * What this machine keeps a copy of when the person has not said (decision 0013 §6): a window's engine
    * what is not archived, a `jaira serve` with no window nothing (ruling 7).
@@ -613,7 +615,7 @@ export class Fleet {
   // --- the tailnet --------------------------------------------------------------------------------------
 
   private port(): TailnetPort {
-    this.tailnetPort ??= this.options.tailnet ?? defaultTailnet(this.options.baseDir, () => this.identity().label);
+    this.tailnetPort ??= this.options.tailnet ?? defaultTailnet(this.options.baseDir, () => this.identity().label, this.options.separateTailscale);
     return this.tailnetPort;
   }
 

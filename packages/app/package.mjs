@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFiles, stageCli } from "./packageCli.mjs";
 import { installedVersion, prune, RUNTIME_MODULES } from "./runtimeModules.mjs";
-import { buildTailnet, TAILNET_OUT } from "./buildTailnet.mjs";
+import { buildTailnet, TAILNET_ADDON, TAILNET_OUT } from "./buildTailnet.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, "package.json"));
@@ -120,11 +120,12 @@ function builderConfig(stage, output, command) {
     // Read with plain `node:fs` from worker threads and by the TypeScript compiler host, so a real
     // directory: `defaultBuiltInDir` looks in `<resources>/builtin` first.
     // `bin/` holds the `jaira` command's wrapper (packageCli.mjs, decision 0011 §7).
-    // `tailnet/` holds JaiRA's Tailscale helper, found beside `builtin/` (`helperBinary`).
+    // `tailnet/` holds JaiRA's Tailscale, the addon the engine loads, found beside `builtin/` (`helperBinary`):
+    // only it, not a copy a running engine still held when it was built again (`replaceLoaded`).
     extraResources: [
       { from: join(here, "dist", "builtin"), to: "builtin" },
       { from: command.bin, to: "bin" },
-      { from: TAILNET_OUT, to: "tailnet" },
+      { from: TAILNET_OUT, to: "tailnet", filter: [TAILNET_ADDON] },
     ],
     asar: true,
     // The addon must be a real file to be loaded; the compiler reads its lib files off the real disk

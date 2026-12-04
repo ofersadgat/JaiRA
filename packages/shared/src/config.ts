@@ -716,6 +716,13 @@ export interface JairaEngineConfig {
   separateServer?: boolean;
   /** Leave that server running when the desktop quits. Only means something with `separateServer`. */
   keepServerRunning?: boolean;
+  /**
+   * Run JaiRA's own Tailscale in a process of its own rather than inside the engine's (decision 0022).
+   * Off by default (the person, 2026-12-03: "tailscale should, by default be part of the process. we can
+   * have an option make it spawn as a separate process, but that should be off by default"). Applies the
+   * next time it comes up. Means nothing where the Tailscale app is installed: that is its own already.
+   */
+  separateTailscale?: boolean;
 }
 
 /**
@@ -1037,12 +1044,12 @@ export function parseUpdates(raw: unknown): JairaUpdatesConfig {
   return { channel: channel as UpdateChannel };
 }
 
-/** Parse the engine block: two booleans, each absent or true/false. */
+/** Parse the engine block: three booleans, each absent or true/false. */
 export function parseEngineConfig(raw: unknown): JairaEngineConfig {
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("config.engine must be an object");
   const out: JairaEngineConfig = {};
-  for (const key of ["separateServer", "keepServerRunning"] as const) {
+  for (const key of ["separateServer", "keepServerRunning", "separateTailscale"] as const) {
     const value = (raw as Record<string, unknown>)[key];
     if (value === undefined) continue;
     if (typeof value !== "boolean") throw new Error(`config.engine.${key} must be true or false`);

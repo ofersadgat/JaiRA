@@ -502,7 +502,7 @@ export const MACHINES_WORDS = {
   },
   tailnet: {
     name: "Tailscale",
-    info: "Signed in, JaiRA is on your tailnet, through the Tailscale app or the Tailscale helper it ships with, and your paired machines and phones can reach this one. Nothing is opened to the internet (Funnel is never used), and only what you paired gets in.",
+    info: "Signed in, JaiRA is on your tailnet, through the Tailscale app or the Tailscale built into JaiRA, and your paired machines and phones can reach this one. Nothing is opened to the internet (Funnel is never used), and only what you paired gets in.",
   },
   yours: {
     title: "Your machines",

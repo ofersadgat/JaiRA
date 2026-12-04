@@ -1,15 +1,20 @@
-# jaira-tailnet (decision 0013 §2): JaiRA's own way onto a tailnet. Every installer carries the one for
-# its platform, built while it is packaged (packages/app/buildTailnet.mjs); this only checks that it
-# still compiles for all six whenever its source changes, which is quicker than a release finding out.
+# JaiRA's own Tailscale (decision 0013 §2): `jaira-tailnet.node`, the addon the engine loads into its own
+# process. Every installer carries the one for its platform, built while it is packaged
+# (packages/app/buildTailnet.mjs); this only checks that it still compiles whenever its source changes,
+# which is quicker than a release finding out.
+#
+# An addon is cgo, which compiles for the machine it runs on: so the Go of it (./node, ./driver) is
+# compiled for all six platforms from one machine, and the addon itself on one machine of each system,
+# by the script the installers use (which on Windows uses the MinGW compiler the machine has).
 name: tailnet
 
 on:
   push:
-    paths: ["packages/tailnet/**", ".github/workflows/tailnet.yml"]
+    paths: ["packages/tailnet/**", "packages/app/buildTailnet.mjs", ".github/workflows/tailnet.yml"]
   workflow_dispatch:
 
 jobs:
-  build:
+  go:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -33,4 +38,24 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
-        run: go build -trimpath -ldflags="-s -w" -o /dev/null .
+        run: go build -trimpath ./node ./driver
+
+  addon:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/tailnet/go.mod
+          cache-dependency-path: packages/tailnet/go.sum
+      - name: Build the addon
+        run: node packages/app/buildTailnet.mjs
+      - name: Load it
+        shell: bash
+        run: node -e "const m = { exports: {} }; process.dlopen(m, 'packages/app/dist/tailnet/jaira-tailnet.node'); for (const f of ['open', 'send', 'close']) if (typeof m.exports[f] !== 'function') throw new Error('no ' + f); console.log('loaded')"

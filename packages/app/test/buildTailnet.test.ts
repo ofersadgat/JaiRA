@@ -1,6 +1,6 @@
 /**
- * When a development build builds the Tailscale helper again (`buildTailnet.mjs --if-stale`): when it is
- * missing, or older than a source `go build .` reads. Nothing here runs Go.
+ * When a development build builds JaiRA's Tailscale again (`buildTailnet.mjs --if-stale`): when the addon
+ * is missing, or older than a source `go build ./addon` reads, its C included. Nothing here runs Go.
  */
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +26,7 @@ function at(path: string, seconds: number): void {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "build-tailnet-"));
   src = join(root, "tailnet");
-  binary = join(root, "out", "jaira-tailnet");
+  binary = join(root, "out", "jaira-tailnet.node");
   at(join(src, "go.mod"), 100);
   at(join(src, "go.sum"), 100);
   at(join(src, "main.go"), 100);
@@ -60,6 +60,13 @@ describe("staleBecause", () => {
     at(join(src, "node", "node.go"), 300);
     at(join(src, "go.sum"), 300);
     expect(stale(binary, src)).toBe("go.sum, node/node.go changed since it was built");
+  });
+
+  it("counts the addon's C, which cgo compiles with it", () => {
+    at(binary, 200);
+    at(join(src, "addon", "napi.c"), 300);
+    at(join(src, "addon", "napi.h"), 300);
+    expect(stale(binary, src)).toBe("addon/napi.c, addon/napi.h changed since it was built");
   });
 
   it("ignores a newer test, the phone's package and the README", () => {

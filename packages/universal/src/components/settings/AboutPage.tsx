@@ -10,6 +10,7 @@ import {
   commandWords,
   downloadingThen,
   engineSwitchesOf,
+  type EngineSwitchPath,
   engineWhere,
   licenseCountWords,
   pluginControlOf,
@@ -650,9 +651,9 @@ function CommandLineSection({ machine }: { machine: AboutMachine }): JSX.Element
 
 function EngineSection({ machine, config, onEngine }: { machine: AboutMachine; config: ConfigView | null; onEngine: (patch: Partial<Record<keyof JairaEngineConfig, boolean | undefined>>) => void }): JSX.Element {
   const status = useEngineStatus();
-  const { separate, keep, resetLabel } = engineSwitchesOf(config);
+  const { separate, keep, tailscale, resetLabel } = engineSwitchesOf(config);
   const locked = config === null || (machine.remote && !machine.online);
-  const reset = (path: "engine.separateServer" | "engine.keepServerRunning", key: keyof JairaEngineConfig): { label: string; onReset: () => void; disabled?: boolean } | undefined => {
+  const reset = (path: EngineSwitchPath, key: keyof JairaEngineConfig): { label: string; onReset: () => void; disabled?: boolean } | undefined => {
     const label = resetLabel(path);
     return label === undefined ? undefined : { label, onReset: () => onEngine({ [key]: undefined }), ...(locked ? { disabled: true } : {}) };
   };
@@ -716,6 +717,17 @@ function EngineSection({ machine, config, onEngine }: { machine: AboutMachine; c
         }
         reset={reset("engine.keepServerRunning", "keepServerRunning")}
         control={<Switch on={keep} label="Keep the server running" disabled={locked || !separate} onChange={(on) => onEngine({ keepServerRunning: on })} />}
+      />
+      <SettingsRow
+        name="Separate Tailscale process"
+        description={
+          tailscale
+            ? "JaiRA's own Tailscale runs in a process of its own, from the next time it connects."
+            : "JaiRA's own Tailscale runs inside the engine's process."
+        }
+        info="Where the Tailscale app is installed, JaiRA uses that instead, and this does nothing."
+        reset={reset("engine.separateTailscale", "separateTailscale")}
+        control={<Switch on={tailscale} label="Separate Tailscale process" disabled={locked} onChange={(on) => onEngine({ separateTailscale: on })} />}
       />
     </SettingsSection>
   );
