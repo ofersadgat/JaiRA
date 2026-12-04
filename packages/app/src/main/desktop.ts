@@ -90,6 +90,12 @@ const CLIENT_DIR = join(DIST, "client");
  */
 const DEV_CLIENT = !app.isPackaged && process.env.JAIRA_CLIENT_DEV !== undefined && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/$/.test(process.env.JAIRA_CLIENT_DEV) ? process.env.JAIRA_CLIENT_DEV : undefined;
 const PRELOAD = join(DIST, "preload.cjs");
+/**
+ * The app's icon, copied beside main.cjs by build.mjs (drawn by scripts/appIcon.ps1). A packaged app's
+ * exe already carries it; this is for the window and the Dock under `electron .`, which would
+ * otherwise show Electron's own.
+ */
+const APP_ICON = join(DIST, "icon.png");
 
 let window: BrowserWindow | undefined;
 
@@ -883,6 +889,8 @@ async function createWindow(): Promise<BrowserWindow> {
      */
     titleBarStyle: "hidden",
     titleBarOverlay: titleBarOverlay(look),
+    // macOS takes the window's icon from the app (the Dock, set in `whenReady`), never the window.
+    ...(process.platform !== "darwin" && existsSync(APP_ICON) ? { icon: APP_ICON } : {}),
     webPreferences: {
       preload: PRELOAD,
       // The renderer gets no Node: its only capability is the typed bridge
@@ -1451,6 +1459,8 @@ void app.whenReady().then(async () => {
   // it takes a row across the top of the window to say so. Nulling it also disables the Alt key that
   // would otherwise summon it back over the layout.
   Menu.setApplicationMenu(null);
+  // A packaged mac app's Dock icon is its bundle's; `electron .` would show Electron's.
+  if (process.platform === "darwin" && !app.isPackaged && existsSync(APP_ICON)) app.dock?.setIcon(APP_ICON);
   // A person on `system` whose OS flips to dark gets a renderer that follows at once; the window
   // controls are drawn by the OS from a colour we hand it, so they have to be handed the new one.
   nativeTheme.on("updated", () => repaintTitleBar());

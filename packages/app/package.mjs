@@ -147,11 +147,14 @@ function builderConfig(stage, output, command) {
     // The architecture in every name: the release collects all six builds into one directory, and
     // electron-builder's defaults name an x64 and an arm64 installer the same.
     artifactName: "${productName}-${version}-${os}-${arch}.${ext}",
-    win: { target: [{ target: "nsis", arch: [process.arch] }] },
+    // The app's icon (scripts/appIcon.ps1 draws all three): the installer, the exe and the window
+    // take Windows' from `win`; the Dock and Finder take the margined one from `mac`.
+    win: { target: [{ target: "nsis", arch: [process.arch] }], icon: join(here, "icons", "icon.ico") },
     nsis: { differentialPackage: true, ...(command.nsisInclude !== undefined ? { include: command.nsisInclude } : {}) },
     mac: {
       target: [{ target: "dmg", arch: [process.arch] }, { target: "zip", arch: [process.arch] }],
       category: "public.app-category.developer-tools",
+      icon: join(here, "icons", "icon-mac.png"),
       // The Developer ID when there is one (`macSigned`), found in the keychain electron-builder makes for
       // `CSC_LINK`. Otherwise ad hoc: Apple Silicon refuses to run an arm64 binary with no signature at
       // all, and packaging invalidates Electron's own. Either way under the hardened runtime, with
@@ -161,6 +164,7 @@ function builderConfig(stage, output, command) {
     linux: {
       target: [{ target: "AppImage", arch: [process.arch] }, { target: "deb", arch: [process.arch] }],
       category: "Development",
+      icon: join(here, "icons", "icon.png"),
       maintainer: "JaiRA",
       // The app is `jaira-app`, so `jaira` on the PATH is the command line and not the window.
       executableName: "jaira-app",

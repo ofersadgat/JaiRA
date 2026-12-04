@@ -151,6 +151,22 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
   // Get the AppWindow so we can configure its initial title and size
   auto appWindow{reactNativeWin32App.AppWindow()};
   appWindow.Title(L"JaiRA");
+  // The app's icon on the window, for the taskbar, Alt+Tab and the title row. An AppWindow's window
+  // class has none, and the exe's icon (JaiRA.rc, IDI_ICON1) is only what Explorer shows for the file:
+  // without this the taskbar button is blank. Each size loaded for its own slot, so Windows picks the
+  // ICO's own 16/24/32 or 32/48 image (drawn by scripts/appIcon.ps1) instead of shrinking a big one.
+  {
+    HWND hwnd = winrt::Microsoft::UI::GetWindowFromWindowId(appWindow.Id());
+    HINSTANCE self = GetModuleHandleW(nullptr);
+    UINT dpi = GetDpiForWindow(hwnd);
+    auto load = [&](int metric) {
+      int size = GetSystemMetricsForDpi(metric, dpi);
+      return static_cast<HICON>(LoadImageW(self, MAKEINTRESOURCEW(IDI_ICON1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+    };
+    if (HICON bigIcon = load(SM_CXICON)) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+    // (Not `small`: rpcndr.h defines that as `char`.)
+    if (HICON smallIcon = load(SM_CXSMICON)) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+  }
   // Electron's first size (1440x900, `createWindow` in packages/app/src/main/desktop.ts), in DIPs: the
   // window's pixels at its monitor's scale, and no larger than that monitor's work area.
   {

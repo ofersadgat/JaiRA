@@ -156,6 +156,10 @@ const designRuntime = fileURLToPath(new URL("../dc-runtime/dist/support.js", imp
 if (!existsSync(designRuntime)) throw new Error("packages/dc-runtime/dist/support.js is missing: run `npm run build -w packages/dc-runtime` first");
 await cp(designRuntime, `${outdir}/builtin/artifact-types/design/support.js`);
 
+// The app's icon beside main.cjs, for the window (`desktop.ts` `APP_ICON`): a packaged app's exe carries
+// its own from package.mjs, but `electron .` would otherwise show Electron's.
+await cp(fileURLToPath(new URL("./icons/icon.png", import.meta.url)), `${outdir}/icon.png`);
+
 await writeFile(`${outdir}/main-modules.json`, `${JSON.stringify([...bundled].sort())}\n`, "utf8");
 
 // The plugin manifest (decision 0011 §6): every package a plugin download may fetch, at the versions the
