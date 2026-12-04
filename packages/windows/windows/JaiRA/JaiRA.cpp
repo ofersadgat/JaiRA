@@ -127,6 +127,11 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
     DWORD length = GetEnvironmentVariableW(L"JAIRA_JS", js, 16);
     if (length > 0 && length < 16 && _wcsicmp(js, L"prod") == 0) settings.RequestDevBundle(false);
   }
+  // The bundle's source map by its address, as on Android and iOS, not inside the bundle (React Native
+  // for Windows' default): inline, it is ~43 MB of base64 that Hermes hands the debugger whole, in one
+  // `Debugger.scriptParsed` message, which reached Metro with bytes scrambled part-way and Metro, failing
+  // to read it, exited (2026-12-04). Metro's debugger proxy fetches the map from the address.
+  settings.RequestInlineSourceMap(false);
 #endif
 #if _DEBUG || !BUNDLE
   // Debug builds, and any build Metro serves — the optimized development build (`npm run dev:native`:
