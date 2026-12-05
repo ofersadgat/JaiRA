@@ -10,8 +10,15 @@ import { Panes } from "./SplitPane";
 import { usePhone } from "./phone";
 import { ROOM, taskPaneEntryOf } from "@jaira/ui/splitModel";
 
+/** The Chat room's own view on a computer: the offer to start a conversation (a conversation is a path, drawn as any pane draws it). */
+export function ChatStartRoom(): JSX.Element {
+  const surface = useChatSurface();
+  return <ChatStart surface={surface} />;
+}
+
 /**
- * The Chat room: a conversation (on a computer, the path its pane stands on), or the offer to start one — then the side panel, which in this room is
+ * The Chat room on a phone (a computer's stands the panes and the panel it shares with Tasks and Files,
+ * `UniversalApp.tsx`): a conversation (on a computer, the path its pane stands on), or the offer to start one — then the side panel, which in this room is
  * the conversation's context (folded to its rail until opened). A row: the thread taking the width the
  * panel's splitter and column leave, or all of it while there is no panel.
  */
@@ -24,6 +31,7 @@ export function ChatView(): JSX.Element {
   return (
     <View flex={1} minWidth={0} minHeight={0} flexDirection="row">
       <Panes
+        view="chat"
         here={phone || surface.taskId === null ? ROOM : taskPaneEntryOf(surface.taskId, surface.project ?? undefined)}
         roomBox={{ paddingBottom: inset }}
         // The focused pane's conversation is the open one (or, on the start page, none).

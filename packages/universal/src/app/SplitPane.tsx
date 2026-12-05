@@ -24,6 +24,7 @@ import {
   roomEntryOf,
   roomMoved,
   roomPaneOf,
+  roomSwitched,
   showTab,
   splitFits,
   swapPanes,
@@ -418,10 +419,13 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
  * bar is not drawn over a room with panes, `UniversalApp.tsx`). `here` is what the room stands on as a
  * path's entry: the room's own view (`ROOM`, drawn by `room` in the box `roomBox` — a row for Files),
  * or the Chat room's conversation by its own entry, drawn as any pane draws it (`PaneBody`). `at` says
- * where in the room it stands; when either moves, the room is shown (`roomMoved`). A phone has no
- * panes: the room alone.
+ * where in the room it stands; when either moves, the room is shown (`roomMoved`). `view` is which
+ * room it is: the Tasks, Files and Chat rooms stand these same panes, and going from one to another
+ * changes only the room's own place (`roomSwitched`) — the split, the other pane and what it shows stay
+ * as they were. A phone has no panes: the room alone.
  */
-export function Panes({ here = ROOM, at: where, room, roomBox = {}, onFollow }: {
+export function Panes({ view, here = ROOM, at: where, room, roomBox = {}, onFollow }: {
+  view: string;
   here?: PaneEntry;
   at?: string | null | undefined;
   room: ReactNode;
@@ -445,14 +449,18 @@ export function Panes({ here = ROOM, at: where, room, roomBox = {}, onFollow }: 
   whereNow.current = where;
   // And by where it is: a conversation moved to another workspace keeps its key, and is drawn there now.
   const whose = (here as { project?: string }).project;
-  // The first move is the window coming to this room (or opening on it): what was on top is dropped.
-  // Every later one is a step within the room, kept on the pane's path for its ‹ and ›.
+  // The first move is the window opening on this room: what was on top is dropped. A move to another
+  // room swaps the room's own place and nothing else (`roomSwitched`). Every other is a step within the
+  // room, kept on the pane's path for its ‹ and ›.
   const arrived = useRef(false);
+  const lastView = useRef(view);
   useEffect(() => {
     if (phone) return;
-    splitView.set(roomMoved(splitView.get(), at.current, whereNow.current, arrived.current));
+    const switched = arrived.current && lastView.current !== view;
+    lastView.current = view;
+    splitView.set(switched ? roomSwitched(splitView.get(), at.current) : roomMoved(splitView.get(), at.current, whereNow.current, arrived.current));
     arrived.current = true;
-  }, [here.key, whose, where, phone]);
+  }, [here.key, whose, where, phone, view]);
   // The focused pane on something else the room could stand on: the room follows it. After the room's
   // own move above (an effect before this one), so a room just come to is not taken for the pane's.
   const follow = useRef(onFollow);

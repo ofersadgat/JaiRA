@@ -89,37 +89,45 @@ export function useFileSurfaces(): FileSurfaceContext {
   return partial as FileSurfaceContext;
 }
 
+/** The box the Files room's own view stands in: a row, the file panel and an artifact over it. */
+export const FILES_ROOM_BOX = { flexDirection: "row" } as const;
+
 /**
- * The Files room: `FilePanel` — the viewer over the editor, or a folder's listing — and the side panel
- * beside it (`PanelColumn`, room-generic: the files room's stack, with the state inspector on it for a
- * state and nothing for a plain file). A row: the file panel, then the side panel's splitter and column.
+ * The Files room's own view: `FilePanel` — the viewer over the editor, or a folder's listing — and an
+ * artifact put over it. What a pane holding the room draws in the Files room.
  */
-export function FilesView(): JSX.Element {
+export function FilesRoom(): JSX.Element {
   const { state, actions } = useShell();
   const ui = state.settings.ui;
   const context = useFileSurfaces();
   return (
-    <View flex={1} minWidth={0} minHeight={0} flexDirection="row">
-      <Panes
-        at={state.doc?.path ?? state.dir?.path}
-        roomBox={{ flexDirection: "row" }}
-        room={
-          <>
-        <FilePanel
-          doc={state.doc}
-          dir={state.dir}
-          busy={state.busy}
-          context={context}
-          viewerHeight={paneOf(ui, PANE.filesViewer)}
-          onViewerHeight={(size) => actions.setPane(PANE.filesViewer, size)}
-          half={modeOf(ui, FOLD.filesEditor, HALVES, "half")}
-          onHalf={(half) => actions.setMode(FOLD.filesEditor, half)}
-          onSave={actions.saveDoc}
-        />
-        <ArtifactInMain at={state.doc?.path ?? state.dir?.path} />
-          </>
-        }
+    <>
+      <FilePanel
+        doc={state.doc}
+        dir={state.dir}
+        busy={state.busy}
+        context={context}
+        viewerHeight={paneOf(ui, PANE.filesViewer)}
+        onViewerHeight={(size) => actions.setPane(PANE.filesViewer, size)}
+        half={modeOf(ui, FOLD.filesEditor, HALVES, "half")}
+        onHalf={(half) => actions.setMode(FOLD.filesEditor, half)}
+        onSave={actions.saveDoc}
       />
+      <ArtifactInMain at={state.doc?.path ?? state.dir?.path} />
+    </>
+  );
+}
+
+/**
+ * The Files room on a phone: its own view, and the side panel beside it (`PanelColumn`, room-generic:
+ * the files room's stack, with the state inspector on it for a state and nothing for a plain file). On a
+ * computer the room stands the panes and the panel it shares with Tasks and Chat (`UniversalApp.tsx`).
+ */
+export function FilesView(): JSX.Element {
+  const { state } = useShell();
+  return (
+    <View flex={1} minWidth={0} minHeight={0} flexDirection="row">
+      <Panes view="files" at={state.doc?.path ?? state.dir?.path} roomBox={FILES_ROOM_BOX} room={<FilesRoom />} />
       <PanelColumn />
     </View>
   );

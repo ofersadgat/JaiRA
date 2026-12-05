@@ -10,8 +10,10 @@ import { lookOf } from "@jaira/ui/appearanceLayer";
 import { invoke, subscribe, useApp } from "@jaira/ui/store";
 import { ReadOnlyJudgeContext, WorkLookContext, forgetReadOnly, readOnlyJudgeOf } from "@jaira/ui/workSummaryContext";
 import { PANE, paneDefault, paneOf } from "@jaira/ui/uiState";
+import { chatProjectOf } from "@jaira/ui/chatWorkflow";
+import { ROOM, taskPaneEntryOf } from "@jaira/ui/splitModel";
 import { MessageTypeContext, type MessageTypeStore } from "@jaira/ui/messageTypes";
-import { PANEL_FOLD, roomOf } from "@jaira/ui/panelHost";
+import { PANEL_FOLD, panelHomeOf, roomOf } from "@jaira/ui/panelHost";
 import { openInSet, push, type ShownSet } from "@jaira/ui/panelStack";
 import { windowTitle } from "@jaira/ui/shellModel";
 import { isPhoneWidth, phoneTypography } from "@jaira/ui/phoneModel";
@@ -27,10 +29,10 @@ import { TokenRoot, useLook, useTokens } from "../tokens";
 import { TouchRoot, shellTouch } from "../touchElsewhere";
 import { ArtifactInMain } from "./ArtifactInMain";
 import { BoardColumn } from "./BoardColumn";
-import { ChatView } from "./ChatView";
+import { ChatStartRoom } from "./ChatView";
 import { DebugView } from "./DebugView";
 import { DropZones } from "./DropZones";
-import { FilesView } from "./FilesView";
+import { FILES_ROOM_BOX, FilesRoom } from "./FilesView";
 import { GalleryView } from "./GalleryView";
 import { LogsView } from "./LogsView";
 import { PanelColumn } from "./PanelColumn";
@@ -90,8 +92,8 @@ export function UniversalApp({ phone = false }: { phone?: boolean } = {}): JSX.E
   at.current = { view: state.view, project: state.selectedProject ?? state.at };
   const valuePanel = useMemo<ValuePanel>(() => {
     const unfold = (): void => {
-      const room = roomOf(at.current.view);
-      if (room !== null) actions.setFold(PANEL_FOLD[room], true);
+      const home = panelHomeOf(roomOf(at.current.view), layout);
+      if (home !== null) actions.setFold(PANEL_FOLD[home], true);
     };
     return {
       open: (item: PinnedValue) => {
@@ -108,7 +110,7 @@ export function UniversalApp({ phone = false }: { phone?: boolean } = {}): JSX.E
         unfold();
       },
     };
-  }, [actions]);
+  }, [actions, layout]);
   const appearance = useMemo(() => (phone ? { ...model.appearance, overrides: phoneTypography(model.appearance.overrides) } : model.appearance), [phone, model.appearance]);
   // The regions read the store from the hub, each drawn again only when what it read moves (`shell.ts`):
   // this component draws on every change, so what it holds is kept from drawing with it (`Body`, `Floats`).
@@ -164,8 +166,7 @@ const TitleBar = memo(ShellTitleBar);
 const Remote = memo(RemoteLine);
 const Board = memo(BoardColumn);
 const Panel = memo(PanelColumn);
-const Files = memo(FilesView);
-const Chat = memo(ChatView);
+const Rooms = memo(RoomColumns);
 const Settings = memo(SettingsView);
 const Logs = memo(LogsView);
 const Debug = memo(DebugView);
@@ -235,25 +236,8 @@ function Frame(): JSX.Element {
         <Remote />
         {/* The viewport: the open room, taking the rest of the height. */}
         <View flex={1} minHeight={0} flexDirection="row">
-          {state.view === "tasks" ? (
-            <>
-              <Panes
-                at={state.selected}
-                // The focused pane's task is the selected one: the board stays where it is.
-                onFollow={(entry) => (entry.kind === "task" ? actions.select(entry.taskId, entry.project) : undefined)}
-                room={
-                  <>
-                    <Board />
-                    <ArtifactInMain at={state.selected} />
-                  </>
-                }
-              />
-              <Panel />
-            </>
-          ) : state.view === "files" ? (
-            <Files />
-          ) : state.view === "chat" ? (
-            <Chat />
+          {paned ? (
+            <Rooms />
           ) : state.view === "settings" ? (
             <Settings />
           ) : state.view === "logs" ? (
@@ -271,6 +255,53 @@ function Frame(): JSX.Element {
       {/* Where a thing dragged to a place can land (decision 0025): nothing until something is dragged. */}
       {isWeb ? <DropZones /> : null}
     </View>
+  );
+}
+
+/**
+ * The Tasks, Files and Chat rooms' middle column and side panel: ONE row of panes and ONE side panel for
+ * the three (the person, 2026-12-04: "switching between the tasks view / chat view / files view shouldnt
+ * affect the layout of the screens (or split screen, etc). it should simply switch that panel and the
+ * main panel"). Going to another of them swaps the room's own view where it stands, in the pane holding
+ * it (`roomSwitched`), and the sidebar its drawer; the split, the other pane and the side panel stay
+ * mounted, as they were.
+ *
+ * Each room's own view: Tasks, the board (the focused pane's task is the selected one: the board stays
+ * where it is); Files, the file; Chat, the start page — its conversation is a path (`here`), drawn as
+ * any pane draws one.
+ */
+function RoomColumns(): JSX.Element {
+  const { state, actions } = useShell();
+  const view = state.view;
+  const panes =
+    view === "files" ? (
+      <Panes view="files" at={state.doc?.path ?? state.dir?.path} roomBox={FILES_ROOM_BOX} room={<FilesRoom />} />
+    ) : view === "chat" ? (
+      <Panes
+        view="chat"
+        here={state.chat.taskId === null ? ROOM : taskPaneEntryOf(state.chat.taskId, chatProjectOf(state.chat.project, state.at) ?? undefined)}
+        // The focused pane's conversation is the open one (or, on the start page, none).
+        onFollow={(entry) => (entry.kind === "task" ? actions.openConversation(entry.taskId, entry.project) : entry.kind === "room" ? actions.openConversation(null) : undefined)}
+        room={<ChatStartRoom />}
+      />
+    ) : (
+      <Panes
+        view="tasks"
+        at={state.selected}
+        onFollow={(entry) => (entry.kind === "task" ? actions.select(entry.taskId, entry.project) : undefined)}
+        room={
+          <>
+            <Board />
+            <ArtifactInMain at={state.selected} />
+          </>
+        }
+      />
+    );
+  return (
+    <>
+      {panes}
+      <Panel />
+    </>
   );
 }
 

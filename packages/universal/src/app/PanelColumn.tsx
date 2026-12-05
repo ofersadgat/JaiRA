@@ -8,7 +8,7 @@ import { projectName } from "@jaira/ui/projects";
 import { chatProjectOf } from "@jaira/ui/chatWorkflow";
 import { lookOf } from "@jaira/ui/appearanceLayer";
 import { askOfTask } from "@jaira/ui/approvalCall";
-import { closeFoldsOf, conversationInMainOf, openNewTaskWith, panelGeometryOf, panelRuleOf, parkedGateOf, rerunSurfaceFor, roomOf, runSurfaceFor, startAgainOf, useAdoptSubagent, useHeldStates, usePanelStacks, usePanelTween, useRoomRule, type PanelRoom } from "@jaira/ui/panelHost";
+import { closeFoldsOf, conversationInMainOf, openNewTaskWith, panelGeometryOf, panelHomeOf, panelRuleOf, parkedGateOf, rerunSurfaceFor, roomOf, runSurfaceFor, startAgainOf, useAdoptSubagent, useHeldStates, usePanelStacks, usePanelTween, useRoomRule, type PanelRoom } from "@jaira/ui/panelHost";
 import { EMPTY_STACK, topOf, type PanelEntry, type PanelStack } from "@jaira/ui/panelStack";
 import { focusRuleOf, isRoom, leavePane, parentOf, pushPath, setPath, topOfPath, type PaneEntry } from "@jaira/ui/splitModel";
 import { PANE, PANEL_MIN, PANE_WIDE, SHUT, paneDefault, paneOf, shutOf } from "@jaira/ui/uiState";
@@ -38,8 +38,9 @@ import { useColumnsFit } from "./columnsFit";
 /**
  * A room's side panel: the splitter and the panel stack's top entry (`SidePanel.tsx`) — a task's run, a
  * conversation's context, a column's state, a value, the new-task form. Nothing while the stack is
- * empty. The Tasks, Files, Chat and Debug rooms each stand one here (`roomOf`); the Chat room's rule is
- * its conversation's, which it can hand in (`chat`).
+ * empty. On a computer the Tasks, Files and Chat rooms stand one, drawn once beside their panes
+ * (`UniversalApp.tsx`), and the Debug room its own; on a phone each room its own sheet (`panelHomeOf`).
+ * The Chat room's rule is its conversation's, which it can hand in (`chat`).
  *
  * The stack, the room's rule and the column's width are `panelHost.ts`'s; what an entry says is
  * `faces.tsx`'s `faceOf`, over `panelFaceModel.ts`. How it looks:
@@ -56,13 +57,16 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
   // The Tools field's permission sets and tools, for the workflow editor in a state's Configuration.
   const toolsFieldData = useToolsFieldRead(state.at, state.tree);
   const room = roomOf(state.view);
-  const { setStacks, onStack, panelStack, roomRef } = usePanelStacks(room);
+  // The panes (decision 0025, `SplitPane.tsx`), in the rooms whose middle column splits.
+  const phone = usePhone();
+  // Whose panel this is: on a computer Tasks, Files and Chat stand one (`panelHomeOf`), so going from
+  // one to another leaves it where it stood.
+  const home = panelHomeOf(room, phone);
+  const { setStacks, onStack, panelStack, roomRef } = usePanelStacks(home);
   // Which reading of a drilled run the column shows — the title bar's toggle (`viewState.ts`).
   const mode = runMode.use();
   const conversationInMain = conversationInMainOf(state, mode);
   const chatAt = chat !== undefined ? { taskId: chat.taskId, project: chat.project } : { taskId: state.chat.taskId, project: chatProjectOf(state.chat.project, state.at) };
-  // The panes (decision 0025, `SplitPane.tsx`), in the rooms whose middle column splits.
-  const phone = usePhone();
   const splits = room !== null && room !== "debug" && !phone;
   const split = splitView.use();
   useEffect(() => {
@@ -101,7 +105,7 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
   const rule = room === null ? null : (focusRule ?? panelRuleOf(room, state, chatAt, conversationInMain));
   const detail = state.detail;
   const inlineGate = state.view === "tasks" && detail !== null ? parkedGateOf(state.pending, detail.taskId) : undefined;
-  useRoomRule(room, rule, inlineGate?.requestId, setStacks);
+  useRoomRule(home, room, rule, inlineGate?.requestId, setStacks);
   const hostGate = detail !== null ? parkedGateOf(state.pending, detail.taskId) : undefined;
 
   const selectedProject = state.selectedProject ?? undefined;
@@ -109,8 +113,8 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
   const top = topOf(panelStack);
   // Published as the person left it, for the window to fit its columns by (`columnsFit.ts`); drawn as
   // the window has it — folded to its rail where the room between the columns would be too narrow.
-  const left = panelGeometryOf(ui, room, top);
-  const openWidth = panelGeometryOf(ui, room, top, true).width;
+  const left = panelGeometryOf(ui, home, top);
+  const openWidth = panelGeometryOf(ui, home, top, true).width;
   useLayoutEffect(() => {
     panelOpenWidth.set(openWidth);
     panelLeftOpen.set(left.open);
@@ -123,7 +127,7 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
     [],
   );
   const fit = useColumnsFit();
-  const geometry = phone ? left : panelGeometryOf(ui, room, top, fit.panel);
+  const geometry = phone ? left : panelGeometryOf(ui, home, top, fit.panel);
   // The width animates when the kind on top changes or the panel folds, not while it is dragged.
   const tween = usePanelTween(geometry.widthKey, geometry.open, top === undefined);
   // What the panel shows, for the place buttons to light: nothing while it is folded to its rail.

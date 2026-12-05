@@ -32,6 +32,7 @@ import {
   roomEntryOf,
   roomMoved,
   roomPaneOf,
+  roomSwitched,
   routeOpen,
   setOfEntry,
   setPlacesOf,
@@ -290,6 +291,56 @@ describe("the room", () => {
     expect(roomEntryOf("tasks", at)?.key).toBe("task:s");
     expect(roomEntryOf("files", at)?.key).toBe("state:p:wf/a");
     expect(roomEntryOf("files", { ...at, docStateId: undefined })).toBeNull();
+  });
+});
+
+describe("going to another room", () => {
+  it("swaps the room's own view where it stands, and nothing else: the split, the other pane, the focus", () => {
+    const split = openInSplit(NO_SPLIT, task("a"));
+    // Tasks to Files: both rooms' own views are the room entry.
+    const files = roomSwitched(split, ROOM);
+    expect(paths(files)).toEqual([["room"], ["task:a"]]);
+    expect(files.focus).toBe(1);
+    // To Chat on conversation "c": the pane that held the board shows it.
+    const chat = roomSwitched(files, task("c"));
+    expect(paths(chat)).toEqual([["task:c"], ["task:a"]]);
+    expect(chat.here.key).toBe("task:c");
+    expect(chat.focus).toBe(1);
+    // And back to Tasks: the board where the conversation was.
+    const tasks = roomSwitched(chat, ROOM);
+    expect(paths(tasks)).toEqual([["room"], ["task:a"]]);
+    expect(tasks.here).toBe(ROOM);
+  });
+
+  it("shows the room put under something on its pane, what was over it ahead (› goes back to it)", () => {
+    const over = openInPane(NO_SPLIT, 0, task("a"));
+    expect(paths(over)).toEqual([["room", "task:a"]]);
+    const files = roomSwitched(over, ROOM);
+    expect(paths(files)).toEqual([["room"]]);
+    expect(keys(files.panes[0]!.ahead)).toEqual(["task:a"]);
+    expect(paths({ ...files, panes: [paneForward(files.panes[0]!)] })).toEqual([["room", "task:a"]]);
+  });
+
+  it("stands on a pane already showing the Chat room's conversation, and moves nothing", () => {
+    const split = focusOn(openInSplit(NO_SPLIT, task("c")), 0);
+    const chat = roomSwitched(split, task("c"));
+    expect(paths(chat)).toEqual([["room"], ["task:c"]]);
+    expect(chat.here.key).toBe("task:c");
+    // Back to Tasks: the board stays where a room's view stands, the conversation where it was.
+    const tasks = roomSwitched(chat, ROOM);
+    expect(paths(tasks)).toEqual([["room"], ["task:c"]]);
+    expect(tasks.here).toBe(ROOM);
+  });
+
+  it("puts the room on the focused pane when no pane holds it", () => {
+    const lost = { ...openInSplit(NO_SPLIT, task("a")), panes: [path(task("b")), path(task("a"))] };
+    expect(paths(roomSwitched(lost, ROOM))).toEqual([["task:b"], ["task:a", "room"]]);
+  });
+
+  it("marks the hidden tab when the room's pane is not the one shown", () => {
+    const split = openInSplit(NO_SPLIT, task("a"));
+    expect(split.tab).toBe(1);
+    expect(roomSwitched(split, task("c")).changed).toBe(0);
   });
 });
 

@@ -38,7 +38,18 @@ export function roomOf(view: View): PanelRoom | null {
 }
 
 /**
- * The side panel's stack, one per room (the panel rulings, 2026-09-24; `panelStack.ts`).
+ * Whose side panel a room stands (the person, 2026-12-04: "switching between the tasks view / chat view
+ * / files view shouldnt affect the layout of the screens (or split screen, etc). it should simply switch
+ * that panel and the main panel"). On a computer the Tasks, Files and Chat rooms stand ONE panel — one
+ * stack, one fold — so going from one to another leaves it as it stood; Debug keeps its own. On a phone
+ * the panel is a sheet over each room, its own.
+ */
+export function panelHomeOf(room: PanelRoom | null, phone: boolean): PanelRoom | null {
+  return room === null || phone || room === "debug" ? room : "tasks";
+}
+
+/**
+ * The side panel's stack, one per panel home (the panel rulings, 2026-09-24; `panelStack.ts`; `panelHomeOf`).
  *
  * Shell state rather than store state, and not remembered across restarts: what the column is
  * showing is decided by what the room stands on, and what was pushed on top of that is a gesture
@@ -81,28 +92,46 @@ export function usePanelStacks(room: PanelRoom | null) {
 }
 
 /**
- * The room's stack brought into line with its rule, whenever the rule changes — and a question
+ * The panel's stack brought into line with the room's rule, whenever the rule changes — and a question
  * arriving takes the task's panel to its conversation: the one time the panel moves the reader by
  * itself, because the alternative is a task that stopped for no visible reason.
+ *
+ * Going to another room that stands the same panel (`home`, `panelHomeOf`) is not a change of rule: the
+ * panel stays as it stood. Unless what that room stands on moved while it was away (a task opened from
+ * the inbox, which goes to the Tasks room and selects it), or the panel stands empty (and the person did
+ * not close it): then the room's rule is what it goes on to.
  */
 export function useRoomRule(
+  home: PanelRoom | null,
   room: PanelRoom | null,
   rule: PanelEntry | null,
   askingId: string | undefined,
   setStacks: (next: (was: Record<PanelRoom, PanelStack>) => Record<PanelRoom, PanelStack>) => void,
 ): void {
   const ruleSig = rule === null ? "" : JSON.stringify(rule);
+  // The rule each room had when it was last the one shown, and the room shown last.
+  const seen = useRef<Partial<Record<PanelRoom, string>>>({});
+  const lastRoom = useRef<{ room: PanelRoom; home: PanelRoom } | null>(null);
   useEffect(() => {
-    if (room === null) return;
-    setStacks((was) => {
-      const next = reconcile(was[room], rule);
-      return next === was[room] ? was : { ...was, [room]: next };
+    if (room === null || home === null) return;
+    const switched = lastRoom.current !== null && lastRoom.current.room !== room && lastRoom.current.home === home;
+    const was = seen.current[room];
+    lastRoom.current = { room, home };
+    seen.current[room] = ruleSig;
+    const moved = was !== undefined && was !== ruleSig;
+    setStacks((stacks) => {
+      // A panel standing empty (not closed by the person) has nothing to keep: the room's rule fills it,
+      // or the room's own context could not be reached from it.
+      const empty = stacks[home].entries.length === 0 && stacks[home].closedOn === null;
+      if (switched && !moved && !empty) return stacks;
+      const next = reconcile(stacks[home], rule);
+      return next === stacks[home] ? stacks : { ...stacks, [home]: next };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room, ruleSig]);
   useEffect(() => {
-    if (askingId === undefined || room !== "tasks" || rule?.kind !== "task") return;
-    setStacks((was) => ({ ...was, tasks: reconcile(was.tasks, rule, { tab: "conversation" }) }));
+    if (askingId === undefined || home === null || room !== "tasks" || rule?.kind !== "task") return;
+    setStacks((was) => ({ ...was, [home]: reconcile(was[home], rule, { tab: "conversation" }) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askingId]);
 }

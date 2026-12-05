@@ -267,6 +267,41 @@ export function roomMoved(split: SplitState, here: PaneEntry, where?: string | n
 }
 
 /**
+ * The window went to another ROOM — Tasks, Files, Chat (the person, 2026-12-04: "switching between the
+ * tasks view / chat view / files view shouldnt affect the layout of the screens (or split screen, etc).
+ * it should simply switch that panel and the main panel"). Only the room's own place changes: the pane
+ * that held the last room's view shows this room's `here` where that stood, and what was put over it
+ * goes ahead, › away; the other pane, the focus and the rest of every path stay. No pane holding it, the
+ * focused pane goes on to it. A pane already showing `here` (the conversation the Chat room is on, open
+ * in a pane) is where the room stands now, and nothing moves.
+ */
+export function roomSwitched(split: SplitState, here: PaneEntry): SplitState {
+  if (!isRoom(here)) {
+    const shown = split.panes.findIndex((path) => topOfPath(path)?.key === here.key);
+    if (shown >= 0) {
+      const path = split.panes[shown]!;
+      const panes = split.panes.map((one, i) => (i === shown ? { ...path, entries: [...path.entries.slice(0, -1), here] } : one));
+      return { ...split, panes, here };
+    }
+  }
+  // The room's own view goes where a room's view stands (one left by the Chat room's conversation shown
+  // in another pane, say); else where what the room stood on is.
+  const focused = focusedPaneOf(split);
+  const order = [focused, ...split.panes.map((_, i) => i).filter((i) => i !== focused)];
+  const roomAt = isRoom(here) ? order.find((pane) => split.panes[pane]!.entries.some(isRoom)) : undefined;
+  const held = roomAt !== undefined ? { pane: roomAt, at: split.panes[roomAt]!.entries.findIndex(isRoom) } : roomPaneOf(split);
+  if (held === null) return openInPane({ ...split, here }, focused, here);
+  const path = split.panes[held.pane]!;
+  // `here` stands once on the path: not again under it, and not ahead of it.
+  const other = (entry: PaneEntry): boolean => entry.key !== here.key && !(isRoom(here) && isRoom(entry));
+  const next: PanePath = { entries: [...path.entries.slice(0, held.at).filter(other), here], ahead: [...path.entries.slice(held.at + 1), ...path.ahead].filter(other) };
+  const panes = withoutRoomElsewhere(split.panes, held.pane, here);
+  panes[held.pane] = next;
+  const hidden = isSplit(split) && split.tab !== held.pane;
+  return { ...split, panes, here, ...(hidden ? { changed: held.pane } : {}) };
+}
+
+/**
  * Take the top off a pane — what it showed has gone somewhere else (another place). It goes back a
  * level, as ‹ does: what it showed is ahead of it, › away; a pane whose path runs out closes, or, the
  * only one, stands on the room.
