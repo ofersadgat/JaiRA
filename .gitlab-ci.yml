@@ -15,7 +15,7 @@
 #   RELEASE_VERSION overrides its X.Y.Z);
 # - a pipeline schedule with RELEASE_CHANNEL = nightly, were one set up — none is:
 #   GitHub's schedule makes the nightlies. One would be skipped when nothing is new
-#   since the last nightly, or once the night (from 2am Pacific) has its nightly.
+#   since the last nightly, and at any hour but 2am Pacific.
 stages:
   - runners
   - pipeline
