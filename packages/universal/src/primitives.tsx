@@ -422,13 +422,15 @@ export const WINDOW_GUTTER: { left: (pad: number) => number | string; right: (pa
  * `ScrollView` on web. A pseudo-element has no inline style, so the rules are written once per colour
  * into a `<style>` of their own and the box is pointed at them by `data-scrollbar`. Only scrollbar
  * rules: no component takes anything else from a stylesheet. Native draws its own overlay
- * indicator, with no gutter, and gets nothing.
+ * indicator, with no gutter, and gets nothing. `thin` is the same bar in a 6px gutter, for a column
+ * too narrow to give up 10px (the sidebar's rail).
  */
-export function scrollbarProps(t: Tokens): Record<string, unknown> {
+export function scrollbarProps(t: Tokens, size: ScrollbarSize = "regular"): Record<string, unknown> {
   if (!isWeb || typeof document === "undefined") return {};
   const ink = (pct: number): string => (t.replayed ? t.mix(t.v("text"), pct, "transparent") : `color-mix(in srgb, var(--text) ${pct}%, transparent)`);
   const colours = [ink(16), ink(26), ink(40), ink(50)];
-  const key = colours.join("|");
+  const [gutter, inset] = size === "thin" ? [6, 1] : [10, 2];
+  const key = `${colours.join("|")}|${size}`;
   let id = SCROLLBARS.get(key);
   if (id === undefined) {
     id = `s${SCROLLBARS.size + 1}`;
@@ -442,9 +444,9 @@ export function scrollbarProps(t: Tokens): Record<string, unknown> {
     const at = `[data-scrollbar="${id}"]`;
     sheet.appendChild(
       document.createTextNode(
-        `${at}::-webkit-scrollbar{width:10px;height:10px}` +
+        `${at}::-webkit-scrollbar{width:${gutter}px;height:${gutter}px}` +
           `${at}::-webkit-scrollbar-track,${at}::-webkit-scrollbar-corner{background:transparent}` +
-          `${at}::-webkit-scrollbar-thumb{min-height:32px;border:2px solid transparent;border-radius:999px;background-clip:padding-box;background-color:${colours[0]}}` +
+          `${at}::-webkit-scrollbar-thumb{min-height:32px;border:${inset}px solid transparent;border-radius:999px;background-clip:padding-box;background-color:${colours[0]}}` +
           `${at}:hover::-webkit-scrollbar-thumb{background-color:${colours[1]}}` +
           `${at}::-webkit-scrollbar-thumb:hover{background-color:${colours[2]}}` +
           `${at}::-webkit-scrollbar-thumb:active{background-color:${colours[3]}}` +
@@ -455,14 +457,16 @@ export function scrollbarProps(t: Tokens): Record<string, unknown> {
   return { dataSet: { scrollbar: id } };
 }
 const SCROLLBARS = new Map<string, string>();
+/** The full scrollbar (a 10px gutter, the thumb inset 2px), or a thin one (6px, inset 1px) for a narrow column such as the sidebar's rail. */
+export type ScrollbarSize = "regular" | "thin";
 
 /**
  * {@link scrollbarProps} for a Tamagui `View` that scrolls itself (`overflow: auto`): Tamagui hands its
  * props to the element as they are, so `dataSet` would land as `dataset="[object Object]"` — the
  * attribute is spelled out instead.
  */
-export function viewScrollbarProps(t: Tokens): Record<string, unknown> {
-  const id = (scrollbarProps(t) as { dataSet?: { scrollbar?: string } }).dataSet?.scrollbar;
+export function viewScrollbarProps(t: Tokens, size: ScrollbarSize = "regular"): Record<string, unknown> {
+  const id = (scrollbarProps(t, size) as { dataSet?: { scrollbar?: string } }).dataSet?.scrollbar;
   return id === undefined ? {} : { "data-scrollbar": id };
 }
 

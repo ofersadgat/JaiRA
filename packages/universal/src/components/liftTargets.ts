@@ -15,6 +15,8 @@ export interface LiftTargets {
   host: (key: string) => (node: HostView | null) => void;
   measure: () => void;
   hit: (x: number, y: number) => string | null;
+  /** Where a place stood when last measured, in the window. */
+  rect: (key: string) => Rect | null;
   move: (x: number, y: number) => void;
   clear: () => void;
   over: string | null;
@@ -44,12 +46,13 @@ export function useLiftTargets(): LiftTargets {
     for (const [key, r] of rects.current) if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return key;
     return null;
   }, []);
+  const rect = useCallback((key: string): Rect | null => rects.current.get(key) ?? null, []);
   const move = useCallback((x: number, y: number) => {
     const key = hit(x, y);
     setOver((was) => (was === key ? was : key));
   }, [hit]);
   const clear = useCallback(() => setOver(null), []);
-  return { host, measure, hit, move, clear, over };
+  return { host, measure, hit, rect, move, clear, over };
 }
 
 /**

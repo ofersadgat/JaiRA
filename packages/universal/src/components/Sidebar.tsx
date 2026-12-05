@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { ScrollView, type View as HostView } from "react-native";
 import { Lift } from "./Lift";
+import { LiftScroller } from "./LiftScroller";
 import type { LiftProps } from "./liftProps";
 import { useEdgeScroll, useLiftTargets, type EdgeScroller } from "./liftTargets";
 import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
@@ -202,6 +203,8 @@ function Column({
     onReorderProject,
     scroller,
   );
+  // While a tile is dragged, the rail draws the projects as they would stand were it let go now.
+  const railProjects = reorder === null ? projects : reorder.order.flatMap((key) => projects.find((p) => p.project === key) ?? []);
 
   const openProjectMenu = (e: unknown): void => {
     const box = isWeb ? (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
@@ -278,6 +281,7 @@ function Column({
         minHeight={0}
         backgroundColor={(named ? t.v("chrome") : t.v("panel-3")) as never}
         {...((collapsed ? {} : edge(t, { right: 1 })) as object)}
+        {...((isWeb ? reorder?.rail : undefined) ?? {})}
       >
         {/* The rail's head is the window's drag handle on the desktop (`DRAG_REGION`) and holds nothing:
             macOS draws the window's three buttons over it (x 8–67 of the rail's 68), so the toggle leads
@@ -286,19 +290,21 @@ function Column({
         <View height={phone ? 44 : 34} alignSelf="stretch" flexShrink={0} alignItems="center" justifyContent="center" style={DRAG_REGION as never}>
           {phone ? <SidebarToggle collapsed={collapsed} onCollapsed={onCollapsed} /> : null}
         </View>
-        <RailList scroller={scroller}>
+        <View alignSelf="stretch" alignItems="center" gap={4} flexShrink={0}>
           {roots.map((v) => (
             <RailItem key={v.id} on={rootOn(v) && !settingsOpen} label={v.label} caption={v.short ?? v.label} counts={v.ring === undefined ? v.counts : undefined} onPress={() => goRoot(v)}>
               {(on) => (v.ring !== undefined ? <RoomTile ring={v.ring} glyph={v.glyph} on={on} /> : <RailIcon on={on} glyph={v.glyph} />)}
             </RailItem>
           ))}
           <View width={28} height={1} flexShrink={0} marginVertical={3} backgroundColor={t.v("line") as never} />
-          {projects.map((p, i) => {
+        </View>
+        <RailList scroller={scroller}>
+          {railProjects.map((p) => {
             const on = p.project === at;
             const menu = onProjectMenu !== undefined ? (at: { x: number; y: number }) => onProjectMenu(p, at) : undefined;
             return (
               <View key={p.project} alignItems="center" gap={2} flexShrink={0}>
-                <ProjectDrag index={i} id={p.project} reorder={reorder} onHold={menu}>
+                <ProjectDrag id={p.project} reorder={reorder} onHold={menu}>
                   <RailItem
                     on={on && !settingsOpen && room === undefined}
                     label={p.label}
@@ -322,6 +328,8 @@ function Column({
               </View>
             );
           })}
+        </RailList>
+        <View alignSelf="stretch" alignItems="center" flexShrink={0} paddingTop={4}>
           <RailItem on={false} label="open another project" caption="Open" onPress={openProjectMenu} disabled={busy} haspopup>
             {() => (
               <View width={34} height={34} borderRadius={10} alignItems="center" justifyContent="center" {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, "line", "dashed") as object)}>
@@ -329,7 +337,9 @@ function Column({
               </View>
             )}
           </RailItem>
-        </RailList>
+        </View>
+        {/* What the projects and Open leave of the rail, between them and Settings. */}
+        <View flexGrow={1} flexShrink={0} minHeight={6} />
         <View alignSelf="stretch" alignItems="center" gap={4} flexShrink={0} paddingTop={6} paddingBottom={8} {...(edge(t, { top: 1 }) as object)}>
           {collapsed
             ? footer.map((v) => (
@@ -418,13 +428,16 @@ function RailItem({
   );
 }
 
-/** What an HTML5 drag of a project's tile carries: its index in the rail. */
+/** What an HTML5 drag of a project's tile carries: its key. */
 const PROJECT_DRAG = "application/x-jaira-project";
 
 /**
- * The rail's middle — the root rooms, the projects, Open — which scrolls when the window is too short
- * for them or there are too many projects: a box that scrolls itself on web (with the app's scrollbar),
- * a `ScrollView` off the DOM, whose box and offset a held project's edge scroll reads (`scroller`).
+ * The rail's projects, which scroll when there are more than the window has room for; the root rooms
+ * above them and Open below stand still (the person, 2026-12-05: "only the named projects should
+ * scroll, not the whole side"). As tall as the projects, and no taller than what the rail has left. A
+ * box that scrolls itself on web, with the app's thin scrollbar (a 68px rail has no room for the full
+ * one's gutter) on both edges so the tiles stay centred; a `ScrollView` off the DOM, whose box and
+ * offset a held project's edge scroll reads (`scroller`).
  */
 function RailList({ scroller, children }: { scroller: MutableRefObject<EdgeScroller | null>; children: ReactNode }): JSX.Element {
   const t = useTokens();
@@ -447,45 +460,98 @@ function RailList({ scroller, children }: { scroller: MutableRefObject<EdgeScrol
   }, [scroller]);
   if (isWeb) {
     return (
-      <View flex={1} minHeight={0} alignSelf="stretch" alignItems="center" gap={4} paddingBottom={6} {...({ overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } as object)}>
+      <View
+        flexGrow={0}
+        flexShrink={1}
+        minHeight={0}
+        alignSelf="stretch"
+        alignItems="center"
+        gap={4}
+        style={{ scrollbarGutter: "stable both-edges" } as never}
+        {...({ overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t, "thin") } as object)}
+      >
         {children}
       </View>
     );
   }
   return (
-    <ScrollView
-      ref={view}
-      style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, alignSelf: "stretch" }}
-      contentContainerStyle={{ alignItems: "center", gap: 4, paddingBottom: 6 }}
+    <LiftScroller
+      ref={view as never}
+      style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, alignSelf: "stretch" }}
+      contentContainerStyle={{ alignItems: "center", gap: 4 }}
       scrollEventThrottle={16}
       onScroll={(e) => {
         y.current = e.nativeEvent.contentOffset.y;
       }}
     >
       {children}
-    </ScrollView>
+    </LiftScroller>
   );
 }
 
 /**
- * Dragging a project's tile onto another's, which it then takes the place of (the person, 2026-12-04):
- * HTML5 drag on web, a lift off the DOM (`Lift`: the mouse held and moved in JaiRA for Windows, a long
- * press and a pan on a phone), whose places are the tiles measured when it is lifted (`liftTargets.ts`).
+ * Dragging a project's tile through the rail (the person, 2026-12-04; the tiles themselves move out of
+ * its way as it goes, 2026-12-05): HTML5 drag on web, a lift off the DOM (`Lift`: the mouse held and
+ * moved in JaiRA for Windows, a long press and a pan on a phone), whose places are the tiles measured in
+ * the window (`liftTargets.ts`), measured again each time they move.
+ *
+ * While a drag is on, `order` is the rail as it would be if the tile were let go now, and the rail draws
+ * that: the held tile, faded, stands where it would land. It passes another once the pointer is past that
+ * one's middle, so a tile shorter than the one it passes does not swap straight back. Let go, it stays
+ * there (`onReorder`); dropped outside the rail, or the drag cancelled, everything goes back.
  * `null` when there is nothing to reorder.
  */
 type ProjectReorder = {
-  /** The project being dragged, and the one it would take the place of. */
-  from: number | null;
-  over: number | null;
+  /** The projects' keys in the order the rail draws them now. */
+  order: readonly string[];
+  /** The project being dragged. */
+  dragging: string | null;
+  /** A tile's box: the places a lift lands in off the DOM, what slides on web. */
   host: (key: string) => (node: HostView | null) => void;
-  web: (index: number) => Record<string, unknown>;
-  lift: (index: number) => Omit<LiftProps, "children">;
+  web: (key: string) => Record<string, unknown>;
+  /** The rail's own handlers on web: a tile let go anywhere in it lands where the rail shows it. */
+  rail: Record<string, unknown>;
+  lift: (key: string) => Omit<LiftProps, "children">;
 };
+
+/** `order` with `key` moved into the place `target` has in it, the ones between moving up or down by one. */
+function movedKey(order: readonly string[], key: string, target: string): readonly string[] {
+  const at = order.indexOf(target);
+  if (key === target || at < 0 || !order.includes(key)) return order;
+  const rest = order.filter((k) => k !== key);
+  rest.splice(at, 0, key);
+  return rest;
+}
+
+/** The keys in `preview`'s order, those it does not name (a project just come) after, as listed. */
+function arranged(keys: readonly string[], preview: readonly string[] | null): readonly string[] {
+  if (preview === null) return keys;
+  const have = new Set(keys);
+  const named = new Set(preview);
+  return [...preview.filter((k) => have.has(k)), ...keys.filter((k) => !named.has(k))];
+}
+
+/** How long a tile takes to slide into its new place on web. */
+const SLIDE_MS = 140;
 
 function useProjectReorder(keys: readonly string[], onReorder: ((from: number, to: number) => void) | undefined, scroller: MutableRefObject<EdgeScroller | null>): ProjectReorder | null {
   const targets = useLiftTargets();
-  const [from, setFrom] = useState<number | null>(null);
-  const [over, setOver] = useState<number | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [preview, setPreview] = useState<readonly string[] | null>(null);
+  // The handlers run between draws (a browser sends `dragover` far faster than React draws), so they read
+  // and write these, not the state of the draw they were made in.
+  const held = useRef<string | null>(null);
+  const shown = useRef<readonly string[] | null>(null);
+  const listed = useRef(keys);
+  listed.current = keys;
+  // Web: each tile's DOM box, and where each stood before the rail was redrawn, for the slide.
+  const boxes = useRef(new Map<string, HTMLElement>());
+  const hosts = useRef(new Map<string, (node: HostView | null) => void>());
+  const before = useRef<Map<string, number> | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const order = arranged(keys, preview);
+  const keysNow = keys.join("\n");
+
   // Held near the rail's top or foot, a lifted tile scrolls it; the tiles then stand elsewhere in the window.
   const edges = useEdgeScroll(
     useMemo<EdgeScroller>(
@@ -498,85 +564,182 @@ function useProjectReorder(keys: readonly string[], onReorder: ((from: number, t
     ),
     () => targets.measure(),
   );
+
+  // Once the order that was let go comes back as the projects' own, the preview has done its work. (Until
+  // then the rail keeps drawing it, so it does not flash back to the old order for a draw.)
+  useEffect(() => {
+    if (held.current !== null) return;
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = null;
+    shown.current = null;
+    setPreview(null);
+  }, [keysNow]);
+  useEffect(
+    () => () => {
+      if (settle.current !== null) clearTimeout(settle.current);
+    },
+    [],
+  );
+
+  const previewKey = preview?.join("\n") ?? "";
+  const measure = targets.measure;
+  useLayoutEffect(() => {
+    if (!isWeb) {
+      // Off the DOM the tiles that moved are measured again where they now stand.
+      if (held.current !== null) measure();
+      return;
+    }
+    const was = before.current;
+    before.current = null;
+    if (was === null) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true) return;
+    for (const [key, node] of boxes.current) {
+      const from = was.get(key);
+      if (from === undefined || typeof node.animate !== "function") continue;
+      const by = from - node.getBoundingClientRect().top;
+      if (Math.abs(by) < 0.5) continue;
+      node.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], { duration: SLIDE_MS, easing: "cubic-bezier(.2,.7,.3,1)" });
+    }
+  }, [previewKey, measure]);
+
   if (onReorder === undefined || keys.length < 2) return null;
+
+  const show = (next: readonly string[]): void => {
+    if (isWeb) before.current = new Map([...boxes.current].map(([key, node]) => [key, node.getBoundingClientRect().top]));
+    shown.current = next;
+    setPreview(next);
+  };
+  const begin = (key: string): void => {
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = null;
+    held.current = key;
+    shown.current = listed.current;
+    setDragging(key);
+    setPreview(listed.current);
+  };
+  /** The held tile is over `key`'s, the pointer at `y`, that tile `top`..`top + height` in the same units. */
+  const over = (key: string, y: number, top: number, height: number): void => {
+    const moving = held.current;
+    const now = shown.current;
+    if (moving === null || now === null || key === moving) return;
+    const from = now.indexOf(moving);
+    const to = now.indexOf(key);
+    if (from < 0 || to < 0) return;
+    // Past the middle of the one it would take the place of, in the way it is going.
+    const middle = top + height / 2;
+    if (to > from ? y <= middle : y >= middle) return;
+    show(movedKey(now, moving, key));
+  };
   const end = (): void => {
-    setFrom(null);
-    setOver(null);
+    held.current = null;
+    setDragging(null);
     targets.clear();
     edges.end();
   };
+  const cancel = (): void => {
+    if (held.current === null) return;
+    end();
+    if (isWeb) before.current = new Map([...boxes.current].map(([key, node]) => [key, node.getBoundingClientRect().top]));
+    shown.current = null;
+    setPreview(null);
+  };
+  const land = (): void => {
+    const moving = held.current;
+    if (moving === null) return;
+    const from = listed.current.indexOf(moving);
+    const to = (shown.current ?? listed.current).indexOf(moving);
+    end();
+    if (from < 0 || to < 0 || from === to) {
+      shown.current = null;
+      setPreview(null);
+      return;
+    }
+    onReorder(from, to);
+    // Should the order not come back (it was not kept), the rail goes back to the projects' own.
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      shown.current = null;
+      setPreview(null);
+    }, 1500);
+  };
   const carries = (e: ReactDragEvent): boolean => Array.from(e.dataTransfer.types).includes(PROJECT_DRAG);
+
   return {
-    from,
-    // Off the DOM the places are the tiles by project, not by index: a reorder hands a tile's ref to
-    // another index, and a place kept by index would then be another tile's, or none.
-    over: isWeb ? over : targets.over === null ? null : keys.indexOf(targets.over),
-    host: targets.host,
-    web: (index) => ({
+    order,
+    dragging,
+    host: (key) => {
+      if (!isWeb) return targets.host(key);
+      // One ref per key, as `targets.host` keeps, so React does not detach and attach it every draw.
+      let ref = hosts.current.get(key);
+      if (ref === undefined) {
+        ref = (node) => {
+          const box = node as unknown as HTMLElement | null;
+          if (box === null || typeof box.getBoundingClientRect !== "function") boxes.current.delete(key);
+          else boxes.current.set(key, box);
+        };
+        hosts.current.set(key, ref);
+      }
+      return ref;
+    },
+    web: (key) => ({
       draggable: true,
       onDragStart: (e: ReactDragEvent) => {
         e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData(PROJECT_DRAG, String(index));
+        e.dataTransfer.setData(PROJECT_DRAG, key);
         // After the drag has begun: Chromium drops a drag whose source changes in its `dragstart`.
-        setTimeout(() => setFrom(index), 0);
+        setTimeout(() => begin(key), 0);
       },
-      onDragEnd: end,
+      // Let go anywhere but the rail (or Escape): `drop` never came, so everything goes back.
+      onDragEnd: cancel,
+      onDragOver: (e: ReactDragEvent) => {
+        if (!carries(e)) return;
+        const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        over(key, e.clientY, box.top, box.height);
+      },
+    }),
+    rail: {
       onDragOver: (e: ReactDragEvent) => {
         if (!carries(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        setOver((was) => (was === index ? was : index));
       },
       onDrop: (e: ReactDragEvent) => {
         if (!carries(e)) return;
         e.preventDefault();
-        const at = Number(e.dataTransfer.getData(PROJECT_DRAG));
-        end();
-        if (Number.isInteger(at)) onReorder(at, index);
+        land();
       },
-    }),
-    lift: (index) => ({
+    },
+    lift: (key) => ({
       enabled: true,
       onLift: () => {
-        setFrom(index);
+        begin(key);
         targets.measure();
         edges.begin();
       },
       onMove: (x, y) => {
-        targets.move(x, y);
         edges.at(y);
+        const under = targets.hit(x, y);
+        const box = under === null ? null : targets.rect(under);
+        if (under !== null && box !== null) over(under, y, box.y, box.h);
       },
-      onLand: (x, y) => {
-        const to = targets.hit(x, y);
-        end();
-        const at = to === null ? -1 : keys.indexOf(to);
-        if (at >= 0) onReorder(index, at);
-      },
-      onCancel: end,
+      onLand: land,
+      onCancel: cancel,
     }),
   };
 }
 
-/**
- * A project's tile as a thing that can be dragged: faded while it is, and over the tile it would take
- * the place of, a 2px --accent bar on the side it would land (above when it came from below).
- */
-function ProjectDrag({ index, id, reorder, onHold, children }: { index: number; id: string; reorder: ProjectReorder | null; onHold?: ((at: { x: number; y: number }) => void) | undefined; children: ReactNode }): JSX.Element {
-  const t = useTokens();
+/** A project's tile as a thing that can be dragged: faded while it is, standing where it would land. */
+function ProjectDrag({ id, reorder, onHold, children }: { id: string; reorder: ProjectReorder | null; onHold?: ((at: { x: number; y: number }) => void) | undefined; children: ReactNode }): JSX.Element {
   if (reorder === null) return <>{children}</>;
-  const target = reorder.from !== null && reorder.over === index && reorder.from !== index;
   const box = (
-    <View position="relative" opacity={reorder.from === index ? 0.45 : 1} {...((isWeb ? reorder.web(index) : { ref: reorder.host(id) }) as object)}>
+    <View position="relative" opacity={reorder.dragging === id ? 0.45 : 1} ref={reorder.host(id) as never} {...((isWeb ? reorder.web(id) : {}) as object)}>
       {children}
-      {target ? (
-        <View position="absolute" left={10} right={10} height={2} borderRadius={1} pointerEvents="none" backgroundColor={t.v("accent") as never} {...(reorder.from! < index ? { bottom: -3 } : { top: -3 })} />
-      ) : null}
     </View>
   );
   if (isWeb) return box;
   // Held still and let go, a lifted tile was long-pressed: its menu, as the tile's own long press is.
   return (
-    <Lift {...reorder.lift(index)} {...(onHold !== undefined ? { onHold: (x: number, y: number) => onHold({ x, y }) } : {})}>
+    <Lift {...reorder.lift(id)} {...(onHold !== undefined ? { onHold: (x: number, y: number) => onHold({ x, y }) } : {})}>
       {box}
     </Lift>
   );
