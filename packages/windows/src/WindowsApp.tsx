@@ -12,6 +12,7 @@ import { IslandsTab } from "../../client/src/native/IslandsTab";
 import { OverlayHost } from "../../universal/src/components/floats/overlay";
 import { host } from "./host";
 import { SvgTest } from "./SvgTest";
+import { BorderTest } from "./BorderTest";
 import { FloatsTest } from "./FloatsTest";
 import { SelfTest } from "./SelfTest";
 import { SelectTest } from "./SelectTest";
@@ -55,6 +56,19 @@ export function WindowsApp(): JSX.Element {
           <Replayed>
             <TokenRoot palette="ink" scheme="light">
               <TranscriptTest mode={test.slice("transcript:".length)} />
+            </TokenRoot>
+          </Replayed>
+        </TamaguiProvider>
+      </View>
+    );
+  }
+  if (test === "borders" || test === "borders:min") {
+    return (
+      <View style={{ flex: 1 }} onLayout={laidOut}>
+        <TamaguiProvider config={config} defaultTheme="light">
+          <Replayed>
+            <TokenRoot palette="ink" scheme="light">
+              <BorderTest minimal={test === "borders:min"} />
             </TokenRoot>
           </Replayed>
         </TamaguiProvider>

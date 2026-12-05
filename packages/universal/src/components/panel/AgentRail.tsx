@@ -13,6 +13,7 @@ import { useCanHover } from "../../canHover";
 import { Press, Txt } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { ChildRunLine } from "../chat/ChildRun";
+import type { SliceTrunk } from "../chat/Paper";
 import { Pulse } from "../chat/Pulse";
 import { Float } from "../floats/Float";
 import { HoverFloatLayer } from "../floats/hoverFloat";
@@ -170,7 +171,10 @@ export function useRailFrame({
   columnProps: Record<string, unknown>;
   /** The lanes over the column; `drawnFrom`, the first entry drawn (a thread drawn from its end, `chat/earlier.ts`). */
   overlay: (drawnFrom?: number) => ReactNode;
+  /** Drawn flat: the trunk, which the thread's slices draw (`SliceTrunkContext`), not the overlay. */
+  trunk: SliceTrunk | null;
 } {
+  const t = useTokens();
   const running = useMemo(() => runningCallsOf(entries, streaming, working), [entries, streaming, working]);
   const rail = useMemo(() => agentRailOf(entries, running), [entries, running]);
   const on = rail.lanes.length > 0 || lane !== undefined;
@@ -244,7 +248,7 @@ export function useRailFrame({
   const columnProps = on ? { ref: holdColumn, onLayout: () => measure(), position: "relative" } : { ref: holdColumn };
   const overlay = (drawnFrom = 0): ReactNode => {
     if (!on) return null;
-    const drawn = <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} drawnFrom={drawnFrom} />;
+    const drawn = <RailOverlay ctx={ctx} geo={geo} trunkColour={lane} trunkLit={laneLit} drawnFrom={drawnFrom} trunk={flat === undefined} />;
     // Flat on a page: over the content, where its column's mark stands.
     return flat === undefined ? drawn : (
       <View position="absolute" left={geo.origin.x} top={geo.origin.y} pointerEvents="box-none">
@@ -252,7 +256,10 @@ export function useRailFrame({
       </View>
     );
   };
-  return { on, ctx, gutter: gutterOf(rail.columns), columnProps, overlay };
+  // The mark the lanes are drawn from stands in a slice with no inset, at the inside of its left side:
+  // the trunk's middle is as far into every slice.
+  const trunk = useMemo(() => (on && flat !== undefined ? { x: trunkXOf(rail.columns), colour: cssColour(t, lane ?? "var(--rule)") } : null), [on, flat, rail.columns, t, lane]);
+  return { on, ctx, gutter: gutterOf(rail.columns), columnProps, overlay, trunk };
 }
 
 type Geo = { size: { w: number; h: number }; rects: Map<string, Rect>; extras: Map<string, Extra>; origin: { x: number; y: number } };
@@ -474,7 +481,7 @@ interface Hit {
   bottom: number;
 }
 
-function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom }: { ctx: RailCtx; geo: Geo; trunkColour: string | undefined; trunkLit: boolean; drawnFrom: number }): JSX.Element | null {
+function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom, trunk }: { ctx: RailCtx; geo: Geo; trunkColour: string | undefined; trunkLit: boolean; drawnFrom: number; trunk: boolean }): JSX.Element | null {
   const t = useTokens();
   const hovers = useCanHover();
   const host = useContext(AgentHostContext);
@@ -497,7 +504,8 @@ function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom }: { ctx: Rail
     shapes.push({ kind: "circle", cx, cy, r: 4.5, fill: bg, stroke: colour, strokeWidth: 2, ...(lit ? { filter: LIT } : {}) });
     if (filled) shapes.push({ kind: "circle", cx, cy, r: 2.2, fill: colour, ...(lit ? { filter: LIT } : {}) });
   };
-  if (h > 0) shapes.push({ kind: "path", d: `M${X} 0 V ${h}`, stroke: rule, strokeWidth: 2, linecap: "butt", ...(trunkLit ? { filter: LIT } : {}) });
+  // Drawn flat, the trunk is the slices' own (`useRailFrame`'s `trunk`).
+  if (h > 0 && trunk) shapes.push({ kind: "path", d: `M${X} 0 V ${h}`, stroke: rule, strokeWidth: 2, linecap: "butt", ...(trunkLit ? { filter: LIT } : {}) });
 
   /** The right side of a lane: into its nest and back out under it, or the bump of a folded one. */
   const rightOf = (lane: AgentLane, mark: LaneMark, head: Rect, colour: string, lit: boolean, from: number): void => {

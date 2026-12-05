@@ -49,11 +49,31 @@ export interface FlatPage {
 /** The sheet's width, and the gap inside its edge. */
 const SHEET_WIDTH = 900;
 
+/**
+ * A thread's trunk where its slices draw it (`SliceTrunkContext`): its middle, from the inside of a
+ * slice's left side, and its colour.
+ */
+export interface SliceTrunk {
+  x: number;
+  colour: string;
+}
+
+/**
+ * The trunk of a thread drawn flat on a page: each of its slices draws its own length of it, so the
+ * trunk runs exactly as far as the thread does, however its slices grow and shrink. Drawn once over all
+ * of them, from a height measured, it went stale on Windows — which has no way to hear a slice below
+ * change size — stopping short of the thread or running past the sheet's foot into the page (the person,
+ * 2026-12-04: "borders disappearing / going further than theyre supposed to / going on empty space").
+ */
+export const SliceTrunkContext = createContext<SliceTrunk | null>(null);
+
 /** One row of a sheet drawn in slices: the sheet's ground and its two sides, as wide as the sheet. */
 export function Slice({ children, inset = true, ...rest }: { children?: ReactNode; inset?: boolean } & Record<string, unknown>): JSX.Element {
   const t = useTokens();
+  const trunk = useContext(SliceTrunkContext);
   return (
     <View
+      position="relative"
       width="100%"
       maxWidth={SHEET_WIDTH}
       alignSelf="center"
@@ -63,7 +83,9 @@ export function Slice({ children, inset = true, ...rest }: { children?: ReactNod
       {...(inset ? { paddingHorizontal: 16 } : {})}
       {...rest}
     >
-      {children}
+      {/* A slice inside this one is not the thread's: it draws no trunk of its own. */}
+      <SliceTrunkContext.Provider value={null}>{children}</SliceTrunkContext.Provider>
+      {trunk !== null ? <View position="absolute" top={0} bottom={0} left={trunk.x - 1} width={2} backgroundColor={trunk.colour as never} pointerEvents="none" /> : null}
     </View>
   );
 }
@@ -115,14 +137,16 @@ function FlatPaper({ children }: { children: ReactNode }): JSX.Element {
   const tell = page?.count;
   useLayoutEffect(() => tell?.(total), [tell, total]);
   // The sheet whole, under its slices: its edge and its shadow, from the top edge to the bottom one —
-  // hung from the top edge, so it is no child of the page of its own (`PageItemContext`).
+  // hung from the top edge, so it is no child of the page of its own (`PageItemContext`). The edge is
+  // positioned for it in a browser too, as every box is on a phone; left static, the backdrop stood
+  // against a box further out and drew its edge and shadow round that instead (2026-12-04).
   const look = useLook();
   const [top, setTop] = useState<number | null>(null);
   const [bottom, setBottom] = useState<number | null>(null);
   const height = top !== null && bottom !== null ? Math.max(0, bottom - top) : 0;
   return (
     <>
-      <View {...(sheet as object)} height={12} marginTop={14} borderTopLeftRadius={12} borderTopRightRadius={12} {...(edge(t, { top: 1, right: 1, left: 1 }) as object)} onLayout={(e: LayoutChangeEvent) => setTop(e.nativeEvent.layout.y)}>
+      <View {...(sheet as object)} position="relative" height={12} marginTop={14} borderTopLeftRadius={12} borderTopRightRadius={12} {...(edge(t, { top: 1, right: 1, left: 1 }) as object)} onLayout={(e: LayoutChangeEvent) => setTop(e.nativeEvent.layout.y)}>
         {height > 0 ? (
           <View
             position="absolute"

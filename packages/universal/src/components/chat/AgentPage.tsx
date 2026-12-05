@@ -371,7 +371,11 @@ export function AgentPage({
       {...(scrollbarProps(t) as object)}
       style={{ flex: 1, minHeight: 0, ...PLAIN_SCROLLER } as never}
       // The page's padding and grey: its sheet is drawn in slices, each a child of this (`FlatPaper`).
-      contentContainerStyle={{ flexDirection: "column", flexGrow: 1, paddingHorizontal: 16, backgroundColor: t.v("bg"), ...PLAIN_SCROLLER } as never}
+      // Positioned in a browser too (no stacking context: `NO_STACK`), as every box is on a phone: what is
+      // placed on the page is placed against it — a thread's rail, measured against it (`measureFlat`).
+      // Left static (`PLAIN_SCROLLER`), the rail stood against a box further out, and its agents' marks
+      // missed the trunk the thread's slices draw (2026-12-04).
+      contentContainerStyle={{ flexDirection: "column", flexGrow: 1, paddingHorizontal: 16, backgroundColor: t.v("bg"), ...PLAIN_SCROLLER, ...(isWeb ? { position: "relative" } : {}) } as never}
       // What shows stays where it stands as blocks are drawn above it (`chat/earlier.ts`): the first child
       // of the content showing, kept in place by the scroll view itself in the same frame — iOS, Android,
       // and Windows as this app builds it (`packages/windows/patches`). A browser does the same by itself

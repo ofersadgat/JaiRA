@@ -28,7 +28,7 @@ import { useTokens } from "../../tokens";
 import { ValueView } from "./ValueView";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
-import { FlatPageContext, SheetHeadContext, Slice } from "../chat/Paper";
+import { FlatPageContext, SheetHeadContext, Slice, SliceTrunkContext } from "../chat/Paper";
 import { Near, Virtual } from "../Virtual";
 import { EarlierContext, STEP, type Earlier, earlierThan, firstDrawn, opening, startAt, steppedFrom, type Start } from "../chat/earlier";
 import { mark } from "../../marks";
@@ -428,14 +428,17 @@ export const Transcript = memo(function Transcript({
       <RailProvider ctx={frame.ctx}>
         <Head index={sheetHead.head + heads} first={anchor} slices={heads + drawnSlices + (frame.on ? 1 : 0)} sheet={sheetHead} earlier={earlier} />
         {steps}
-        {/* With the rail: a mark where its column would stand, which its lanes are drawn from. */}
-        {frame.on ? (
-          <Slice inset={false}>
-            <View height={0} {...frame.columnProps} />
-          </Slice>
-        ) : null}
-        {mark !== null ? <Slice paddingLeft={sliceLeft}>{mark}</Slice> : null}
-        {drawn}
+        {/* With the rail: a mark where its column would stand, which its lanes are drawn from; its trunk,
+            down every slice of the thread. */}
+        <SliceTrunkContext.Provider value={frame.trunk}>
+          {frame.on ? (
+            <Slice inset={false}>
+              <View height={0} {...frame.columnProps} />
+            </Slice>
+          ) : null}
+          {mark !== null ? <Slice paddingLeft={sliceLeft}>{mark}</Slice> : null}
+          {drawn}
+        </SliceTrunkContext.Provider>
         {frame.overlay(drawnFrom)}
       </RailProvider>
     );

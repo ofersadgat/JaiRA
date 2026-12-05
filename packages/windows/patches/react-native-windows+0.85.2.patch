@@ -1289,10 +1289,50 @@ index 0000000..8e30249
 +
 +} // namespace Microsoft::ReactNative::Composition::Experimental
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
-index d8194db..5e54f2b 100644
+index 4b0ce41..dbb018e 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
-@@ -1266,7 +1266,9 @@ void ViewComponentView::updateProps(
+@@ -1220,24 +1220,32 @@ void ViewComponentView::MountChildComponentView(
+ 
+   ensureVisual();
+ 
+-  // When children are in Visual() directly, offset past border visuals.
+-  // When children are in m_childrenContainer, no offset needed.
+-  if (!m_childrenContainer) {
+-    indexOffsetForBorder(index);
+-  }
+-
+   if (auto compositionChild = childComponentView.try_as<ComponentView>()) {
+     auto visualIndex = index;
+     // Most of the time child index will align with visual index.
+     // But if we have non-visual children, we need to account for that.
++    // JaiRA: counted over the children before it, by the child's own index - the offsets below were
++    // added to that index first, so this read children past the end.
+     if (m_hasNonVisualChildren) {
+-      for (uint32_t i = 0; i <= index; i++) {
++      for (uint32_t i = 0; i < index && i < m_children.Size(); i++) {
+         if (!m_children.GetAt(i).try_as<ComponentView>()) {
+           visualIndex--;
+         }
+       }
+     }
+ 
++    // When children are in Visual() directly, offset past border visuals.
++    // When children are in m_childrenContainer, no offset needed.
++    if (!m_childrenContainer) {
++      // JaiRA: and past the background, which stands before the borders (`borderInsertAtIndex`). Counted
++      // without it, a first child mounted into a view whose ground and border were already drawn went in
++      // among the border's layers, and the next time the border was drawn (`FindSpecialBorderLayers`) that
++      // child was drawn as its left edge, while the real left edge kept the length it had: a sheet's side
++      // stopping short or running on, and a line where that child was.
++      visualIndex += borderInsertAtIndex();
++      indexOffsetForBorder(visualIndex);
++    }
++
+     VisualToMountChildrenInto().InsertAt(compositionChild->OuterVisual(), visualIndex);
+   } else {
+     m_hasNonVisualChildren = true;
+@@ -1266,7 +1274,9 @@ void ViewComponentView::updateProps(
  
    ensureVisual();
    if (oldViewProps.opacity != newViewProps.opacity) {
