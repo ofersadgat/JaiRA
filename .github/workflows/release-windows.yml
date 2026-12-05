@@ -150,6 +150,11 @@ jobs:
           git config --global url."$codeview".insteadOf ssh://git@gitlab.com/mistlabs/codeview.git
           git config --global --add url."$codeview".insteadOf https://gitlab.com/mistlabs/codeview.git
           npm install
+      # Room for react-native-windows' precompiled headers (C3859 on windows-11-arm's image of 2026-11-27).
+      - name: Grow the paging file
+        if: steps.done.outputs.built != 'true'
+        shell: pwsh
+        run: ./JaiRA/packages/windows/scripts/pagefile.ps1
       # The app, unpackaged and as the MSIX, with its engine, the installer, and the smoke tests
       # (packages/windows/scripts/dist.mjs).
       - name: Build JaiRA for Windows
