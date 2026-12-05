@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, TextInput, useWindowDimensions } from "react-native";
+import { View as RNView, ScrollView, TextInput, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { PermissionSetTree, PermissionSetTreeRequest, PermissionSetTreeSet, ToolChoice, WritableSetLayer } from "@jaira/shared/browser";
 import { permissionSetIdAt } from "@jaira/shared/browser";
@@ -211,6 +211,28 @@ function Segment({ t, first, last, on, title, label, onPress, children }: { t: T
 }
 
 // --- the panel ------------------------------------------------------------------------------------
+
+/**
+ * A box that scrolls what overflows it: web's `overflow-y: auto` on the box itself; elsewhere a
+ * `ScrollView`, since off the DOM a box neither scrolls nor clips, and a list taller than its column
+ * ran on under the panel's foot (JaiRA for Windows, 2026-12-04). `box` sizes and edges the box, `pad`
+ * pads what scrolls in it.
+ */
+function Scroller({ box, pad = {}, children }: { box: Record<string, unknown>; pad?: Record<string, unknown>; children: ReactNode }): JSX.Element {
+  if (isWeb) {
+    return (
+      <View {...(box as object)} {...(pad as object)} {...({ overflowY: "auto" } as object)}>
+        {children}
+      </View>
+    );
+  }
+  // A plain box's flex (a `ScrollView` grows and shrinks by default: the 300-wide column came out 351).
+  return (
+    <ScrollView style={{ flexGrow: 0, flexShrink: 0, ...box } as never} contentContainerStyle={pad as never}>
+      {children}
+    </ScrollView>
+  );
+}
 
 /**
  * The float every view of the panel is drawn in: placed above its anchor by `floatPlace.ts`, at the
@@ -731,7 +753,7 @@ function SetListView({
           style={{ ...(font(t, { voice: "app", scale: 12.5 / 12.5, color: "text" }) as object), flex: 1, minWidth: 0, padding: 0, borderWidth: 0, backgroundColor: "transparent", ...(isWeb ? { outlineStyle: "none" } : {}) } as never}
         />
       </View>
-      <View maxHeight={listHeight} paddingBottom={4} {...({ overflowY: "auto" } as object)}>
+      <Scroller box={{ maxHeight: listHeight }} pad={{ paddingBottom: 4 }}>
         {!loaded ? (
           <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "tok-hint" }} paddingVertical={8} paddingHorizontal={12}>
             {host.treeRequest === null ? "No permission sets to browse here." : "…"}
@@ -792,7 +814,7 @@ function SetListView({
             </View>
           ))
         )}
-      </View>
+      </Scroller>
       {hover && isWeb ? (
         <Txt spec={{ voice: "app", scale: 10 / 12.5, color: "tok-hint" }} paddingHorizontal={12} paddingBottom={6}>
           ↑ ↓ pick · → contents · ↵ {still ? "—" : "use"}
@@ -996,9 +1018,9 @@ function ContentsPane({ host, tree, shown, over, onFold, foot }: { host: StackCa
           </Press>
         ) : null}
       </View>
-      <View flexGrow={1} flexShrink={1} minHeight={0} paddingTop={7} {...(over ? { maxHeight: 360 } : {})} {...({ overflowY: "auto" } as object)}>
+      <Scroller box={{ flexGrow: 1, flexShrink: 1, minHeight: 0, ...(over ? { maxHeight: 360 } : {}) }} pad={{ paddingTop: 7 }}>
         <SetContents host={host} reference={shown.reference} set={shown.set} />
-      </View>
+      </Scroller>
       {foot}
     </View>
   );
@@ -1419,12 +1441,9 @@ function WholePicture({
         )}
       </View>
       <View flexDirection={phone ? "column" : "row"} height={phone ? undefined : paneHeight} minHeight={0}>
-        <View
-          {...(phone ? { maxHeight: 200, ...(edge(t, { bottom: 1 }, "panel-2") as object) } : { width: 300, flexShrink: 0, ...(edge(t, { right: 1 }, "panel-2") as object) })}
-          paddingVertical={4}
-          paddingRight={4}
-          paddingLeft={4}
-          {...({ overflowY: "auto" } as object)}
+        <Scroller
+          box={phone ? { maxHeight: 200, ...edge(t, { bottom: 1 }, "panel-2") } : { width: 300, flexShrink: 0, ...edge(t, { right: 1 }, "panel-2") }}
+          pad={{ paddingVertical: 4, paddingRight: 4, paddingLeft: 4 }}
         >
           {stackRowsOf(layers, tools, runtime).map((row) => {
             const on = row.pick !== undefined && (row.pick.kind === "tools" ? pick.kind === "tools" : row.pick.kind === "layer" && layer !== undefined && row.layer?.key === layer.key);
@@ -1476,8 +1495,8 @@ function WholePicture({
           ) : (
             rows.map((row) => <TreeRowView key={row.key} row={row} onPress={() => (row.kind === "set" ? choose({ kind: "set", at: row.at }) : setToggled((was) => ({ ...was, [row.key]: !(row.open ?? false) })))} />)
           )}
-        </View>
-        <View flexGrow={1} flexShrink={1} minWidth={0} paddingTop={7} {...(phone ? { maxHeight: 360 } : {})} {...({ overflowY: "auto" } as object)}>
+        </Scroller>
+        <Scroller box={{ flexGrow: 1, flexShrink: 1, minWidth: 0, ...(phone ? { maxHeight: 360 } : {}) }} pad={{ paddingTop: 7 }}>
           {pick.kind === "tools" ? (
             <View paddingHorizontal={9} paddingBottom={6}>
               {toolsBody}
@@ -1491,7 +1510,7 @@ function WholePicture({
               Pick a layer, the tools, or a set on the left.
             </Txt>
           )}
-        </View>
+        </Scroller>
       </View>
       <BrowserFoot host={host} onClose={onClose} close="Done">
         {actions !== undefined ? (

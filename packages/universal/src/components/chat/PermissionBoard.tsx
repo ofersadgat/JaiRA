@@ -281,7 +281,6 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
               label={result ? "Result" : (layer?.label ?? group.group)}
               width={group.width}
               flexShrink={0}
-              grow={false}
               box={() => ({ paddingTop: 7, paddingBottom: 3, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: t.v("panel"), borderTopWidth: 3, borderTopColor: t.v(hue), borderLeftWidth: 2, borderLeftColor: t.v(hue), ...((sticky(stick, 4) as { style?: object }).style ?? {}) })}
             >
               {!result ? <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={isFolded ? { transform: [{ rotate: "-90deg" }] } : undefined} /> : null}
@@ -339,7 +338,7 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
       {onBy !== undefined ? (
         <View flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
           {(["resources", "tools"] as const).map((each) => (
-            <Press key={each} onPress={() => onBy(each)} label={each === "resources" ? "By resource" : "By tool"} role="radio" aria-checked={by === each} grow={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 10, backgroundColor: by === each ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
+            <Press key={each} onPress={() => onBy(each)} label={each === "resources" ? "By resource" : "By tool"} role="radio" aria-checked={by === each} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 10, backgroundColor: by === each ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
               <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: by === each ? 600 : 500, color: by === each ? "text" : "dim" }}>{each === "resources" ? "Resources" : "Tools"}</Txt>
             </Press>
           ))}
@@ -464,7 +463,7 @@ function toggled(set: ReadonlySet<string>, key: string): Set<string> {
 
 function BarButton({ t, words, onPress, strong = false }: { t: Tokens; words: string; onPress: () => void; strong?: boolean }): JSX.Element {
   return (
-    <Press onPress={onPress} label={words} grow={false} box={({ hovered }) => ({ paddingVertical: 4, paddingHorizontal: 9, borderRadius: 7, backgroundColor: strong ? t.v("fill-accent") : hovered ? t.tint("accent", 9) : "transparent" })}>
+    <Press onPress={onPress} label={words} fill={false} box={({ hovered }) => ({ paddingVertical: 4, paddingHorizontal: 9, borderRadius: 7, backgroundColor: strong ? t.v("fill-accent") : hovered ? t.tint("accent", 9) : "transparent" })}>
       <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: strong ? "on-accent" : "accent" }}>{words}</Txt>
     </Press>
   );
@@ -531,7 +530,6 @@ function Row({
       title={row.opens ? (row.open ? "Fold" : "Open") : row.label}
       width={labelW}
       flexShrink={0}
-      grow={false}
       box={() => ({
         minHeight: height,
         flexDirection: "row",
@@ -665,7 +663,7 @@ function AddSpot({ t, subject, answer, layer, onPress }: { t: Tokens; subject: s
       title={`Give ${subject} its own answer here: ${ANSWER_WORD[answer].toLowerCase()} everywhere, in ${layer}`}
       width="100%"
       alignSelf="stretch"
-      grow
+      fill={false}
       box={({ hovered }) => ({ minHeight: 18, borderRadius: 6, alignItems: "center", justifyContent: "center", borderWidth: 1, borderStyle: "dashed", borderColor: hovered ? t.tint(ANSWER_HUE[answer], 55) : "transparent", backgroundColor: hovered ? t.tint(ANSWER_HUE[answer], 8) : "transparent" })}
     >
       {({ hovered }) => (hovered ? <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: 600, color: ANSWER_HUE[answer] }}>+</Txt> : null)}
@@ -756,7 +754,7 @@ function Chip({ t, chip, column, board, open, onInspect, onDragStart, onDragEnd 
     );
   }
   return (
-    <Press onPress={onInspect} label={`${chip.label}, ${chip.answer}`} title={title} grow={false} box={() => box}>
+    <Press onPress={onInspect} label={`${chip.label}, ${chip.answer}`} title={title} fill={false} box={() => box}>
       {body}
     </Press>
   );
@@ -795,7 +793,7 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
           <Txt spec={{ voice: "data", scale: 10 / 12, weight: 600, color: ANSWER_HUE[chip.answer] }}>{chip.decision}</Txt>
         </View>
         <View flex={1} />
-        <Press onPress={onClose} label="Close the inspector" title="Close" grow={false} box={({ hovered }) => ({ width: 22, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: hovered ? t.v("panel-3") : "transparent" })}>
+        <Press onPress={onClose} label="Close the inspector" title="Close" fill={false} box={({ hovered }) => ({ width: 22, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: hovered ? t.v("panel-3") : "transparent" })}>
           <Icon name="cross" size={11} color={String(t.v("tok-hint"))} />
         </Press>
       </View>
@@ -821,7 +819,7 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
                 disabled={readOnly}
                 label={ANSWER_WORD[answer]}
                 flex={1}
-                grow={false}
+                fill={false}
                 box={({ hovered }) => ({ paddingVertical: 5, alignItems: "center", borderRightWidth: answer === "off" ? 0 : 1, borderRightColor: t.v("line"), backgroundColor: on ? t.tint(ANSWER_HUE[answer], 16) : hovered && !readOnly ? t.v("panel-2") : "transparent" })}
               >
                 <Txt spec={{ voice: "data", scale: 10 / 12, weight: on ? 700 : 500, color: on ? ANSWER_HUE[answer] : readOnly ? "tok-hint" : "dim" }}>{answer}</Txt>
@@ -851,7 +849,7 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
             `${chip.set.label} · ${chip.members.length} place${chip.members.length === 1 ? "" : "s"}`,
             <View flexDirection="row" flexWrap="wrap" gap={4}>
               {chip.members.map((member) => (
-                <Press key={member.id} onPress={() => onInspect(member)} label={`look at ${member.label} alone`} title="Look at it alone, to give it its own answer" grow={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 6, borderRadius: 6, borderWidth: 1, borderColor: t.mix(t.v(KIND_HUE[member.kind] ?? "dim"), 30, "transparent"), backgroundColor: hovered ? t.v("panel-2") : t.v("panel") })}>
+                <Press key={member.id} onPress={() => onInspect(member)} label={`look at ${member.label} alone`} title="Look at it alone, to give it its own answer" fill={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 6, borderRadius: 6, borderWidth: 1, borderColor: t.mix(t.v(KIND_HUE[member.kind] ?? "dim"), 30, "transparent"), backgroundColor: hovered ? t.v("panel-2") : t.v("panel") })}>
                   <Icon name={KIND_ICON[member.kind] ?? "any"} size={10} color={String(t.v(KIND_HUE[member.kind] ?? "dim"))} />
                   <Txt spec={{ voice: "data", scale: 10 / 12 }}>{member.label}</Txt>
                 </Press>
@@ -864,7 +862,7 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
             result ? "Keep it in a set" : "Move it to",
             <View flexDirection="row" flexWrap="wrap" gap={4}>
               {targets.map((each) => (
-                <Press key={each.key} onPress={() => onMove({ group: each.key, answer: "*" })} label={`to ${each.label}`} grow={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: t.tint(layerHue(each), 40), backgroundColor: hovered ? t.tint(layerHue(each), 10) : "transparent" })}>
+                <Press key={each.key} onPress={() => onMove({ group: each.key, answer: "*" })} label={`to ${each.label}`} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: t.tint(layerHue(each), 40), backgroundColor: hovered ? t.tint(layerHue(each), 10) : "transparent" })}>
                   <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: 500 }}>{each.label}</Txt>
                 </Press>
               ))}
@@ -984,11 +982,11 @@ function LayerHead({
       {...(web as object)}
     >
       {acts.addBefore && (hovered || !isWeb) ? (
-        <Press onPress={() => onAct("add")} label={`Add a layer before ${layer.label}`} title="Add a new layer here, kept with this conversation" grow={false} position="absolute" left={-10} top={6} zIndex={3} box={() => ({ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: t.v("fill-accent"), borderWidth: 2, borderColor: t.v("panel") })}>
+        <Press onPress={() => onAct("add")} label={`Add a layer before ${layer.label}`} title="Add a new layer here, kept with this conversation" fill={false} position="absolute" left={-10} top={6} zIndex={3} box={() => ({ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: t.v("fill-accent"), borderWidth: 2, borderColor: t.v("panel") })}>
           <Icon name="plus" size={10} color={String(t.v("on-accent"))} />
         </Press>
       ) : null}
-      <Press onPress={onFold} label={folded ? `Unfold ${layer.label}` : `Fold ${layer.label}`} title="Fold or unfold its columns" grow={false} box={() => ({ width: 12, alignItems: "center" })}>
+      <Press onPress={onFold} label={folded ? `Unfold ${layer.label}` : `Fold ${layer.label}`} title="Fold or unfold its columns" fill={false} box={() => ({ width: 12, alignItems: "center" })}>
         <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={folded ? { transform: [{ rotate: "-90deg" }] } : undefined} />
       </Press>
       <View
@@ -1018,7 +1016,7 @@ function LayerHead({
             onPress={() => measureSwap((at) => setMenu({ which: "swap", at }))}
             label={`Swap ${layer.label}`}
             title="Swap it for another set"
-            grow={false}
+            fill={false}
             box={({ hovered: on }) => ({ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 3, borderRadius: 5, backgroundColor: on || menu?.which === "swap" ? t.v("panel-2") : "transparent", minWidth: 0 })}
           >
             <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 650 }} ellip flexShrink={1}>
@@ -1040,7 +1038,7 @@ function LayerHead({
       <View flex={1} />
       {items.length > 0 ? (
         <RNView ref={moreRef} collapsable={false}>
-          <Press onPress={() => measureMore((at) => setMenu({ which: "more", at }))} label={`More for ${layer.label}`} title="More" grow={false} box={({ hovered: on }) => ({ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 5, backgroundColor: on || menu?.which === "more" ? t.v("panel-3") : "transparent" })}>
+          <Press onPress={() => measureMore((at) => setMenu({ which: "more", at }))} label={`More for ${layer.label}`} title="More" fill={false} box={({ hovered: on }) => ({ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 5, backgroundColor: on || menu?.which === "more" ? t.v("panel-3") : "transparent" })}>
             <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 700, color: "dim", lineHeight: 1 }}>⋯</Txt>
           </Press>
         </RNView>
@@ -1061,7 +1059,7 @@ function LayerHead({
                   if (!current) onSwap(set);
                 }}
                 label={`${set.id}, ${set.where}`}
-                grow={false}
+                fill={false}
                 box={({ hovered: on }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5, paddingHorizontal: 8, borderRadius: 6, backgroundColor: on ? t.tint("accent", 9) : "transparent" })}
               >
                 <Icon name="layers" size={12} color={String(t.v(current ? "accent" : "dim"))} />
@@ -1090,7 +1088,7 @@ function LayerHead({
                 onAct(item.act);
               }}
               label={item.words}
-              grow={false}
+              fill={false}
               box={({ hovered: on }) => ({ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, backgroundColor: on ? t.tint(item.bad === true ? "bad" : "accent", 9) : "transparent" })}
             >
               <Txt spec={{ voice: "app", scale: 12 / 12.5, color: item.bad === true ? "bad" : "text" }}>{item.words}</Txt>
@@ -1134,7 +1132,7 @@ function LayerAskStrip({ t, ask, host, onAsk, run }: { t: Tokens; ask: LayerAsk;
       {say("in")}
       <View flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
         {host.saveTo.map((each) => (
-          <Press key={each.layer} onPress={() => onAsk({ ...ask, where: each.layer })} label={each.label} role="radio" aria-checked={ask.where === each.layer} grow={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, backgroundColor: ask.where === each.layer ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
+          <Press key={each.layer} onPress={() => onAsk({ ...ask, where: each.layer })} label={each.label} role="radio" aria-checked={ask.where === each.layer} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, backgroundColor: ask.where === each.layer ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
             <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: ask.where === each.layer ? 600 : 500 }}>{each.label}</Txt>
           </Press>
         ))}

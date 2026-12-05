@@ -771,7 +771,7 @@ export function Composer({
             <View flexDirection="row" alignItems="center" gap={8}>
               <ToolsSwitch everything={everything} onEverything={setEverything} />
               {/* The board, from the Result (decision 0034): the source permission sets a press away. */}
-              <Press onPress={() => setCard({ which: "stack", at: card.at, key: "board", door: { kind: "board", order: "tools" } })} label="Open the permission board" title="Every tool by the resource it touches, with the layers each answer comes from" grow={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 7, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
+              <Press onPress={() => setCard({ which: "stack", at: card.at, key: "board", door: { kind: "board", order: "tools" } })} label="Open the permission board" title="Every tool by the resource it touches, with the layers each answer comes from" fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 7, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
                 <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "accent" }}>Board</Txt>
               </Press>
             </View>

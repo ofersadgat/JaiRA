@@ -68,7 +68,7 @@ function ResourceChip({ t, resource, on = true, onPress, removable = false }: { 
       onPress={onPress}
       disabled={onPress === undefined}
       label={removable ? `take ${resource.label} off` : resource.label}
-      grow={false}
+      fill={false}
       box={({ hovered }) => ({
         flexDirection: "row",
         alignItems: "center",
@@ -103,7 +103,7 @@ function MappingRow({ t, row, locked, picking, onPick, onWrite }: { t: Tokens; r
             row.resources.map((resource) => <ResourceChip key={resource.name} t={t} resource={resource} removable={!locked} {...(!locked ? { onPress: () => set(resource.name) } : {})} />)
           )}
           {!locked ? (
-            <Press onPress={onPick} label={`map ${row.tool} to a resource`} grow={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 7, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: t.tint("accent", 40), backgroundColor: hovered || picking ? t.tint("accent", 8) : "transparent" })}>
+            <Press onPress={onPick} label={`map ${row.tool} to a resource`} fill={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 7, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: t.tint("accent", 40), backgroundColor: hovered || picking ? t.tint("accent", 8) : "transparent" })}>
               <Icon name="plus" size={10} color={String(t.v("accent"))} />
               <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "accent" }}>resource</Txt>
             </Press>
@@ -112,7 +112,7 @@ function MappingRow({ t, row, locked, picking, onPick, onWrite }: { t: Tokens; r
         <View flexDirection="row" alignItems="center" gap={8} flexShrink={0}>
           <Txt spec={{ voice: "app", scale: 10 / 12.5, color: row.stated ? "accent" : "tok-hint" }}>{row.stated ? "set here" : row.changed ? "set in a layer under this" : "built in"}</Txt>
           {row.stated && !locked ? (
-            <Press onPress={() => onWrite([mappingWriteOf(row.tool, undefined)])} label={`reset ${row.tool}`} grow={false} box={({ hovered }) => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
+            <Press onPress={() => onWrite([mappingWriteOf(row.tool, undefined)])} label={`reset ${row.tool}`} fill={false} box={({ hovered }) => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
               <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "accent" }}>Reset</Txt>
             </Press>
           ) : null}

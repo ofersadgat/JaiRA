@@ -65,7 +65,7 @@ export function PlaceSetsSection({ effective, layerDoc, projectsFolder, locked, 
             }}
             disabled={problem !== undefined || name.trim() === ""}
             label="Add the set"
-            grow={false}
+            fill={false}
             box={({ hovered }) => ({ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 7, backgroundColor: hovered ? t.tint("accent", 14) : t.tint("accent", 9) })}
           >
             <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "accent" }}>Add</Txt>
@@ -80,7 +80,7 @@ export function PlaceSetsSection({ effective, layerDoc, projectsFolder, locked, 
 function SetRow({ t, row, locked, editing, onEdit, onSave, onReset }: { t: Tokens; row: PlaceSetRow; locked: boolean; editing: string | undefined; onEdit: (text: string | undefined) => void; onSave: (text: string) => void; onReset: () => void }): JSX.Element {
   const word = row.fixed ? "this machine's projects folder" : row.stated ? "set here" : row.builtin ? "built in" : "set in a layer under this";
   const action = (words: string, onPress: () => void): JSX.Element => (
-    <Press onPress={onPress} label={`${words} ${row.label}`} grow={false} box={({ hovered }) => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
+    <Press onPress={onPress} label={`${words} ${row.label}`} fill={false} box={({ hovered }) => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
       <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "accent" }}>{words}</Txt>
     </Press>
   );
