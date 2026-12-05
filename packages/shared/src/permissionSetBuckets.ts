@@ -72,7 +72,22 @@ export function permissionSetSignature(permissionSet: PermissionSet, registered?
     }
   }
   lines.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify({ lines, other: permissionSet.other ?? MODE_WHEN_UNSET });
+  return JSON.stringify(inKeyOrder({ lines, other: permissionSet.other ?? MODE_WHEN_UNSET }));
+}
+
+/**
+ * `value` with every object's keys in one order: a line's places say the same thing in any order, and
+ * a map lowered from a state wrote `read_process`'s `owner` before its `**` where the file has them the
+ * other way round, so the shipped read-only matched itself as `custom` (2026-12-04).
+ */
+function inKeyOrder(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(inKeyOrder);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, inKeyOrder((value as Record<string, unknown>)[key])]),
+  );
 }
 
 /** Do two permission sets say exactly the same thing? See {@link permissionSetSignature}. */

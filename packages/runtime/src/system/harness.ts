@@ -22,7 +22,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join, win32 } from "node:path";
 import { createLogger } from "@declarative-ai/log";
 import type { JsonValue } from "@declarative-ai/exec";
 import { SystemToolRefusal, type OpenRequest } from "./types";
@@ -59,12 +59,14 @@ export interface LaunchPlan {
 
 /** Whether a program is an Electron app: its `resources\app.asar` beside it. */
 export function isElectron(program: string, exists: (path: string) => boolean = existsSync): boolean {
-  return exists(join(dirname(program), "resources", "app.asar"));
+  return exists(win32.join(win32.dirname(program), "resources", "app.asar"));
 }
 
 /** What the harness adds for a program's kind, before the arguments it was given (a browser's `--single-argument` must stay last). */
 export function planLaunch(program: string, args: readonly string[], profilesDir: string, exists: (path: string) => boolean = existsSync): LaunchPlan {
-  const name = basename(program).toLowerCase();
+  // A program is a Windows path wherever this is read (the helper runs only there): `path.win32`, so the
+  // plan is the same when its tests run on Linux (CI, 2026-12-04: `msedge.exe` read as `app`).
+  const name = win32.basename(program).toLowerCase();
   if (CHROMIUM_BROWSERS.has(name)) return chromiumPlan(program, args, join(profilesDir, name.replace(/\.exe$/, "")));
   if (isElectron(program, exists)) return { program, args: [...DRAW_COVERED, ...args], kind: "electron", devtools: false };
   return { program, args: [...args], kind: "app", devtools: false };
@@ -122,7 +124,7 @@ export function splitCommandLine(line: string): string[] {
 export function commandFor(command: string, target: string): { program: string; args: string[] } | undefined {
   const parts = splitCommandLine(command.trim());
   const program = parts.shift();
-  if (program === undefined || !/\.(exe|com)$/i.test(program) || NOT_APPS.has(basename(program).toLowerCase())) return undefined;
+  if (program === undefined || !/\.(exe|com)$/i.test(program) || NOT_APPS.has(win32.basename(program).toLowerCase())) return undefined;
   let placed = false;
   const args: string[] = [];
   for (const part of parts) {
@@ -678,7 +680,7 @@ export class AppHarness {
         harnessed: false,
         closes_with_jaira: false,
         kind: plan.kind,
-        why: `${basename(plan.program)} ended at once (${started.exited}): it handed what it opened to a copy of itself already running, or to a program it started — that one is not JaiRA's, and stays open after JaiRA quits`,
+        why: `${win32.basename(plan.program)} ended at once (${started.exited}): it handed what it opened to a copy of itself already running, or to a program it started — that one is not JaiRA's, and stays open after JaiRA quits`,
       };
     }
     if (started.app !== undefined) this.pipes.set(started.pid, started.app);
