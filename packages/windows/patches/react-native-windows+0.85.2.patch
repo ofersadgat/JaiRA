@@ -2121,7 +2121,57 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
          static_cast<LONG>(m_outer->m_layoutMetrics.contentInsets.right * m_outer->m_layoutMetrics.pointScaleFactor);
  
      return S_OK;
-@@ -1028,7 +1031,10 @@ void WindowsTextInputComponentView::OnCharacterReceived(
+@@ -698,20 +701,24 @@ WPARAM PointerRoutedEventArgsToMouseWParam(
+   return wParam;
+ }
+ 
+-bool WindowsTextInputComponentView::IsDoubleClick(uint32_t pointerId) {
++// [JaiRA] Counted as Windows counts them: a press is a double click only if the one before it was not, came
++// within the double-click time and landed within the double-click rectangle. Every quick press after the
++// first was a double, so a third click reached RichEdit as a second WM_LBUTTONDBLCLK (the word again)
++// instead of the WM_LBUTTONDOWN after a double that it takes as a triple click (the whole paragraph).
++bool WindowsTextInputComponentView::IsDoubleClick(uint32_t pointerId, POINT pt) {
+   using namespace std::chrono;
+ 
+   auto now = steady_clock::now();
+   auto it = m_lastClickTimeByPointer.find(pointerId);
+   bool isDouble = false;
+ 
+-  if (it != m_lastClickTimeByPointer.end()) {
+-    auto duration = duration_cast<milliseconds>(now - it->second).count();
+-    isDouble = (duration < ::GetDoubleClickTime());
+-    it->second = now;
+-  } else {
+-    m_lastClickTimeByPointer[pointerId] = now;
++  if (it != m_lastClickTimeByPointer.end() && !it->second.wasDouble) {
++    auto duration = duration_cast<milliseconds>(now - it->second.time).count();
++    isDouble = duration < ::GetDoubleClickTime() &&
++        std::abs(pt.x - it->second.pt.x) <= ::GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
++        std::abs(pt.y - it->second.pt.y) <= ::GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+   }
++  m_lastClickTimeByPointer[pointerId] = {now, pt, isDouble};
+ 
+   return isDouble;
+ }
+@@ -732,7 +739,7 @@ void WindowsTextInputComponentView::OnPointerPressed(
+   if (pp.PointerDeviceType() == winrt::Microsoft::ReactNative::Composition::Input::PointerDeviceType::Mouse) {
+     switch (pp.Properties().PointerUpdateKind()) {
+       case winrt::Microsoft::ReactNative::Composition::Input::PointerUpdateKind::LeftButtonPressed:
+-        if (IsDoubleClick(pp.PointerId())) {
++        if (IsDoubleClick(pp.PointerId(), ptContainer)) {
+           msg = WM_LBUTTONDBLCLK;
+         } else {
+           msg = WM_LBUTTONDOWN;
+@@ -755,7 +762,7 @@ void WindowsTextInputComponentView::OnPointerPressed(
+     }
+     wParam |= PointerRoutedEventArgsToMouseWParam(args);
+   } else {
+-    if (IsDoubleClick(pp.PointerId())) {
++    if (IsDoubleClick(pp.PointerId(), ptContainer)) {
+       msg = WM_LBUTTONDBLCLK;
+     } else {
+       msg = WM_LBUTTONDOWN;
+@@ -1028,7 +1035,10 @@ void WindowsTextInputComponentView::OnCharacterReceived(
        auto emitter = std::static_pointer_cast<const facebook::react::WindowsTextInputEventEmitter>(m_eventEmitter);
        facebook::react::WindowsTextInputEventEmitter::OnSubmitEditing onSubmitEditingArgs;
        onSubmitEditingArgs.text = GetTextFromRichEdit();
@@ -2133,7 +2183,7 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
        emitter->onSubmitEditing(onSubmitEditingArgs);
      }
  
-@@ -1114,7 +1120,8 @@ void WindowsTextInputComponentView::onLostFocus(
+@@ -1114,7 +1124,8 @@ void WindowsTextInputComponentView::onLostFocus(
      facebook::react::WindowsTextInputEventEmitter::OnEndEditing onEndEditingArgs;
  
      // Set event arguments
@@ -2143,7 +2193,7 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
      onEndEditingArgs.text = GetTextFromRichEdit();
  
      // Emit the event
-@@ -1751,8 +1758,11 @@ winrt::com_ptr<::IDWriteTextLayout> WindowsTextInputComponentView::CreatePlaceho
+@@ -1751,8 +1762,11 @@ winrt::com_ptr<::IDWriteTextLayout> WindowsTextInputComponentView::CreatePlaceho
    attributedString.appendFragment(std::move(fragment1));
  
    facebook::react::LayoutConstraints constraints;
@@ -2157,7 +2207,7 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
  
    facebook::react::WindowsTextLayoutManager::GetTextLayout(
        facebook::react::AttributedStringBox(attributedString), {} /*TODO*/, constraints, textLayout);
-@@ -1804,11 +1814,15 @@ void WindowsTextInputComponentView::DrawText() noexcept {
+@@ -1804,11 +1818,15 @@ void WindowsTextInputComponentView::DrawText() noexcept {
        d2dDeviceContext->Clear(D2D1::ColorF(D2D1::ColorF::Black, 0.0f));
        assert(d2dDeviceContext->GetUnitMode() == D2D1_UNIT_MODE_DIPS);
  
@@ -2175,3 +2225,30 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
  
        RECT rcClient{
            offset.x, offset.y, offset.x + static_cast<LONG>(m_imgWidth), offset.y + static_cast<LONG>(m_imgHeight)};
+diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.h b/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.h
+--- a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.h
++++ b/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.h
+@@ -75,7 +75,7 @@ struct WindowsTextInputComponentView
+   std::optional<std::string> getAccessiblityValue() noexcept override;
+   void setAcccessiblityValue(std::string &&value) noexcept override;
+   bool getAcccessiblityIsReadOnly() noexcept override;
+-  bool IsDoubleClick(uint32_t pointerId);
++  bool IsDoubleClick(uint32_t pointerId, POINT pt);
+ 
+   WindowsTextInputComponentView(
+       const winrt::Microsoft::ReactNative::Composition::Experimental::ICompositionContext &compContext,
+@@ -154,7 +154,13 @@ struct WindowsTextInputComponentView
+   DWORD m_propBits{0};
+   HCURSOR m_hcursor{nullptr};
+   POINT m_caretPosition{0, 0};
+-  std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_lastClickTimeByPointer;
++  // [JaiRA] A pointer's last press: when, where, and whether it was itself a double click.
++  struct LastClick {
++    std::chrono::steady_clock::time_point time;
++    POINT pt;
++    bool wasDouble;
++  };
++  std::unordered_map<uint32_t, LastClick> m_lastClickTimeByPointer;
+   std::vector<facebook::react::CompWindowsTextInputSubmitKeyEventsStruct> m_submitKeyEvents;
+ };
+ 
