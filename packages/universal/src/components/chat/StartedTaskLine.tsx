@@ -126,7 +126,7 @@ function PlaceGroup({ here, lit, offered, onHere, onPlace, deep }: { here: boole
  *   the wait        --warn, the step data 600; hovered --warn 12% ground, underlined; its group under it,
  *                   "show the question" before it, on --panel, 1px --line, radius 9, a shadow
  *   the tail        pushed right: data 10.5/12 --dim, tabular; hidden under the line's group while hovered
- *   the nest        the line's width, margin 4 0 8 18, padding-left 8, 2px --accent 45% into --line
+ *   the nest        under the line (never wrapped into its row), margin 4 0 8 22, padding-left 8, 2px --accent 45% into --line
  */
 export function StartedTaskLine({ taskId, project, nest }: { taskId: string; project?: string | undefined; nest?: NestHandle | undefined }): JSX.Element {
   const t = useTokens();
@@ -185,123 +185,128 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
   const whereWords = first === undefined || asks.length > 1 || first.path.length === 0 ? "" : `in ${first.path.join(" › ")}`;
   const steps = root !== undefined ? stepsIn(root) : 0;
 
+  // The nest is a row of its own under the line, not a wrapped item of the line's row: Yoga resolves a
+  // `flexBasis: "100%"` only when the row's width is known as it measures, and otherwise kept the nest on
+  // the line's row, squeezed to no width and so drawn as a tall blank (JaiRA for Windows, 2026-12-04).
   return (
-    <View
-      role="note"
-      flexDirection="row"
-      flexWrap="wrap"
-      alignItems="center"
-      gap={8}
-      padding={4}
-      minWidth={0}
-      position="relative"
-      borderRadius={7}
-      {...lineHover}
-      backgroundColor={showLineGroup ? (t.mix(t.v("panel-2"), 70, "transparent") as never) : ("transparent" as never)}
-    >
-      <Press
-        onPress={toggleOne}
-        onLongPress={longPress("line")}
-        label={here ? `fold ${name}` : `show ${name} here`}
-        {...({ "aria-expanded": here } as object)}
-        width={18}
-        height={18}
+    <View role="note" minWidth={0}>
+      <View
+        flexDirection="row"
+        flexWrap="wrap"
         alignItems="center"
-        justifyContent="center"
-        borderRadius={5}
-        flexShrink={0}
-        box={({ hovered }) => (hovered ? { backgroundColor: t.v("panel-2") } : {})}
+        gap={8}
+        padding={4}
+        minWidth={0}
+        position="relative"
+        zIndex={1}
+        borderRadius={7}
+        {...lineHover}
+        backgroundColor={showLineGroup ? (t.mix(t.v("panel-2"), 70, "transparent") as never) : ("transparent" as never)}
       >
-        <View transform={here ? [] : [{ rotate: "-90deg" }]}>
-          <Icon name="chevron" size={13} color={String(t.v("dim"))} />
-        </View>
-      </Press>
-      <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexShrink={1} title={`${name} — ${here ? "fold it" : "show it here"}`}>
-        <Txt spec={words} flexShrink={0}>
-          started
-        </Txt>
-        <Txt spec={{ ...words, weight: 600, color: "text" }} ellip flexShrink={1} minWidth={0}>
-          {name}
-        </Txt>
-      </Press>
-      {first !== undefined ? (
-        <>
-          <Txt spec={{ ...words, color: "faint" }}>·</Txt>
-          <View position="relative" flexShrink={1} minWidth={0} {...waitHover}>
-            <Press
-              onPress={toggleDeep}
-              onLongPress={longPress("wait")}
-              title="show the question here"
-              flexDirection="row"
-              alignItems="center"
-              gap={5}
-              paddingHorizontal={3}
-              marginHorizontal={-3}
-              borderRadius={5}
-              minWidth={0}
-              box={() => (showWaitGroup ? { backgroundColor: t.mix(t.v("warn"), 12, t.v("panel")) } : {})}
-            >
-              <Icon name="pause" size={12} color={String(t.v("warn"))} />
-              <Txt spec={{ ...words, color: "warn" }} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
-                waiting for
-              </Txt>
-              <Txt spec={{ ...words, voice: "data", weight: 600, color: "warn" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
-                {waitWords}
-              </Txt>
-            </Press>
-            {showWaitGroup ? (
-              // Under the words, over what follows: the four places, opened down to the question.
-              <View position="absolute" top="100%" left={0} zIndex={5} paddingTop={6}>
-                <View flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingRight={4} paddingLeft={9} borderRadius={9} backgroundColor={t.v("panel") as never} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} {...({ boxShadow: "0px 6px 18px rgba(15, 20, 30, 0.16)" } as object)}>
-                  <Txt spec={{ ...words, scale: 11 / 12.5 }} numberOfLines={1}>
-                    show the question
-                  </Txt>
-                  <PlaceGroup here={here && nestState.mode === "deep"} lit={lit} offered={offered} onHere={toggleDeep} onPlace={(place) => placeAt(place, true)} deep />
-                </View>
-              </View>
-            ) : null}
+        <Press
+          onPress={toggleOne}
+          onLongPress={longPress("line")}
+          label={here ? `fold ${name}` : `show ${name} here`}
+          {...({ "aria-expanded": here } as object)}
+          width={18}
+          height={18}
+          alignItems="center"
+          justifyContent="center"
+          borderRadius={5}
+          flexShrink={0}
+          box={({ hovered }) => (hovered ? { backgroundColor: t.v("panel-2") } : {})}
+        >
+          <View transform={here ? [] : [{ rotate: "-90deg" }]}>
+            <Icon name="chevron" size={13} color={String(t.v("dim"))} />
           </View>
-          {whereWords !== "" ? (
-            <Txt spec={words} ellip flexShrink={1} minWidth={0}>
-              {whereWords}
-            </Txt>
-          ) : null}
-        </>
-      ) : step !== undefined ? (
-        <>
-          <Txt spec={{ ...words, color: "faint" }}>·</Txt>
-          <View alignSelf="center">
-            <Pulse />
-          </View>
+        </Press>
+        <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexShrink={1} title={`${name} — ${here ? "fold it" : "show it here"}`}>
           <Txt spec={words} flexShrink={0}>
-            running
+            started
           </Txt>
-          <Txt spec={{ ...words, voice: "data", weight: 600, color: "text" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0}>
-            {step.step}
+          <Txt spec={{ ...words, weight: 600, color: "text" }} ellip flexShrink={1} minWidth={0}>
+            {name}
           </Txt>
-        </>
-      ) : standing !== undefined ? (
-        <>
-          <Txt spec={{ ...words, color: "faint" }}>·</Txt>
-          <Txt spec={{ ...words, color: standing.tone }} flexShrink={0}>
-            {standing.word}
+        </Press>
+        {first !== undefined ? (
+          <>
+            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <View position="relative" flexShrink={1} minWidth={0} {...waitHover}>
+              <Press
+                onPress={toggleDeep}
+                onLongPress={longPress("wait")}
+                title="show the question here"
+                flexDirection="row"
+                alignItems="center"
+                gap={5}
+                paddingHorizontal={3}
+                marginHorizontal={-3}
+                borderRadius={5}
+                minWidth={0}
+                box={() => (showWaitGroup ? { backgroundColor: t.mix(t.v("warn"), 12, t.v("panel")) } : {})}
+              >
+                <Icon name="pause" size={12} color={String(t.v("warn"))} />
+                <Txt spec={{ ...words, color: "warn" }} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
+                  waiting for
+                </Txt>
+                <Txt spec={{ ...words, voice: "data", weight: 600, color: "warn" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
+                  {waitWords}
+                </Txt>
+              </Press>
+              {showWaitGroup ? (
+                // Under the words, over what follows: the four places, opened down to the question.
+                <View position="absolute" top="100%" left={0} zIndex={5} paddingTop={6}>
+                  <View flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingRight={4} paddingLeft={9} borderRadius={9} backgroundColor={t.v("panel") as never} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} {...({ boxShadow: "0px 6px 18px rgba(15, 20, 30, 0.16)" } as object)}>
+                    <Txt spec={{ ...words, scale: 11 / 12.5 }} numberOfLines={1}>
+                      show the question
+                    </Txt>
+                    <PlaceGroup here={here && nestState.mode === "deep"} lit={lit} offered={offered} onHere={toggleDeep} onPlace={(place) => placeAt(place, true)} deep />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+            {whereWords !== "" ? (
+              <Txt spec={words} ellip flexShrink={1} minWidth={0}>
+                {whereWords}
+              </Txt>
+            ) : null}
+          </>
+        ) : step !== undefined ? (
+          <>
+            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <View alignSelf="center">
+              <Pulse />
+            </View>
+            <Txt spec={words} flexShrink={0}>
+              running
+            </Txt>
+            <Txt spec={{ ...words, voice: "data", weight: 600, color: "text" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0}>
+              {step.step}
+            </Txt>
+          </>
+        ) : standing !== undefined ? (
+          <>
+            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: standing.tone }} flexShrink={0}>
+              {standing.word}
+            </Txt>
+          </>
+        ) : null}
+        {/* The steps and time, pushed right — hidden, not moved, under the line's group while it is hovered. */}
+        <View flexShrink={0} marginLeft="auto" paddingLeft={8} opacity={showLineGroup ? 0 : 1}>
+          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
+            {root !== undefined ? `${steps} ${steps === 1 ? "step" : "steps"} · ${took}` : ""}
           </Txt>
-        </>
-      ) : null}
-      {/* The steps and time, pushed right — hidden, not moved, under the line's group while it is hovered. */}
-      <View flexShrink={0} marginLeft="auto" paddingLeft={8} opacity={showLineGroup ? 0 : 1}>
-        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
-          {root !== undefined ? `${steps} ${steps === 1 ? "step" : "steps"} · ${took}` : ""}
-        </Txt>
-      </View>
-      {showLineGroup ? (
-        // Laid over the line's right end, never a second row: this task, one level.
-        <View position="absolute" right={4} top={0} height={32} justifyContent="center" paddingLeft={24} zIndex={4} {...({ backgroundImage: `linear-gradient(to right, transparent, ${String(t.mix(t.v("panel-2"), 70, t.v("panel")))} 22px)` } as object)}>
-          <PlaceGroup here={here} lit={lit} offered={offered} onHere={toggleOne} onPlace={(place) => placeAt(place, false)} deep={false} />
         </View>
-      ) : null}
+        {showLineGroup ? (
+          // Laid over the line's right end, never a second row: this task, one level.
+          <View position="absolute" right={4} top={0} height={32} justifyContent="center" paddingLeft={24} zIndex={4} {...({ backgroundImage: `linear-gradient(to right, transparent, ${String(t.mix(t.v("panel-2"), 70, t.v("panel")))} 22px)` } as object)}>
+            <PlaceGroup here={here} lit={lit} offered={offered} onHere={toggleOne} onPlace={(place) => placeAt(place, false)} deep={false} />
+          </View>
+        ) : null}
+      </View>
       {here ? (
-        <View flexBasis="100%" flexShrink={1} minWidth={0} marginTop={4} marginBottom={8} marginLeft={18} paddingLeft={8} {...(edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) as object)}>
+        <View minWidth={0} marginTop={4} marginBottom={8} marginLeft={22} paddingLeft={8} {...(edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) as object)}>
           <InNoteContext.Provider value={true}>
             <RevealContext.Provider value={nestState.mode === "deep"}>
               <NestedTask taskId={taskId} project={project} />

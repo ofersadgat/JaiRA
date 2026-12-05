@@ -27,7 +27,7 @@ import { Pulse } from "./Pulse";
  *   the tail          pushed right, 8 before, row, gap 4: data 10.5/12 --dim, tabular; the chevron 20 × 20,
  *                     radius 4, its glyph 13 --tok-hint (hovered --text on --fill-ghost-hover), turned
  *                     over while open
- *   the nest          the line's width, margin 4 0 8 18, padding-left 8, 2px --accent 45% into --line
+ *   the nest          under the line (never wrapped into its row), margin 4 0 8 22, padding-left 8, 2px --accent 45% into --line
  *
  * `WaitPills`, over the box: a pill per thing waited for (design W3) — "Waiting for answer" at the
  * line's size over "in feature › product · 5 questions · 9:37 PM" — or, while nothing waits and a run
@@ -91,98 +91,101 @@ export function ChildRunLine({
   );
   const one = waits.length === 1 ? waits[0] : undefined;
   return (
-    <View role="note" flexDirection="row" flexWrap="wrap" alignItems="center" gap={8} padding={4} minWidth={0}>
-      {onWalkIn !== undefined ? (
-      <Press
-        onPress={onWalkIn}
-        label={`go into ${name}`}
-        title={goTitle ?? `make ${name}'s run the main view`}
-        flexShrink={0}
-        alignSelf="center"
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="center"
-        paddingVertical={padToken(t, "control-pad", [3, 10])[0]}
-        paddingHorizontal={padToken(t, "control-pad", [3, 10])[1]}
-        borderWidth={1}
-        borderStyle="solid"
-        borderColor={t.v("line") as never}
-        borderRadius={lengthToken(t, "control-radius", 7)}
-        backgroundColor={t.v("panel-2") as never}
-        transform={[{ rotate: "-90deg" }]}
-      >
-        <Icon name="chevron" size={size} color={String(t.v("dim"))} />
-      </Press>
-      ) : null}
-      <Txt spec={words} flexShrink={0}>
-        {verb}
-      </Txt>
-      <Txt spec={{ ...words, weight: 600, color: "text" }} flexShrink={0}>
-        {name}
-      </Txt>
-      {waits.length > 0 ? (
-        <>
-          <Txt spec={{ ...words, color: "faint" }}>·</Txt>
-          <View alignSelf="center">
-            <Icon name="pause" size={12} color={String(t.v("warn"))} />
-          </View>
-          <Txt spec={{ ...words, color: "warn" }} flexShrink={0}>
-            waiting for
-          </Txt>
-          {one !== undefined ? (
-            <>
-              {one.verb !== undefined ? <Txt spec={{ ...words, color: "warn", weight: 600 }}>{one.verb}</Txt> : null}
-              {step(one.step, "warn")}
-              <Txt spec={words} flexShrink={1} minWidth={0} ellip>
-                {[one.path.length > 0 ? `in ${one.path.join(" › ")}` : "", one.note ?? ""].filter((part) => part !== "").join(" · ")}
-              </Txt>
-            </>
-          ) : (
-            <Txt spec={{ ...words, color: "warn" }}>{waits.length} things</Txt>
-          )}
-        </>
-      ) : running !== undefined ? (
-        <>
-          <Txt spec={{ ...words, color: "faint" }}>·</Txt>
-          <View alignSelf="center">
-            <Pulse />
-          </View>
-          <Txt spec={words} flexShrink={0}>
-            running
-          </Txt>
-          {step(running.step, "text")}
-          {running.path.length > 0 ? (
-            <Txt spec={words} flexShrink={1} minWidth={0} ellip>
-              in {running.path.join(" › ")}
-            </Txt>
-          ) : null}
-        </>
-      ) : null}
-      {/* A phase's tail (`WorkSummary.tsx` PhaseTail): how many steps, how long, and the chevron that opens them here. */}
-      <View flexShrink={0} marginLeft="auto" paddingLeft={8} flexDirection="row" alignItems="center" gap={4}>
-        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
-          {steps} {steps === 1 ? "step" : "steps"} · {took}
-        </Txt>
+    // The nest is under the line, not a wrapped item of its row: see `StartedTaskLine`.
+    <View role="note" minWidth={0}>
+      <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={8} padding={4} minWidth={0}>
+        {onWalkIn !== undefined ? (
         <Press
-          onPress={onToggle}
-          label={open ? `hide ${name}'s run` : `show ${name}'s run here`}
-          {...({ "aria-expanded": open } as object)}
-          width={20}
-          height={20}
+          onPress={onWalkIn}
+          label={`go into ${name}`}
+          title={goTitle ?? `make ${name}'s run the main view`}
+          flexShrink={0}
+          alignSelf="center"
+          flexDirection="row"
           alignItems="center"
           justifyContent="center"
-          borderRadius={4}
-          box={({ hovered }) => ({ backgroundColor: hovered ? t.v("fill-ghost-hover") : "transparent" })}
+          paddingVertical={padToken(t, "control-pad", [3, 10])[0]}
+          paddingHorizontal={padToken(t, "control-pad", [3, 10])[1]}
+          borderWidth={1}
+          borderStyle="solid"
+          borderColor={t.v("line") as never}
+          borderRadius={lengthToken(t, "control-radius", 7)}
+          backgroundColor={t.v("panel-2") as never}
+          transform={[{ rotate: "-90deg" }]}
         >
-          {({ hovered }) => (
-            <View flexDirection="row" transform={open ? [{ rotate: "180deg" }] : []}>
-              <Icon name="chevron" size={13} color={String(t.v(hovered ? "text" : "tok-hint"))} />
-            </View>
-          )}
+          <Icon name="chevron" size={size} color={String(t.v("dim"))} />
         </Press>
+        ) : null}
+        <Txt spec={words} flexShrink={0}>
+          {verb}
+        </Txt>
+        <Txt spec={{ ...words, weight: 600, color: "text" }} flexShrink={0}>
+          {name}
+        </Txt>
+        {waits.length > 0 ? (
+          <>
+            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <View alignSelf="center">
+              <Icon name="pause" size={12} color={String(t.v("warn"))} />
+            </View>
+            <Txt spec={{ ...words, color: "warn" }} flexShrink={0}>
+              waiting for
+            </Txt>
+            {one !== undefined ? (
+              <>
+                {one.verb !== undefined ? <Txt spec={{ ...words, color: "warn", weight: 600 }}>{one.verb}</Txt> : null}
+                {step(one.step, "warn")}
+                <Txt spec={words} flexShrink={1} minWidth={0} ellip>
+                  {[one.path.length > 0 ? `in ${one.path.join(" › ")}` : "", one.note ?? ""].filter((part) => part !== "").join(" · ")}
+                </Txt>
+              </>
+            ) : (
+              <Txt spec={{ ...words, color: "warn" }}>{waits.length} things</Txt>
+            )}
+          </>
+        ) : running !== undefined ? (
+          <>
+            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <View alignSelf="center">
+              <Pulse />
+            </View>
+            <Txt spec={words} flexShrink={0}>
+              running
+            </Txt>
+            {step(running.step, "text")}
+            {running.path.length > 0 ? (
+              <Txt spec={words} flexShrink={1} minWidth={0} ellip>
+                in {running.path.join(" › ")}
+              </Txt>
+            ) : null}
+          </>
+        ) : null}
+        {/* A phase's tail (`WorkSummary.tsx` PhaseTail): how many steps, how long, and the chevron that opens them here. */}
+        <View flexShrink={0} marginLeft="auto" paddingLeft={8} flexDirection="row" alignItems="center" gap={4}>
+          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
+            {steps} {steps === 1 ? "step" : "steps"} · {took}
+          </Txt>
+          <Press
+            onPress={onToggle}
+            label={open ? `hide ${name}'s run` : `show ${name}'s run here`}
+            {...({ "aria-expanded": open } as object)}
+            width={20}
+            height={20}
+            alignItems="center"
+            justifyContent="center"
+            borderRadius={4}
+            box={({ hovered }) => ({ backgroundColor: hovered ? t.v("fill-ghost-hover") : "transparent" })}
+          >
+            {({ hovered }) => (
+              <View flexDirection="row" transform={open ? [{ rotate: "180deg" }] : []}>
+                <Icon name="chevron" size={13} color={String(t.v(hovered ? "text" : "tok-hint"))} />
+              </View>
+            )}
+          </Press>
+        </View>
       </View>
       {open && nest ? (
-        <View flexBasis="100%" flexShrink={1} minWidth={0} marginTop={4} marginBottom={8} marginLeft={18} paddingLeft={8} {...(edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) as object)}>
+        <View minWidth={0} marginTop={4} marginBottom={8} marginLeft={22} paddingLeft={8} {...(edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) as object)}>
           <InNoteContext.Provider value={true}>{children}</InNoteContext.Provider>
         </View>
       ) : null}
