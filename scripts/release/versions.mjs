@@ -86,6 +86,25 @@ export function nextNightly(appVersion, released, now = new Date()) {
   return `${bump(base, "patch")}-nightly.${day}.${Math.max(0, ...today) + 1}`;
 }
 
+/** The hour it is in a zone at a moment, 0-23. */
+export function hourIn(zone, at = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", hourCycle: "h23" }).format(at));
+}
+
+/**
+ * The night a moment belongs to, `YYYY-MM-DD`: its calendar day in `zone` from `hour` on, and the day
+ * before until then. A scheduled nightly is one per night (`plan.mjs`): 01:30 there is still the
+ * night before's, 02:00 starts a new one. Only the day is shifted, never the clock, so daylight saving
+ * moves nothing.
+ */
+export function nightOf(at, zone, hour) {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  if (hourIn(zone, at) >= hour) return day;
+  const before = new Date(`${day}T00:00:00Z`);
+  before.setUTCDate(before.getUTCDate() - 1);
+  return before.toISOString().slice(0, 10);
+}
+
 /**
  * A release's version as Apple wants it (decision 0017): `CFBundleShortVersionString` is `X.Y.Z` and
  * nothing else, and `CFBundleVersion` must be new for that `X.Y.Z` and higher than the builds before

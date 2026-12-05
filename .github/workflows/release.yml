@@ -35,8 +35,9 @@ on:
   push:
     tags: ["v*.*.*"]
   schedule:
-    # 2am in Los Angeles is 09:00 UTC in summer and 10:00 in winter: both fire, and the plan builds only
-    # on the one where it is 2am there (`NIGHTLY_ZONE`, `NIGHTLY_HOUR` in scripts/release/plan.mjs).
+    # 2am in Los Angeles is 09:00 UTC in summer and 10:00 in winter: both fire, and the night's first run
+    # after 2am there starts its nightly (`NIGHTLY_ZONE`, `NIGHTLY_HOUR` in scripts/release/plan.mjs).
+    # GitHub runs them hours late and drops some, so the plan does not wait for 2am itself.
     - cron: "7 9,10 * * *"
   workflow_dispatch:
     inputs:

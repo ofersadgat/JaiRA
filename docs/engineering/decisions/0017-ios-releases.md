@@ -115,6 +115,8 @@ GitHub lists a new release a moment after making it; GitHub's x64 Linux window s
   the night's nightly whenever it arrives (at that nightly's commit and declarative-ai commit), so the
   intended shape is a GitLab pipeline schedule at 2:00 America/Los_Angeles with RELEASE_CHANNEL =
   nightly (GitLab's schedules are on time and zoned) starting it, and GitHub's late schedule adding
-  macOS and Windows arm64. The GitLab schedule is not set up yet.
+  macOS and Windows arm64. The GitLab schedule is not set up yet. Since 2026-12-04 GitHub's schedule
+  starts the night's nightly itself at whatever hour its first run of the night arrives, so nightlies
+  are made without it; a GitLab schedule would only make them on time.
 - **A shared pipeline for other apps**: a GitLab CI/CD component and a GitHub reusable workflow over the
   same steps, once a second app exists.

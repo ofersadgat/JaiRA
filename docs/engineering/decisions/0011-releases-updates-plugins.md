@@ -352,9 +352,11 @@ the machine it runs on.
   - A `vX.Y.Z` tag releases that commit as stable.
   - A manual stable run promotes the latest nightly's commit, with the nightly's `X.Y.Z` unless a
     version is given.
-  - A nightly builds `main`. The schedule fires at 09:07 and 10:07 UTC, and the plan builds only on the
-    run where it is 2am in America/Los_Angeles (`NIGHTLY_ZONE`, `NIGHTLY_HOUR`). It skips a run with no
-    new commit since the last nightly, or within 20 hours of it.
+  - A nightly builds `main`. The schedule fires at 09:07 and 10:07 UTC, and the night's first run after
+    2am in America/Los_Angeles (`NIGHTLY_ZONE`, `NIGHTLY_HOUR`) starts its nightly, whatever hour it
+    arrives: GitHub runs a schedule hours late, and a plan that built only at 2am itself skipped every
+    night (amended 2026-12-04). It skips a run with no new commit since the last nightly, or once the
+    night has a nightly.
   - The nightly version is the next patch after both the app's `package.json` and the newest stable
     release, so nothing is committed back.
   - The notes record `jaira-commit:` and `declarative-ai-commit:` (read back to promote a nightly),

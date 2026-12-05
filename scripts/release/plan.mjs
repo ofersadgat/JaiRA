@@ -15,8 +15,8 @@
  *   either system, gets that nightly again, to be filled in. On the schedule, the night's nightly (under
  *   20 hours old) that lacks builds this pipeline makes is filled in at its own commit, whatever main has
  *   had since: GitLab's schedule starts it at 2am Pacific, and GitHub's, which arrives hours late, adds
- *   what GitLab cannot build. A new nightly is started on the schedule only at 2am there, and once the
- *   last is 20 hours old.
+ *   what GitLab cannot build. A new nightly is started on the schedule once a night, the night starting
+ *   at 2am there, by the night's first scheduled run, however late it arrives.
  * - A release is built against one declarative-ai commit: a release already there, or a nightly being
  *   promoted, gives the one its notes record (`declarative-ai-commit:`); otherwise main's.
  * - A release is filled in, never refused (decision 0017 §8): the plan is skipped only when the release
@@ -41,25 +41,23 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NIGHTLY, RELEASES_REPO, STABLE, appleVersionOf, commitOf, github, nextNightly, nightliesOf, productName, publishedReleases, stablesOf, tagPrefix, upstreamOf, versionOf } from "./versions.mjs";
+import { NIGHTLY, RELEASES_REPO, STABLE, appleVersionOf, commitOf, github, nextNightly, nightOf, nightliesOf, productName, publishedReleases, stablesOf, tagPrefix, upstreamOf, versionOf } from "./versions.mjs";
 import { allReleases, recordName } from "./github.mjs";
 
 const env = process.env;
 const UPSTREAM_REPO = "ofersadgat/declarative-ai";
-/** Never two nightlies in a day, whatever a schedule does. */
+/** How long a scheduled run fills in the night's nightly rather than starting its own. */
 const NIGHTLY_GAP_MS = 20 * 60 * 60 * 1000;
 /**
- * A scheduled nightly is built at 2am in this zone, and at no other hour (the person, 2026-09-27: "once
- * a day at 2am (as they say...nothing good ever happens after 2am)"). A cron has no zone and daylight
- * saving moves 2am across UTC, so the schedules fire at both candidate hours and this picks the one.
+ * A scheduled nightly is one a night, the night starting at 2am in this zone (the person, 2026-09-27:
+ * "once a day at 2am (as they say...nothing good ever happens after 2am)"). A cron has no zone and
+ * daylight saving moves 2am across UTC, so the schedules fire at both candidate hours. GitHub runs a
+ * schedule hours late and drops some of its runs (2026-11-29 to 12-04: one run a day, 6 to 15 hours
+ * late), so the night's first scheduled run starts the nightly whatever hour it arrives: requiring 2am
+ * itself skipped every night and made no nightly for a week.
  */
 const NIGHTLY_ZONE = env.NIGHTLY_ZONE || "America/Los_Angeles";
 const NIGHTLY_HOUR = Number(env.NIGHTLY_HOUR || 2);
-
-/** The hour it is now in a zone, 0-23. */
-export function hourIn(zone, at = new Date()) {
-  return Number(new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", hourCycle: "h23" }).format(at));
-}
 
 function output(values) {
   const lines = Object.entries(values).map(([key, value]) => {
@@ -143,13 +141,12 @@ async function plan() {
       commit = commitOf(latest);
       console.log(`filling in ${latest.tag_name} (${commit.slice(0, 8)}), which lacks ${missingFrom(latest).join(", ")}`);
     } else {
-      // Starting a nightly: on the schedule only at 2am there, and not twice in a day.
-      if (env.EVENT === "schedule" && hourIn(NIGHTLY_ZONE) !== NIGHTLY_HOUR) {
-        return skip(`a nightly is started at ${NIGHTLY_HOUR}:00 in ${NIGHTLY_ZONE}, and it is ${hourIn(NIGHTLY_ZONE)}:00 there`);
-      }
-      const last = nightlies[0];
-      if (env.EVENT === "schedule" && last !== undefined && ageOf(last) < NIGHTLY_GAP_MS) {
-        return skip(`${last.tag_name} is only ${Math.round(ageOf(last) / 60000)} minutes old`);
+      // Starting a nightly: on the schedule, once a night (from 2am there), drafts and either system's
+      // nightlies counted, whatever hour the schedule arrives.
+      const tonight = nightOf(new Date(), NIGHTLY_ZONE, NIGHTLY_HOUR);
+      const started = nightliesOf(all).find((r) => nightOf(new Date(r.created_at), NIGHTLY_ZONE, NIGHTLY_HOUR) === tonight);
+      if (env.EVENT === "schedule" && started !== undefined) {
+        return skip(`${started.tag_name} is already the nightly of the night of ${tonight} (from ${NIGHTLY_HOUR}:00 in ${NIGHTLY_ZONE})`);
       }
       version = nextNightly(appVersion, all.map(versionOf));
     }
