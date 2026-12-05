@@ -44,7 +44,7 @@ import {
   type TurnKind,
   type WritingTool,
 } from "@jaira/shared/browser";
-import { APPROVAL_PROMPT_FUNCTION, compactionOfEvent, CUT_OFF_EVENT, knownText, permissionFunctionLabel, PERMISSION_CHECK, type ContextReading } from "@jaira/shared/browser";
+import { APPROVAL_PROMPT_FUNCTION, compactionOfEvent, CUT_OFF_EVENT, holdsSentMessage, knownText, permissionFunctionLabel, PERMISSION_CHECK, type ContextReading } from "@jaira/shared/browser";
 
 // --- entries ------------------------------------------------------------------
 
@@ -1287,13 +1287,18 @@ export function entriesOf(
   // After everything the record holds and before anything still arriving: it was said first, and the
   // stream below it is the answer to it. No `turn` — the record does not hold this message yet, so
   // there is no position to offer an edit at.
+  const tail: LiveTail | null = typeof live === "string" ? { text: live } : (live ?? null);
+  const streamed: Array<TranscriptEntry | ResultPart> = [];
+  for (const entry of tail?.entries ?? []) streamed.push(...liveEntriesOf(entry));
+  // Not one the stream already holds: a message that JOINED the reply in flight (Send now) is in the
+  // stream, at its place, from the moment it joined — and drawn here as well it read twice until the
+  // record took both away (2026-12-05: "when i pressed it twice, it was added to the conversation twice").
+  const joined = streamed.flatMap((entry) => ("kind" in entry && entry.kind === "message" && entry.role === "user" ? [entry.text] : []));
   for (const text of pending === undefined ? [] : typeof pending === "string" ? [pending] : pending) {
+    if (joined.some((said) => holdsSentMessage(said, text))) continue;
     entries.push({ kind: "message", role: "user", text });
   }
-  const tail: LiveTail | null = typeof live === "string" ? { text: live } : (live ?? null);
   if (tail !== null) {
-    const streamed: Array<TranscriptEntry | ResultPart> = [];
-    for (const entry of tail.entries ?? []) streamed.push(...liveEntriesOf(entry));
     // Paired within the stream: a live tool_result answers a live tool_use, and the record's own
     // entries are already settled above.
     entries.push(...pairResults(streamed));

@@ -612,6 +612,40 @@ describe("4. messages that arrive together", { timeout: 60_000 }, () => {
     expect(said(taskId).filter((line) => line.startsWith("user:"))).toEqual(["user: one", "user: two", "user: three"]);
   });
 
+  it("joins the reply with Send now once, and a second press of it sends nothing (2026-12-05)", async () => {
+    const taskId = await talking([ONE, { promptIncludes: "two", output: "second answer", hold: "interrupt" }, { promptIncludes: "three", output: "third answer" }]);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "two" });
+    await eventually(() => inFlight(taskId), "the reply to be in flight", 20_000);
+    const sent = await service.sendChatMessage({ taskId, instanceId: "", message: "three" });
+    expect(service.listQueued({ taskId }).steerable).toBe(true);
+    const [first, second] = await Promise.all([service.actOnQueued({ id: sent.queued!.id, action: "sendNow" }), service.actOnQueued({ id: sent.queued!.id, action: "sendNow" })]);
+    expect(first).toMatchObject({ items: [], steered: true });
+    expect(second.steered).toBeUndefined();
+    expect(service.listQueued({ taskId }).items).toEqual([]);
+  });
+
+  it("leaves a queued message where it was, as it was, when Send now cannot join the reply — and says so (2026-12-05)", async () => {
+    // "i pressed on it like 5 times before it actually did anything": a press that could not land put
+    // the message back at the end, renamed and its clock reset, and the window drew that as nothing.
+    const taskId = await talking([ONE, { promptIncludes: "two", output: "second answer", hold: "cancel" }, { promptIncludes: "three", output: "third answer" }, { promptIncludes: "four", output: "fourth answer" }]);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "two" });
+    await eventually(() => inFlight(taskId), "the reply to be in flight", 20_000);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "three" });
+    await service.sendChatMessage({ taskId, instanceId: "", message: "four" });
+    const before = service.listQueued({ taskId });
+    // This reply cannot take a message, so Send now is not offered…
+    expect(before.steerable).toBe(false);
+    // …and pressed anyway (an offer read a moment before), it changes nothing and says why.
+    const acted = await service.actOnQueued({ id: before.items[0]!.id, action: "sendNow" });
+    expect(acted.waits).toBe(true);
+    expect(acted.steered).toBeUndefined();
+    expect(service.listQueued({ taskId }).items).toEqual(before.items);
+    // The reply ends: the waits take them, in order.
+    expect(service.cancelChatTurn({ taskId })).toEqual({ canceled: true });
+    await eventually(() => said(taskId).includes("assistant: fourth answer") && parked(taskId), "the replies to 'three' and 'four'", 20_000);
+    expect(said(taskId).filter((line) => line.startsWith("user:"))).toEqual(["user: one", "user: two", "user: three", "user: four"]);
+  });
+
   it("keeps a queued message queued while the reply asks the person a question, and answers neither with the other", async () => {
     // The reply's agent asks (`AskUserQuestion`) while a message waits in the queue: the question is
     // the reply's own, parked inside its call, and the queue is for the program's next `input()` —

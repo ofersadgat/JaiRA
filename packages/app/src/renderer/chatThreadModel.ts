@@ -648,16 +648,37 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   const queueHeld = useView("chat:queue", program ? queueRequest : null);
   const queuedMessages: QueuedMessageView[] = queueHeld.value?.items ?? NO_QUEUE;
   const steerable = queueHeld.value?.steerable === true;
+  /**
+   * The queued messages a Send now is on its way for — drawn so, and not pressed again meanwhile — and
+   * those it could not join, with the line that says so. A press used to say nothing either way: one
+   * that could not land put the message back looking as it was, so it read as a press that never came.
+   */
+  const [queueActs, setQueueActs] = useState<Readonly<Record<string, "sending" | "waits">>>({});
+  const markQueued = (id: string, state: "sending" | "waits" | undefined): void =>
+    setQueueActs((was) => {
+      if (was[id] === state) return was;
+      const { [id]: _gone, ...rest } = was;
+      return state === undefined ? rest : { ...rest, [id]: state };
+    });
   const actOnQueued = (id: string, action: "drop" | "sendNow"): void => {
     const item = queuedMessages.find((one) => one.id === id);
+    if (action === "sendNow") {
+      if (queueActs[id] === "sending") return;
+      markQueued(id, "sending");
+    }
     void invoke("chat:queueAct", { id, action })
       .then((result) => {
         // Joined to the reply being written: drawn as sent until the reply's record holds it, as a message
         // sent straight in is — out of the queue, it would otherwise vanish for as long as the reply runs.
+        // The stream's own copy of it, once it comes, is the one drawn (`entriesOf`).
         if (result.steered === true && item !== undefined) setSent((was) => [...was, item.text]);
+        if (action === "sendNow") markQueued(id, result.waits === true ? "waits" : undefined);
         return syncCache().refresh("chat:queue", queueRequest);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        if (action === "sendNow") markQueued(id, undefined);
+        setError(e instanceof Error ? e.message : String(e));
+      });
   };
   /** Back into the box to be changed, and out of the queue. */
   const editQueued = (item: QueuedMessageView): void => {
@@ -1008,6 +1029,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     queuedMessages,
     steerable,
     actOnQueued,
+    queueActs,
     editQueued,
     status,
     askValue,

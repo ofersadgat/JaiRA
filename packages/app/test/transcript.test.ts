@@ -172,6 +172,15 @@ describe("building the entry list", () => {
     expect(call).toMatchObject({ name: "Read", ok: true, result: "ZEPHYR" });
   });
 
+  it("draws a message that joined the reply once — the stream's copy, not the pending one too (2026-12-05)", () => {
+    // Send now: the window holds the message as sent until the record does, and the engine puts it in
+    // the stream where it joined. Both were drawn: "it was added to the conversation twice".
+    const joined = { kind: "message", role: "user", content: { role: "user", content: "grey is the lowest" }, at: 2, joined: true };
+    const entries = entriesOf(session([{ role: "user", text: "go" }] as never), [], { text: "", entries: [joined] }, ["grey is the lowest", "and another"]);
+    const said = entries.filter((e) => e.kind === "message").map((e) => (e as { text?: string }).text);
+    expect(said).toEqual(["go", "and another", "grey is the lowest"]);
+  });
+
   it("shows the thinking tail as it streams, before the answer's own tail", () => {
     // The order a turn happens in: the model reasons, then answers. Both tails grow live.
     const entries = entriesOf(session([] as never), [], { text: "The plan is…", thinking: "check the goals first" });

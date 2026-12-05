@@ -25,12 +25,14 @@ import { StartNow } from "./StartNow";
  *                      right 0
  *   the rail           4 above, at least 22 tall, at the end: "Edit" and "Delete", padding 4, app
  *                      11/12.5 on 1, --dim (hovered --text on --fill-ghost-hover); "Send now" before them
- *                      where the reply being written can take the message
+ *                      where the reply being written can take the message; "Sending…" (--faint, not
+ *                      pressable) while it is on its way, and in its place, when the reply could not
+ *                      take it after all, "the reply ended first — this goes next" (--dim)
  *
  * The same bubble is a message QUEUED for a program's next `input()` (decision 0033 §9, `about: "reply"`):
  * sent while a reply was being written, waiting for it to end — or, with "Send now", joined to it.
  */
-export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, about = "opening", at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** What it waits for: the conversation to start, or the reply being written to end. */ about?: "opening" | "reply"; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
+export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, sendingNow, about = "opening", at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** A Send now on its way, or one the reply could not take. */ sendingNow?: "sending" | "waits" | undefined; /** What it waits for: the conversation to start, or the reply being written to end. */ about?: "opening" | "reply"; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
   const t = useTokens();
   const ticking = useNow(waiting && at === undefined);
   const now = at ?? ticking;
@@ -71,9 +73,23 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
             </Txt>
             {startNow !== undefined ? <StartNow variant="pill" offer={startNow.offer} onStart={startNow.onStart} faces={startNow.faces} /> : null}
           </View>
-          {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined ? (
+          {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined || sendingNow !== undefined ? (
             <View flexDirection="row" alignItems="center" gap={2} marginTop={4} minHeight={22} paddingHorizontal={1}>
-              {onSendNow !== undefined ? act("Send now", "Send this into the reply being written now, rather than after it", onSendNow) : null}
+              {sendingNow === "sending" ? (
+                <View padding={4}>
+                  <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "faint", lineHeight: 1 }} numberOfLines={1}>
+                    Sending…
+                  </Txt>
+                </View>
+              ) : sendingNow === "waits" && onSendNow === undefined ? (
+                <View padding={4} {...({ title: "The reply ended before it could take this message, so it is sent as the next message instead" } as object)}>
+                  <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim", lineHeight: 1 }} numberOfLines={1}>
+                    the reply ended first — this goes next
+                  </Txt>
+                </View>
+              ) : onSendNow !== undefined ? (
+                act("Send now", "Send this into the reply being written now, rather than after it", onSendNow)
+              ) : null}
               {onEdit !== undefined ? act("Edit", about === "reply" ? "Take this message back to change it — it has not been sent" : "Take this message back to change it — the conversation has not started", onEdit) : null}
               {onDelete !== undefined ? act("Delete", about === "reply" ? "Delete this message — it will not be sent" : "Delete this message — the conversation has not started, and will not", onDelete) : null}
             </View>

@@ -2176,7 +2176,11 @@ export interface IpcContract {
    */
   "task:interrupt": { request: { taskId: string; target: string; reason?: string; project?: string }; response: { interrupted: number } };
   /** Delete a queued message, or send it now — steered into the running reply, which must be able to take it. */
-  "chat:queueAct": { request: { id: string; action: "drop" | "sendNow" }; response: { items: QueuedMessageView[]; steered?: boolean } };
+  /**
+   * `steered`: Send now joined the reply. `waits`: it could not (the reply ended as it was pressed) and
+   * is still queued, where it was. Neither: it answered the wait the program was at.
+   */
+  "chat:queueAct": { request: { id: string; action: "drop" | "sendNow" }; response: { items: QueuedMessageView[]; steered?: boolean; waits?: boolean } };
   /**
    * End a conversation that is a program (decision 0029 §2): its `input()` returns `null`, and the
    * program does what it does at its end — `session` reviews the conversation for lessons (§6). Writing

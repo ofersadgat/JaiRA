@@ -1705,6 +1705,8 @@ function restrictToEventsFunctions(registry: ReturnType<typeof newRegistry>): vo
 /** How long a tool's call waits to find the call it is about in a followed file: 15 × 100 ms. */
 const CALLER_TRIES = 15;
 const CALLER_RETRY_MS = 100;
+/** How long after a reply registers its queue is said again, for the steering its transport offers by then (`watchReplies`). */
+const STEER_READY_MS = 1_500;
 
 /** How long after one check of the forge connections a failure may ask for the next (`AppService.forgeFailed`). */
 const FORGE_RECHECK_MS = 60_000;
@@ -2159,6 +2161,7 @@ export class AppService {
       const key = sessionKey(project.paths.projectDir);
       const session = new ProjectSession({ key, kind: role, project, ...this.hubsFor(key, project) });
       this.sessions.set(key, session);
+      this.watchReplies(session);
       this.indexMoved(session);
       // Shared's own events task (decision 0010 §4), on the root's first open.
       void this.superviseEvents(session);
@@ -4794,6 +4797,7 @@ export class AppService {
     await prepareUserModules(project.paths, { searchPath: project.config.workflows.path });
     const session = new ProjectSession({ key, kind: "user", project, ...this.hubsFor(key, project) });
     this.sessions.set(key, session);
+    this.watchReplies(session);
     this.indexMoved(session);
     this.log({
       level: "info",
@@ -5432,6 +5436,25 @@ export class AppService {
   private tombstonesPrunedAt = 0;
   /** When the set of workspaces the index is made of last moved: a cursor older than this gets everything. */
   private wholeSince = 0;
+
+  /**
+   * A reply that starts or ends moves what a task's queue is read with — whether its Send now can
+   * land (`canJoinReply`) — so a task with messages queued has its queue said again: the offer comes
+   * as the reply can take one, and goes as it ends, rather than standing as it was when last queued.
+   */
+  private watchReplies(session: ProjectSession): void {
+    const say = (taskId: string): void => {
+      if (!this.closed && this.queued.first(session.key, taskId) !== undefined) this.queued.touch(taskId);
+    };
+    session.liveCalls.onChange((call) => {
+      if (call.taskId === undefined) return;
+      const taskId = call.taskId;
+      say(taskId);
+      // A call's `control` is there once the layers under it have started the transport (`wrapHandle`'s
+      // `started`) — a moment after it registers, with no word of its own: said again then.
+      if (session.liveCalls.get(call.sessionId) === call) setTimeout(() => say(taskId), STEER_READY_MS).unref?.();
+    });
+  }
 
   /**
    * A project opened or closed. Its tasks did not change, so the log says nothing of them — but every
@@ -8816,7 +8839,12 @@ export class AppService {
     request: typeof AppService.chatSend,
     /** Set on the second pass, after an ended conversation was rewound to its last wait. */
     reopened = false,
-  ): Promise<(ChatTurnResult & { instanceId: string; index: number; steered?: boolean; queued?: QueuedMessageView }) | undefined> {
+    /**
+     * A queued message's "Send now": one that cannot join the reply is not queued again here — it is
+     * already queued, and `actOnQueued` puts it back where it was — and says so (`waits`).
+     */
+    fromQueue = false,
+  ): Promise<(ChatTurnResult & { instanceId: string; index: number; steered?: boolean; queued?: QueuedMessageView; waits?: boolean }) | undefined> {
     const taskId = request.taskId;
     const answer: JsonValue = {
       text: request.message,
@@ -8927,6 +8955,7 @@ export class AppService {
     }
     // "Send now" that could not join (the reply ended as it was pressed, or cannot take a message): it
     // waits for the next `input()` like any message sent while a call ran — queued, kept and shown.
+    if (fromQueue) return { ...at, ...PROGRAM_ANSWERED, waits: true };
     const queued = this.queued.add(open.key, taskId, request.message, request.overrides);
     return { ...at, ...PROGRAM_ANSWERED, queued };
   }
@@ -9139,30 +9168,66 @@ export class AppService {
   /** What is queued for a conversation, and whether its running reply can take a message now. */
   listQueued(request: { taskId: string; project?: string }): { items: QueuedMessageView[]; steerable: boolean } {
     const open = this.session(request.project);
-    const steerable = open.liveCalls.ofTask(request.taskId).some((call) => call.control?.send !== undefined);
-    return { items: this.queued.list({ project: open.key, taskId: request.taskId }), steerable };
+    return { items: this.queued.list({ project: open.key, taskId: request.taskId }), steerable: this.canJoinReply(open, request.taskId, request.project) };
   }
 
-  /** Delete a queued message, or send it now — into the running reply, which must be able to take it. */
-  async actOnQueued(request: { id: string; action: "drop" | "sendNow" }): Promise<{ items: QueuedMessageView[]; steered?: boolean }> {
+  /**
+   * Whether the conversation's own reply in flight can take a message now — the very call "Send now"
+   * steers (`steerOf`), and nothing looser. Asked of any call of the task, the offer stood while a call
+   * that is not the reply ran (the look at the person's message after a turn, a lesson's), and every
+   * press of it put the message back in the queue, unchanged to the eye (2026-12-05: "i pressed on it
+   * like 5 times before it actually did anything").
+   */
+  private canJoinReply(open: ProjectSession, taskId: string, project?: string): boolean {
+    if (open.liveCalls.sessions().length === 0) return false;
+    try {
+      return this.steerOf(open, this.chatContextOf(taskId, this.chatHostOf(taskId, project ?? open.key) ?? "", project ?? open.key).position) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Delete a queued message, or send it now — into the running reply, which must be able to take it.
+   * `steered`: it joined the reply. `waits`: it could not (the reply ended as it was pressed), and is
+   * where it was, as it was, for the next `input()`. Neither: it answered the wait the program is at.
+   */
+  async actOnQueued(request: { id: string; action: "drop" | "sendNow" }): Promise<{ items: QueuedMessageView[]; steered?: boolean; waits?: boolean }> {
     const item = this.queued.get(request.id);
     if (item === undefined) return { items: this.queued.list() };
+    const itemsOf = (): QueuedMessageView[] => this.queued.list({ project: item.project, taskId: item.taskId });
     if (request.action === "drop") {
       this.queued.remove(item.id);
-      return { items: this.queued.list({ project: item.project, taskId: item.taskId }) };
+      return { items: itemsOf() };
     }
     const open = this.session(item.project);
     const instanceId = this.chatHostOf(item.taskId, item.project) ?? undefined;
-    this.queued.remove(item.id);
+    // Out of the queue while it is tried, so the `input()` the reply may reach meanwhile cannot take it a
+    // second time; back where it was, unchanged, when it does not land.
+    const taken = this.queued.take(item.id)!;
+    let sent: Awaited<ReturnType<AppService["answerProgramInput"]>>;
     try {
-      const sent = await this.answerProgramInput(open, { taskId: item.taskId, instanceId: instanceId ?? "", message: item.text, project: item.project, ...(item.settings !== undefined ? { overrides: item.settings } : {}), now: true } as typeof AppService.chatSend);
-      // Too late to join (the reply ended as it was pressed): it went to the queue again, or answered the wait.
-      return { items: this.queued.list({ project: item.project, taskId: item.taskId }), ...(sent?.steered === true ? { steered: true } : {}) };
+      sent = await this.answerProgramInput(open, { taskId: item.taskId, instanceId: instanceId ?? "", message: item.text, project: item.project, ...(item.settings !== undefined ? { overrides: item.settings } : {}), now: true } as typeof AppService.chatSend, false, true);
     } catch (e) {
-      // Nothing was sent: it goes back where it was, at the head.
-      this.queued.add(item.project, item.taskId, item.text, item.settings);
+      this.putBackQueued(open, taken);
       throw e;
     }
+    if (sent?.waits === true) {
+      this.putBackQueued(open, taken);
+      return { items: itemsOf(), waits: true };
+    }
+    this.queued.settle(item.taskId);
+    return { items: itemsOf(), ...(sent?.steered === true ? { steered: true } : {}) };
+  }
+
+  /**
+   * A queued message that was not sent, back where it was — and taken at once by the `input()` the
+   * program reached while it was out (the reply ended as it was pressed), which found nothing to take.
+   */
+  private putBackQueued(open: ProjectSession, taken: { item: QueuedMessageView; index: number }): void {
+    this.queued.putBack(taken);
+    const parked = open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taken.item.taskId);
+    if (parked !== undefined) this.drainQueued(open.key, parked.requestId, taken.item.taskId);
   }
 
   /**

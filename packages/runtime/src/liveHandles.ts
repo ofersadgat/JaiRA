@@ -65,6 +65,27 @@ export interface LiveCall {
  */
 export class LiveCalls {
   private readonly calls = new Map<string, LiveCall>();
+  private readonly watchers = new Set<(call: LiveCall) => void>();
+
+  /**
+   * Told of every call that starts or settles — so what a window was told about a conversation ("its
+   * reply can take a message now") is told again when that stops being true. A throwing watcher is its
+   * own fault and stops nothing.
+   */
+  onChange(watch: (call: LiveCall) => void): () => void {
+    this.watchers.add(watch);
+    return () => this.watchers.delete(watch);
+  }
+
+  private changed(call: LiveCall): void {
+    for (const watch of this.watchers) {
+      try {
+        watch(call);
+      } catch {
+        // a watcher's failure is not the call's
+      }
+    }
+  }
 
   /** What is running in this conversation, if anything still is. */
   get(sessionId: string): LiveCall | undefined {
@@ -156,6 +177,7 @@ export class LiveCalls {
   /** @internal — {@link register} owns the lifetime. */
   add(call: LiveCall): void {
     this.calls.set(call.sessionId, call);
+    this.changed(call);
   }
 
   /**
@@ -170,7 +192,9 @@ export class LiveCalls {
    */
   remove(sessionId: string, call?: LiveCall): void {
     if (call !== undefined && this.calls.get(sessionId) !== call) return;
+    const gone = this.calls.get(sessionId);
     this.calls.delete(sessionId);
+    if (gone !== undefined) this.changed(gone);
   }
 }
 

@@ -58,6 +58,37 @@ export class QueuedMessages {
     return true;
   }
 
+  /**
+   * Taken out for a "Send now" that may not land: out of reach of the next `input()` while it is tried,
+   * and told to no one — {@link putBack} returns it as it was (its place, its id, its clock), and only a
+   * send that landed is said, by {@link settle}.
+   */
+  take(id: string): { item: QueuedMessageView; index: number } | undefined {
+    const index = this.items.findIndex((i) => i.id === id);
+    if (index < 0) return undefined;
+    const [item] = this.items.splice(index, 1);
+    return { item: item!, index };
+  }
+
+  /** A taken message back where it was — see {@link take}. */
+  putBack(taken: { item: QueuedMessageView; index: number }): void {
+    this.items.splice(Math.min(taken.index, this.items.length), 0, taken.item);
+  }
+
+  /** A taken message is gone for good: kept and said as gone. */
+  settle(taskId: string): void {
+    this.save(taskId);
+  }
+
+  /** Said again, unchanged — what a window reads with the queue (whether the reply can take one) moved. */
+  touch(taskId: string): void {
+    try {
+      this.changed(this.list(), taskId);
+    } catch {
+      // the push is best-effort
+    }
+  }
+
   /** Everything queued for a task goes — the conversation was deleted. */
   dropTask(project: string, taskId: string): void {
     const before = this.items.length;

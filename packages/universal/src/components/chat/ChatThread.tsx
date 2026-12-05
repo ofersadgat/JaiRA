@@ -255,7 +255,8 @@ export function ChatThread({
                         waiting
                         onEdit={() => m.editQueued(item)}
                         onDelete={() => m.actOnQueued(item.id, "drop")}
-                        {...(m.steerable ? { onSendNow: () => m.actOnQueued(item.id, "sendNow") } : {})}
+                        {...(m.steerable || m.queueActs[item.id] === "sending" ? { onSendNow: () => m.actOnQueued(item.id, "sendNow") } : {})}
+                        {...(m.queueActs[item.id] !== undefined ? { sendingNow: m.queueActs[item.id] } : {})}
                       />
                     ))}
                   </View>
