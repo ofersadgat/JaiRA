@@ -37,4 +37,10 @@ object TailnetBridge {
   fun state(): String = Tailnet.state()
 
   fun logout() = Tailnet.logout()
+
+  fun devices(): String = Tailnet.devices()
+
+  fun announce(wellKnown: String) = Tailnet.announce(wellKnown)
+
+  fun expectAutoCheck(machineId: String, nonce: String) = Tailnet.expectAutoCheck(machineId, nonce)
 }

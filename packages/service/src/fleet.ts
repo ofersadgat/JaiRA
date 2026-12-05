@@ -442,6 +442,7 @@ export class Fleet {
     while (this.askTimes.length > 0 && now - this.askTimes[0]! > 60_000) this.askTimes.shift();
     if (this.askTimes.length >= MAX_ASKS_PER_MINUTE) return refused("too many asks to pair in the last minute: wait a moment");
     this.askTimes.push(now);
+    if (frame["device"] !== undefined) return this.heardPhoneAuto(frame);
     const raw = frame["machine"] as PeerMachine | undefined;
     const token = frame["token"];
     const nonce = frame["nonce"];
@@ -468,6 +469,42 @@ export class Fleet {
     this.link(machine.id);
     this.changed();
     return { t: "paired", machine: this.selfPeer(), token: issued, fleet: this.known().map(peerOf) };
+  }
+
+  /**
+   * A phone asked to auto pair (decision 0022 §6, built 2026-12-04): as a machine's ask, but with no token
+   * to hold, since nothing connects back to a phone. Its Tailscale built in answers the check back at the
+   * tailnet address it gave (`packages/tailnet/mobile/phone.go`), and a phone unpaired by hand is declined
+   * as a machine is.
+   */
+  private async heardPhoneAuto(frame: Record<string, unknown>): Promise<HostFrame> {
+    const me = this.identity();
+    const refused = (reason: string): HostFrame => ({ t: "refused", reason });
+    const device = sanitizeDevice(frame["device"]);
+    const nonce = frame["nonce"];
+    const address = frame["address"];
+    if (device === undefined || typeof nonce !== "string" || typeof address !== "string") return refused("a phone's auto pair needs its id, its name, its tailnet address and a nonce");
+    if (this.read().declined?.includes(device.id) === true) return refused(`${device.label} was unpaired from ${me.label}: pair with a code`);
+    if (this.tailnetState.state !== "on") return refused(`${me.label} is not on the tailnet`);
+    let url: string;
+    try {
+      url = engineUrlOf(address);
+    } catch {
+      return refused(`${device.label} did not say where it is on the tailnet`);
+    }
+    const on = await this.awaitDevice(url);
+    if (on === undefined || !on.online) return refused(`${device.label} is not a device on ${me.label}'s tailnet`);
+    if (!this.sameAccount(on)) return refused(`${device.label} is signed in to Tailscale as another account than ${me.label}: pair with a code`);
+    let check: HostFrame;
+    try {
+      check = await askOnce({ url: await this.reachable(url) }, { t: "pair-auto-check", machine: this.selfPeer(), nonce }, 15_000);
+    } catch (e) {
+      return refused(`${me.label} could not reach ${device.label} back on the tailnet: ${(e as Error).message}`);
+    }
+    if (check.t !== "ok" || check.id !== device.id) return refused(`${device.label}, asked back on the tailnet, did not confirm it asked`);
+    const answer = this.pairDevice(device, () => undefined);
+    if (answer.t === "paired") this.options.log?.("info", `paired with ${device.label}: it asked, and this machine allows auto pair`);
+    return answer;
   }
 
   /** Asked back about an auto pair (`pair-auto-check`): confirmed only for the machine asked, and its nonce. */
@@ -1178,6 +1215,10 @@ export class Fleet {
     const machines = new Set([this.identity().id, ...this.known().map((m) => m.id), ...this.tokens.list().flatMap((t) => (t.device === undefined ? [t.machineId] : []))]);
     if (machines.has(device.id)) return { t: "refused", reason: "that id is a machine's, not a phone's" };
     spend();
+    // Paired again (by a code, or asked for on the phone while this machine allows auto pair): no longer
+    // declined. A declined phone's auto pair is refused before it comes here.
+    const file = this.read();
+    if (file.declined?.includes(device.id) === true) this.write({ ...file, declined: file.declined.filter((d) => d !== device.id) });
     const issued = this.tokens.issue(device.id, device.label, device.kind);
     this.options.log?.("info", `paired with ${device.label}, a ${device.kind}`);
     this.changed();
@@ -1200,6 +1241,7 @@ export class Fleet {
    */
   async pairAsk(deviceId: string): Promise<MachinesView> {
     const jaira = this.jairaOn(deviceId);
+    if (jaira.kind === "phone") throw new Error(`${jaira.label} is a phone: pair it from the phone, where JaiRA lists this machine under Settings → Machines`);
     if (jaira.kind === "machine" && jaira.autoPair === true && this.sameAccount(this.peersSeen.find((p) => p.id === deviceId))) {
       try {
         await this.pairAuto(deviceId);
@@ -1314,6 +1356,8 @@ export class Fleet {
     if (device !== undefined) {
       this.tokens.revoke(machineId);
       this.host?.dropMachine(machineId);
+      // Unpaired by hand: it pairs again only by a code, not by asking to auto pair.
+      this.decline(machineId);
       this.options.log?.("info", `forgot ${device.label}`);
       this.changed();
       return this.view();

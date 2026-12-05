@@ -2,8 +2,9 @@ import { getRandomBytes } from "expo-crypto";
 import { requireOptionalNativeModule, type EventSubscription } from "expo-modules-core";
 import { announcementOf } from "@jaira/shared/browser";
 import type { NearbyMachine, NearbyState, Tailnet, TailnetState } from "./nearby";
+import { devicesOf } from "./tailnetMachines";
 
-export type { NearbyMachine, NearbyState, Tailnet, TailnetState } from "./nearby";
+export type { NearbyMachine, NearbyState, PhoneWellKnown, Tailnet, TailnetDevice, TailnetDevices, TailnetState } from "./nearby";
 
 /**
  * The phone's half of `nearby.ts`: the `JairaNet` native module (`packages/client/modules/jaira-net`) —
@@ -19,6 +20,10 @@ interface JairaNetModule {
   tailnetProxy(target: string): Promise<number>;
   tailnetState(): string;
   tailnetLogout(): Promise<void>;
+  /** Absent in a build from before tailnet discovery (2026-12-04). */
+  tailnetDevices?(): Promise<string>;
+  tailnetAnnounce?(wellKnown: string): Promise<void>;
+  tailnetExpectAutoCheck?(machineId: string, nonce: string): void;
   addListener(event: "onNearby", listener: (event: { machines: Array<{ name: string; txt?: Record<string, string>; host?: string; port?: number }>; state?: NearbyState["state"]; problem?: string }) => void): EventSubscription;
   addListener(event: "onTailnetState", listener: (event: { state: string }) => void): EventSubscription;
 }
@@ -72,6 +77,14 @@ export const tailnet: Tailnet | undefined =
         },
         proxy: (target) => native.tailnetProxy(target),
         logout: () => native.tailnetLogout(),
+        async devices() {
+          if (native.tailnetDevices === undefined) throw new Error("this build of JaiRA cannot list the tailnet's devices: update it");
+          return devicesOf(await native.tailnetDevices());
+        },
+        async announce(wellKnown) {
+          await native.tailnetAnnounce?.(JSON.stringify(wellKnown));
+        },
+        expectAutoCheck: (machineId, nonce) => native.tailnetExpectAutoCheck?.(machineId, nonce),
       }
     : undefined;
 

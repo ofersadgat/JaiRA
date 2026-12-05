@@ -2,7 +2,7 @@
 id: engineering/decisions/0022-one-tailscale-sign-in
 type: decision
 status: built
-updated: 2026-11-25
+updated: 2026-12-04
 decides_for: [engineering/units/machines]
 ---
 
@@ -310,3 +310,55 @@ Node, and comes up to Tailscale's sign-in page in each. `tailnetHelper.test.ts` 
 plane, then stopped and its files removed. The pure-Go packages compile for all six platforms. Not run
 here: the addon's build and load on macOS and Linux (`.github/workflows/tailnet.yml` does), and a
 sign-in carried through to `running`.
+
+## Amendment, 2026-12-04: the phone on its tailnet
+
+The person: "jaira on my iphone doesnt see jaira running on this machine (and vice versa) theyre both
+signed in to the same tailnet". Looked at from the PC (`jaira machine list`): both were on the tailnet,
+and the iPhone (`jaira-an-iphone`) online while JaiRA was open on it. Three things kept them apart:
+
+- The phone was paired only with `desktop-vuvo7fl`, this PC's JaiRA before its identity was made anew
+  (2026-11-20; it is `desktop-jlotc3r` now). That name is gone from the tailnet, and the phone kept
+  dialling it.
+- The phone could not list its tailnet's devices: §6's list was never built. It found a machine only on
+  its Wi-Fi while that machine showed Pair a phone, or by an address typed.
+- A phone answers nothing on the tailnet, so the PC listed it as a device where "JaiRA isn't open".
+
+What this builds of §6 (the person, asked whether to: "Yes, build it"):
+
+- **The phone's Tailscale lists the tailnet** (`packages/tailnet/mobile/phone.go`'s `Devices`: the
+  desktop helper's fields, and the phone's own name and login). While Settings → Machines shows the
+  phone's machines, the phone's Tailscale is started — a phone never signed in is offered **Sign in to
+  Tailscale**, its page opened on the phone — and every online device is asked for `/.well-known/jaira`
+  through the node's proxy, where a machine asks (`client/bridges/tailnetMachines.ts`), now and every
+  half minute, and on **Look again**. The JaiRA machines found are listed under **On your tailnet**, above
+  the Wi-Fi search, each with Pair; how many other devices are online without JaiRA is said.
+- **Pair from the phone.** A machine that allows auto pair, signed in to Tailscale as the phone's
+  account, pairs with no code: the phone sends `pair-auto` with its device, its tailnet address and a
+  nonce; the machine checks that address is an online device of its account, and asks it back there
+  (`pair-auto-check`), which the phone's node confirms only for that machine and nonce, once, for a minute
+  (`ExpectAutoCheck`). Then the machine issues the phone a token as a code would. Otherwise — another
+  account, auto pair not allowed, or refused — the machine is asked to show a code (`pair-ask` as a
+  device), typed on the phone (`pair`). The pairing is kept as one reached through the phone's Tailscale.
+- **The phone answers as a phone** on plain HTTP port 80 of its tailnet address (`Announce`):
+  `/.well-known/jaira` with its device id, name and system, which the machines' probe already read. A
+  machine lists it as "iOS phone · JaiRA open", with no Pair of its own: "Pair it from the phone". §5's
+  "Pair on a machine makes the phone show it" stays unbuilt; the phone refuses a `pair-ask` and says so.
+- **Unpair holds for phones too.** A phone unpaired by hand is declined on that machine: its auto pair is
+  refused, Pair on the phone asks for a code, and pairing by the code takes it off the list.
+- **A pairing gone from the tailnet says so.** A phone's machine reached through the tailnet whose name
+  no device has any more, and which is not among the machines found, says "Not on your tailnet any
+  more — JaiRA there may have a new name now. Forget it, and pair with it again from the list below".
+
+**Verified.** `packages/tailnet/mobile/phone_test.go`: `/.well-known/jaira` once announced; an
+announcement that is not a phone's refused; `pair-auto-check` confirmed only for the machine and nonce
+expected, once, in time; `pair-ask` and anything else refused; nothing listed or announced with no node.
+`app/test/phoneTailnet.test.ts`, real engines on the loopback tailnet and a phone stand-in answering as
+`phone.go` does: each lists the other, the machine with no Pair for the phone; auto pair with no code,
+the token taken at hello; a code from a machine that does not allow it or is another account's; an auto
+pair the phone did not ask for, or from an address that is no device, refused; a phone unpaired by hand
+asked for a code; a pairing gone from the tailnet. `phoneTailnetWords.test.ts`: the section's words.
+
+**Not seen.** Any of it on the iPhone: the iOS framework is built from `packages/tailnet/mobile` on a Mac
+(`modules/jaira-net/build.mjs`), so it needs a nightly with it. The Swift and Kotlin additions were not
+compiled here. A build of the app without the new functions says "update it" in the list.

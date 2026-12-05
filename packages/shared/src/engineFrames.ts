@@ -85,6 +85,12 @@ export type ClientFrame =
    * (`pair-auto-check`): so the asker is that device, not something claiming its address.
    */
   | { t: "pair-auto"; machine: PeerMachine; token: string; nonce: string }
+  /**
+   * A phone's auto pair (decision 0022 §6, built 2026-12-04): no token, since nothing connects back to a
+   * phone, and the tailnet address its Tailscale built in answers at (`http://jaira-pixel.tail4c2e.ts.net`),
+   * where it is asked back as a machine is.
+   */
+  | { t: "pair-auto"; device: PairingDevice; address: string; nonce: string; os?: "android" | "ios" }
   /** Did you ask `machine` to auto pair, with this nonce? Answered `ok` with the asker's id, or refused. */
   | { t: "pair-auto-check"; machine: PeerMachine; nonce: string };
 

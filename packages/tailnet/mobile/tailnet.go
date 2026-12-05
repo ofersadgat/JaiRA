@@ -290,6 +290,10 @@ func Stop() {
 		p.listener.Close()
 		delete(proxies, key)
 	}
+	if served != nil {
+		served.Close()
+		served = nil
+	}
 	mu.Unlock()
 	if stop != nil {
 		stop()

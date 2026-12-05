@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { engineUrlOf, hostOfUrl, typedLanMachine, type LanAnnouncement } from "@jaira/shared/browser";
-import { Connect, PhoneConnectContext, connectionLost, connectionRestored, phoneMachines, remoteStatus, type ConnectProps, type NearbyAttempt, type NearbyStep } from "@jaira/universal";
+import { Connect, GONE_FROM_TAILNET, PhoneConnectContext, connectionLost, connectionRestored, phoneMachines, remoteStatus, type ConnectProps, type NearbyAttempt, type NearbyStep, type TailnetPanel } from "@jaira/universal";
 import { setBridge } from "@jaira/ui/store";
 import { deviceIdFrom } from "@jaira/ui/windowAddress";
 import { CLIENT_VERSION } from "../bridges/clientVersion";
@@ -12,6 +12,13 @@ import { NEARBY_SUPPORTED, browseNearby, localAddresses, randomBytes, tailnet, t
 import { addPairing, deviceId, forgetPairing, loadPairing, savePairing, type SavedPairing } from "../bridges/savedPairing";
 import { phoneMirror, useFleetLinks } from "./fleetLinks";
 import { tailnetEngineUrl, tailnetHostname, tailnetJoin, tailnetWords } from "../bridges/tailnetJoin";
+import { cancelAsk, goneFromTailnet, lookAtTailnet, pairByCode, pairPressed, phoneWellKnown, type PhoneSide, type TailnetLook } from "../bridges/tailnetMachines";
+
+/** How often the phone asks its tailnet's devices again while Settings → Machines shows its machines. */
+const TAILNET_LOOK_MS = 30_000;
+
+/** This phone's system, as a machine's list names it. */
+const PHONE_OS: "ios" | "android" | undefined = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : undefined;
 
 /**
  * A window that is not Electron's — a phone, a browser tab — standing on a machine's engine (decisions
@@ -30,6 +37,9 @@ import { tailnetEngineUrl, tailnetHostname, tailnetJoin, tailnetWords } from "..
  * A phone also lists the machines on its Wi-Fi that are showing a code, and pairs with one by its code
  * alone (amended 2026-10-04, `bridges/lanPair.ts`); it then joins that machine's tailnet with Tailscale
  * built into the app, and from then on connects through it (`bridges/tailnetJoin.ts`) wherever it is.
+ * On its tailnet it also finds JaiRA machines by itself, and pairs with one from the list, and it answers
+ * there as a JaiRA phone so the machines list it (decision 0022, amended 2026-12-04;
+ * `bridges/tailnetMachines.ts`).
  *
  * `shell` (the phone app, decision 0015 amended 2026-10-04): the shell is NOT held back until a machine
  * answers, and the phone keeps every machine it pairs with. The shell is drawn at once on the fleet
@@ -141,6 +151,16 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
   const [tailnetLine, setTailnetLine] = useState<string | undefined>(undefined);
   /** The phone's Tailscale is on the tailnet: it can be signed out. */
   const [tailnetRunning, setTailnetRunning] = useState(false);
+  /** The phone's own Tailscale, heard while the app can look at its tailnet (decision 0022 §6). */
+  const [node, setNode] = useState<TailnetState | undefined>(undefined);
+  /** The last look at the tailnet's devices, and why the one after it failed. */
+  const [look, setLook] = useState<TailnetLook | undefined>(undefined);
+  const [lookProblem, setLookProblem] = useState<string | undefined>(undefined);
+  const [looking, setLooking] = useState(false);
+  /** Bumped to look again now: Look again, or a pairing made. */
+  const [lookAgain, setLookAgain] = useState(0);
+  /** Pairing with a machine on the tailnet, by its device: under way, its code shown until, or why not. */
+  const [tailnetPairs, setTailnetPairs] = useState<Record<string, { pairing?: boolean; askedUntil?: number; reason?: string }>>({});
 
   /** Connect the bridge to a pairing's engine at `url`: its own, or the tailnet proxy's to it. */
   const open = useCallback((pairing: SavedPairing, url: string): void => {
@@ -407,6 +427,154 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
     };
   }, [viaTailnet]);
 
+  // The phone on its tailnet (decision 0022 §6): its Tailscale heard whenever the app has one, and said to
+  // the machines as a JaiRA phone once it runs, so they list it as one.
+  const phoneOnTailnet = ungated && tailnet !== undefined;
+  useEffect(() => {
+    if (!phoneOnTailnet || tailnet === undefined) return undefined;
+    const node = tailnet;
+    let announcedAt: string | undefined;
+    const hear = (state: TailnetState): void => {
+      setNode(state);
+      if (state.state !== "running") {
+        announcedAt = undefined;
+        return;
+      }
+      if (announcedAt === state.dnsName) return;
+      announcedAt = state.dnsName;
+      void deviceId()
+        .then((id) => node.announce(phoneWellKnown({ id, label: deviceLabel(), kind: "phone" }, CLIENT_VERSION, PHONE_OS)))
+        .catch(() => undefined);
+    };
+    hear(node.state());
+    return node.onState(hear);
+  }, [phoneOnTailnet]);
+  // While Settings → Machines shows the phone's machines: its Tailscale started (a phone never signed in
+  // is offered the sign-in), and the tailnet's devices asked whether JaiRA runs there, now and every half minute.
+  useEffect(() => {
+    if (!phoneOnTailnet || !formUp || tailnet === undefined) return;
+    tailnet.start(tailnetHostname(deviceLabel())).catch((e: Error) => setNode({ state: "error", message: e.message }));
+  }, [phoneOnTailnet, formUp]);
+  const nodeRunning = node?.state === "running";
+  useEffect(() => {
+    if (!phoneOnTailnet || !formUp || !nodeRunning || tailnet === undefined) return undefined;
+    const node = tailnet;
+    let live = true;
+    const once = (): void => {
+      setLooking(true);
+      lookAtTailnet(node).then(
+        (found) => {
+          if (!live) return;
+          setLook(found);
+          setLookProblem(undefined);
+          setLooking(false);
+        },
+        (e: Error) => {
+          if (!live) return;
+          setLookProblem(e.message);
+          setLooking(false);
+        },
+      );
+    };
+    once();
+    const timer = setInterval(once, TAILNET_LOOK_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [phoneOnTailnet, formUp, nodeRunning, lookAgain]);
+
+  /** What a pairing over the tailnet needs of this phone. */
+  const phoneSide = async (): Promise<PhoneSide> => ({ tailnet: tailnet!, device: { id: await deviceId(), label: deviceLabel(), kind: "phone" }, ...(PHONE_OS !== undefined ? { os: PHONE_OS } : {}), random: randomBytes });
+  const pairState = (key: string, next: { pairing?: boolean; askedUntil?: number; reason?: string } | undefined): void =>
+    setTailnetPairs((was) => {
+      const { [key]: _gone, ...rest } = was;
+      return next === undefined ? rest : { ...rest, [key]: next };
+    });
+  const pairedOverTailnet = (key: string, pairing: SavedPairing): void => {
+    pairState(key, undefined);
+    fleet.add(pairing);
+    setLookAgain((n) => n + 1);
+  };
+  const tailnetPanel = ((): TailnetPanel | undefined => {
+    if (!phoneOnTailnet || tailnet === undefined) return undefined;
+    const machineOf = (key: string) => look?.machines.find((m) => m.deviceId === key);
+    const actions = {
+      onLook: () => setLookAgain((n) => n + 1),
+      onPair: (key: string) => {
+        const machine = machineOf(key);
+        if (machine === undefined || look === undefined) return;
+        pairState(key, { pairing: true });
+        void phoneSide()
+          .then((phone) => pairPressed(phone, machine, look.self))
+          .then(
+            (done) => ("paired" in done ? pairedOverTailnet(key, done.paired) : pairState(key, { askedUntil: done.asked, ...(done.why !== undefined ? { reason: `no code needed, but ${done.why}` } : {}) })),
+            (e: Error) => pairState(key, { reason: e.message }),
+          );
+      },
+      onCode: (key: string, code: string) => {
+        const machine = machineOf(key);
+        if (machine === undefined) return;
+        const was = tailnetPairs[key];
+        pairState(key, { ...was, pairing: true });
+        void phoneSide()
+          .then((phone) => pairByCode(phone, machine, code))
+          .then(
+            (pairing) => pairedOverTailnet(key, pairing),
+            (e: Error) => pairState(key, { ...(was?.askedUntil !== undefined ? { askedUntil: was.askedUntil } : {}), reason: e.message }),
+          );
+      },
+      onCancel: (key: string) => {
+        const machine = machineOf(key);
+        pairState(key, undefined);
+        if (machine !== undefined) void phoneSide().then((phone) => cancelAsk(phone, machine));
+      },
+    };
+    const name = node?.state === "running" ? node.dnsName?.split(".")[0] : undefined;
+    const state: TailnetPanel["state"] =
+      node === undefined || node.state === "stopped" || node.state === "starting"
+        ? "starting"
+        : node.state === "needs-login"
+          ? "sign-in"
+          : node.state === "error" || node.state === "unavailable"
+            ? "failed"
+            : lookProblem !== undefined && /update it/.test(lookProblem)
+              ? "old"
+              : lookProblem !== undefined && look === undefined
+                ? "failed"
+                : look === undefined || (looking && look.machines.length === 0)
+                  ? "looking"
+                  : "looked";
+    const now = Date.now();
+    return {
+      state,
+      ...(name !== undefined ? { name } : {}),
+      ...(node?.state === "error" ? { problem: node.message ?? "no reason given" } : lookProblem !== undefined ? { problem: lookProblem } : {}),
+      // The machines section offers the sign-in too while a pairing waits on it: one button is enough.
+      ...(node?.state === "needs-login" && node.url !== undefined && !viaTailnet ? { signIn: () => void Linking.openURL(node.url!) } : {}),
+      machines: (look?.machines ?? []).map((m) => {
+        const pair = tailnetPairs[m.deviceId];
+        const asked = pair?.askedUntil !== undefined && pair.askedUntil > now ? pair.askedUntil : undefined;
+        return {
+          key: m.deviceId,
+          label: m.label,
+          ...(m.os !== undefined ? { os: m.os } : {}),
+          form: m.form,
+          dnsName: m.dnsName,
+          paired: fleet.links.some((l) => l.pairing.machine.id === m.id),
+          noCode: m.autoPair && m.sameAccount,
+          ...(m.autoPair && !m.sameAccount ? { otherAccount: true } : {}),
+          ...(pair?.pairing === true ? { pairing: true } : {}),
+          ...(asked !== undefined ? { askedUntil: asked } : {}),
+          ...(pair?.reason !== undefined ? { reason: pair.reason } : {}),
+        };
+      }),
+      without: look?.without ?? 0,
+      ...(look !== undefined ? { at: look.at } : {}),
+      ...actions,
+    };
+  })();
+
   useEffect(() => () => bridge.current?.close(), []);
 
   // The shell's line (`shell`): why it has no projects yet — and the drawer's row of the phone's machines.
@@ -449,9 +617,11 @@ export function Remote({ link, frame, shell = false, children }: { link?: Partia
             label: l.pairing.machine.label,
             address: l.pairing.address,
             state: l.state,
-            ...(l.reason !== undefined ? { reason: l.reason } : {}),
+            // Its machine is gone from the tailnet (its JaiRA has another identity now, say): forget it.
+            ...(l.state !== "connected" && goneFromTailnet(l.pairing, look) ? { reason: GONE_FROM_TAILNET } : l.reason !== undefined ? { reason: l.reason } : {}),
             onForget: () => fleet.forget(l.pairing.machine.id),
           })),
+          ...(tailnetPanel !== undefined ? { tailnet: tailnetPanel } : {}),
           ...(phoneMirror !== undefined && kept !== undefined
             ? { kept: { ...kept, onLimit: (limit: number | null) => void phoneMirror?.setLimit(limit), onClear: () => void phoneMirror?.clearViews() } }
             : {}),

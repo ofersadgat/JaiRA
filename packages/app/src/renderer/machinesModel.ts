@@ -336,9 +336,10 @@ export function machineRowsOf(view: MachinesView): MachineRow[] {
         kind: isPhone ? `${jmark !== undefined ? SYSTEM_WORDS[jmark] : system} phone` : machineKindOf({ form: d.jaira.form ?? "desktop", os: d.jaira.os === "windows" || d.jaira.os === "mac" || d.jaira.os === "linux" ? d.jaira.os : "linux" }),
         face: { shape: isPhone ? "phone" : (d.jaira.form ?? "desktop"), ...(jmark !== undefined ? { mark: jmark } : {}), dot: "on" },
         state: { text: isPhone ? "JaiRA open" : `JaiRA ${d.jaira.version}`, tone: "dim" },
-        ...(autoSub !== undefined ? { sub: autoSub } : {}),
+        // A phone pairs from the phone, which lists this machine (decision 0022 §6): it shows no code.
+        ...(isPhone ? { sub: PHONE_PAIRS_ITSELF } : autoSub !== undefined ? { sub: autoSub } : {}),
         grey: false,
-        action: { kind: "pair", device: d.id },
+        ...(isPhone ? {} : { action: { kind: "pair" as const, device: d.id } }),
         ...(asking !== undefined ? { asking } : {}),
       });
       continue;
@@ -396,6 +397,9 @@ export function machineRowsOf(view: MachinesView): MachineRow[] {
   rows.sort((a, b) => RANK(a) - RANK(b) || a.name.localeCompare(b.name));
   return [self, ...rows];
 }
+
+/** An unpaired phone's row: it is paired from the phone. */
+export const PHONE_PAIRS_ITSELF = "Pair it from the phone: in JaiRA there, Settings → Machines lists this machine with Pair.";
 
 /** The Pair a phone row's sentence: a phone reaches this machine through the tailnet, so only once signed in. */
 export function pairWords(view: MachinesView): string {

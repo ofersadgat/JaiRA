@@ -112,3 +112,89 @@ export function nearbySearchWords(search: NearbySearch, now: number): { looking:
   };
 }
 
+
+/** A JaiRA machine on the phone's tailnet (decision 0022 §6), as its Connect screen lists it. */
+export interface TailnetChoice {
+  /** Its tailnet device. */
+  key: string;
+  label: string;
+  /** `windows`, `mac`, `linux`: the mark on its icon. */
+  os?: string;
+  /** `desktop`, `laptop`, `server`: its icon's shape. */
+  form?: string;
+  dnsName: string;
+  /** This phone is paired with it already. */
+  paired: boolean;
+  /** Pair pairs with no code: it allows auto pair and is signed in to Tailscale as this phone's account. */
+  noCode: boolean;
+  /** It allows auto pair, but is another account's. */
+  otherAccount?: boolean;
+  /** Pairing with it now. */
+  pairing?: boolean;
+  /** It shows a code for this phone, until then: the person types it here. */
+  askedUntil?: number;
+  /** Why the last try did not pair, or why it asked for a code instead. */
+  reason?: string;
+}
+
+/** The phone's tailnet, while Settings → Machines shows the phone's machines. */
+export interface TailnetSearch {
+  /**
+   * `starting` (the phone's Tailscale is coming up), `sign-in` (it waits for its sign-in), `looking` (asking
+   * the devices), `looked` (asked), `failed` (Tailscale on this phone failed), `old` (this build cannot list).
+   */
+  state: "starting" | "sign-in" | "looking" | "looked" | "failed" | "old";
+  /** This phone's name on the tailnet. */
+  name?: string;
+  problem?: string;
+  machines: TailnetChoice[];
+  /** Online devices where no JaiRA machine answered. */
+  without: number;
+  /** When it last looked. */
+  at?: number;
+}
+
+/** The headline over the tailnet's machines. */
+export function tailnetSearchWords(search: TailnetSearch): { headline: string; hint: string | undefined; trouble: boolean; looking: boolean } {
+  switch (search.state) {
+    case "starting":
+      return { headline: "Tailscale on this phone is starting…", hint: undefined, trouble: false, looking: true };
+    case "sign-in":
+      return {
+        headline: "Sign in to Tailscale on this phone to find your machines on your tailnet",
+        hint: "Sign in with the account your machines use: JaiRA on each of them is then listed here, with Pair.",
+        trouble: false,
+        looking: false,
+      };
+    case "failed":
+      return { headline: sentence(`Tailscale on this phone failed: ${search.problem ?? "no reason given"}`), hint: undefined, trouble: true, looking: false };
+    case "old":
+      return { headline: sentence(search.problem ?? "This build of JaiRA cannot list your tailnet's machines: update it"), hint: undefined, trouble: true, looking: false };
+    case "looking":
+      return { headline: `Looking on your tailnet${search.name !== undefined ? ` as ${search.name}` : ""}…`, hint: undefined, trouble: false, looking: true };
+    case "looked": {
+      const n = search.machines.length;
+      const others = search.without > 0 ? ` ${search.without === 1 ? "One other device is" : `${search.without} other devices are`} online without JaiRA running.` : "";
+      return {
+        headline: n === 0 ? "No JaiRA machine on your tailnet is online." : `${n === 1 ? "One JaiRA machine" : `${n} JaiRA machines`} on your tailnet:`,
+        hint: n === 0 ? `Start JaiRA on a machine signed in to Tailscale with the same account, then look again.${others}` : others === "" ? undefined : others.trim(),
+        trouble: false,
+        looking: false,
+      };
+    }
+  }
+}
+
+/** A tailnet machine's line under its name. */
+export function tailnetChoiceWords(choice: TailnetChoice): { text: string; tone: "dim" | "ok" | "bad" } {
+  if (choice.paired) return { text: "Paired with this phone", tone: "ok" };
+  if (choice.pairing === true) return { text: choice.noCode ? "Pairing…" : "Asking it to show a code…", tone: "dim" };
+  if (choice.askedUntil !== undefined) return { text: `${choice.label} shows a code now: type it here.${choice.reason !== undefined ? ` (${sentence(choice.reason)})` : ""}`, tone: "dim" };
+  if (choice.reason !== undefined) return { text: sentence(choice.reason), tone: "bad" };
+  if (choice.noCode) return { text: "Allows auto pair: Pair pairs it with no code", tone: "dim" };
+  if (choice.otherAccount === true) return { text: "Another Tailscale account's: Pair asks it to show a code", tone: "dim" };
+  return { text: "Pair asks it to show a code", tone: "dim" };
+}
+
+/** A paired machine that is not on the phone's tailnet at all any more. */
+export const GONE_FROM_TAILNET = "Not on your tailnet any more — JaiRA there may have a new name now. Forget it, and pair with it again from the list below";

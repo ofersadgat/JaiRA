@@ -13,4 +13,10 @@ object TailnetBridge {
   fun state(): String = "{\"state\":\"unavailable\"}"
 
   fun logout() {}
+
+  fun devices(): String = none()
+
+  fun announce(wellKnown: String): Unit = none()
+
+  fun expectAutoCheck(machineId: String, nonce: String) {}
 }

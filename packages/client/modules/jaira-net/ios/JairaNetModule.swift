@@ -96,6 +96,36 @@ public class JairaNetModule: Module {
       #endif
     }
 
+    /** The tailnet's devices and this phone among them, as JSON (packages/tailnet/mobile/phone.go). */
+    AsyncFunction("tailnetDevices") { () -> String in
+      #if canImport(Tailnet)
+      var error: NSError?
+      let devices = TailnetDevices(&error)
+      if let error { throw error }
+      return devices
+      #else
+      throw NoTailnetException()
+      #endif
+    }
+
+    /** What this phone answers at /.well-known/jaira on the tailnet, and answering there from now on. */
+    AsyncFunction("tailnetAnnounce") { (wellKnown: String) in
+      #if canImport(Tailnet)
+      var error: NSError?
+      _ = TailnetAnnounce(wellKnown, &error)
+      if let error { throw error }
+      #else
+      throw NoTailnetException()
+      #endif
+    }
+
+    /** This phone asked `machineId` to auto pair with `nonce`: its check back is confirmed for a minute. */
+    Function("tailnetExpectAutoCheck") { (machineId: String, nonce: String) in
+      #if canImport(Tailnet)
+      TailnetExpectAutoCheck(machineId, nonce)
+      #endif
+    }
+
     /**
      * Into the background: let go of the tailnet proxies' ports, as Apple's TN2277 asks of a listening
      * socket. A suspended app's are taken back by the system, and one taken back refuses every

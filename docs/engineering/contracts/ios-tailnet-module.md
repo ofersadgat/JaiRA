@@ -18,7 +18,17 @@ The plan for the iOS app's own Tailscale sign-in (decision [0022](../decisions/0
 **native module** `JairaTailnet` it compiles in, and the **JavaScript** in `packages/client` that calls it.
 The person, 2026-10-03: "we're working on an ios app first, so we can leave the android app for later."
 
-Nothing here is built yet. What is built and this plan stands on:
+**Superseded in how it is built (2026-12-04).** What was built instead of the module below is
+`packages/tailnet/mobile` (tsnet, bound with gomobile) behind the `JairaNet` module
+(`packages/client/modules/jaira-net`, iOS and Android). Its functions: `tailnetStart`, `tailnetState`,
+`tailnetProxy` (a loopback port to one device, in place of `fetch` and `socketOpen` here),
+`tailnetLogout`, and — for this plan's list and Pair, built 2026-12-04 — `tailnetDevices` (the devices
+and the phone itself, as JSON), `tailnetAnnounce` (what the phone answers at `/.well-known/jaira` on
+port 80, in place of `serve`) and `tailnetExpectAutoCheck` (the auto pair check back, §3's second
+request). What the phone does with them is decision 0022's "The phone on its tailnet" amendment. The
+rest of this document is the original plan, kept for its reasoning.
+
+What was built when this plan was written:
 
 - The desktop side of 0022 (committed with this document): the machine list, Pair making the other
   device show a code, `pair-ask` and `pair` frames a phone can already send (`askToPair` and

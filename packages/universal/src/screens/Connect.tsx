@@ -4,9 +4,23 @@ import { Text, View, isWeb } from "@tamagui/core";
 import { Pulse } from "../components/chat/Pulse";
 import { MachineIcon } from "../components/MachineIcon";
 import { useTokens } from "../tokens";
-import { nearbySearchWords, nearbyStepWords, phoneTailnetWords, sentence, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
+import { nearbySearchWords, nearbyStepWords, phoneTailnetWords, sentence, tailnetChoiceWords, tailnetSearchWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetSearch } from "./connectWords";
 
-export { elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, unreachedWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep } from "./connectWords";
+export { GONE_FROM_TAILNET, elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, tailnetChoiceWords, tailnetSearchWords, unreachedWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetChoice, type TailnetSearch } from "./connectWords";
+
+/** The phone's tailnet and its JaiRA machines (decision 0022 §6), with what can be done there. */
+export interface TailnetPanel extends TailnetSearch {
+  /** Open the phone's Tailscale sign-in page. */
+  signIn?: () => void;
+  /** Ask the tailnet's devices again. */
+  onLook: () => void;
+  /** Pair with a machine: with no code when it allows auto pair, else it is asked to show one. */
+  onPair: (key: string) => void;
+  /** The code the machine shows. */
+  onCode: (key: string, code: string) => void;
+  /** Stop: the machine stops showing its code. */
+  onCancel: (key: string) => void;
+}
 
 /**
  * Where a phone or a browser says which machine it is a window onto (decisions 0015, and 0013 as
@@ -21,6 +35,10 @@ export { elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, un
  * look again in any state. Pairing with one says each address it tries and what came of it. The address
  * and code form stays one tap away — a tailnet address, or the local address the machine shows when
  * the network hides it from the list — and is all a browser has (a page cannot look at the network).
+ *
+ * A phone with Tailscale built in also lists the JaiRA machines on its tailnet, above the Wi-Fi search
+ * (decision 0022, amended 2026-12-04): each with Pair — with no code where the machine allows auto pair
+ * and is the phone's Tailscale account, else by the code it then shows, typed in its row.
  *
  * The same screen on both: it draws and asks, and its host (`packages/client/src/Remote.tsx`) looks,
  * pairs, keeps and connects.
@@ -68,6 +86,8 @@ export interface ConnectProps {
    * its sign-out while it is on the tailnet — asked first: the machines reached through it stop answering.
    */
   phoneTailnet?: { detail?: string; signIn?: () => void; signOut?: () => void } | undefined;
+  /** The JaiRA machines on the phone's tailnet, each with Pair (decision 0022 §6). */
+  tailnet?: TailnetPanel | undefined;
 }
 
 /** A phone's mirror, as its Connect screen says it. */
@@ -114,13 +134,15 @@ function useNow(on: boolean): number {
   return now;
 }
 
-export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForget, nearby, onSearchAgain, onPairNearby, pairing, signIn, paired, kept, embedded, phoneTailnet }: ConnectProps): JSX.Element {
+export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForget, nearby, onSearchAgain, onPairNearby, pairing, signIn, paired, kept, embedded, phoneTailnet, tailnet }: ConnectProps): JSX.Element {
   const t = useTokens();
   const [address, setAddress] = useState(initial?.address ?? "");
   const [code, setCode] = useState(initial?.code ?? "");
   // A phone starts at the machines nearby; a link with an address, or a browser, at the form.
   const [byAddress, setByAddress] = useState(nearby === undefined || (initial?.address ?? "") !== "");
   const [picked, setPicked] = useState<NearbyChoice | undefined>(undefined);
+  /** What is typed for each tailnet machine showing a code. */
+  const [tailnetCodes, setTailnetCodes] = useState<Record<string, string>>({});
   /** Sign out of the phone's Tailscale pressed once: asked before it is done. */
   const [signingOut, setSigningOut] = useState(false);
   const canSignOut = phoneTailnet?.signOut !== undefined;
@@ -261,6 +283,82 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
       ) : null}
     </View>
   ) : null;
+  // The JaiRA machines on the phone's tailnet, each with Pair — and the code, typed here, for one that shows it.
+  const onTailnet =
+    tailnet !== undefined ? (
+      <View gap={6} marginBottom={6}>
+        {heading("On your tailnet")}
+        {(() => {
+          const said = tailnetSearchWords(tailnet);
+          return (
+            <>
+              <View flexDirection="row" alignItems="center" gap={8}>
+                {said.looking ? <Pulse /> : null}
+                <View flex={1}>{words(said.headline, said.trouble ? "bad" : tailnet.machines.length > 0 ? "text" : "dim")}</View>
+              </View>
+              {tailnet.machines.map((m) => {
+                const line = tailnetChoiceWords(m);
+                const typed = tailnetCodes[m.key] ?? "";
+                return (
+                  <View key={m.key} gap={6} borderWidth={1} borderColor={t.v("line") as never} borderRadius={7} paddingHorizontal={10} paddingVertical={8} backgroundColor={t.v("panel") as never}>
+                    <View flexDirection="row" alignItems="center" gap={10}>
+                      <MachineIcon face={{ shape: m.form === "laptop" || m.form === "server" ? m.form : "desktop", ...(m.os !== undefined && markOf(m.os) !== undefined ? { mark: markOf(m.os)! } : {}), dot: "on" }} size={20} />
+                      <View flex={1} gap={2} minWidth={0}>
+                        <Text {...(app as object)} fontSize={14} fontWeight="600" numberOfLines={1}>
+                          {m.label}
+                        </Text>
+                        <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} numberOfLines={1}>
+                          {m.dnsName}
+                        </Text>
+                        <Text {...(app as object)} fontSize={12} color={t.v(line.tone === "ok" ? "ok" : line.tone === "bad" ? "bad" : "dim") as never} numberOfLines={3}>
+                          {line.text}
+                        </Text>
+                      </View>
+                      {!m.paired && m.askedUntil === undefined ? (
+                        <Pressable role="button" accessibilityLabel={`Pair with ${m.label}`} onPress={() => (m.pairing === true ? undefined : tailnet.onPair(m.key))}>
+                          <View
+                            {...((isWeb ? { cursor: "pointer" } : {}) as object)}
+                            backgroundColor={t.v("fill-accent") as never}
+                            borderRadius={7}
+                            paddingHorizontal={12}
+                            paddingVertical={6}
+                            opacity={m.pairing === true ? 0.6 : 1}
+                          >
+                            <Text {...(app as object)} fontSize={13} fontWeight="600" color={t.v("on-accent") as never}>
+                              {m.pairing === true ? "Pairing…" : "Pair"}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {m.askedUntil !== undefined ? (
+                      <>
+                        <TextInput
+                          value={typed}
+                          onChangeText={(text) => setTailnetCodes((was) => ({ ...was, [m.key]: text }))}
+                          autoCapitalize="characters"
+                          autoCorrect={false}
+                          autoFocus
+                          accessibilityLabel={`Code ${m.label} shows`}
+                          placeholder="AMBER · RIVER · 7K2P"
+                          style={field}
+                          editable={m.pairing !== true}
+                        />
+                        {button(m.pairing === true ? "Pairing…" : "Pair", () => (typed.trim() !== "" && m.pairing !== true ? tailnet.onCode(m.key, typed.trim()) : undefined), "primary", typed.trim() === "" || m.pairing === true)}
+                        {m.pairing === true ? null : button("Cancel", () => tailnet.onCancel(m.key), "quiet")}
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {said.hint !== undefined ? words(said.hint) : null}
+              {tailnet.signIn !== undefined ? button("Sign in to Tailscale", tailnet.signIn, "primary") : null}
+              {tailnet.state === "looked" || tailnet.state === "failed" || tailnet.state === "old" ? button("Look again", tailnet.onLook, "quiet") : null}
+            </>
+          );
+        })()}
+      </View>
+    ) : null;
   const where = (machine: NearbyChoice): string | undefined =>
     machine.addresses !== undefined && machine.addresses.length > 0 ? `${machine.addresses.join(" · ")}${machine.port !== undefined ? ` · port ${machine.port}` : ""}` : undefined;
 
@@ -317,7 +415,8 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
     return (
       <Frame t={t} embedded={embedded === true}>
         {mine}
-        {heading(others ? "Pair another machine" : "Connect to a JaiRA machine")}
+        {onTailnet}
+        {heading(tailnet !== undefined ? "On this Wi-Fi" : others ? "Pair another machine" : "Connect to a JaiRA machine")}
         <View flexDirection="row" alignItems="center" gap={8}>
           {search.looking ? <Pulse /> : null}
           <View flex={1}>{words(search.headline, search.trouble ? "bad" : "dim")}</View>

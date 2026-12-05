@@ -69,6 +69,12 @@ class JairaNetModule : Module() {
 
     AsyncFunction("tailnetLogout") { TailnetBridge.logout() }
 
+    AsyncFunction("tailnetDevices") { TailnetBridge.devices() }
+
+    AsyncFunction("tailnetAnnounce") { wellKnown: String -> TailnetBridge.announce(wellKnown) }
+
+    Function("tailnetExpectAutoCheck") { machineId: String, nonce: String -> TailnetBridge.expectAutoCheck(machineId, nonce) }
+
     OnDestroy { main.post { stopBrowsing() } }
   }
 

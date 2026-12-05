@@ -31,6 +31,9 @@ function fakeTailnet(): Tailnet & { say(state: TailnetState): void; started: str
       return 52123;
     },
     logout: async () => undefined,
+    devices: async () => ({ self: {}, devices: [] }),
+    announce: async () => undefined,
+    expectAutoCheck: () => undefined,
   };
 }
 

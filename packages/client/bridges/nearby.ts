@@ -33,6 +33,28 @@ export interface TailnetState {
   message?: string;
 }
 
+/** One of the tailnet's devices, as the node says it: the desktop helper's fields (`TailnetPeer`). */
+export interface TailnetDevice {
+  id: string;
+  /** Its host name: `jaira-desk`. */
+  name: string;
+  /** `jaira-desk.tail4c2e.ts.net`. */
+  dnsName: string;
+  /** Tailscale's word for its system: `windows`, `macOS`, `iOS`, … */
+  os: string;
+  online: boolean;
+  lastSeen?: number;
+  ips?: string[];
+  /** The Tailscale login it is signed in as. */
+  user?: string;
+}
+
+/** The tailnet as this phone's node sees it: itself, and every other device. */
+export interface TailnetDevices {
+  self: { dnsName?: string; user?: string };
+  devices: TailnetDevice[];
+}
+
 /** Tailscale built into the app. */
 export interface Tailnet {
   /** Start the node (again: no harm), named `hostname` on the tailnet. */
@@ -42,6 +64,23 @@ export interface Tailnet {
   /** A loopback port forwarding to the engine at `target` (`https://desk.tail4c2e.ts.net`) through the node. */
   proxy(target: string): Promise<number>;
   logout(): Promise<void>;
+  /** The tailnet's devices now; rejects while the node is not running. */
+  devices(): Promise<TailnetDevices>;
+  /**
+   * What this phone answers at `/.well-known/jaira` on its tailnet address (decision 0022 §6), so the
+   * machines list it as a JaiRA phone — and from then on, answering there.
+   */
+  announce(wellKnown: PhoneWellKnown): Promise<void>;
+  /** This phone asks `machineId` to auto pair with `nonce`: that machine's check back is confirmed for a minute. */
+  expectAutoCheck(machineId: string, nonce: string): void;
+}
+
+/** A phone's `/.well-known/jaira`: what a machine's probe reads (`Fleet.wellKnownAt`). */
+export interface PhoneWellKnown {
+  jaira: true;
+  version: string;
+  os?: "ios" | "android";
+  device: { id: string; label: string; kind: "phone" };
 }
 
 /** Whether this device can look for machines nearby. */
