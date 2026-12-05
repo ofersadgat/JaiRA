@@ -2101,3 +2101,77 @@ index c546f30..4d5d6fc 100644
  }
  
  } // namespace winrt::Microsoft::ReactNative::Composition::implementation
+diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.cpp
+--- a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.cpp
++++ b/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInputComponentView.cpp
+@@ -310,11 +310,14 @@ struct CompTextHost : public winrt::implements<CompTextHost, ITextHost> {
+       return E_FAIL;
+     *prc = m_outer->getClientRect();
+ 
++    // [JaiRA] The box's content rect: in by its padding on every side. The near edges moved in and the far
++    // ones kept where they were plus that, so the text was as wide (and tall) as the whole box, starting at
++    // its padding: it ran past the right edge by the left padding and was cut there.
+     prc->top += m_outer->m_contentOffsetPx.y;
+-    prc->bottom += m_outer->m_contentOffsetPx.y -
++    prc->bottom -=
+         static_cast<LONG>(m_outer->m_layoutMetrics.contentInsets.bottom * m_outer->m_layoutMetrics.pointScaleFactor);
+     prc->left += m_outer->m_contentOffsetPx.x;
+-    prc->right += m_outer->m_contentOffsetPx.x -
++    prc->right -=
+         static_cast<LONG>(m_outer->m_layoutMetrics.contentInsets.right * m_outer->m_layoutMetrics.pointScaleFactor);
+ 
+     return S_OK;
+@@ -1028,7 +1031,10 @@ void WindowsTextInputComponentView::OnCharacterReceived(
+       auto emitter = std::static_pointer_cast<const facebook::react::WindowsTextInputEventEmitter>(m_eventEmitter);
+       facebook::react::WindowsTextInputEventEmitter::OnSubmitEditing onSubmitEditingArgs;
+       onSubmitEditingArgs.text = GetTextFromRichEdit();
+-      onSubmitEditingArgs.eventCount = ++m_nativeEventCount;
++      // [JaiRA] The count only a change of the text moves. JS's TextInput learns the count from onChange
++      // alone, so a submit that moved it made the value JS set next (the box emptied after a send) carry
++      // a count one short, and setTextAndSelection dropped it: the sent words stayed in the box.
++      onSubmitEditingArgs.eventCount = m_nativeEventCount;
+       emitter->onSubmitEditing(onSubmitEditingArgs);
+     }
+ 
+@@ -1114,7 +1120,8 @@ void WindowsTextInputComponentView::onLostFocus(
+     facebook::react::WindowsTextInputEventEmitter::OnEndEditing onEndEditingArgs;
+ 
+     // Set event arguments
+-    onEndEditingArgs.eventCount = ++m_nativeEventCount;
++    // [JaiRA] Not moved here either (see onSubmitEditing): a blur did not change the text.
++    onEndEditingArgs.eventCount = m_nativeEventCount;
+     onEndEditingArgs.text = GetTextFromRichEdit();
+ 
+     // Emit the event
+@@ -1751,8 +1758,11 @@ winrt::com_ptr<::IDWriteTextLayout> WindowsTextInputComponentView::CreatePlaceho
+   attributedString.appendFragment(std::move(fragment1));
+ 
+   facebook::react::LayoutConstraints constraints;
+-  constraints.maximumSize.width = static_cast<FLOAT>(m_imgWidth);
+-  constraints.maximumSize.height = static_cast<FLOAT>(m_imgHeight);
++  // [JaiRA] The content box, in points as the text layout takes them: the box's size was given in physical
++  // pixels (half as wide again at 150%) and without its padding, so a long placeholder ran past the edge.
++  const auto content = m_layoutMetrics.getContentFrame().size;
++  constraints.maximumSize.width = std::max(0.0f, static_cast<FLOAT>(content.width));
++  constraints.maximumSize.height = std::max(0.0f, static_cast<FLOAT>(content.height));
+ 
+   facebook::react::WindowsTextLayoutManager::GetTextLayout(
+       facebook::react::AttributedStringBox(attributedString), {} /*TODO*/, constraints, textLayout);
+@@ -1804,11 +1814,15 @@ void WindowsTextInputComponentView::DrawText() noexcept {
+       d2dDeviceContext->Clear(D2D1::ColorF(D2D1::ColorF::Black, 0.0f));
+       assert(d2dDeviceContext->GetUnitMode() == D2D1_UNIT_MODE_DIPS);
+ 
++      // [JaiRA] Where the text is laid out and drawn: the content rect, as `TxGetClientRect` gives it — not
++      // the whole box moved in by its padding, which wrapped the text a padding too wide (cut at the right).
+       RECTL rc{
+           offset.x + m_contentOffsetPx.x,
+           offset.y + m_contentOffsetPx.y,
+-          offset.x + m_contentOffsetPx.x + static_cast<LONG>(m_imgWidth),
+-          offset.y + m_contentOffsetPx.y + static_cast<LONG>(m_imgHeight)};
++          offset.x + static_cast<LONG>(m_imgWidth) -
++              static_cast<LONG>(m_layoutMetrics.contentInsets.right * m_layoutMetrics.pointScaleFactor),
++          offset.y + static_cast<LONG>(m_imgHeight) -
++              static_cast<LONG>(m_layoutMetrics.contentInsets.bottom * m_layoutMetrics.pointScaleFactor)};
+ 
+       RECT rcClient{
+           offset.x, offset.y, offset.x + static_cast<LONG>(m_imgWidth), offset.y + static_cast<LONG>(m_imgHeight)};

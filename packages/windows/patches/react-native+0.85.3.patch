@@ -1,0 +1,73 @@
+diff --git a/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.cpp b/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.cpp
+index 4e981ef..f809af5 100644
+--- a/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.cpp
++++ b/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.cpp
+@@ -7,6 +7,8 @@
+ 
+ #include "BaseViewEventEmitter.h"
+ 
++#include <cmath>
++
+ namespace facebook::react {
+ 
+ #pragma mark - Accessibility
+@@ -34,6 +36,18 @@ void BaseViewEventEmitter::onAccessibilityEscape() const {
+ 
+ #pragma mark - Layout
+ 
++// [JaiRA] Whether `next` differs from `sent` only as the pixel grid snaps one
++// box at two places: each edge within a pixel, and the size no larger. A
++// physical pixel is a point at most (the scale is 1 or more), so a point.
++static bool isSnapping(const Rect& sent, const Rect& next) {
++  constexpr Float pixel = 1.01f;
++  const Float dw = next.size.width - sent.size.width;
++  const Float dh = next.size.height - sent.size.height;
++  return std::abs(next.origin.x - sent.origin.x) <= pixel &&
++      std::abs(next.origin.y - sent.origin.y) <= pixel && dw <= 0 &&
++      dw >= -pixel && dh <= 0 && dh >= -pixel;
++}
++
+ void BaseViewEventEmitter::onLayout(const LayoutMetrics& layoutMetrics) const {
+   // A copy of a shared pointer (`layoutEventState_`) establishes shared
+   // ownership that will be captured by lambda.
+@@ -64,6 +78,23 @@ void BaseViewEventEmitter::onLayout(const LayoutMetrics& layoutMetrics) const {
+       return;
+     }
+ 
++    // [JaiRA] A frame that differs from the one sent (or on its way) only by
++    // the pixel grid's snapping is not sent. Yoga rounds a box's EDGES to
++    // physical pixels from where it stands in the window, so the same box
++    // measures up to a pixel apart as it moves. A size JavaScript sets from
++    // what it measured — a popup placed by its own width, a box as tall as a
++    // hidden copy of its text — moves the box, which measures a pixel the
++    // other way, which moves it back: a flicker every frame, for ever. Here
++    // a size only grows within that pixel; it shrinks, and the box is said
++    // to have moved, only past it. So it settles on the larger of the sizes
++    // it flips between, and a real change, more than a pixel or any growth,
++    // is sent as before.
++    if (layoutEventState->hasFrame &&
++        isSnapping(layoutEventState->frame, layoutMetrics.frame)) {
++      return;
++    }
++    layoutEventState->hasFrame = true;
++
+     // If the *particular* `frame` was not already dispatched *or*
+     // some *other* `frame` was dispatched before,
+     // we need to schedule the dispatching.
+diff --git a/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.h b/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.h
+index e556d1e..14eb9a7 100644
+--- a/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.h
++++ b/ReactCommon/react/renderer/components/view/BaseViewEventEmitter.h
+@@ -62,6 +62,12 @@ class BaseViewEventEmitter : public TouchEventEmitter {
+      * another one is not needed).
+      */
+     bool isDispatching{false};
++
++    /*
++     * [JaiRA] Whether any `frame` was taken yet: the first is always sent,
++     * whatever it is (see `onLayout`'s snapping).
++     */
++    bool hasFrame{false};
+   };
+ 
+   mutable std::shared_ptr<LayoutEventState> layoutEventState_{std::make_shared<LayoutEventState>()};
