@@ -164,10 +164,15 @@ export const LLVM_MINGW = {
   },
 };
 
-/** `name` answers `--version` and builds for MinGW. */
-function mingwCompiler(name) {
+/**
+ * `name` runs and builds for Windows on `target` (`x86_64`, `aarch64`) with MinGW's runtime. The
+ * architecture counts (2026-12-04): the windows-11-arm runner has an x86-64 MinGW `gcc` on its PATH, and
+ * the arm64 Go handed it its arm64 assembly ("gcc_arm64.S: no such instruction: stp").
+ */
+function mingwCompiler(name, target) {
   const machine = spawnSync(name, ["-dumpmachine"], { encoding: "utf8", shell: false });
-  return machine.status === 0 && /mingw/i.test(machine.stdout) ? name : undefined;
+  const triple = machine.status === 0 ? machine.stdout.trim() : "";
+  return triple.startsWith(`${target}-`) && /mingw|windows-gnu/i.test(triple) ? name : undefined;
 }
 
 /** What cgo compiles the addon's C with: `CC`, else (on Windows) a MinGW compiler, found or fetched. */
@@ -175,7 +180,7 @@ async function cCompiler() {
   if (process.env.CC) return process.env.CC;
   if (process.platform !== "win32") return undefined;
   const target = process.arch === "arm64" ? "aarch64" : "x86_64";
-  const onPath = mingwCompiler("gcc") ?? mingwCompiler(`${target}-w64-mingw32-gcc`) ?? mingwCompiler(`${target}-w64-mingw32-clang`);
+  const onPath = mingwCompiler("gcc", target) ?? mingwCompiler(`${target}-w64-mingw32-gcc`, target) ?? mingwCompiler(`${target}-w64-mingw32-clang`, target);
   if (onPath !== undefined) return onPath;
   const sha256 = LLVM_MINGW.sha256[process.arch];
   if (sha256 === undefined) throw new Error(`no llvm-mingw for ${process.arch}`);

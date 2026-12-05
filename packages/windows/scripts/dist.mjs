@@ -99,6 +99,16 @@ async function makensis() {
 
 // --- the builds ------------------------------------------------------------------------------------
 
+/**
+ * How many compilers run at once (`JAIRA_BUILD_COMPILERS`): one project at a time, that many of its files
+ * at once (most of the build is react-native-windows' one project). Unset, a project per core and a
+ * compiler per core in each. A machine with little memory for its cores sets it: each compiler of
+ * react-native-windows maps its large precompiled header, and the windows-arm64 runner ran out of memory to
+ * commit for it (2026-12-04, C3859).
+ */
+const compilers = Number.parseInt(process.env.JAIRA_BUILD_COMPILERS ?? "", 10);
+const parallel = Number.isInteger(compilers) && compilers > 0 ? ["/m:1", `/p:CL_MPCount=${compilers}`] : ["/m"];
+
 /** Release, for this architecture, as `run-windows` builds it but with the given packaging properties. */
 function msbuild(target, extra) {
   const { msbuild: exe, toolset } = msbuildPath();
@@ -108,7 +118,7 @@ function msbuild(target, extra) {
       join(pkg, "windows", "JaiRA.sln"),
       `/t:${target}`,
       "/restore",
-      "/m",
+      ...parallel,
       "/nologo",
       "/v:minimal",
       "/p:Configuration=Release",

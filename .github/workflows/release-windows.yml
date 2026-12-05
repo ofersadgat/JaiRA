@@ -47,7 +47,7 @@ jobs:
       MACHINES: |
         [
           { "name": "windows-x64", "os": "windows-latest", "arch": "x64" },
-          { "name": "windows-arm64", "os": "windows-11-arm", "arch": "arm64" }
+          { "name": "windows-arm64", "os": "windows-11-arm", "arch": "arm64", "compilers": 2 }
         ]
     outputs:
       skip: ${{ steps.plan.outputs.skip }}
@@ -159,6 +159,9 @@ jobs:
         env:
           JAIRA_BUILD_VERSION: ${{ needs.plan.outputs.version }}
           JAIRA_ARCH: ${{ matrix.arch }}
+          # How many compilers run at once, where the machine has too little memory for one per core:
+          # windows-arm64 ran out compiling react-native-windows (2026-12-04, C3859 "Unable to commit memory").
+          JAIRA_BUILD_COMPILERS: ${{ matrix.compilers }}
           WINDOWS_MSIX_PFX: ${{ secrets.WINDOWS_MSIX_PFX }}
           WINDOWS_MSIX_PASSWORD: ${{ secrets.WINDOWS_MSIX_PASSWORD }}
           NODE_OPTIONS: --max-old-space-size=4096

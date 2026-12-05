@@ -30,7 +30,11 @@ export function patchRnw() {
     // `diff --git` patch's paths from the repository's top, skips every one ("Skipped patch") and says it
     // succeeded — both ways, so the patch passed as "already in" and was never applied.
     const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(rnw) };
-    const git = (args) => execFileSync("git", ["apply", "--whitespace=nowarn", ...args, patch], { cwd: rnw, stdio: "pipe", env });
+    // react-native-windows' sources come CRLF in its npm package and the patch is stored LF, as the
+    // repository stores everything (2026-12-04): git matches the two only with `core.autocrlf` on, which
+    // Git for Windows sets and Linux and macOS do not, so every install there failed on the patch (CI, the
+    // Linux, macOS and iOS release builds). With it the patched files stay CRLF throughout.
+    const git = (args) => execFileSync("git", ["-c", "core.autocrlf=true", "apply", "--whitespace=nowarn", ...args, patch], { cwd: rnw, stdio: "pipe", env });
     try {
       git(["--reverse", "--check"]);
       continue; // already in

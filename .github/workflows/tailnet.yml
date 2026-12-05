@@ -58,4 +58,7 @@ jobs:
         run: node packages/app/buildTailnet.mjs
       - name: Load it
         shell: bash
-        run: node -e "const m = { exports: {} }; process.dlopen(m, 'packages/app/dist/tailnet/jaira-tailnet.node'); for (const f of ['open', 'send', 'close']) if (typeof m.exports[f] !== 'function') throw new Error('no ' + f); console.log('loaded')"
+        # A block, not a plain scalar: "{ exports: {} }" holds ": ", which ends a plain YAML value, and the
+        # workflow file did not parse (every push, 2026-12-03).
+        run: |
+          node -e "const m = { exports: {} }; process.dlopen(m, 'packages/app/dist/tailnet/jaira-tailnet.node'); for (const f of ['open', 'send', 'close']) if (typeof m.exports[f] !== 'function') throw new Error('no ' + f); console.log('loaded')"
