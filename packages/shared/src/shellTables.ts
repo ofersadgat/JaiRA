@@ -266,6 +266,9 @@ export const POSIX_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   ls: LIST,
   tree: LIST,
   dir: LIST,
+  // `du` lists the sizes of what it is given and writes nothing: a listing, like `ls`. `--exclude=PAT`
+  // carries its value joined on; `-X FILE` names a file it reads, so that value stays a place.
+  du: { tool: "glob", paths: "all", valueFlags: ["-d", "--max-depth", "-B", "--block-size", "-t", "--threshold", "--time-style"] },
   find: { tool: "glob", paths: "before-flags", when: [{ flag: "^-delete$", tool: "write_file" }] },
   grep: SEARCH,
   egrep: SEARCH,

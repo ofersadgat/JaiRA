@@ -1006,3 +1006,11 @@ The person, 2026-11-25: "perhaps we should have a specific permission for 'overr
 - `hash -p` points a name at another binary and is still a part nobody can vouch for, as are `$function:`/`$alias:` and `Set-Alias`.
 
 Tests: `shellVariables` (the requests each dialect emits), `policy` (the lookup, the built-in asks, the widths, a function's command), `powershellCommand`.
+
+### Amended 2026-12-04: `du` is a listing
+
+The person, 2026-12-04, after `read-only-scratch` refused `ls research | head -100; ls research | wc -l; du -sh research` as `shell`: "That command should be the directory list/glob permission". `ls`, `head` and `wc` were already `glob` and `read_file`; `du` was in no table, so it was a command like any other and fell to `shell`, which the read-only sets deny.
+
+- **`du` is `glob`** on its operands, as `ls` and `tree` are: it reports the sizes of what it is given and writes nothing. `-d`/`--max-depth`, `-B`/`--block-size`, `-t`/`--threshold` and `--time-style` take a value that is not a place; `-X FILE` names a file it reads, so that value stays a place.
+
+Tests: `policy` (`du` is the listing tool).

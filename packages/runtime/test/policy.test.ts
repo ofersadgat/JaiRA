@@ -372,6 +372,8 @@ describe("a line is judged part by part, against the permission set", () => {
       ],
     ],
     ["sort -o out.txt in.txt", "require_approval", ["«sort -o out.txt in.txt» write_file asks by permissionSet:write_file ~sort~"]],
+    // `du` lists sizes, as `ls` lists names: the listing tool, not a shell command.
+    ["du -sh research; du -d 1 src", "allow", ["«du -sh research» glob allowed by permissionSet:glob ~du~", "«du -d 1 src» glob allowed by permissionSet:glob ~du~"]],
   ])("%s ⇒ %s", (line, action, parts) => {
     expect(judged(line)).toEqual({ action, parts });
   });
