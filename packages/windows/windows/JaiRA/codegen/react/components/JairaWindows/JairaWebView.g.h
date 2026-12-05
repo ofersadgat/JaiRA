@@ -36,6 +36,7 @@ struct JairaWebViewProps : winrt::implements<JairaWebViewProps, winrt::Microsoft
        clipWidth = cloneFromProps->clipWidth;
        clipHeight = cloneFromProps->clipHeight;
        shown = cloneFromProps->shown;
+       holes = cloneFromProps->holes;
        onMessage = cloneFromProps->onMessage;
        onLoadEnd = cloneFromProps->onLoadEnd;
        onPagePress = cloneFromProps->onPagePress;  
@@ -78,6 +79,9 @@ struct JairaWebViewProps : winrt::implements<JairaWebViewProps, winrt::Microsoft
 
   REACT_FIELD(shown)
   std::optional<bool> shown{};
+
+  REACT_FIELD(holes)
+  std::optional<std::string> holes;
 
    // These fields can be used to determine if JS has registered for this event
   REACT_FIELD(onMessage)

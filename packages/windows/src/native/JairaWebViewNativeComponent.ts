@@ -6,8 +6,8 @@
  * compositor's, React Native's are WinAppSDK's, and an island of the one cannot be linked under the
  * other), so it is a window of its own, a child of the app's, kept over the component by the component
  * itself: the native side knows where it stands and hears what moves it (`JairaWebView.cpp`, `Follow`).
- * Being a window, it draws over anything React Native draws there (a menu, a dialog), and is cut to what
- * the scroll views round it show.
+ * Being a window, it draws over anything React Native draws there: under a dialog it hides, and a menu
+ * or a card over it is cut out of it (`holes`), as it is cut to what the scroll views round it show.
  * The page draws into that window as a DirectComposition visual, with no window of its own: the pointer
  * over it is the window's, handed to the page (`JairaWebView.cpp`, `Mouse`).
  *
@@ -42,6 +42,12 @@ export interface NativeProps extends ViewProps {
   clipWidth?: Float;
   clipHeight?: Float;
   shown?: boolean;
+  /**
+   * Where the floats over the window are (a menu, a card), in the window's points: `x,y,w,h` each, `;`
+   * between. The page cuts them out of its window, which would otherwise draw over them
+   * (`floats/overlay.tsx`, `useFloatHole`).
+   */
+  holes?: string;
   onMessage?: DirectEventHandler<MessageEvent>;
   onLoadEnd?: DirectEventHandler<LoadEvent>;
   /**

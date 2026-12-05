@@ -51,6 +51,7 @@ export function Lift(props: LiftProps): JSX.Element {
     <View
       ref={node}
       collapsable={false}
+      style={props.style}
       onStartShouldSetResponderCapture={(e: GestureResponderEvent) => {
         // Heard, not taken: the card's own press goes on.
         down.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };

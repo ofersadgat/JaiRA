@@ -3,6 +3,7 @@ import { useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { FLOAT_GAP, holdFloat, holdOf, placeFloat, type FloatAlign, type FloatHold, type FloatRect, type FloatSide } from "@jaira/ui/floatPlace";
 import { useKeyboardInset } from "./keyboard";
+import { useFloatHole } from "./overlay";
 
 /**
  * A box placed against an anchor by `floatPlace.ts`'s arithmetic — on the side asked for, flipped when
@@ -48,6 +49,8 @@ export function Float({
   const fresh = size === null ? null : placeFloat(anchor, size, win, side, align, offset);
   if (settle && fresh !== null && held.current === null) held.current = holdOf(anchor, fresh);
   const placed = settle && size !== null && held.current !== null ? holdFloat(anchor, held.current, size.height, win) : fresh;
+  // Where it is drawn, for a page under it to cut out of itself (`overlay.tsx`).
+  useFloatHole(placed !== null && size !== null ? { x: placed.left, y: placed.top, w: size.width, h: placed.maxHeight !== undefined ? Math.min(size.height, placed.maxHeight) : size.height } : null);
   return (
     <View
       ref={ref as never}

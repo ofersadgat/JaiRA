@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { View as HostView } from "react-native";
+import type { StyleProp, View as HostView, ViewStyle } from "react-native";
 
 /** What Lift takes, on a phone and on Windows alike (Lift.tsx, Lift.windows.tsx). */
 export interface LiftProps {
@@ -14,5 +14,7 @@ export interface LiftProps {
   onHold?: ((x: number, y: number) => void) | undefined;
   /** The lift ended some other way (a second finger, the system): nothing lands. */
   onCancel: () => void;
+  /** The box it puts round what it holds, where that box must keep to its place (a chip in a cell: `maxWidth`). */
+  style?: StyleProp<ViewStyle> | undefined;
   children: ReactNode;
 }

@@ -61,7 +61,7 @@ export function Lift(props: LiftProps): JSX.Element {
   );
   return (
     <GestureDetector gesture={gesture}>
-      <View ref={node} collapsable={false}>
+      <View ref={node} collapsable={false} style={props.style}>
         {props.children}
       </View>
     </GestureDetector>

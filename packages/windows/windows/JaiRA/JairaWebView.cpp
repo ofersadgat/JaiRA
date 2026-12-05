@@ -21,6 +21,7 @@
 #pragma comment(lib, "comctl32.lib")
 #include <windowsx.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <optional>
@@ -313,6 +314,12 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
     if (!newProps) return;
     // `frame…` and `clip…` are no longer said (the shim's own note): the component places itself (`Follow`).
     m_shown = newProps->shown.value_or(true);
+    // The floats over the window (`holes`, the shim's `usePageHoles`): changed, the window is cut again.
+    auto holes = HolesOf(newProps->holes.value_or(""));
+    if (holes != m_holes) {
+      m_holes = std::move(holes);
+      m_placed = false;
+    }
     m_scrolls = newProps->scrollEnabled.value_or(true);
     if (!m_host) CreateHost();
     if (newProps->source != m_source) {
@@ -320,6 +327,28 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
       Navigate();
     }
     Place();
+  }
+
+  /** A float over the window, in its points (`floats/overlay.tsx`, `useFloatHole`). */
+  struct Hole {
+    float x, y, w, h;
+    bool operator==(Hole const &other) const noexcept {
+      return x == other.x && y == other.y && w == other.w && h == other.h;
+    }
+  };
+
+  /** `x,y,w,h;x,y,w,h` as the shim says it; what does not read as four numbers is left out. */
+  static std::vector<Hole> HolesOf(std::string const &said) noexcept {
+    std::vector<Hole> out;
+    size_t at = 0;
+    while (at < said.size()) {
+      size_t end = said.find(';', at);
+      if (end == std::string::npos) end = said.size();
+      Hole hole{};
+      if (sscanf_s(said.substr(at, end - at).c_str(), "%f,%f,%f,%f", &hole.x, &hole.y, &hole.w, &hole.h) == 4 && hole.w > 0 && hole.h > 0) out.push_back(hole);
+      at = end + 1;
+    }
+    return out;
   }
 
   void HandlePostMessageCommand(std::string data) noexcept override {
@@ -634,8 +663,29 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
     if (m_placed && EqualRect(&at, &m_at) && EqualRect(&shown, &m_shownAt)) return;
     int width = at.right - at.left;
     int height = at.bottom - at.top;
-    if (EqualRect(&shown, &at)) SetWindowRgn(m_host, nullptr, TRUE);
-    else SetWindowRgn(m_host, CreateRectRgn(shown.left - at.left, shown.top - at.top, shown.right - at.left, shown.bottom - at.top), TRUE);
+    // Cut to what shows, and the floats over it cut out (a menu, a card): being a window, it would draw
+    // over them. The holes are in the window's points, the window's place in its pixels.
+    HRGN region = nullptr;
+    if (!EqualRect(&shown, &at)) region = CreateRectRgn(shown.left - at.left, shown.top - at.top, shown.right - at.left, shown.bottom - at.top);
+    if (!m_holes.empty()) {
+      float scale = view.LayoutMetrics().PointScaleFactor;
+      if (scale <= 0) scale = 1;
+      for (auto const &hole : m_holes) {
+        RECT cut{
+            static_cast<LONG>(std::floor(hole.x * scale)),
+            static_cast<LONG>(std::floor(hole.y * scale)),
+            static_cast<LONG>(std::ceil((hole.x + hole.w) * scale)),
+            static_cast<LONG>(std::ceil((hole.y + hole.h) * scale))};
+        RECT over{};
+        if (!IntersectRect(&over, &cut, &shown)) continue;
+        if (region == nullptr) region = CreateRectRgn(0, 0, width, height);
+        HRGN gone = CreateRectRgn(over.left - at.left, over.top - at.top, over.right - at.left, over.bottom - at.top);
+        CombineRgn(region, region, gone, RGN_DIFF);
+        DeleteObject(gone);
+      }
+    }
+    // The window owns the region from here (SetWindowRgn); none is the whole window.
+    SetWindowRgn(m_host, region, TRUE);
     SetWindowPos(m_host, HWND_TOP, at.left, at.top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (m_controller) {
       if (!m_placed || width != m_at.right - m_at.left || height != m_at.bottom - m_at.top) m_controller->put_Bounds({0, 0, width, (std::max)(height, 1)});
@@ -685,6 +735,8 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
   RECT m_at{};
   RECT m_shownAt{};
   bool m_shown{true};
+  /** The floats over the window, cut out of it (`Place`). */
+  std::vector<Hole> m_holes;
   bool m_mounted{true};
   bool m_scrolls{true};
   /** Whether the page's leaving is watched for, and whether it was last told the pointer is over it, and where. */

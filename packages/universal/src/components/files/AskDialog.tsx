@@ -34,7 +34,7 @@ export function AskDialog({ spec, onCancel }: { spec: AskSpec; onCancel: () => v
     if (ok) spec.onConfirm(value.trim());
   };
   return (
-    <MenuLayer onClose={onCancel}>
+    <MenuLayer onClose={onCancel} covers>
       <RNView pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", backgroundColor: String(t.v("scrim")) }}>
         <View
           backgroundColor={t.v("panel") as never}

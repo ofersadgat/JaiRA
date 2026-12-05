@@ -8,6 +8,7 @@ import { NO_STACK, PLAIN_SCROLLER, Press, Txt, font, scrollbarProps, useNoDrag, 
 import { useTokens } from "../../tokens";
 import { CrumbBar } from "../Crumbs";
 import { MenuLayer } from "../MenuLayer";
+import { useFloatHole } from "../floats/overlay";
 import { Icon } from "../panel/Icon";
 import { RunModeToggle } from "../RunModeToggle";
 import { Chip } from "./Chip";
@@ -115,6 +116,8 @@ export function FactsButton({ children }: { children: ReactNode }): JSX.Element 
   const win = useWindowDimensions();
   const at = useRef<RNView>(null);
   const [open, setOpen] = useState<{ right: number; top: number } | null>(null);
+  // Where the facts are drawn, for a page under them to cut out of itself (`floats/overlay.tsx`); none while shut.
+  const hole = useFloatHole(open === null ? null : undefined);
   return (
     // Positioned and no stacking context (`NO_STACK`).
     <RNView ref={at} collapsable={false} style={{ flexShrink: 0, ...NO_STACK } as never}>
@@ -135,6 +138,7 @@ export function FactsButton({ children }: { children: ReactNode }): JSX.Element 
       {open !== null ? (
         <MenuLayer onClose={() => setOpen(null)}>
           <View
+            onLayout={hole}
             position="absolute"
             right={Math.max(4, open.right)}
             top={open.top}

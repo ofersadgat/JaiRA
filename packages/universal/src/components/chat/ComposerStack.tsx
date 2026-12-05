@@ -47,6 +47,7 @@ import { useShellOrNull, type AppModel } from "../../app/shell";
 import { usePhone } from "../../app/phone";
 import { useCanHover } from "../../canHover";
 import { MenuLayer } from "../MenuLayer";
+import { useFloatHole } from "../floats/overlay";
 import { useKeyboardInset } from "../floats/keyboard";
 import { SchemaForm } from "../form/SchemaForm";
 import { Icon, type IconName } from "../panel/Icon";
@@ -251,6 +252,8 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
   const height = natural === null ? null : natural + 2;
   const placed = height === null ? null : placeFloat(anchor, { width, height }, win, "above", "start", 7);
   const shown = placed !== null;
+  // Where it is drawn, for a page beside the composer (a design in the split) to cut out of itself.
+  useFloatHole(placed !== null && height !== null ? { x: placed.left, y: placed.top, w: width, h: placed.maxHeight ?? height } : null);
   useEffect(() => {
     if (!shown || settled) return;
     const timer = setTimeout(() => setSettled(true), 200);

@@ -23,6 +23,7 @@ import type { Schema } from "@jaira/ui/schemaForm/types";
 import { NO_STACK, Press, Txt, edge, lengthToken, padToken, useHover } from "../../../primitives";
 import { useTokens } from "../../../tokens";
 import { MenuLayer } from "../../MenuLayer";
+import { useFloatHole } from "../../floats/overlay";
 import { Icon, type IconName } from "../../panel/Icon";
 import { SchemaForm } from "../../form/SchemaForm";
 import { Button } from "../Button";
@@ -87,9 +88,11 @@ export function SubMenu({ at, align, width, children, onClose }: { at: { x: numb
   const t = useTokens();
   const win = useWindowDimensions();
   const left = align === "end" ? at.x + at.w - width : at.x;
+  const hole = useFloatHole();
   return (
     <MenuLayer onClose={onClose}>
       <View
+        onLayout={hole}
         position="absolute"
         left={Math.max(4, Math.min(left, win.width - width - 4))}
         top={at.y + 4}

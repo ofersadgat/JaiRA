@@ -1,5 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type JSX, type ReactNode } from "react";
-import { View } from "react-native";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
+import { Platform, View, type LayoutChangeEvent } from "react-native";
 import { AppContext } from "../../app/shell";
 import { PhoneContext } from "../../app/phone";
 import { ReplayWhereProvider, useReplayWhere } from "../../tokensReplay";
@@ -110,6 +110,85 @@ export function usePageCovered(): boolean {
     },
     () => [...covering].some((order) => order > mine),
   );
+}
+
+/**
+ * Where the floats over the window are drawn (2026-12-05): a page, a window of its own, draws over a
+ * menu as it does over a dialog — the composer's Tools panel opened under a design in the split beside
+ * it. A dialog hides the pages it covers; a menu is smaller than that, so the pages cut what a float
+ * covers out of themselves instead (`JairaWebView.cpp`, `Place`) and the rest of them stays drawn.
+ *
+ * A float says where it stands with {@link useFloatHole}, in the window's points; a page reads the holes
+ * made in its own covering layer or one opened after it ({@link usePageHoles}) — a menu opened from a
+ * dialog cuts the page in that dialog, one from the window under it does not reach up into the dialog.
+ * Only JaiRA for Windows has pages that are windows: elsewhere nothing is kept.
+ */
+export interface HoleRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const KEEPS_HOLES = Platform.OS === "windows";
+const holes = new Map<number, HoleRect & { order: number }>();
+const holeListeners = new Set<() => void>();
+let holeVersion = 0;
+let holeNext = 0;
+
+function setHole(id: number, hole: (HoleRect & { order: number }) | null): void {
+  const was = holes.get(id);
+  if (hole === null ? was === undefined : was !== undefined && was.x === hole.x && was.y === hole.y && was.w === hole.w && was.h === hole.h && was.order === hole.order) return;
+  if (hole === null) holes.delete(id);
+  else holes.set(id, hole);
+  holeVersion += 1;
+  for (const listener of [...holeListeners]) listener();
+}
+
+/**
+ * A float's place over the window, for the pages to cut out of themselves: `known` where the float
+ * knows it (`Float`, placed by its own arithmetic), else what the returned `onLayout` hears — the view it
+ * is given to must be a float's own box, standing straight in a layer that covers the window (a
+ * `MenuLayer`'s, a `TipLayer`'s), so that its layout is in the window's points. `null` for none (a float
+ * not yet placed, drawn where it will not be seen, or one shut by a host that outlives it).
+ */
+export function useFloatHole(known?: HoleRect | null): (e: LayoutChangeEvent) => void {
+  const order = useContext(CoverOrder);
+  const id = useRef(0);
+  if (id.current === 0) id.current = ++holeNext;
+  const [laid, setLaid] = useState<HoleRect | null>(null);
+  const rect = known !== undefined ? known : laid;
+  // Shut (`null`), what was heard goes: opened again, the float is heard where it then stands.
+  if (known === null && laid !== null) setLaid(null);
+  useLayoutEffect(() => {
+    if (!KEEPS_HOLES) return;
+    setHole(id.current, rect === null ? null : { ...rect, order });
+  }, [rect?.x, rect?.y, rect?.w, rect?.h, order]);
+  useLayoutEffect(() => {
+    const mine = id.current;
+    return () => setHole(mine, null);
+  }, []);
+  return useCallback((e: LayoutChangeEvent) => {
+    if (!KEEPS_HOLES) return;
+    const { x, y, width, height } = e.nativeEvent.layout;
+    setLaid((was) => (was !== null && was.x === x && was.y === y && was.w === width && was.h === height ? was : { x, y, w: width, h: height }));
+  }, []);
+}
+
+/** The holes a page cuts out of itself, in the window's points: `x,y,w,h` each, `;` between, `""` for none. */
+export function usePageHoles(): string {
+  const mine = useContext(CoverOrder);
+  useSyncExternalStore(
+    (listener) => {
+      holeListeners.add(listener);
+      return () => void holeListeners.delete(listener);
+    },
+    () => holeVersion,
+  );
+  return [...holes.values()]
+    .filter((hole) => hole.order >= mine && hole.w > 0 && hole.h > 0)
+    .map((hole) => `${hole.x},${hole.y},${hole.w},${hole.h}`)
+    .join(";");
 }
 
 export function OverlayHost(): JSX.Element {

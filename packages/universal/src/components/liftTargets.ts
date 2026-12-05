@@ -13,7 +13,8 @@ type Rect = { x: number; y: number; w: number; h: number };
 
 export interface LiftTargets {
   host: (key: string) => (node: HostView | null) => void;
-  measure: () => void;
+  /** Measures the places — those `only` keeps, where a lift can land in a few of many (a board's row). */
+  measure: (only?: (key: string) => boolean) => void;
   hit: (x: number, y: number) => string | null;
   /** Where a place stood when last measured, in the window. */
   rect: (key: string) => Rect | null;
@@ -38,9 +39,9 @@ export function useLiftTargets(): LiftTargets {
     }
     return ref;
   }, []);
-  const measure = useCallback(() => {
+  const measure = useCallback((only?: (key: string) => boolean) => {
     rects.current.clear();
-    for (const [key, node] of hosts.current) node.measureInWindow((x, y, w, h) => rects.current.set(key, { x, y, w, h }));
+    for (const [key, node] of hosts.current) if (only === undefined || only(key)) node.measureInWindow((x, y, w, h) => rects.current.set(key, { x, y, w, h }));
   }, []);
   const hit = useCallback((x: number, y: number): string | null => {
     for (const [key, r] of rects.current) if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return key;

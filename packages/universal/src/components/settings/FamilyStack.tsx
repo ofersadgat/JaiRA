@@ -5,6 +5,7 @@ import { isInstalled, shownFamilies } from "@jaira/ui/appearance";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "../../primitives";
 import { useLook, useTokens } from "../../tokens";
 import { MenuLayer } from "../MenuLayer";
+import { useFloatHole } from "../floats/overlay";
 
 /**
  * One voice's font stack as numbered chips in one box, tried left to right, and the menu that adds to
@@ -197,9 +198,11 @@ function FaceMenu({
   const width = Math.max(230, at.width);
   const radiusSm = lengthToken(t, "control-radius-sm", 6);
   const sep = <View height={1} backgroundColor={t.v("line") as never} marginVertical={4} marginHorizontal={6} />;
+  const hole = useFloatHole();
   return (
     <MenuLayer onClose={onClose}>
       <View
+        onLayout={hole}
         position="absolute"
         left={Math.max(4, Math.min(at.x, win.width - width - 4))}
         top={at.y}

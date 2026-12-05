@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
-import { ScrollView, View as RNView } from "react-native";
+import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
+import { ScrollView, View as RNView, type View as HostView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import {
   addOf,
@@ -23,12 +23,23 @@ import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { Press, Txt } from "../../primitives";
 import { useTokens, type Tokens } from "../../tokens";
 import { Icon, type IconName } from "../panel/Icon";
+import { Lift } from "../Lift";
+import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "../liftTargets";
+import { pressWasLift } from "../../desktop";
 
 /**
  * The permission board (decision 0034): a conversation's permissions as a grid of places, a row per
  * resource, access and tool, a column per answer, and the stack's layers as column groups beside the
  * Result — every layer merged. The model is `permissionBoard.ts`; this draws it, opens a chip in the
- * inspector when it is pressed, and turns a drag (web) or the inspector's answers into a move.
+ * inspector when it is pressed, and turns a drag or the inspector's answers into a move.
+ *
+ * A drag (2026-12-05, the person: "dragging should move the chip with you and preview the drop"): on
+ * web HTML5 drag, whose picture of the chip follows the pointer; in JaiRA for Windows and on a phone a
+ * `Lift`, the chip drawn over the grid where the pointer has it (`ChipGhost`), the cells of its row
+ * measured as it is picked up and the one under the pointer found by its column alone (the row is the
+ * only one it can land in). Either way the chip held fades where it was, the cell it is over shows it
+ * landed there — dashed, in --accent — and what letting go would do is said under the grid; a cell it
+ * cannot land in turns --bad and says why.
  *
  * Two orders (2026-11-23): from the shield it BUILDS UP — the root set, each layer on top of it, oldest
  * to newest, then the Result, frozen on the right; from the tools segment it starts from the Result
@@ -122,6 +133,12 @@ type LayerAsk =
 
 /** A chip being looked at or dragged, and where it is. */
 type Held = { row: string; rowLabel: string; column: string; chip: BoardChip };
+/** A cell a chip can be dropped in, by its key (`row|group|answer`). */
+type Cell = { row: string; group: string; answer: BoardAnswer | "*" };
+/** A drop being previewed: the cell, whether the chip can land there, and what letting go would do. */
+type Preview = { cell: string; ok: boolean; says: string };
+/** How a chip is picked up off the DOM (`Lift`). */
+type LiftOf = (held: Held) => Omit<React.ComponentProps<typeof Lift>, "children" | "style">;
 type Pending = { says: string; ask: string; edits: LineEdit[] };
 
 export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, onList, by = "resources", onBy, maxHeight, onWidth, layers }: PermissionBoardProps): JSX.Element {
@@ -146,6 +163,11 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
       .then(() => setNotice(says))
       .catch((error: unknown) => setNotice(`Nothing was changed: ${error instanceof Error ? error.message : String(error)}`));
   };
+  // The drag off the DOM (`Lift`): the row's cells measured as it lifts, the chip drawn where the pointer is.
+  const targets = useLiftTargets();
+  const cells = useRef(new Map<string, Cell>());
+  const grid = useRef<HostView>(null);
+  const [ghost, setGhost] = useState<(Ghost & { held: Held }) | undefined>(undefined);
   const [headHeight, setHeadHeight] = useState(56);
   const [sectionHeights, setSectionHeights] = useState<Readonly<Record<string, number>>>({});
 
@@ -194,6 +216,51 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
     if (move.ask !== undefined) return setPending({ says: move.says, ask: move.ask, edits: move.edits });
     commit(move.edits, move.says);
   };
+  /** What letting go over the cell under the chip would do: nothing (its own cell), a move, or why not. */
+  const overCell = over !== undefined ? cells.current.get(over) : undefined;
+  const preview = ((): Preview | undefined => {
+    if (dragged === undefined || over === undefined || overCell === undefined || overCell.row !== dragged.row) return undefined;
+    const answer = overCell.answer === "*" ? dragged.chip.answer : overCell.answer;
+    if (overCell.group === dragged.column && answer === dragged.chip.answer) return undefined;
+    const move = moveOf(board, dragged.chip, dragged.column, { column: overCell.group, answer });
+    return { cell: over, ok: move.ok, says: move.ok ? `Let go: ${move.says}${move.ask !== undefined ? " (asked first)" : ""}` : move.says };
+  })();
+  /** The cell of a lifted chip's row under the pointer, by its column alone: the row is the only one it can land in. */
+  const cellUnder = (held: Held, x: number): string | undefined => {
+    for (const [key, cell] of cells.current) {
+      if (cell.row !== held.row) continue;
+      const rect = targets.rect(key);
+      if (rect !== null && x >= rect.x && x < rect.x + rect.w) return key;
+    }
+    return undefined;
+  };
+  const dropped = (): void => {
+    setGhost(undefined);
+    setDragged(undefined);
+    setOver(undefined);
+  };
+  const liftOf: LiftOf = (held) => ({
+    enabled: !busy,
+    onLift: (node, x, y) => {
+      setDragged(held);
+      setNotice(undefined);
+      targets.measure((key) => cells.current.get(key)?.row === held.row);
+      ghostOf(node, grid.current, gridWidth, x, y, (at) => setGhost({ ...at, held }));
+    },
+    onMove: (x, y) => {
+      const key = cellUnder(held, x);
+      setOver((was) => (was === key ? was : key));
+      setGhost((was) => (was === undefined ? was : { ...ghostAt(was, x, y), held: was.held }));
+    },
+    onLand: (x) => {
+      const key = cellUnder(held, x);
+      const cell = key !== undefined ? cells.current.get(key) : undefined;
+      setGhost(undefined);
+      if (cell === undefined) return dropped();
+      tryMove(held, { group: cell.group, answer: cell.answer });
+    },
+    onCancel: dropped,
+  });
   /** An empty cell pressed: the row's line given that answer of its own, in that column's layer. */
   const addLine = (subject: string, to: { group: string; answer: BoardAnswer }): void => {
     const move = addOf(board, subject, { column: to.group, answer: to.answer });
@@ -367,9 +434,13 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
       dragged={dragged}
       inspected={inspected}
       over={over}
+      preview={preview}
+      cells={cells.current}
+      liftOf={liftOf}
+      host={targets.host}
       sticky={sticky}
       onToggle={onToggle}
-      onDrag={setDragged}
+      onDrag={(held) => (held === undefined ? dropped() : setDragged(held))}
       onInspect={(held) => setInspected((was) => (was !== undefined && was.row === held.row && was.column === held.column && was.chip.id === held.chip.id ? undefined : held))}
       onOver={setOver}
       onDrop={tryMove}
@@ -437,9 +508,10 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
           ) : (
             <ScrollView {...(maxHeight !== undefined ? { style: { maxHeight } } : {})}>
               <ScrollView horizontal showsHorizontalScrollIndicator>
-                <View flexDirection="column" width={gridWidth} {...(busy ? { opacity: 0.6 } : {})}>
+                <View ref={grid as never} collapsable={false} flexDirection="column" width={gridWidth} {...(busy ? { opacity: 0.6 } : {})}>
                   {head}
                   {rows}
+                  {ghost !== undefined ? <ChipGhost t={t} ghost={ghost} board={board} /> : null}
                 </View>
               </ScrollView>
             </ScrollView>
@@ -448,7 +520,7 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
         {inspected !== undefined ? <Inspector t={t} board={board} held={inspected} onClose={() => setInspected(undefined)} onMove={(to) => tryMove(inspected, to)} onInspect={(chip) => setInspected({ ...inspected, chip })} /> : null}
       </View>
       <View paddingVertical={7} paddingHorizontal={12} minHeight={30} borderTopWidth={1} borderTopColor={t.v("panel-2") as never}>
-        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "dim" }}>{notice ?? "Press a chip to see where it comes from and change it, or drag it to another column in its row. A move on the Result is kept with this conversation; a move into a set changes the set."}</Txt>
+        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: preview !== undefined && !preview.ok ? "bad" : "dim" }}>{preview !== undefined ? preview.says : dragged !== undefined ? "Drag it to another column in its row." : notice ?? "Press a chip to see where it comes from and change it, or drag it to another column in its row. A move on the Result is kept with this conversation; a move into a set changes the set."}</Txt>
       </View>
     </View>
   );
@@ -487,6 +559,10 @@ function Row({
   dragged,
   inspected,
   over,
+  preview,
+  cells,
+  liftOf,
+  host,
   sticky,
   onToggle,
   onDrag,
@@ -497,6 +573,12 @@ function Row({
   stickTop,
   onHeight,
 }: {
+  preview: Preview | undefined;
+  /** Where each cell is told what it is, for a lift to find (written as the cells are drawn). */
+  cells: Map<string, Cell>;
+  liftOf: LiftOf;
+  /** A cell's box, measured as a chip of its row is lifted (`liftTargets.ts`). */
+  host: (key: string) => (node: HostView | null) => void;
   t: Tokens;
   row: Board["rows"][number];
   columns: readonly Column[];
@@ -600,7 +682,10 @@ function Row({
       {columns.map((column) => {
         const chips = (row.cells[column.group] ?? []).filter((chip) => column.answer === "*" || chip.answer === column.answer);
         const cellKey = `${row.key}|${column.group}|${column.answer}`;
+        cells.set(cellKey, { row: row.key, group: column.group, answer: column.answer });
         const isOver = over === cellKey && dragged !== undefined && dragged.row === row.key;
+        // The drop shown before it is made: the chip landed here, or the cell refusing it.
+        const previewed = preview !== undefined && preview.cell === cellKey ? preview : undefined;
         const tint = row.level === 2 && column.answer !== "*" ? t.mix(t.v(ANSWER_HUE[column.answer]), 4, ground) : ground;
         const web = isWeb
           ? {
@@ -621,6 +706,7 @@ function Row({
         return (
           <View
             key={cellKey}
+            {...(!isWeb ? { ref: host(cellKey) as never, collapsable: false } : {})}
             width={column.width}
             flexShrink={0}
             minHeight={height}
@@ -630,20 +716,31 @@ function Row({
             flexWrap="wrap"
             alignItems="center"
             alignContent="center"
-            backgroundColor={(isOver ? t.tint("accent", 16) : tint) as never}
+            backgroundColor={(previewed !== undefined && !previewed.ok ? t.tint("bad", 14) : isOver ? t.tint("accent", 16) : tint) as never}
             borderLeftWidth={column.first ? 2 : 1}
             borderLeftColor={(column.first ? t.v(column.result ? "text" : layerHue(board.layers.find((layer) => layer.key === column.group))) : t.v("panel-2")) as never}
             {...(web as object)}
             {...(isWeb && column.stick !== undefined ? { style: { position: "sticky", [column.stick.side]: column.stick.at, zIndex: 2 } } : {})}
           >
-            {chips.length === 0 && row.subject !== undefined && column.answer !== "*" && onAdd !== undefined ? (
+            {chips.length === 0 && previewed === undefined && row.subject !== undefined && column.answer !== "*" && onAdd !== undefined ? (
               <AddSpot t={t} subject={row.subject} answer={column.answer} layer={column.result ? "this conversation" : (board.layers.find((layer) => layer.key === column.group)?.label ?? column.group)} onPress={() => onAdd(row.subject!, { group: column.group, answer: column.answer as BoardAnswer })} />
             ) : null}
             {chips.map((chip) => {
               const held: Held = { row: row.key, rowLabel: row.label, column: column.group, chip };
               const open = inspected !== undefined && inspected.row === row.key && inspected.column === column.group && inspected.chip.id === chip.id;
-              return <Chip key={chip.id} t={t} chip={chip} column={column} board={board} open={open} onInspect={() => onInspect(held)} onDragStart={() => onDrag(held)} onDragEnd={() => onDrag(undefined)} />;
+              const lifted = dragged !== undefined && dragged.row === row.key && dragged.column === column.group && dragged.chip.id === chip.id;
+              const drawn = <Chip key={chip.id} t={t} chip={chip} column={column} board={board} open={open} lifted={lifted ? (preview?.ok === true ? "moving" : isWeb ? undefined : "held") : undefined} onInspect={() => onInspect(held)} onDragStart={() => onDrag(held)} onDragEnd={() => onDrag(undefined)} />;
+              // On web the browser takes its picture of the chip as the drag begins: faded only once a cell shows it landed.
+              // Off the DOM a chip is picked up by a `Lift` round it (web's is HTML5 drag, on the chip itself).
+              return isWeb ? (
+                drawn
+              ) : (
+                <Lift key={chip.id} {...liftOf(held)} style={{ maxWidth: "100%" }}>
+                  {drawn}
+                </Lift>
+              );
             })}
+            {previewed !== undefined && previewed.ok && dragged !== undefined ? <Chip key="preview" t={t} chip={dragged.chip} column={column} board={board} open={false} preview onInspect={() => undefined} onDragStart={() => undefined} onDragEnd={() => undefined} /> : null}
           </View>
         );
       })}
@@ -671,7 +768,29 @@ function AddSpot({ t, subject, answer, layer, onPress }: { t: Tokens; subject: s
   );
 }
 
-function Chip({ t, chip, column, board, open, onInspect, onDragStart, onDragEnd }: { t: Tokens; chip: BoardChip; column: Column; board: Board; open: boolean; onInspect: () => void; onDragStart: () => void; onDragEnd: () => void }): JSX.Element {
+/**
+ * A chip as it is being dragged, drawn over the grid where the pointer has it (off the DOM: on web the
+ * browser draws its own picture of the chip). Its `left`/`top` are where it stood, in the grid; it moves
+ * by the pointer's travel.
+ *
+ *   the ghost     the chip as it was, at 92%, a 0 6 18 shadow at 28%, lifted over every cell (z 20)
+ */
+function ChipGhost({ t, ghost, board }: { t: Tokens; ghost: Ghost & { held: Held }; board: Board }): JSX.Element {
+  const result = ghost.held.column === RESULT;
+  const column: Column = { group: ghost.held.column, answer: ghost.held.chip.answer, width: ghost.width, first: false, last: false, result };
+  return (
+    <View position="absolute" left={ghost.left} top={ghost.top} maxWidth={Math.max(ghost.width, 60)} opacity={0.92} pointerEvents="none" zIndex={20} transform={[{ translateX: ghost.dx }, { translateY: ghost.dy }] as never} {...({ boxShadow: "0px 6px 18px rgba(0, 0, 0, 0.28)", borderRadius: 6 } as object)}>
+      <Chip t={t} chip={ghost.held.chip} column={column} board={board} open={false} ghost onInspect={() => undefined} onDragStart={() => undefined} onDragEnd={() => undefined} />
+    </View>
+  );
+}
+
+/**
+ * `lifted`: this chip is being dragged — `held` while the pointer is over nowhere it would land (55%),
+ * `moving` while a cell shows it landed elsewhere (30%). `preview`: that picture of it landed, dashed in
+ * --accent at 10% over --panel, at 85%, taking no pointer. `ghost`: the copy following the pointer, no margin.
+ */
+function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = false, onInspect, onDragStart, onDragEnd }: { t: Tokens; chip: BoardChip; column: Column; board: Board; open: boolean; lifted?: "held" | "moving" | undefined; preview?: boolean; ghost?: boolean; onInspect: () => void; onDragStart: () => void; onDragEnd: () => void }): JSX.Element {
   const hue = String(t.v(KIND_HUE[chip.kind] ?? "dim"));
   const from = chip.from !== undefined ? board.layers.find((layer) => layer.key === chip.from) : undefined;
   const overruledBy = chip.overruled !== undefined ? board.layers.find((layer) => layer.key === chip.overruled) : undefined;
@@ -726,7 +845,17 @@ function Chip({ t, chip, column, board, open, onInspect, onDragStart, onDragEnd 
     ...(column.result && from !== undefined ? { borderLeftWidth: 3, borderLeftColor: t.v(layerHue(from)) } : {}),
     ...(chip.overruled !== undefined ? { opacity: 0.42 } : {}),
     ...(open ? { borderColor: t.v("accent"), boxShadow: `0 0 0 2px ${String(t.tint("accent", 30))}` } : {}),
+    ...(lifted !== undefined ? { opacity: lifted === "moving" ? 0.3 : 0.55 } : {}),
+    ...(preview ? { borderStyle: "dashed", borderColor: t.v("accent"), backgroundColor: t.mix(t.v("accent"), 10, t.v("panel")), opacity: 0.85 } : {}),
+    ...(ghost ? { margin: 0 } : {}),
   };
+  if (preview || ghost) {
+    return (
+      <View pointerEvents="none" {...(box as object)}>
+        {body}
+      </View>
+    );
+  }
   if (isWeb) {
     const web = {
       draggable: true,
@@ -754,7 +883,8 @@ function Chip({ t, chip, column, board, open, onInspect, onDragStart, onDragEnd 
     );
   }
   return (
-    <Press onPress={onInspect} label={`${chip.label}, ${chip.answer}`} title={title} fill={false} box={() => box}>
+    // A press that was a drag (`Lift`) opens nothing.
+    <Press onPress={() => (pressWasLift() ? undefined : onInspect())} label={`${chip.label}, ${chip.answer}`} title={title} fill={false} box={() => box}>
       {body}
     </Press>
   );
