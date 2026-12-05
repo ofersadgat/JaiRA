@@ -8,7 +8,8 @@ import { newItems, standingRoot, type TreeDraft } from "@jaira/ui/filesModel";
 import { FOLD, OPENED, PANE, modeOf, paneOf, unfoldedOf } from "@jaira/ui/uiState";
 import { healthCounts, logUnseen } from "@jaira/ui/updatesModel";
 import { checkForUpdate, useHealth } from "@jaira/ui/updatesStore";
-import { askingTasksOf, groupOf, groupProjects, markAsking, markQueued, mergeBoards } from "@jaira/ui/workspaceGroups";
+import { askingTasksOf, groupOf, groupProjects, markAsking, markQueued, mergeBoards, movedProjectOrder, orderedGroups, projectOrderKeyOf } from "@jaira/ui/workspaceGroups";
+import { PROJECT_ORDER_LIMIT } from "@jaira/shared/browser";
 import { TASK_GROUPS, TASK_GROUP_LABELS, TASK_SORTS, TASK_WHENS, TASK_WHEN_MODE, arrangeTasks, tasksOf } from "@jaira/ui/taskListModel";
 import { boardCardOrderOf } from "@jaira/ui/boardModel";
 import { openTaskMenu, type BoardMenuHost } from "@jaira/ui/boardMenus";
@@ -116,7 +117,9 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
     if (!PANEL_VIEWS.has(state.view)) beforeSettings.current = state.view;
   }, [state.view]);
   const [finding, setFinding] = useState<Record<string, boolean>>({});
-  const groups = useMemo(() => groupProjects(state.projects, ui.groupWorkspaces !== false), [state.projects, ui.groupWorkspaces]);
+  const grouped = ui.groupWorkspaces !== false;
+  // In the order the person dragged the sidebar's projects into (`ui.projectOrder`), the rest as the engine lists them.
+  const groups = useMemo(() => orderedGroups(groupProjects(state.projects, grouped), ui.projectOrder, grouped), [state.projects, grouped, ui.projectOrder]);
   const projectHues = useMemo(() => Object.fromEntries(state.projects.map((p, i) => [p.project, hueOf(p.kind, i)])), [state.projects]);
   const rooms = roomCountsOf(state.projects, state.allConversations, groups, state.at, ui.seen);
   /** All chats' ring in the rail: every conversation's ring on one, as a project's tile holds its tasks'. */
@@ -419,6 +422,11 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
       onAddWorkspace={(machineId, at) => {
         const g = groupOf(groups, state.at);
         if (g !== undefined) addWorkspace(g, machineId, at);
+      }}
+      // A project's tile dragged onto another's takes its place (`movedProjectOrder`).
+      onReorderProject={(from, to) => {
+        const next = movedProjectOrder(ui.projectOrder, groups.map((g) => projectOrderKeyOf(g, grouped)), from, to, PROJECT_ORDER_LIMIT);
+        if (next !== undefined) actions.setProjectOrder(next);
       }}
       onProjectMenu={(p, at) => {
         const g = groups.find((x) => x.key === p.project);

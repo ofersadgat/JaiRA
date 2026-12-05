@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { remoteProjectKey, type BoardCard, type BoardView, type ProjectSummary } from "@jaira/shared";
-import { chipFor, groupProjects, groupOf, mergeBoards } from "../src/renderer/workspaceGroups";
+import { chipFor, groupProjects, groupOf, mergeBoards, movedProjectOrder, orderedGroups, projectOrderKeyOf } from "../src/renderer/workspaceGroups";
+import { parseUiState } from "@jaira/shared";
 
 const ID = "github.com/ofersadgat/jaira";
 const self = { id: "m-desk", label: "desk", state: "online" as const, self: true as const };
@@ -88,5 +89,45 @@ describe("the merged board", () => {
     const [group] = groupProjects([desk1], true);
     const own = board({ goals: [card("t-desk", 5)] });
     expect(mergeBoards(group!, { [desk1.project]: own })).toBe(own);
+  });
+});
+
+describe("the sidebar's project order", () => {
+  const a = summary("C:\src\a", self, null);
+  const b = summary("C:\src\b", self, null);
+  const c = summary("C:\src\c", self, null);
+  const keys = (groups: ReturnType<typeof groupProjects>, grouped = true): string[] => groups.map((g) => projectOrderKeyOf(g, grouped));
+
+  it("names a grouped repository by its identity, and a workspace on its own by its key", () => {
+    const [jaira] = groupProjects([desk1, onMac], true);
+    expect(projectOrderKeyOf(jaira!, true)).toBe(`id:${ID}`);
+    expect(projectOrderKeyOf(groupProjects([desk1], false)[0]!, false)).toBe(desk1.project);
+  });
+
+  it("draws the projects the order names first, in its order, and the rest as the engine lists them", () => {
+    const groups = groupProjects([a, b, c, dotfiles], true);
+    expect(orderedGroups(groups, undefined, true)).toEqual(groups);
+    expect(keys(orderedGroups(groups, [c.project, "gone", a.project], true))).toEqual([c.project, a.project, b.project, dotfiles.project]);
+  });
+
+  it("moves a dropped project into the place of the one it was dropped on, either way", () => {
+    const shown = [a.project, b.project, c.project];
+    expect(movedProjectOrder(undefined, shown, 0, 2)).toEqual([b.project, c.project, a.project]);
+    expect(movedProjectOrder(undefined, shown, 2, 0)).toEqual([c.project, a.project, b.project]);
+    expect(movedProjectOrder(undefined, shown, 1, 1)).toBeUndefined();
+  });
+
+  it("keeps the places of projects not shown now, so one comes back where it was", () => {
+    // "away" sits between a and b, on a machine that is offline.
+    const stored = [a.project, "away", b.project, c.project];
+    const next = movedProjectOrder(stored, [a.project, b.project, c.project], 2, 0)!;
+    expect(next).toEqual([c.project, a.project, "away", b.project]);
+    const back = summary("away", self, null);
+    expect(keys(orderedGroups(groupProjects([a, b, c, back], true), next, true))).toEqual([c.project, a.project, "away", b.project]);
+  });
+
+  it("is kept in the layout, de-duplicated, only strings", () => {
+    expect(parseUiState({ projectOrder: ["x", "x", 3, "", "y"] }).projectOrder).toEqual(["x", "y"]);
+    expect(parseUiState({ projectOrder: "x" }).projectOrder).toBeUndefined();
   });
 });

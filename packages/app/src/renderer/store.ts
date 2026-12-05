@@ -3200,6 +3200,10 @@ export function useApp() {
         const { groupWorkspaces: _was, ...rest } = ref.current.settings.ui;
         setUi(on ? rest : { ...rest, groupWorkspaces: false });
       },
+      /** The sidebar's projects in the order they were dragged into (`ui.projectOrder`, `movedProjectOrder`). */
+      setProjectOrder: (order: readonly string[]) => {
+        setUi({ ...ref.current.settings.ui, projectOrder: [...order] });
+      },
 
       /**
        * Which workflow the New-task form is filling in, and the boxes that go with it.

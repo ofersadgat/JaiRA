@@ -188,6 +188,13 @@ export interface JairaUiState {
    * first: the `recent` places under a machine (the person, 2026-11-21). Six each at most.
    */
   recentFolders?: Record<string, string[]>;
+  /**
+   * The order the person dragged the sidebar's projects into, by `projectOrderKeyOf`
+   * (`workspaceGroups.ts`): those named come first in this order, the rest after them in the order the
+   * engine lists them (the person, 2026-12-04). Absent: the engine's order. A project not listed now
+   * keeps its place, so one on a machine that is offline comes back where it was.
+   */
+  projectOrder?: string[];
 }
 
 export interface JairaSettings {
@@ -877,6 +884,9 @@ export function clampSize(key: keyof typeof SIZE_LIMITS, size: number): number {
  * configuration anyone authored, so one unreadable value is not a reason to throw away the other
  * forty — an id whose meaning changed between versions should cost its own pane and nothing else.
  */
+/** How many projects' places `ui.projectOrder` keeps. */
+export const PROJECT_ORDER_LIMIT = 500;
+
 /** A layout as kept — a settings document's `ui`, or a device's own (decision 0018 §9) — with what is not one dropped. */
 export function parseUiState(raw: unknown): JairaUiState {
   const ui = defaultUiState();
@@ -918,6 +928,10 @@ export function parseUiState(raw: unknown): JairaUiState {
     if (kept.length > 0) recent[machine] = kept;
   }
   if (Object.keys(recent).length > 0) ui.recentFolders = recent;
+  if (Array.isArray(doc["projectOrder"])) {
+    const order = [...new Set(doc["projectOrder"].filter((k): k is string => typeof k === "string" && k.length > 0 && k.length < 4096))].slice(0, PROJECT_ORDER_LIMIT);
+    if (order.length > 0) ui.projectOrder = order;
+  }
   return ui;
 }
 

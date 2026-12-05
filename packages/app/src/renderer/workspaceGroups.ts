@@ -62,6 +62,45 @@ export function groupProjects(projects: readonly ProjectSummary[], grouped: bool
   return groups;
 }
 
+/**
+ * What `ui.projectOrder` names a project by: its repository when clones are grouped (so it keeps its
+ * place whichever clone is its primary), else its workspace.
+ */
+export function projectOrderKeyOf(group: ProjectGroup, grouped: boolean): string {
+  return grouped && group.identity !== undefined ? `id:${group.identity}` : group.key;
+}
+
+/**
+ * The groups in the order the person dragged them into (`ui.projectOrder`): those it names first, in
+ * its order, then the rest as the engine listed them. Stable, so no order at all changes nothing.
+ */
+export function orderedGroups(groups: readonly ProjectGroup[], order: readonly string[] | undefined, grouped: boolean): ProjectGroup[] {
+  if (order === undefined || order.length === 0) return [...groups];
+  const place = new Map(order.map((key, i) => [key, i]));
+  const rank = (g: ProjectGroup): number => place.get(projectOrderKeyOf(g, grouped)) ?? order.length;
+  return groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map(({ g }) => g);
+}
+
+/**
+ * `ui.projectOrder` after the project at `from` in `shown` (the order the sidebar draws, keys by
+ * `projectOrderKeyOf`) was dropped on the one at `to`: it takes that one's place, the ones between
+ * moving up or down by one. Keys of projects not shown keep their places in the stored order; a shown
+ * project the order did not name yet is named, where it is drawn. `undefined` when nothing moves.
+ */
+export function movedProjectOrder(stored: readonly string[] | undefined, shown: readonly string[], from: number, to: number, limit = Infinity): string[] | undefined {
+  if (from === to || shown[from] === undefined || shown[to] === undefined) return undefined;
+  // Everything the order knows, with the shown projects it did not name yet after them — which is
+  // where `orderedGroups` draws those.
+  const known = new Set(stored ?? []);
+  const full = [...new Set([...(stored ?? []), ...shown.filter((key) => !known.has(key))])];
+  const moving = shown[from]!;
+  const target = shown[to]!;
+  const rest = full.filter((key) => key !== moving);
+  const at = rest.indexOf(target);
+  rest.splice(from < to ? at + 1 : at, 0, moving);
+  return rest.slice(0, limit);
+}
+
 /** The group a workspace belongs to. */
 export function groupOf(groups: readonly ProjectGroup[], project: string | null): ProjectGroup | undefined {
   if (project === null) return undefined;

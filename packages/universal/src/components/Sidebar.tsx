@@ -1,5 +1,9 @@
-import { useState, type JSX, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
+import { ScrollView, type View as HostView } from "react-native";
+import { Lift } from "./Lift";
+import type { LiftProps } from "./liftProps";
+import { useEdgeScroll, useLiftTargets, type EdgeScroller } from "./liftTargets";
 import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
 import type { SidebarAct, SidebarProject, SidebarView } from "@jaira/ui/sidebarTypes";
 import { SIDEBAR_RAIL } from "@jaira/ui/uiState";
@@ -12,7 +16,7 @@ import { usePhone } from "../app/phone";
 import { Pills } from "./Pills";
 import { Icon } from "./panel/Icon";
 import { TileRing } from "./StatusRing";
-import { contextMenuProps, tip } from "../desktop";
+import { contextMenuProps, pressWasLift, tip } from "../desktop";
 
 /**
  * The one left column (SHELL.md §5.1), a RAIL beside a PANEL (the sidebar mockups, 2026-11-11: the
@@ -75,6 +79,8 @@ export type SidebarProps = {
   onProjectSettings: (project: SidebarProject) => void;
   /** A project's own verbs, at the point its tile or its name was right-clicked (held, on a touch screen). */
   onProjectMenu?: (project: SidebarProject, at: { x: number; y: number }) => void;
+  /** The project at `from` in `projects` was dragged onto the one at `to`, and takes its place. */
+  onReorderProject?: (from: number, to: number) => void;
   /** What stands over Settings in the rail (`true`), and at the panel's foot (`false`). */
   update?: ((collapsed: boolean) => ReactNode) | undefined;
   /** Paired machines a project can be opened or made on (decision 0013 §8). */
@@ -160,6 +166,7 @@ function Column({
   onChooseProject,
   onProjectSettings,
   onProjectMenu,
+  onReorderProject,
   update,
   machines = [],
   onBrowse,
@@ -187,6 +194,14 @@ function Column({
   };
   // On a phone the drawer's width is the whole column; on the desktop the pane is the panel's alone.
   const panelWidth = phone ? Math.max(0, width - RAIL) : width;
+  // The rail's scroller, which a project held near its top or foot scrolls (off the DOM; a browser
+  // scrolls under an HTML5 drag itself), and the drag that reorders the projects.
+  const scroller = useRef<EdgeScroller | null>(null);
+  const reorder = useProjectReorder(
+    projects.map((p) => p.project),
+    onReorderProject,
+    scroller,
+  );
 
   const openProjectMenu = (e: unknown): void => {
     const box = isWeb ? (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
@@ -271,35 +286,34 @@ function Column({
         <View height={phone ? 44 : 34} alignSelf="stretch" flexShrink={0} alignItems="center" justifyContent="center" style={DRAG_REGION as never}>
           {phone ? <SidebarToggle collapsed={collapsed} onCollapsed={onCollapsed} /> : null}
         </View>
-        <View
-          flex={1}
-          minHeight={0}
-          alignSelf="stretch"
-          alignItems="center"
-          gap={4}
-          paddingBottom={6}
-          {...((isWeb ? { overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } : { overflow: "hidden" }) as object)}
-        >
+        <RailList scroller={scroller}>
           {roots.map((v) => (
             <RailItem key={v.id} on={rootOn(v) && !settingsOpen} label={v.label} caption={v.short ?? v.label} counts={v.ring === undefined ? v.counts : undefined} onPress={() => goRoot(v)}>
               {(on) => (v.ring !== undefined ? <RoomTile ring={v.ring} glyph={v.glyph} on={on} /> : <RailIcon on={on} glyph={v.glyph} />)}
             </RailItem>
           ))}
           <View width={28} height={1} flexShrink={0} marginVertical={3} backgroundColor={t.v("line") as never} />
-          {projects.map((p) => {
+          {projects.map((p, i) => {
             const on = p.project === at;
+            const menu = onProjectMenu !== undefined ? (at: { x: number; y: number }) => onProjectMenu(p, at) : undefined;
             return (
               <View key={p.project} alignItems="center" gap={2} flexShrink={0}>
-                <RailItem
-                  on={on && !settingsOpen && room === undefined}
-                  label={p.label}
-                  caption={p.label}
-                  title={p.project}
-                  onPress={() => goProject(p)}
-                  {...(onProjectMenu !== undefined ? { onMenu: (at: { x: number; y: number }) => onProjectMenu(p, at) } : {})}
-                >
-                  {() => <ProjectTile p={p} on={on} />}
-                </RailItem>
+                <ProjectDrag index={i} id={p.project} reorder={reorder} onHold={menu}>
+                  <RailItem
+                    on={on && !settingsOpen && room === undefined}
+                    label={p.label}
+                    caption={p.label}
+                    title={reorder === null ? p.project : `${p.project}\ndrag to reorder`}
+                    onPress={() => {
+                      // Off the DOM a press that became a lift is not a press (`Lift.windows.tsx`); the
+                      // flag is reset only by a press inside a `Lift`, so only a tile that has one reads it.
+                      if (reorder === null || !pressWasLift()) goProject(p);
+                    }}
+                    {...(menu !== undefined ? { onMenu: menu } : {})}
+                  >
+                    {() => <ProjectTile p={p} on={on} />}
+                  </RailItem>
+                </ProjectDrag>
                 {collapsed && on
                   ? views.map((v) => (
                       <ViewIcon key={v.id} v={v} on={view === v.id && room === undefined && !settingsOpen} onPress={() => onView(v.id)} />
@@ -315,7 +329,7 @@ function Column({
               </View>
             )}
           </RailItem>
-        </View>
+        </RailList>
         <View alignSelf="stretch" alignItems="center" gap={4} flexShrink={0} paddingTop={6} paddingBottom={8} {...(edge(t, { top: 1 }) as object)}>
           {collapsed
             ? footer.map((v) => (
@@ -401,6 +415,170 @@ function RailItem({
       </Txt>
       <Badge counts={counts} />
     </Press>
+  );
+}
+
+/** What an HTML5 drag of a project's tile carries: its index in the rail. */
+const PROJECT_DRAG = "application/x-jaira-project";
+
+/**
+ * The rail's middle — the root rooms, the projects, Open — which scrolls when the window is too short
+ * for them or there are too many projects: a box that scrolls itself on web (with the app's scrollbar),
+ * a `ScrollView` off the DOM, whose box and offset a held project's edge scroll reads (`scroller`).
+ */
+function RailList({ scroller, children }: { scroller: MutableRefObject<EdgeScroller | null>; children: ReactNode }): JSX.Element {
+  const t = useTokens();
+  const view = useRef<ScrollView | null>(null);
+  const y = useRef(0);
+  useEffect(() => {
+    if (isWeb) return;
+    scroller.current = {
+      measure: (done) => {
+        // As `BoardColumn` measures its scroller: the host view under the `ScrollView`.
+        const node = (view.current as unknown as { getNativeScrollRef?: () => { measureInWindow?: (to: (x: number, y: number, w: number, h: number) => void) => void } | null } | null)?.getNativeScrollRef?.();
+        node?.measureInWindow?.((_x, top, _w, height) => done(top, height));
+      },
+      offset: () => y.current,
+      scrollTo: (to) => view.current?.scrollTo({ y: to, animated: false }),
+    };
+    return () => {
+      scroller.current = null;
+    };
+  }, [scroller]);
+  if (isWeb) {
+    return (
+      <View flex={1} minHeight={0} alignSelf="stretch" alignItems="center" gap={4} paddingBottom={6} {...({ overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } as object)}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      ref={view}
+      style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, alignSelf: "stretch" }}
+      contentContainerStyle={{ alignItems: "center", gap: 4, paddingBottom: 6 }}
+      scrollEventThrottle={16}
+      onScroll={(e) => {
+        y.current = e.nativeEvent.contentOffset.y;
+      }}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+/**
+ * Dragging a project's tile onto another's, which it then takes the place of (the person, 2026-12-04):
+ * HTML5 drag on web, a lift off the DOM (`Lift`: the mouse held and moved in JaiRA for Windows, a long
+ * press and a pan on a phone), whose places are the tiles measured when it is lifted (`liftTargets.ts`).
+ * `null` when there is nothing to reorder.
+ */
+type ProjectReorder = {
+  /** The project being dragged, and the one it would take the place of. */
+  from: number | null;
+  over: number | null;
+  host: (key: string) => (node: HostView | null) => void;
+  web: (index: number) => Record<string, unknown>;
+  lift: (index: number) => Omit<LiftProps, "children">;
+};
+
+function useProjectReorder(keys: readonly string[], onReorder: ((from: number, to: number) => void) | undefined, scroller: MutableRefObject<EdgeScroller | null>): ProjectReorder | null {
+  const targets = useLiftTargets();
+  const [from, setFrom] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  // Held near the rail's top or foot, a lifted tile scrolls it; the tiles then stand elsewhere in the window.
+  const edges = useEdgeScroll(
+    useMemo<EdgeScroller>(
+      () => ({
+        measure: (done) => scroller.current?.measure(done),
+        offset: () => scroller.current?.offset() ?? 0,
+        scrollTo: (y) => scroller.current?.scrollTo(y),
+      }),
+      [scroller],
+    ),
+    () => targets.measure(),
+  );
+  if (onReorder === undefined || keys.length < 2) return null;
+  const end = (): void => {
+    setFrom(null);
+    setOver(null);
+    targets.clear();
+    edges.end();
+  };
+  const carries = (e: ReactDragEvent): boolean => Array.from(e.dataTransfer.types).includes(PROJECT_DRAG);
+  return {
+    from,
+    // Off the DOM the places are the tiles by project, not by index: a reorder hands a tile's ref to
+    // another index, and a place kept by index would then be another tile's, or none.
+    over: isWeb ? over : targets.over === null ? null : keys.indexOf(targets.over),
+    host: targets.host,
+    web: (index) => ({
+      draggable: true,
+      onDragStart: (e: ReactDragEvent) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(PROJECT_DRAG, String(index));
+        // After the drag has begun: Chromium drops a drag whose source changes in its `dragstart`.
+        setTimeout(() => setFrom(index), 0);
+      },
+      onDragEnd: end,
+      onDragOver: (e: ReactDragEvent) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setOver((was) => (was === index ? was : index));
+      },
+      onDrop: (e: ReactDragEvent) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        const at = Number(e.dataTransfer.getData(PROJECT_DRAG));
+        end();
+        if (Number.isInteger(at)) onReorder(at, index);
+      },
+    }),
+    lift: (index) => ({
+      enabled: true,
+      onLift: () => {
+        setFrom(index);
+        targets.measure();
+        edges.begin();
+      },
+      onMove: (x, y) => {
+        targets.move(x, y);
+        edges.at(y);
+      },
+      onLand: (x, y) => {
+        const to = targets.hit(x, y);
+        end();
+        const at = to === null ? -1 : keys.indexOf(to);
+        if (at >= 0) onReorder(index, at);
+      },
+      onCancel: end,
+    }),
+  };
+}
+
+/**
+ * A project's tile as a thing that can be dragged: faded while it is, and over the tile it would take
+ * the place of, a 2px --accent bar on the side it would land (above when it came from below).
+ */
+function ProjectDrag({ index, id, reorder, onHold, children }: { index: number; id: string; reorder: ProjectReorder | null; onHold?: ((at: { x: number; y: number }) => void) | undefined; children: ReactNode }): JSX.Element {
+  const t = useTokens();
+  if (reorder === null) return <>{children}</>;
+  const target = reorder.from !== null && reorder.over === index && reorder.from !== index;
+  const box = (
+    <View position="relative" opacity={reorder.from === index ? 0.45 : 1} {...((isWeb ? reorder.web(index) : { ref: reorder.host(id) }) as object)}>
+      {children}
+      {target ? (
+        <View position="absolute" left={10} right={10} height={2} borderRadius={1} pointerEvents="none" backgroundColor={t.v("accent") as never} {...(reorder.from! < index ? { bottom: -3 } : { top: -3 })} />
+      ) : null}
+    </View>
+  );
+  if (isWeb) return box;
+  // Held still and let go, a lifted tile was long-pressed: its menu, as the tile's own long press is.
+  return (
+    <Lift {...reorder.lift(index)} {...(onHold !== undefined ? { onHold: (x: number, y: number) => onHold({ x, y }) } : {})}>
+      {box}
+    </Lift>
   );
 }
 
