@@ -236,6 +236,11 @@ export function ModePicker({
           else measure(setAt);
         }}
         title={title}
+        // Its content's size, unless it is a fold's head: in a System area's row (AreaSide) it sits in a
+        // box whose height is still being settled, and filling fed that height back into itself pass after
+        // pass, to tens of billions of points in JaiRA for Windows, where opening Settings → Tools then
+        // ended the app inside RichEdit (a text input below it placed past what its numbers hold).
+        fill={head}
         {...({ "aria-expanded": at !== null, "aria-disabled": readOnly === true ? true : undefined } as object)}
         flexDirection="row"
         alignItems="center"
@@ -715,6 +720,7 @@ function AreaSide({
             onPress={onAdd}
             title={`add ${tool}`}
             label={`add ${tool}`}
+            fill={false}
             flexDirection="row"
             alignItems="center"
             gap={5}
@@ -879,6 +885,9 @@ export function AddButton({ label, open = false, disabled = false, onPress }: { 
       paddingLeft={4}
       borderRadius={7}
       alignSelf="flex-start"
+      // Its content's size: filling its anchor in AddMenu's row grew that row pass after pass in JaiRA for
+      // Windows, as ModePicker's did (Press's `fill`).
+      fill={false}
       box={({ hovered }) => ({ backgroundColor: (hovered && !disabled) || open ? t.mix(t.v("text"), 7, "transparent") : "transparent" })}
     >
       <View width={17} height={17} borderRadius={999} alignItems="center" justifyContent="center" {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, "tok-hint", "dashed") as object)}>
