@@ -12,9 +12,9 @@
 #include "JairaHost.h"
 // WebView2 as a component (the islands): registered below, beside the attributed modules.
 #include "JairaWebView.h"
-#if _DEBUG || !BUNDLE
+// The island's own input (`IInternalCompositionRootView.SendMessage`): test input in a test build, and in
+// every build a press in a page's cut-out (`JairaHost.h`, `g_toContent`).
 #include <winrt/Microsoft.ReactNative.Composition.Experimental.h>
-#endif
 
 // React Native for Windows' tooltips (`RN_TOOLTIP`, TooltipService.cpp) are plain popup windows: one
 // placed over the pointer took the click meant for what is under it, and became the active window, so
