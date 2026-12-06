@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import { ScrollView } from "react-native";
+import { createContext, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { ScrollView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { FolderEntry, FolderListing, MachinesView } from "@jaira/shared/browser";
 import { faceOf } from "@jaira/ui/environmentModel";
@@ -70,9 +70,99 @@ export function crumbsOf(dir: string, home: string | undefined): { label: string
 
 // --- the column of machines and their places -------------------------------------------------------------
 
-/** The column down the dialog's left: 232 wide, padding 10 8, --bg, a --line right, scrolling. */
-export function Column({ children }: { children: ReactNode }): JSX.Element {
+/**
+ * A window this narrow (a phone; a narrow desktop window too) has no room for the column beside the
+ * folders: 232 of it would leave the folders a hundred or so. The dialogs then stack them (`Split`).
+ */
+export const NARROW_WINDOW = 720;
+
+/** Whether the window is narrow (`NARROW_WINDOW`): the dialogs lay out as a phone's. */
+export function useNarrowWindow(): boolean {
+  return useWindowDimensions().width < NARROW_WINDOW;
+}
+
+interface SplitState {
+  narrow: boolean;
+  /** Narrow: the column is open, over the pane. */
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+const SplitContext = createContext<SplitState>({ narrow: false, open: false, setOpen: () => undefined });
+
+/**
+ * The dialog's body: the column (`Column`) and the pane (`Pane`). Wide, side by side. Narrow, one at a
+ * time: the column shut to a bar across the top naming what it has chosen (`summary`), the pane under
+ * it; pressing the bar opens the column in the pane's place, and a row pressed in it shuts it again.
+ */
+export function Split({ narrow, children }: { narrow: boolean; children: ReactNode }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <SplitContext.Provider value={{ narrow, open, setOpen }}>
+      <View flexDirection={narrow ? "column" : "row"} flexGrow={1} flexShrink={1} minHeight={0} minWidth={0}>
+        {children}
+      </View>
+    </SplitContext.Provider>
+  );
+}
+
+/** The pane beside the column: padding 14 18, gap 10; narrow, 10 12, and away while the column is open. */
+export function Pane({ children }: { children: ReactNode }): JSX.Element | null {
+  const { narrow, open } = useContext(SplitContext);
+  if (narrow && open) return null;
+  return (
+    <View flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} minHeight={0} gap={10} paddingVertical={narrow ? 10 : 14} paddingHorizontal={narrow ? 12 : 18}>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * The column down the dialog's left: 232 wide, padding 10 8, --bg, a --line right, scrolling. Narrow
+ * (`Split`): a bar across the top instead — padding 10 14, --bg, a --line under: `summary` (app 1 600)
+ * and ▾ — that opens it, the whole body, to choose in; `startOpen` opens it at first.
+ */
+export function Column({ children, summary, startOpen = false }: { children: ReactNode; summary?: string; startOpen?: boolean }): JSX.Element {
   const t = useTokens();
+  const { narrow, open, setOpen } = useContext(SplitContext);
+  useEffect(() => {
+    if (narrow && startOpen) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (narrow) {
+    return (
+      <View flexDirection="column" flexGrow={open ? 1 : 0} flexShrink={open ? 1 : 0} minHeight={0}>
+        <Press
+          onPress={() => setOpen(!open)}
+          label={open ? "Close the places" : `Places: ${summary ?? ""}`}
+          flexDirection="row"
+          alignItems="center"
+          gap={8}
+          paddingVertical={10}
+          paddingHorizontal={14}
+          fill={false}
+          {...(edge(t, { bottom: 1 }) as object)}
+          box={({ hovered }) => ({ backgroundColor: hovered ? t.v("fill-ghost-hover") : t.v("bg") })}
+        >
+          <Txt spec={{ voice: "app", scale: 1, weight: 600 }} ellip flexGrow={1} flexShrink={1} minWidth={0}>
+            {open ? "Choose a place" : (summary ?? "Places")}
+          </Txt>
+          <Txt spec={{ voice: "app", scale: 1, color: "dim" }} flexShrink={0}>
+            {open ? "▴" : "▾"}
+          </Txt>
+        </Press>
+        {open ? (
+          <ScrollView
+            {...(scrollbarProps(t) as object)}
+            style={{ flexGrow: 1, flexShrink: 1, backgroundColor: t.v("bg") } as never}
+            contentContainerStyle={{ paddingVertical: 10, paddingHorizontal: 8, gap: 1 } as never}
+          >
+            {children}
+          </ScrollView>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <ScrollView
       {...(scrollbarProps(t) as object)}
@@ -109,14 +199,19 @@ export function PlaceRow({
   strong?: boolean;
 }): JSX.Element {
   const t = useTokens();
+  // Narrow, the column is open over the pane to choose in: a choice shuts it, showing what it chose.
+  const { narrow, setOpen } = useContext(SplitContext);
   return (
     <Press
-      onPress={onPress}
+      onPress={() => {
+        onPress();
+        if (narrow) setOpen(false);
+      }}
       label={label}
       flexDirection="row"
       alignItems="center"
       gap={8}
-      paddingVertical={5}
+      paddingVertical={narrow ? 9 : 5}
       paddingRight={8}
       paddingLeft={indent ? 30 : 8}
       borderRadius={6}

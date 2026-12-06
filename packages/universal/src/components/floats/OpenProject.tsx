@@ -45,7 +45,7 @@ import { TextField } from "../settings/fields";
 import { ModalBox } from "./Modal";
 import { Icon } from "../panel/Icon";
 import { MachineIcon } from "../MachineIcon";
-import { Column, ColumnBrowser, Crumbs, FolderCell, FolderColumn, FolderDetail, ForgeGlyph, HEAD, MachinePlaces, PlaceRow, joinPath, lastOf, parentOf, type FolderFocus } from "./FolderColumns";
+import { Column, ColumnBrowser, Crumbs, FolderCell, FolderColumn, FolderDetail, ForgeGlyph, HEAD, MachinePlaces, Pane, PlaceRow, Split, joinPath, lastOf, parentOf, useNarrowWindow, type FolderFocus } from "./FolderColumns";
 import { TermLog, plainOf } from "../terminal/TermLog";
 import { CopyButton } from "../terminal/TermParts";
 
@@ -116,6 +116,7 @@ export function OpenProject({
   staged?: boolean;
 }): JSX.Element {
   const selfId = machines?.self.id;
+  const narrow = useNarrowWindow();
   const [step, setStep] = useState<OpenStep>(start.job !== undefined ? "go" : (start.step ?? (start.source !== undefined ? "where" : "project")));
   const [source, setSource] = useState<Source | undefined>(start.source);
   const [target, setTarget] = useState<string | undefined>(start.machine ?? (start.mode === "add" ? undefined : selfId));
@@ -279,8 +280,8 @@ export function OpenProject({
   return (
     <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"} height={640}>
       <View flexDirection="column" flexGrow={1} flexShrink={1} margin={-16} minHeight={0}>
-        <Stepper step={step} answers={answers} onStep={(s) => (s !== "go" && OPEN_STEPS.indexOf(s) < OPEN_STEPS.indexOf(step) ? setStep(s) : undefined)} />
-        <View flexDirection="row" flexGrow={1} flexShrink={1} minHeight={0}>
+        <Stepper step={step} answers={answers} narrow={narrow} onStep={(s) => (s !== "go" && OPEN_STEPS.indexOf(s) < OPEN_STEPS.indexOf(step) ? setStep(s) : undefined)} />
+        <Split key={step} narrow={narrow}>
           {step === "project" ? (
             <ProjectStep
               machines={machines}
@@ -323,9 +324,9 @@ export function OpenProject({
             <HowStep source={source} target={machineLabel(target)} plan={targetPlan} choices={choices} bringFrom={bringPlace?.machine} onBringFrom={setBringFrom} />
           ) : null}
           {step === "go" ? <GoStep job={job} onCancel={() => jobId !== undefined && onCancelJob(jobId)} /> : null}
-        </View>
+        </Split>
         {said !== undefined ? (
-          <View paddingHorizontal={20} paddingBottom={10}>
+          <View paddingHorizontal={narrow ? 12 : 20} paddingBottom={10}>
             <Note tone={said.tone === "bad" ? "warn" : said.tone}>{said.text}</Note>
           </View>
         ) : null}
@@ -336,6 +337,7 @@ export function OpenProject({
           primary={primary}
           {...(secondary !== undefined ? { secondary } : {})}
           cancel={step !== "go"}
+          narrow={narrow}
         />
       </View>
       {asking && standing?.kind === "unconnected" && source?.kind === "machine" ? (
@@ -374,16 +376,17 @@ function shortPath(path: string): string {
 
 // --- the steps across the top ----------------------------------------------------------------------
 
-function Stepper({ step, answers, onStep }: { step: OpenStep; answers: Record<OpenStep, string | undefined>; onStep: (s: OpenStep) => void }): JSX.Element {
+function Stepper({ step, answers, narrow, onStep }: { step: OpenStep; answers: Record<OpenStep, string | undefined>; narrow: boolean; onStep: (s: OpenStep) => void }): JSX.Element {
   const t = useTokens();
   const at = OPEN_STEPS.indexOf(step);
+  // Narrow, four names and answers have no room: the circles, and the step at hand's name beside its own.
   return (
-    <View flexDirection="row" alignItems="center" gap={10} paddingVertical={12} paddingHorizontal={20} backgroundColor={t.v("panel-2") as never} {...(edge(t, { bottom: 1 }) as object)}>
+    <View flexDirection="row" alignItems="center" gap={narrow ? 6 : 10} paddingVertical={narrow ? 10 : 12} paddingHorizontal={narrow ? 12 : 20} backgroundColor={t.v("panel-2") as never} {...(edge(t, { bottom: 1 }) as object)}>
       {OPEN_STEPS.map((s, i) => {
         const done = i < at && answers[s] !== undefined;
         const current = i === at;
         return (
-          <View key={s} flexDirection="row" alignItems="center" gap={10} flexGrow={i < OPEN_STEPS.length - 1 ? 1 : 0} flexShrink={s === "go" ? 0 : 1} minWidth={0}>
+          <View key={s} flexDirection="row" alignItems="center" gap={narrow ? 6 : 10} flexGrow={i < OPEN_STEPS.length - 1 ? 1 : 0} flexShrink={s === "go" && !narrow ? 0 : 1} minWidth={0}>
             <Press onPress={() => onStep(s)} disabled={!done} label={OPEN_STEP_LABELS[s]} flexDirection="row" alignItems="center" gap={9} fill={false} flexShrink={1} minWidth={0}>
               <View
                 width={20}
@@ -397,18 +400,20 @@ function Stepper({ step, answers, onStep }: { step: OpenStep; answers: Record<Op
               >
                 <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 700, color: done || current ? "on-accent" : "dim" }}>{done ? "✓" : String(i + 1)}</Txt>
               </View>
+              {narrow && !current ? null : (
               <View flexDirection="column" minWidth={0} flexShrink={1}>
                 <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: current ? "accent" : "dim", weight: current ? 600 : 400 }} whiteSpace="nowrap">
                   {OPEN_STEP_LABELS[s]}
                 </Txt>
-                {s !== "go" ? (
+                {s !== "go" && !narrow ? (
                   <Txt spec={{ voice: "app", scale: 1, weight: 600, color: answers[s] !== undefined ? "text" : "dim" }} ellip minWidth={0} maxWidth={280}>
                     {answers[s] ?? "—"}
                   </Txt>
                 ) : null}
               </View>
+              )}
             </Press>
-            {i < OPEN_STEPS.length - 1 ? <View flexGrow={1} height={1} minWidth={14} backgroundColor={t.v("rule") as never} /> : null}
+            {i < OPEN_STEPS.length - 1 ? <View flexGrow={1} height={1} minWidth={narrow ? 8 : 14} backgroundColor={t.v("rule") as never} /> : null}
           </View>
         );
       })}
@@ -423,6 +428,7 @@ function Foot({
   primary,
   secondary,
   cancel,
+  narrow = false,
 }: {
   back: string | undefined;
   onBack: () => void;
@@ -430,10 +436,12 @@ function Foot({
   primary: { label: string; disabled: boolean; onPress: () => void };
   secondary?: { label: string; onPress: () => void };
   cancel: boolean;
+  narrow?: boolean;
 }): JSX.Element {
   const t = useTokens();
+  // Narrow, the buttons wrap rather than run past the dialog's edge.
   return (
-    <View flexDirection="row" alignItems="center" gap={8} paddingVertical={12} paddingHorizontal={20} {...(edge(t, { top: 1 }) as object)}>
+    <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={8} paddingVertical={narrow ? 10 : 12} paddingHorizontal={narrow ? 12 : 20} {...(edge(t, { top: 1 }) as object)}>
       {back !== undefined ? (
         <Button kind="ghost" onPress={onBack}>
           {back}
@@ -505,7 +513,7 @@ function ProjectStep({
   const chosenMachine = place?.kind === "machine" ? place.id : undefined;
   return (
     <>
-      <Column>
+      <Column summary={place?.label ?? "Choose where it is"} startOpen={place === undefined}>
         <MachinePlaces
           machines={machines}
           chosen={chosenMachine}
@@ -549,7 +557,7 @@ function ProjectStep({
           </Txt>
         ) : null}
       </Column>
-      <View flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={10} paddingVertical={14} paddingHorizontal={18}>
+      <Pane>
         {place?.kind === "machine" ? (
           <FolderPane
             key={place.id}
@@ -578,7 +586,7 @@ function ProjectStep({
             onSource={onSource}
           />
         ) : null}
-      </View>
+      </Pane>
     </>
   );
 }
@@ -827,7 +835,7 @@ function WhereStep({
   const itsView = itIs === undefined ? undefined : itIs === machines?.self.id ? machines.self : machines?.machines.find((m) => m.id === itIs);
   return (
     <>
-      <Column>
+      <Column summary={target !== undefined ? labelOf(machines, target) : "Choose the machine it goes to"} startOpen={target === undefined}>
         {itIs !== undefined ? (
           <View flexDirection="column" gap={1}>
             <Txt spec={HEAD} paddingTop={8} paddingHorizontal={8} paddingBottom={3}>
@@ -861,7 +869,7 @@ function WhereStep({
           }}
         />
       </Column>
-      <View flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={10} paddingVertical={14} paddingHorizontal={18}>
+      <Pane>
         {target === undefined ? <Hint>Choose the machine it goes to.</Hint> : null}
         {target !== undefined && target === itIs && source.kind === "machine" ? (
           <Note tone="plain">{`It stays where it is: ${source.dir} on ${label ?? "that machine"} opens as a project there. Nothing is copied.`}</Note>
@@ -889,7 +897,7 @@ function WhereStep({
             />
           )
         ) : null}
-      </View>
+      </Pane>
     </>
   );
 }

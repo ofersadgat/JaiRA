@@ -7,7 +7,7 @@ import type { ProjectGroup } from "@jaira/ui/workspaceGroups";
 import { Txt, edge } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Button } from "../settings/Button";
-import { Column, ColumnBrowser, FolderDetail, MachinePlaces, PlaceRow, lastOf } from "./FolderColumns";
+import { Column, ColumnBrowser, FolderDetail, MachinePlaces, Pane, PlaceRow, Split, lastOf, useNarrowWindow } from "./FolderColumns";
 import { ModalBox } from "./Modal";
 
 /**
@@ -53,6 +53,7 @@ export function FolderBrowser({
   recent?: Readonly<Record<string, readonly string[]>> | undefined;
 }): JSX.Element {
   const t = useTokens();
+  const narrow = useNarrowWindow();
   const selfId = view?.self.id;
   // The machines it can browse: the ones given, and this machine when the view says it.
   const browsable = useMemo(() => {
@@ -87,11 +88,11 @@ export function FolderBrowser({
   return (
     <ModalBox staged={staged} onDismiss={onClose} label={title} width={isWeb ? "min(1000px, 94vw)" : "96%"} height={600}>
       <View flexDirection="column" flexGrow={1} flexShrink={1} margin={-16} minHeight={0}>
-        <View paddingVertical={14} paddingHorizontal={20} {...(edge(t, { bottom: 1 }) as object)}>
+        <View paddingVertical={narrow ? 12 : 14} paddingHorizontal={narrow ? 14 : 20} {...(edge(t, { bottom: 1 }) as object)}>
           <Txt spec={{ voice: "app", scale: 15 / 12.5, weight: 700 }}>{title}</Txt>
         </View>
-        <View flexDirection="row" flexGrow={1} flexShrink={1} minHeight={0}>
-          <Column>
+        <Split narrow={narrow}>
+          <Column summary={machine.label}>
             {shown !== undefined ? (
               <MachinePlaces
                 machines={shown}
@@ -113,7 +114,7 @@ export function FolderBrowser({
               browsable.map((m) => <PlaceRow key={m.id} label={m.label} chosen={m.id === machine.id} onPress={() => setMachineId(m.id)} />)
             )}
           </Column>
-          <View flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={10} paddingVertical={14} paddingHorizontal={18}>
+          <Pane>
             <ColumnBrowser
               key={machine.id}
               machineId={machine.id}
@@ -159,9 +160,9 @@ export function FolderBrowser({
                 </Txt>
               }
             />
-          </View>
-        </View>
-        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={12} paddingHorizontal={20} {...(edge(t, { top: 1 }) as object)}>
+          </Pane>
+        </Split>
+        <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={8} paddingVertical={narrow ? 10 : 12} paddingHorizontal={narrow ? 12 : 20} {...(edge(t, { top: 1 }) as object)}>
           <View flexGrow={1} />
           <Button kind="ghost" onPress={onClose}>
             Cancel

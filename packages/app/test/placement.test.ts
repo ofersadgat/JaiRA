@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initProject } from "@jaira/persistence";
 import { AppService, holdOf, hostEngine, isOwnRecord, loopbackTailnet, Placement, roomOf, serviceHandlers, whyNot, DEFAULT_THRESHOLDS, workspaceKey, type HostedEngine, type MachineCapacity } from "@jaira/service";
 import { pairMachines } from "./pairMachines";
+import { projectCounts } from "../src/renderer/pillModel";
 import type { ProjectSummary } from "@jaira/shared";
 
 describe("whether a machine takes a run", () => {
@@ -230,6 +231,13 @@ describe("placing a task", () => {
     const answer = await a.call("task:start", { taskId: task.taskId, project: here, fake: FAKE });
     expect(answer).toEqual({ taskId: task.taskId, queued: true });
     expect(await a.call("placement:queue")).toEqual([expect.objectContaining({ taskId: task.taskId, requires: ["gpu"] })]);
+    // Waiting for a workspace, it is on its project's ring as blocked (2026-12-06), though its row is
+    // `queued`: held, beside the running ones `waiting` counts.
+    const project = ((await a.call("project:list")) as ProjectSummary[]).find((p) => p.project === here)!;
+    expect(project.live).toEqual([{ taskId: task.taskId, kind: "waiting", since: expect.any(Number) }]);
+    expect(project).toMatchObject({ waiting: 0, held: 1 });
+    expect(projectCounts(project)).toEqual({ waiting: 1 });
+
     a.service.fleet.setTags(["gpu"]);
     await a.service.tryQueue();
     expect(await a.call("placement:queue")).toEqual([]);

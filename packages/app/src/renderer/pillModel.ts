@@ -130,7 +130,7 @@ export function hueOf(kind: ProjectSummary["kind"], index: number): string {
 }
 
 /** What `projectCounts` needs of a project — the live tallies, and the rows a watermark filters. */
-export type CountedProject = Pick<ProjectSummary, "statuses" | "waiting" | "ended">;
+export type CountedProject = Pick<ProjectSummary, "statuses" | "waiting" | "ended"> & Partial<Pick<ProjectSummary, "held">>;
 
 /**
  * A project's tasks as pills: the active ones live, the status ones UNSEEN (SHELL.md §4.3).
@@ -158,6 +158,9 @@ export function projectCounts(summary: CountedProject, seen: Readonly<Record<str
   };
   add("running", Math.max(0, (summary.statuses.running ?? 0) - summary.waiting));
   add("waiting", summary.waiting);
+  // Held for a workspace: blocked though not started, so not among the running ones above.
+  add("waiting", summary.held ?? 0);
+
   // `queued` never reaches here: it is not in `ended`, and it has no pill. See `pillKindOf`.
   for (const task of summary.ended) {
     if ((seen[task.taskId] ?? 0) >= task.updatedAt) continue;

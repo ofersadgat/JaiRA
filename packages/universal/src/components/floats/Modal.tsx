@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { useTokens } from "../../tokens";
 import { MenuLayer } from "../MenuLayer";
@@ -46,6 +46,8 @@ export function ModalBox({
   children: ReactNode;
 }): JSX.Element {
   const t = useTokens();
+  // At least 380 wide, but never past 90% of a window narrower than that (a phone's).
+  const least = Math.min(380, Math.floor(useWindowDimensions().width * 0.9));
   const box = (
     <View
       flexDirection="column"
@@ -59,7 +61,8 @@ export function ModalBox({
         ? { minWidth: 0, maxWidth: "100%", ...(wide ? { alignSelf: "stretch" } : { alignSelf: "flex-start" }) }
         : wide
           ? { width: isWeb ? "min(1100px, 94vw)" : "94%", maxWidth: isWeb ? "min(1100px, 94vw)" : "94%", maxHeight: isWeb ? "90vh" : "90%" }
-          : { minWidth: 380, maxWidth: !isWeb ? "90%" : width === undefined ? "min(720px, 90vw)" : typeof width === "number" ? `min(${width}px, 90vw)` : width, maxHeight: isWeb ? "90vh" : "90%" })}
+          : { minWidth: least, maxWidth:
+ !isWeb ? "90%" : width === undefined ? "min(720px, 90vw)" : typeof width === "number" ? `min(${width}px, 90vw)` : width, maxHeight: isWeb ? "90vh" : "90%" })}
       {...(width !== undefined ? { width } : {})}
       {...(height !== undefined ? { height: isWeb && !staged ? `min(${height}px, 90vh)` : height } : {})}
       {...((staged ? {} : { boxShadow: t.v("lift") }) as object)}

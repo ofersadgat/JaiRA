@@ -6877,6 +6877,7 @@ export class AppService {
     // used to watch the first one.
     this.sharedSession();
     const out: ProjectSummary[] = [];
+    const queued = this.queuedPlacements();
     for (const session of this.sessions.values()) {
       // A task the app closed under while its agent asked is a run parked on a person, as it was before
       // the close — counted so, not as the `canceled` its row says (`recoveredAsks`).
@@ -6905,6 +6906,17 @@ export class AppService {
         if (running.has(request.taskId)) parked.add(request.taskId);
       }
       for (const taskId of asking) if (running.has(taskId)) parked.add(taskId);
+      // A task held for a workspace to run on (the placement queue) has not started, so its row says
+      // `queued` and nothing above counts it — and the ring went blank for it (the person, 2026-12-06:
+      // "when a chat/session is waiting for placement, it should still show up in the sidebar project
+      // ring as blocked"). One that found no room waits, blocked, from when it was held; one still being
+      // placed is deciding where it runs: work. A blocked one is counted as `held`, beside `waiting`,
+      // which is taken from the running ones.
+      const unplaced = new Map<string, { phase: QueuedPlacement["phase"]; since: number }>();
+      for (const q of queued) if (q.project === session.dir)
+ unplaced.set(q.taskId, { phase: q.phase, since: q.since });
+      for (const [taskId, q] of unplaced) if (q.phase === "waiting") askedAt.set(taskId, Math.min(askedAt.get(taskId) ?? Infinity, q.since));
+      const blocked = (taskId: string): boolean => unplaced.get(taskId)?.phase === "waiting";
       // What a task under it is doing is its parents' too, whatever their own rows say (the person,
       // 2026-11-23: "the parent task should be in the waiting state which lets me know that it has
       // something that needs to be done"; 2026-11-24: "the state of a nested task affecting the color
@@ -6934,8 +6946,8 @@ export class AppService {
       for (const task of tasks) {
         const above = ancestors.get(task.taskId) ?? [];
         if (above.length === 0) continue;
-        const waits = parked.has(task.taskId) || task.status === "interrupted";
-        if (!waits && task.status !== "running") continue;
+        const waits = parked.has(task.taskId) || blocked(task.taskId) || task.status === "interrupted";
+        if (!waits && task.status !== "running" && !unplaced.has(task.taskId)) continue;
         const at = askedAt.get(task.taskId) ?? task.updatedAt;
         for (const id of above) {
           if (waits) {
@@ -6971,6 +6983,8 @@ export class AppService {
         running: countedRunning,
         statuses,
         waiting: countedParked,
+        ...(counted.some((t) => blocked(t.taskId)) ? { held: counted.filter((t) => blocked(t.taskId)).length } : {}),
+
         // What a status pill could be counting — see `ProjectSummary.ended`. `queued` is not here
         // for the same reason it has no pill: it has not stopped, because it has not started.
         ended: counted
@@ -6982,11 +6996,11 @@ export class AppService {
         // so this conversation, mid-answer, reads `completed` on its row). One that asks is `waiting`.
         // A task whose child runs or waits is live by it, whatever its own row says.
         live: counted
-          .filter((t) => t.status === "running" || t.answering === true || parked.has(t.taskId) || childRuns.has(t.taskId))
+          .filter((t) => t.status === "running" || t.answering === true || parked.has(t.taskId) || childRuns.has(t.taskId) || unplaced.has(t.taskId))
           .map((t) =>
             parked.has(t.taskId) || askedAt.has(t.taskId)
               ? { taskId: t.taskId, kind: "waiting" as const, since: askedAt.get(t.taskId) ?? t.updatedAt }
-              : { taskId: t.taskId, kind: "running" as const, since: newestTurn(t) },
+              : { taskId: t.taskId, kind: "running" as const, since: unplaced.get(t.taskId)?.since ?? newestTurn(t) },
           ),
       });
     }

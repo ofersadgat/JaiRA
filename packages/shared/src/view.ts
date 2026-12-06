@@ -1353,7 +1353,14 @@ export interface ProjectSummary {
    */
   waiting: number;
   /**
-   * Every task that has STOPPED, with the clock a read-watermark is compared against.
+   * Tasks held for a workspace with room to run in (the placement queue's `waiting`): not started, so
+   * not among the running ones `waiting` counts, but blocked all the same — a waiting pill, and a
+   * `waiting` item in {@link live} (2026-12-06). Absent: none.
+   */
+  held?: number;
+  /**
+   * Every task that has STOPPED
+, with the clock a read-watermark is compared against.
    *
    * Here rather than as another tally because the status pills are UNSEEN counts (SHELL.md §4.3):
    * "three finished" means three finished since you last looked, and answering that needs the ids —
