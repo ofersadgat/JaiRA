@@ -1289,10 +1289,53 @@ index 0000000..8e30249
 +
 +} // namespace Microsoft::ReactNative::Composition::Experimental
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
-index 4b0ce41..dbb018e 100644
+index 4b0ce41..1fead47 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/CompositionViewComponentView.cpp
-@@ -1220,24 +1220,32 @@ void ViewComponentView::MountChildComponentView(
+@@ -247,6 +247,16 @@ void ComponentView::updateLayoutMetrics(
+     }
+   }
+ 
++  // JaiRA: what `resolveTransform` works out of the view's size (a `transformOrigin`'s offset, a
++  // translation in percent) is worked out again for a new size, as iOS's RCTViewComponentView does. It was
++  // worked out only when the transform prop changed. The centre it turns about follows the size by itself
++  // (`UpdateCenterPropertySet`).
++  if (layoutMetrics.frame.size != oldLayoutMetrics.frame.size) {
++    if (auto props = viewProps(); props && (!props->transform.operations.empty() || props->transformOrigin.isSet())) {
++      m_FinalizeTransform = true;
++    }
++  }
++
+   UpdateCenterPropertySet();
+ }
+ 
+@@ -1079,6 +1089,11 @@ void ComponentView::UpdateCenterPropertySet() noexcept {
+         {m_layoutMetrics.frame.size.width * m_layoutMetrics.pointScaleFactor / 2,
+          m_layoutMetrics.frame.size.height * m_layoutMetrics.pointScaleFactor / 2,
+          0});
++    // JaiRA: the centre in dips, each way, for the transform to turn about (`EnsureTransformMatrixFacade`).
++    m_centerPropSet.InsertVector3(
++        L"pivotIn", {-m_layoutMetrics.frame.size.width / 2, -m_layoutMetrics.frame.size.height / 2, 0});
++    m_centerPropSet.InsertVector3(
++        L"pivotOut", {m_layoutMetrics.frame.size.width / 2, m_layoutMetrics.frame.size.height / 2, 0});
+     m_centerPropSet.InsertVector3(
+         L"dpiScale3",
+         {m_layoutMetrics.pointScaleFactor, m_layoutMetrics.pointScaleFactor, m_layoutMetrics.pointScaleFactor});
+@@ -1100,8 +1115,12 @@ void ComponentView::EnsureTransformMatrixFacade() noexcept {
+           winrt::Microsoft::ReactNative::Composition::Experimental::CompositionContextHelper::InnerCompositor(
+               m_compContext)) {
+     // TODO cache expression instead of creating new ones all the time
++    // JaiRA: the transform turns about the view's centre, as React Native's other platforms turn it (a
++    // layer's anchor point, a view's pivot): `resolveTransform` leaves the centre to the platform and adds
++    // only a `transformOrigin`'s offset from it. TransformMatrix turns about the visual's top-left corner,
++    // so every rotated or scaled view was drawn off its place: a chevron turned -90deg stood a row higher.
+     auto expression = compositor.CreateExpressionAnimation(
+-        L"Matrix4x4.CreateFromScale(PS.dpiScale3Inv) * Matrix4x4.CreateFromTranslation(PS.translation) * PS.transform * Matrix4x4.CreateFromScale(PS.dpiScale3)");
++        L"Matrix4x4.CreateFromScale(PS.dpiScale3Inv) * Matrix4x4.CreateFromTranslation(PS.translation) * Matrix4x4.CreateFromTranslation(PS.pivotIn) * PS.transform * Matrix4x4.CreateFromTranslation(PS.pivotOut) * Matrix4x4.CreateFromScale(PS.dpiScale3)");
+     expression.SetReferenceParameter(L"PS", centerPointPropSet);
+     winrt::Microsoft::ReactNative::Composition::Experimental::CompositionContextHelper::InnerVisual(OuterVisual())
+         .StartAnimation(L"TransformMatrix", expression);
+@@ -1220,24 +1239,32 @@ void ViewComponentView::MountChildComponentView(
  
    ensureVisual();
  
@@ -1332,7 +1375,7 @@ index 4b0ce41..dbb018e 100644
      VisualToMountChildrenInto().InsertAt(compositionChild->OuterVisual(), visualIndex);
    } else {
      m_hasNonVisualChildren = true;
-@@ -1266,7 +1274,9 @@ void ViewComponentView::updateProps(
+@@ -1266,7 +1293,9 @@ void ViewComponentView::updateProps(
  
    ensureVisual();
    if (oldViewProps.opacity != newViewProps.opacity) {
@@ -1401,7 +1444,7 @@ index 010de13..43c86f6 100644
    std::optional<int32_t> m_selectionEnd;
    bool m_isSelecting{false};
 diff --git a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
-index 8362cc7..3533316 100644
+index aff556b..d26d606 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
 @@ -8,6 +8,7 @@
@@ -1441,7 +1484,23 @@ index 8362cc7..3533316 100644
  }
  
  void ParagraphComponentView::updateLayoutMetrics(
-@@ -514,10 +530,14 @@ void ParagraphComponentView::DrawText() noexcept {
+@@ -130,7 +146,14 @@ void ParagraphComponentView::updateLayoutMetrics(
+     facebook::react::LayoutMetrics const &oldLayoutMetrics) noexcept {
+   Super::updateLayoutMetrics(layoutMetrics, oldLayoutMetrics);
+ 
+-  if (layoutMetrics.pointScaleFactor != oldLayoutMetrics.pointScaleFactor) {
++  // JaiRA: the text is laid out again for a new size too, not only a new scale. The layout drawn was made
++  // for the box it first had (its width breaks the lines) and kept while only the size changed, as it does
++  // when a window is made narrower and then wider again — dragging a maximized window to another monitor
++  // restores it on the way — so the text kept its narrow lines in a box measured for the wide ones, and
++  // ran over the text under it. The drawing surface, sized to the box, is made again with it.
++  if (layoutMetrics.pointScaleFactor != oldLayoutMetrics.pointScaleFactor ||
++      layoutMetrics.frame.size != oldLayoutMetrics.frame.size ||
++      layoutMetrics.contentInsets != oldLayoutMetrics.contentInsets) {
+     m_textLayout = nullptr;
+   }
+ }
+@@ -514,10 +537,14 @@ void ParagraphComponentView::DrawText() noexcept {
    }
  
    POINT offset;
@@ -1456,7 +1515,7 @@ index 8362cc7..3533316 100644
        d2dDeviceContext->Clear(
            viewProps()->backgroundColor ? theme()->D2DColor(*viewProps()->backgroundColor)
                                         : D2D1::ColorF(D2D1::ColorF::Black, 0.0f));
-@@ -540,19 +560,59 @@ void ParagraphComponentView::DrawText() noexcept {
+@@ -540,19 +567,59 @@ void ParagraphComponentView::DrawText() noexcept {
            *theme());
  
        if (!isnan(props.opacity)) {
@@ -1517,7 +1576,7 @@ index 8362cc7..3533316 100644
    if (hadSelection) {
      // Clears selection highlight
      DrawText();
-@@ -594,14 +654,28 @@ void ParagraphComponentView::OnPointerPressed(
+@@ -594,14 +661,28 @@ void ParagraphComponentView::OnPointerPressed(
      auto now = std::chrono::steady_clock::now();
      auto timeSinceLastClick = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastClickTime);
      const UINT doubleClickTime = GetDoubleClickTime();
@@ -1548,7 +1607,7 @@ index 8362cc7..3533316 100644
        SelectWordAtPosition(*charPosition);
        if (m_selectionStart && m_selectionEnd) {
          m_isWordSelecting = true;
-@@ -612,6 +686,7 @@ void ParagraphComponentView::OnPointerPressed(
+@@ -612,6 +693,7 @@ void ParagraphComponentView::OnPointerPressed(
        }
      } else {
        // Single-click: start drag selection
@@ -1556,7 +1615,7 @@ index 8362cc7..3533316 100644
        m_selectionStart = charPosition;
        m_selectionEnd = charPosition;
        m_isSelecting = true;
-@@ -648,35 +723,155 @@ void ParagraphComponentView::OnPointerMoved(
+@@ -648,35 +730,155 @@ void ParagraphComponentView::OnPointerMoved(
      return;
    }
  
@@ -1735,7 +1794,7 @@ index 8362cc7..3533316 100644
  }
  
  void ParagraphComponentView::OnPointerReleased(
-@@ -700,6 +895,7 @@ void ParagraphComponentView::OnPointerReleased(
+@@ -700,6 +902,7 @@ void ParagraphComponentView::OnPointerReleased(
  
    m_isSelecting = false;
    m_isWordSelecting = false;
@@ -1743,7 +1802,7 @@ index 8362cc7..3533316 100644
  
    ReleasePointerCapture(args.Pointer());
  
-@@ -715,7 +911,13 @@ void ParagraphComponentView::OnPointerReleased(
+@@ -715,7 +918,13 @@ void ParagraphComponentView::OnPointerReleased(
  
  void ParagraphComponentView::onLostFocus(
      const winrt::Microsoft::ReactNative::Composition::Input::RoutedEventArgs &args) noexcept {
@@ -1758,7 +1817,7 @@ index 8362cc7..3533316 100644
  
    Super::onLostFocus(args);
  }
-@@ -725,6 +927,7 @@ void ParagraphComponentView::OnPointerCaptureLost() noexcept {
+@@ -725,6 +934,7 @@ void ParagraphComponentView::OnPointerCaptureLost() noexcept {
    if (m_isSelecting) {
      m_isSelecting = false;
      m_isWordSelecting = false;
@@ -1766,7 +1825,7 @@ index 8362cc7..3533316 100644
  
      if (!m_selectionStart || !m_selectionEnd || *m_selectionStart == *m_selectionEnd) {
        m_selectionStart = std::nullopt;
-@@ -762,7 +965,8 @@ std::string ParagraphComponentView::GetSelectedText() const noexcept {
+@@ -762,7 +972,8 @@ std::string ParagraphComponentView::GetSelectedText() const noexcept {
  }
  
  void ParagraphComponentView::CopySelectionToClipboard() noexcept {
@@ -1776,7 +1835,7 @@ index 8362cc7..3533316 100644
    if (selectedText.empty()) {
      return;
    }
-@@ -841,7 +1045,7 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+@@ -841,7 +1052,7 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
      return;
    }
  
@@ -1785,7 +1844,7 @@ index 8362cc7..3533316 100644
    const std::wstring utf16Text{facebook::react::WindowsTextLayoutManager::GetTransformedText(m_attributedStringBox)};
    const bool hasText = !utf16Text.empty();
  
-@@ -862,7 +1066,13 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+@@ -862,7 +1073,13 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
      // Copy
      CopySelectionToClipboard();
    } else if (cmd == 2) {
@@ -1799,7 +1858,7 @@ index 8362cc7..3533316 100644
      DrawText();
    }
  
-@@ -877,7 +1087,7 @@ void ParagraphComponentView::OnKeyDown(
+@@ -877,7 +1094,7 @@ void ParagraphComponentView::OnKeyDown(
  
    // Handle Ctrl+C for copy
    if (isCtrlDown && args.Key() == winrt::Windows::System::VirtualKey::C) {
