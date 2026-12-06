@@ -23,9 +23,11 @@
  *    callback**, so the entry's mode still decides — asked about by its STANDARD name, which is the
  *    name the mode was written against.
  *  - **A native with no standard tool answers to `other`.** It is never removed for want of an entry.
- *    `other: "deny"` refuses it as configuration — a `deny` needs no person, and a sub-agent tool
- *    (`Task`) would otherwise inherit tools this deny list never sees — and any other `other` is what
- *    the callback answers with.
+ *    `other: "deny"` refuses it as configuration — a `deny` needs no person — and any other `other` is
+ *    what the callback answers with.
+ *  - **A sub-agent tool (`Agent`, `Task`) is `start_task`**, kept beside ours rather than displaced
+ *    ({@link KEPT_BESIDE}): removed where the line refuses — a sub-agent would otherwise inherit tools
+ *    this deny list never sees — and put to the callback otherwise.
  *
  * ## Where the permission set comes from
  *
@@ -126,8 +128,11 @@ export const CLAUDE_TOOLS: AgentToolDeclaration = {
     // it is denied. Its companions (`ArtifactComments`, `ArtifactData`, `ArtifactCheck`) act only on an
     // artifact it published, so they have nothing to reach once it is gone.
     Artifact: "show_artifact",
-    Task: null,
-    Agent: null,
+    // Starting a subagent is starting a task: a task is an agent given a workflow (the person,
+    // 2026-12-05: "starting an agent should be governed by the start task permission"). Kept BESIDE
+    // ours rather than displaced by it — see {@link KEPT_BESIDE}.
+    Task: "start_task",
+    Agent: "start_task",
     SlashCommand: null,
   },
   // Its project folder, spelled as the agent spells it: memory, transcripts, the tool results it saved.
@@ -382,6 +387,12 @@ export function planAgentTools(grant: PermissionSet | PermissionSetView, declara
       continue;
     }
     plan.inject.push(spec.name);
+    // A native that does a job ours does differently is kept beside ours, judged by the same line.
+    if (KEPT_BESIDE.has(spec.name) && natives.length > 0) {
+      if (refusedEverywhere(view, spec.name)) plan.denyNatives.push(...natives);
+      else plan.askNatives.push(...natives);
+      continue;
+    }
     // The agent's own writers refuse a file its own reader has not read (Claude's Edit and Write:
     // "File has not been read yet"), so a reader displaced beside a writer kept would leave it able to
     // create files and never to change one (t-elvj5dhzoy, 2026-11-11, under `read-only-scratch`). Its
@@ -413,6 +424,15 @@ export function planAgentTools(grant: PermissionSet | PermissionSetView, declara
   }
   return plan;
 }
+
+/**
+ * Standard tools whose natives are KEPT beside ours when ours is injected, rather than displaced:
+ * `start_task`, whose natives are Claude's `Agent` and `Task`. Ours starts a task in a workflow; theirs
+ * starts an agent inside the turn — the same permission (a task is an agent given a workflow), not the
+ * same tool, so neither stands in for the other. Each call to theirs is put to the gate as `start_task`,
+ * so the line's mode decides it; a line that refuses everywhere removes them.
+ */
+const KEPT_BESIDE: ReadonlySet<string> = new Set(["start_task"]);
 
 /** The standard reader, kept beside a kept writer ({@link keepsOwnWriter}). */
 const READ_STANDARD = "read_file";

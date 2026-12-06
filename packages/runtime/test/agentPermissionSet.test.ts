@@ -50,7 +50,7 @@ const tool = (readOnly: boolean): Tool => ({ description: "a tool", inputSchema:
 function registry() {
   const out = newRegistry();
   for (const name of ["read_file", "glob", "grep", "web_fetch"]) out.tools.set(name, tool(true));
-  for (const name of ["edit", "write_file", "shell"]) out.tools.set(name, tool(false));
+  for (const name of ["edit", "write_file", "shell", "start_task"]) out.tools.set(name, tool(false));
   return out;
 }
 
@@ -262,21 +262,37 @@ describe("the postmortem case: tools with no restriction (task t-19fipjbavj)", (
 describe("a native with no standard tool", () => {
   it("answers to `other` at call time, and is not removed up front unless `other` refuses it", async () => {
     const open = await run({ tools: { read_file: "allow", other: "allow" } });
-    expect(open.opts!.disallowedTools ?? []).not.toContain("Task");
-    expect(await ask(open.opts!, "Task", {})).toMatchObject({ allow: true });
+    expect(open.opts!.disallowedTools ?? []).not.toContain("SlashCommand");
+    expect(await ask(open.opts!, "SlashCommand", {})).toMatchObject({ allow: true });
     // A name no executor declared at all lands in the same place.
     expect(await ask(open.opts!, "TodoWrite", {})).toMatchObject({ allow: true });
     expect(open.asked).toEqual([]);
 
     const asking = await run({ tools: { read_file: "allow", other: "ask" } });
-    expect(asking.opts!.disallowedTools ?? []).not.toContain("Task");
-    expect(await ask(asking.opts!, "Task", {})).toMatchObject({ allow: false });
-    expect(asking.asked).toEqual(["Task"]);
+    expect(asking.opts!.disallowedTools ?? []).not.toContain("SlashCommand");
+    expect(await ask(asking.opts!, "SlashCommand", {})).toMatchObject({ allow: false });
+    expect(asking.asked).toEqual(["SlashCommand"]);
 
     const shut = await run({ tools: { read_file: "allow", other: "deny" } });
-    expect(shut.opts!.disallowedTools).toEqual(expect.arrayContaining(["Task", "Agent", "SlashCommand"]));
+    expect(shut.opts!.disallowedTools).toEqual(expect.arrayContaining(["SlashCommand"]));
     expect(await ask(shut.opts!, "TodoWrite", {})).toMatchObject({ allow: false });
     expect(shut.asked).toEqual([]);
+  });
+});
+
+describe("a subagent is a task started", () => {
+  it("answers to `start_task`'s line, not `other`: asked about as `start_task`, and removed where the line refuses", async () => {
+    const asking = await run({ tools: { read_file: "allow", start_task: "ask", other: "allow" } });
+    expect(asking.opts!.disallowedTools ?? []).not.toContain("Agent");
+    expect(await ask(asking.opts!, "Agent", { prompt: "look around" })).toMatchObject({ allow: false });
+    expect(asking.asked).toEqual(["start_task"]);
+
+    const open = await run({ tools: { read_file: "allow", start_task: "allow", other: "deny" } });
+    expect(open.opts!.disallowedTools ?? []).not.toContain("Agent");
+    expect(await ask(open.opts!, "Agent", { prompt: "look around" })).toMatchObject({ allow: true });
+
+    const shut = await run({ tools: { read_file: "allow", start_task: "deny", other: "allow" } });
+    expect(shut.opts!.disallowedTools).toEqual(expect.arrayContaining(["Agent", "Task"]));
   });
 });
 
@@ -370,7 +386,7 @@ describe("the implementation choice — a RUN, which reads it off the state's bl
 
   it("forces the unmapped natives to the callback for a WRITTEN `other: \"ask\"`, and only for a written one", async () => {
     const written = (await run({ tools: { read_file: "allow", other: "ask" } })).opts!;
-    expect(written.providerOptions).toMatchObject({ settings: { permissions: { ask: ["Task", "Agent", "SlashCommand"] } } });
+    expect(written.providerOptions).toMatchObject({ settings: { permissions: { ask: ["SlashCommand"] } } });
     const unwritten = (await run({ tools: { read_file: "allow" } })).opts!;
     expect(unwritten.providerOptions).toBeUndefined();
   });

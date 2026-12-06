@@ -422,7 +422,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
   // step 6 (`runtime/workflowTools.ts`, over the host the app lends) — the `unserved` mark they
   // carried until then is gone, and deleting it was the whole change here.
   { name: "list_workflows", label: "list_workflows", title: "List workflows", icon: "workflow", category: "tasks", hint: "list workflows, and what a state takes and produces" },
-  { name: "start_task", label: "start_task", title: "Start task", icon: "workflow", category: "tasks", hint: "start a task in a workflow, from this conversation", scope: "workflow", placeArgs: ["state"] },
+  { name: "start_task", label: "start_task", title: "Start task", icon: "workflow", category: "tasks", hint: "start a task in a workflow, or a subagent, from this conversation", scope: "workflow", placeArgs: ["state"] },
   { name: "move_task", label: "move_task", title: "Move task", icon: "workflow", category: "tasks", hint: "move a task to another state — forward, backward or across workflows", scope: "workflow", placeArgs: ["to"] },
   { name: "list_tasks", label: "list_tasks", title: "List tasks", icon: "workflow", category: "tasks", hint: "what was started here, where each stands and what it produced" },
   { name: "answer_question", label: "answer_question", title: "Answer question", icon: "workflow", category: "tasks", hint: "settle a question a task is asking" },

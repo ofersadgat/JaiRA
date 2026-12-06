@@ -233,7 +233,7 @@ describe("a native with no standard tool answers to `other`", () => {
   const permissionSet = (map: Record<string, unknown>) => parsePermissionSet(map).permissionSet;
 
   it("is NOT removed up front for want of an entry", () => {
-    // `Task`, `Agent`, `SlashCommand`: nothing in the vocabulary does that job, and absence from the
+    // `SlashCommand`: nothing in the vocabulary does that job, and absence from the
     // permission set is what removes a STANDARD tool's native — never one of these.
     const plan = planAgentTools(permissionSet({ read_file: "allow" }));
     for (const native of unmappedNatives(CLAUDE_TOOLS)) {
@@ -244,13 +244,13 @@ describe("a native with no standard tool answers to `other`", () => {
 
   it("is refused as configuration when `other` is `deny` — a deny needs no person", () => {
     const plan = planAgentTools(permissionSet({ read_file: "allow", other: "deny" }));
-    expect(plan.denyNatives).toEqual(expect.arrayContaining(["Task", "Agent", "SlashCommand"]));
+    expect(plan.denyNatives).toEqual(expect.arrayContaining(["SlashCommand"]));
   });
 
   it("is forced to the callback when `other` was WRITTEN as `ask`, so `other` decides the call", () => {
     const plan = planAgentTools(permissionSet({ read_file: "allow", other: "ask" }));
-    expect(plan.askNatives).toEqual(expect.arrayContaining(["Task", "Agent", "SlashCommand"]));
-    expect(plan.denyNatives).not.toContain("Task");
+    expect(plan.askNatives).toEqual(expect.arrayContaining(["SlashCommand"]));
+    expect(plan.denyNatives).not.toContain("SlashCommand");
     // An `allow` needs neither: the agent's own flow runs it, and the callback says yes if asked.
     expect(planAgentTools(permissionSet({ other: "allow" })).askNatives).toEqual([]);
   });

@@ -209,7 +209,7 @@ describe("the Tools card", () => {
     // The hint alone — the "· not served yet" suffix went with the `unserved` mark (decision 0005
     // step 6), and a tool a conversation can actually call must not still say nothing serves it.
     expect(spec.unserved).toBeUndefined();
-    expect(toolLineOption("start_task").hint).toBe("start a task in a workflow, from this conversation");
+    expect(toolLineOption("start_task").hint).toBe("start a task in a workflow, or a subagent, from this conversation");
   });
 });
 

@@ -21,7 +21,10 @@ describe("handedToClaude", () => {
     expect(handed.served).toEqual(["read_file", "show_artifact"]);
     expect(handed.tools["read_file"]).toEqual({ reachable: true, via: ["app"], decision: "allow" });
     for (const name of ["glob", "grep", "edit", "write_file", "shell", "web_fetch", "web_search"]) expect(handed.tools[name]!.reachable).toBe(false);
-    expect(handed.natives).toEqual({ Task: "removed", Agent: "removed", SlashCommand: "removed" });
+    expect(handed.natives).toEqual({ SlashCommand: "removed" });
+    // A subagent is a task started: the map holds no `start_task`, so claude's `Agent` and `Task` go too.
+    expect(handed.tools["start_task"]).toEqual({ reachable: false, via: [] });
+    expect(handed.removed).toEqual(expect.arrayContaining(["Agent", "Task"]));
     expect(handed.other).toBe("deny");
   });
 
@@ -32,7 +35,17 @@ describe("handedToClaude", () => {
     expect(handed.tools["edit"]).toEqual({ reachable: true, via: ["Edit", "MultiEdit", "NotebookEdit"], decision: "ask" });
     // Claude has two shells, and either runs the line: Git Bash (`Bash`) and PowerShell.
     expect(handed.tools["shell"]).toEqual({ reachable: true, via: ["Bash", "PowerShell"] });
-    expect(handed.natives).toEqual({ Task: "ask", Agent: "ask", SlashCommand: "ask" });
+    expect(handed.natives).toEqual({ SlashCommand: "ask" });
+  });
+
+  it("starts a subagent under `start_task`'s line: claude's `Agent` and `Task` kept beside ours and put to the callback, or removed where it refuses", async () => {
+    const asking = await handedToClaude(map({ read_file: "allow", start_task: "ask", other: "deny" }));
+    expect(asking.tools["start_task"]).toEqual({ reachable: true, via: ["app", "Task", "Agent"], decision: "ask" });
+    expect(asking.askRules).toEqual(["Agent", "Task"]);
+    // `other` does not answer for them: a written `other: allow` lets no subagent past a `start_task: deny`.
+    const refusing = await handedToClaude(map({ read_file: "allow", start_task: "deny", other: "allow" }));
+    expect(refusing.tools["start_task"]).toEqual({ reachable: false, via: [] });
+    expect(refusing.removed).toEqual(expect.arrayContaining(["Agent", "Task"]));
   });
 
   it("refuses a block the engine would refuse", async () => {
@@ -82,8 +95,8 @@ describe("a line that names a FUNCTION, MEASURED (decision 0007, amended 2026-09
 
   it("forces claude's own natives to the callback for a written `other` that is a function", async () => {
     const handed = await handedToClaude(map({ read_file: "allow", other: "judge" }), judge);
-    expect(handed.askRules).toEqual(expect.arrayContaining(["Task", "Agent", "SlashCommand"]));
-    expect(handed.natives).toEqual({ Task: "deny", Agent: "deny", SlashCommand: "deny" });
+    expect(handed.askRules).toEqual(expect.arrayContaining(["SlashCommand"]));
+    expect(handed.natives).toEqual({ SlashCommand: "deny" });
   });
 
   it("serves codex a writer a function answers for over the bridge, each call what the function said — its own sandbox shut", async () => {
@@ -134,10 +147,10 @@ describe("a shell the permission set denies, MEASURED in a run", () => {
  * (`literalPermissions` keeps a host's keys; `ExecServices.authored`, declarative-ai 3f5e5cc).
  */
 describe("what a RUN reads off the state's block, MEASURED", () => {
-  it("a written `other: \"ask\"` forces `Task`, `Agent` and `SlashCommand` to the callback — the gate's own default does not", async () => {
+  it("a written `other: \"ask\"` forces `SlashCommand` to the callback — the gate's own default does not", async () => {
     const asking = await handedToClaude(map({ read_file: "allow", other: "ask" }));
-    expect(asking.askRules).toEqual(["Agent", "SlashCommand", "Task"]);
-    expect(asking.natives).toEqual({ Task: "ask", Agent: "ask", SlashCommand: "ask" });
+    expect(asking.askRules).toEqual(["SlashCommand"]);
+    expect(asking.natives).toEqual({ SlashCommand: "ask" });
     // A map that says nothing about `other` is not forced: the gate's `ask` is a last resort, not a choice.
     expect((await handedToClaude(map({ read_file: "allow" }))).askRules).toEqual([]);
   });
