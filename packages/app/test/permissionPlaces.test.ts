@@ -224,17 +224,17 @@ describe("the functions table, over places and unavailable", () => {
   const column = (decl: Record<string, unknown>): SetColumn => ({ id: "auto", bucket: "chat", name: "auto", here: false, decl });
 
   it("reads a line with places as its own mode and how many places it names", () => {
-    expect(cellOf(column({ read_file: { "**": "ask", $PROJECT: "allow", "**/.env": "ask", "~/.ssh": "deny" } }), "read_file")).toMatchObject({ text: "ask · 3 places", kind: "ask" });
+    expect(cellOf(column({ read_file: { "**": "ask", $PROJECT: "allow", "**/.env": "ask", "~/.ssh": "deny" } }), "read_file")).toMatchObject({ text: "ask · 3 places", short: "ask 3", kind: "ask" });
   });
 
   it("colours a map with no `**` as the loosest of its places, and says the range", () => {
     const cell = cellOf(column({ "npm run build": { "packages/app": "allow", infra: "deny" } }), "npm run build");
-    expect(cell).toMatchObject({ text: "2 places", kind: "allow" });
+    expect(cell).toMatchObject({ text: "2 places", short: "◌ 2", kind: "allow" });
     expect(cell.title).toBe("auto: elsewhere, as a less specific line says; at 2 places from allow to deny — open it");
   });
 
   it("reads `unavailable` as such", () => {
-    expect(cellOf(column({ web_search: "unavailable" }), "web_search")).toMatchObject({ text: "unavailable", kind: "unavailable", mode: undefined });
+    expect(cellOf(column({ web_search: "unavailable" }), "web_search")).toMatchObject({ text: "unavailable", short: "off", kind: "unavailable", mode: undefined });
     expect(cellOf(column({}), "web_search")).toMatchObject({ text: "—", kind: "none" });
   });
 });

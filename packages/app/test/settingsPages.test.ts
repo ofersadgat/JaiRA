@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { functionAllowed, parseConfig, toolsInCategory, type ConfigView, type ForgeCheck, type LocalServerProbe, type PermissionSetsView } from "@jaira/shared";
 import { forgeRowOf, forgesOf, gitToolsSentence, localServerSaid, weightsSize, type ForgeRowOAuth } from "../src/renderer/connectionsModel";
-import { cellOf, columnsOf, commandSubjectsOf, isSubRow, modeClass } from "../src/renderer/functionsModel";
+import { cellOf, columnsOf, commandProgramsOf, commandSubjectsOf, isSubRow, modeClass, modeSplitOf } from "../src/renderer/functionsModel";
 import { permissionSetLayersOf } from "../src/renderer/permissionSetsHost";
 
 const config = (doc: Record<string, unknown>): ConfigView => ({
@@ -70,6 +70,25 @@ describe("Tools → Functions", () => {
     expect(isSubRow("git status")).toBe(true);
     expect(isSubRow("shell")).toBe(false);
     expect(rowOf("git status").map((cell) => cell.text)).toEqual(["—", "—", "allow"]);
+  });
+
+  it("splits a category's functions by mode for each set, and shortens a cell for a narrow column", () => {
+    expect(columns.map((column) => modeSplitOf(column, ["read_file", "web_fetch"]))).toEqual([
+      { allow: 0, ask: 1, fn: 0, deny: 0, none: 1 },
+      { allow: 0, ask: 0, fn: 1, deny: 0, none: 1 },
+      { allow: 1, ask: 0, fn: 0, deny: 0, none: 1 },
+    ]);
+    expect(rowOf("read_file").map((cell) => cell.short)).toEqual(["ask", "☆", "allow"]);
+    expect(rowOf("web_fetch").map((cell) => cell.short)).toEqual(["—", "—", "—"]);
+  });
+
+  it("groups the command rows by program, each program's subcommands under it", () => {
+    expect(commandProgramsOf(["apt add", "apt ci", "git", "git status", "set_env", "set_env NODE_ENV", "terraform plan"])).toEqual([
+      { program: "apt", own: false, subs: ["apt add", "apt ci"] },
+      { program: "git", own: true, subs: ["git status"] },
+      { program: "set_env", own: true, subs: ["set_env NODE_ENV"] },
+      { program: "terraform", own: false, subs: ["terraform plan"] },
+    ]);
   });
 
   it("says which functions a run may reach from the default executor's rules", () => {

@@ -66,6 +66,23 @@ export function commandSubjectsOf(columns: SetColumn[]): string[] {
   return [...seen].sort();
 }
 
+/**
+ * The command rows by program, in their order: whether a set names the program's own line (`git`), and
+ * its subcommands' (`git status`). The table folds a program with several subcommands into one row.
+ */
+export function commandProgramsOf(commands: readonly string[]): Array<{ program: string; own: boolean; subs: string[] }> {
+  const byProgram = new Map<string, { program: string; own: boolean; subs: string[] }>();
+  for (const subject of commands) {
+    const at = subject.indexOf(" ");
+    const program = at < 0 ? subject : subject.slice(0, at);
+    const group = byProgram.get(program) ?? { program, own: false, subs: [] };
+    if (at < 0) group.own = true;
+    else group.subs.push(subject);
+    byProgram.set(program, group);
+  }
+  return [...byProgram.values()];
+}
+
 /** Every runner line a set writes — the group's first, then each runner's in the order they are listed. */
 export function runnerSubjectsOf(columns: SetColumn[]): string[] {
   const seen = new Set<string>();
@@ -145,6 +162,8 @@ export function modeClass(mode: PermissionSetMode | undefined): string {
 
 /** A mode as a cell writes it: its word, or `☆ {function}`. */
 const cellWord = (mode: PermissionSetMode): string => (isFunctionMode(mode) ? `☆ ${mode.function}` : mode);
+/** A mode in a narrow cell: its word, or `☆` for a function (the tooltip names it). */
+const shortWord = (mode: PermissionSetMode): string => (isFunctionMode(mode) ? "☆" : mode);
 
 /**
  * A cell: the mode a set gives a function, its words, its tooltip and its look (`kind`, as
@@ -153,19 +172,21 @@ const cellWord = (mode: PermissionSetMode): string => (isFunctionMode(mode) ? `�
  * A line with places (decision 0023 §3) is one cell still: its own mode — the map's `**` — and how many
  * places it names, `ask · 3 places`; with no `**`, `3 places`, coloured as the LOOSEST of them (what the
  * gate is handed for it, §3.10), and the tooltip says from what to what. A line that says `unavailable`
- * reads so: the set hides the tool from the model.
+ * reads so: the set hides the tool from the model. `short` is the cell in a narrow column: the mode and
+ * the count of places (`ask 3`), `☆` for a function, `◌ 3` for places alone, `off` for unavailable.
  */
-export function cellOf(column: SetColumn, name: string): { mode: PermissionSetMode | undefined; text: string; title: string; kind: string } {
+export function cellOf(column: SetColumn, name: string): { mode: PermissionSetMode | undefined; text: string; short: string; title: string; kind: string } {
   const entry = column.decl[name];
-  if (entry === undefined) return { mode: undefined, text: "—", title: `${column.id} does not offer ${name}`, kind: "none" };
+  if (entry === undefined) return { mode: undefined, text: "—", short: "—", title: `${column.id} does not offer ${name}`, kind: "none" };
   const parts = entryOfDecl(entry);
-  if (parts.unavailable === true) return { mode: undefined, text: "unavailable", title: `${column.id}: not offered — the agent never sees ${name} — open it`, kind: "unavailable" };
+  if (parts.unavailable === true) return { mode: undefined, text: "unavailable", short: "off", title: `${column.id}: not offered — the agent never sees ${name} — open it`, kind: "unavailable" };
   const places = Object.values(parts.places ?? {});
   const mode = parts.mode;
   if (places.length === 0) {
     return {
       mode,
       text: mode === undefined ? "—" : cellWord(mode),
+      short: mode === undefined ? "—" : shortWord(mode),
       title: mode === undefined ? `${column.id} does not offer ${name}` : `${column.id}: ${modeMeta(mode).hint} — open it`,
       kind: modeClass(mode),
     };
@@ -177,9 +198,25 @@ export function cellOf(column: SetColumn, name: string): { mode: PermissionSetMo
   return {
     mode: mode ?? loosest,
     text: mode !== undefined ? `${cellWord(mode)} · ${count}` : count,
+    short: mode !== undefined ? `${shortWord(mode)} ${places.length}` : `◌ ${places.length}`,
     title: `${column.id}: ${mode !== undefined ? `${cellWord(mode)} elsewhere` : "elsewhere, as a less specific line says"}; at ${count} ${range} — open it`,
     kind: modeClass(mode ?? loosest),
   };
+}
+
+/**
+ * How one set splits a category's functions between the modes: how many it allows, asks of, hands to a
+ * function (`fn`, smart), denies, and offers none of or hides (`none`). A category's row draws it as a
+ * bar per set; a line with places counts as the mode its cell is coloured by.
+ */
+export function modeSplitOf(column: SetColumn, names: readonly string[]): { allow: number; ask: number; fn: number; deny: number; none: number } {
+  const split = { allow: 0, ask: 0, fn: 0, deny: 0, none: 0 };
+  for (const name of names) {
+    const { kind } = cellOf(column, name);
+    if (kind === "allow" || kind === "ask" || kind === "fn" || kind === "deny") split[kind] += 1;
+    else split.none += 1;
+  }
+  return split;
 }
 
 /** What the rules' disclosure says of them. */

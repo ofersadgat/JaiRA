@@ -1,10 +1,12 @@
 import { useMemo, useState, type JSX, type ReactNode } from "react";
-import { PixelRatio, Platform, type LayoutChangeEvent } from "react-native";
+import { ScrollView, type LayoutChangeEvent } from "react-native";
 import { View } from "@tamagui/core";
 import {
   BUILTIN_FUNCTIONS,
   COMPONENT_NAMES,
   DEFAULT_SMART_PROMPT,
+  RUNNER_GROUP_SUBJECT,
+  SHELL_TOOL,
   SMART_FUNCTION,
   TOOL_CATEGORIES,
   functionAllowed,
@@ -20,10 +22,12 @@ import {
   WORKFLOW_FUNCTION_WHAT,
   cellOf,
   columnsOf,
+  commandProgramsOf,
   commandSubjectsOf,
   defaultsSchemaOf,
   defaultsSummary,
   isSubRow,
+  modeSplitOf,
   rulesWords,
   runnerSubjectsOf,
   showsDefaultPrompt,
@@ -33,7 +37,7 @@ import {
   type SetColumn,
 } from "@jaira/ui/functionsModel";
 import { permissionSetLayersOf } from "@jaira/ui/permissionSetsHost";
-import { Press, Txt, edge, lengthToken } from "../../primitives";
+import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Icon } from "../panel/Icon";
 import { Disclosure } from "../form/Field";
@@ -47,19 +51,22 @@ import { SettingsSection } from "./SettingsPage";
 /**
  * Every function a run can call: the table of what each permission set gives a function an agent
  * calls, and the list of the functions a workflow calls with whether a run may reach them. What each
- * row, column and cell says is `functionsModel.ts`'s. The table is laid out as a browser lays out an
- * auto table 100% wide: its columns are measured first, each as wide as its widest cell, and the room
- * left over shared out in proportion. How it looks:
+ * row, column and cell says is `functionsModel.ts`'s. The table is a row per category, opening to its
+ * functions; its columns are fixed (`FunctionsTable`). How it looks:
  *
- *   the table            app 11.5/12.5; every cell padding 4 7, a --line under it, centred, one line
- *   a head cell          --panel-2, --dim, 500 at 10.5/12.5, to the bottom; a bucket's name data 600 --text
+ *   the table            app 11.5/12.5; a --line under every row; the name 200 and defaults 72 wide, the
+ *                        sets sharing the rest, each at least 58, padding 0 5
+ *   a head cell          --panel-2, --dim, 500 at 10.5/12.5, to the bottom, up to two lines, padding 0 1; a
+ *                        bucket's name data 600 --text from its first set's left, running on over the rest
  *   a bucket's first set a --line on its left
- *   a group's row        --panel-2, --dim, 600 at 9.5/12.5, 0.1em, upper, left, 7 above
- *   a function's name    500, --text; a command's 16 in; what it is --dim at 400, 8 after
+ *   a category's row     a 12 chevron, its name 600, its count --dim; each set a bar 8 high, round 3, on
+ *                        --line: allow --ok, ask --rule, a function --accent, deny --bad, in proportion;
+ *                        --panel-2 while open, hovered the ghost fill
+ *   a function's name    500, --text; a command's 16 in, a program's subcommand 28; what it is --dim, 8 after
  *   its defaults         left, --dim, 10.5/12.5
- *   a cell's pill        at least 44, padding 0 7, round, 10.5/12.5 on 1.6, --text on --panel-3; allow --ok
- *                        on --tint-ok, deny --bad on --tint-bad, a function --accent on --tint-accent, none
- *                        --rule on nothing; in a set this layer states, ringed 1.5 --warn inside
+ *   a cell's pill        the short words (`ask 3`), at least 40, padding 0 4 in a cell padded 0 3, round, 10.5/12.5 on 1.6, --text
+ *                        on --panel-3; allow --ok on --tint-ok, deny --bad on --tint-bad, a function --accent
+ *                        on --tint-accent, none --rule on nothing; in a set this layer states, ringed 1.5 --warn
  *   the open row         --tint-accent
  *   a workflow function  a row: its name (at least 110), what it does (the room left), its defaults,
  *                        the pill, a 14 chevron; centred, gap 12, padding 9 16
@@ -87,33 +94,81 @@ export function FunctionsSections({
   onOpenSet: (id: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const columns = useMemo(() => columnsOf(data, data === null ? "base" : permissionSetLayersOf(layer, data.layers).reads), [data, layer]);
   const commands = useMemo(() => commandSubjectsOf(columns), [columns]);
+  const programs = useMemo(() => commandProgramsOf(commands), [commands]);
   const runners = useMemo(() => runnerSubjectsOf(columns), [columns]);
   const toggle = (name: string): void => setOpen((current) => (current === name ? null : name));
+  const fold = (program: string): void =>
+    setUnfolded((held) => {
+      const next = new Set(held);
+      if (!next.delete(program)) next.add(program);
+      return next;
+    });
+  const openCategory = (id: string): void =>
+    setOpened((held) => {
+      const next = new Set(held);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const writer = config !== null ? configWriter(config, layer, busy, onSave) : null;
   const detail = (name: string): JSX.Element => <FunctionDetail name={name} columns={columns} writer={writer} onOpenSet={onOpenSet} />;
   const workflowFunctions = [SMART_FUNCTION, ...COMPONENT_NAMES, ...agents];
 
   const rows: TableRow[] = [];
+  // A row per category, its functions under it only while it is open (`opened`): the sets name hundreds
+  // of commands between them, and a row for each function and command, in every set's column, made the
+  // page tens of thousands of views — Windows took minutes to let go of them when the page was left
+  // (2026-12-05). In Execution, shell's commands are folded under shell, a program's subcommands under
+  // the program (`commandProgramsOf`), and the runners under their group's line; each opens on its count.
+  const lone = runners.filter((name) => name !== RUNNER_GROUP_SUBJECT);
+  const runnerGroup = runners.includes(RUNNER_GROUP_SUBJECT) && lone.length > 0;
+  const fnRow = (name: string, more: Partial<FnRow> = {}): FnRow => ({ kind: "fn", name, sub: isSubRow(name), defaults: defaultsSummary(name, writer), ...more });
   for (const category of TOOL_CATEGORIES) {
     const tools = toolsInCategory(category.id).map((spec) => spec.name);
-    const names = [...tools, ...(category.id === "execution" ? [...commands, ...runners, "script"] : [])];
-    if (names.length === 0) continue;
-    rows.push({ kind: "group", label: category.label });
-    for (const name of names) rows.push({ kind: "fn", name, sub: isSubRow(name), defaults: defaultsSummary(name, writer) });
+    const execution = category.id === "execution";
+    if (tools.length === 0 && !execution) continue;
+    // What the category's bars count: its tools, and in Execution the runners' line and script — not the commands.
+    const names = [...tools, ...(execution ? [...(runnerGroup ? [RUNNER_GROUP_SUBJECT] : runners), "script"] : [])];
+    const open = opened.has(category.id);
+    rows.push({ kind: "group", id: category.id, label: category.label, names, open });
+    if (!open) continue;
+    const shellOpen = !tools.includes(SHELL_TOOL) || commands.length === 0 || unfolded.has(SHELL_TOOL);
+    for (const name of tools) rows.push(fnRow(name, name === SHELL_TOOL && commands.length > 0 ? { fold: { count: commands.length, noun: "commands", open: shellOpen } } : {}));
+    if (!execution) continue;
+    if (shellOpen) {
+      for (const { program, own, subs } of programs) {
+        if (subs.length < 2) {
+          for (const name of [...(own ? [program] : []), ...subs]) rows.push(fnRow(name, { sub: true }));
+          continue;
+        }
+        const unfoldedProgram = unfolded.has(program);
+        rows.push(fnRow(program, { sub: true, fold: { count: subs.length, noun: "commands", open: unfoldedProgram } }));
+        if (unfoldedProgram) for (const name of subs) rows.push(fnRow(name, { sub: true, deep: true }));
+      }
+    }
+    if (runnerGroup) {
+      const unfoldedRunners = unfolded.has(RUNNER_GROUP_SUBJECT);
+      rows.push(fnRow(RUNNER_GROUP_SUBJECT, { sub: false, fold: { count: lone.length, noun: "runners", open: unfoldedRunners } }));
+      if (unfoldedRunners) for (const name of lone) rows.push(fnRow(name, { sub: true }));
+    } else for (const name of runners) rows.push(fnRow(name));
+    rows.push(fnRow("script"));
   }
-  rows.push({ kind: "group", label: "Everything not listed" }, { kind: "fn", name: "other", sub: false, defaults: "—", what: "an agent's own tools with no equal here, and MCP" });
+  const otherOpen = opened.has("other");
+  rows.push({ kind: "group", id: "other", label: "Everything not listed", names: ["other"], open: otherOpen });
+  if (otherOpen) rows.push(fnRow("other", { sub: false, defaults: "—", what: "an agent's own tools with no equal here, and MCP" }));
 
   return (
     <>
       <SettingsSection
         id="functions"
         title="Functions an agent calls"
-        info="Each row is a tool an agent may call, and each column a permission set this layer can see; the cell is the mode that set gives it. A dash is a set that does not offer the tool — a call to it falls to that set's other line. An outlined cell is in a set this layer states. A row opens the function; a cell opens that set above."
+        info="Each row is a tool an agent may call, and each column a permission set this layer can see; the cell is the mode that set gives it. A dash is a set that does not offer the tool — a call to it falls to that set's other line. An outlined cell is in a set this layer states. A category's bars say how each set splits its functions between allow, ask, smart and deny; the category opens to them. A function's row opens the function; a cell opens that set above. The commands the sets name are under shell, and a program's under the program: a count opens them."
         wide
       >
-        {data === null ? <Hint card>Reading the permission sets…</Hint> : <FunctionsTable columns={columns} rows={rows} open={open} onToggle={toggle} onOpenSet={onOpenSet} detail={detail} />}
+        {data === null ? <Hint card>Reading the permission sets…</Hint> : <FunctionsTable columns={columns} rows={rows} open={open} onToggle={toggle} onCategory={openCategory} onFold={fold} onOpenSet={onOpenSet} detail={detail} />}
       </SettingsSection>
       <SettingsSection
         id="workflow-functions"
@@ -163,89 +218,130 @@ function FxRules({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-type TableRow = { kind: "group"; label: string } | { kind: "fn"; name: string; sub: boolean; defaults: string; what?: string };
+/**
+ * A table row: a category's (its functions' modes in each set, as a bar, opening to the functions), or a
+ * function's. A program's folded row has `fold`; its subcommands, shown while it is open, are `deep`.
+ */
+type TableRow =
+  | { kind: "group"; id: string; label: string; names: string[]; open: boolean }
+  | { kind: "fn"; name: string; sub: boolean; defaults: string; what?: string; fold?: { count: number; noun: string; open: boolean }; deep?: boolean };
+type FnRow = Extract<TableRow, { kind: "fn" }>;
+type GroupRow = Extract<TableRow, { kind: "group" }>;
 
 const CELL = { voice: "app", scale: 11.5 / 12.5 } as const;
 /** A sub-row (a command's or a runner's, under its tool) is set smaller: 11/12.5. */
 const SUB = { voice: "app", scale: 11 / 12.5 } as const;
 
-/**
- * The line box of a table cell holding one inline-block (the pill, 10.5/12.5 on 1.6) on the row's strut
- * (its size, on 1.5), as Chromium lays it out — in DEVICE pixels: each font's ascent and descent
- * rounded to whole ones (DM Sans: 0.992 and 0.31 em), the line height floored to a 64th, the half
- * leading above floored to a whole one, and the two baselines aligned. It returns the line's height and
- * the block's top in it, in CSS pixels, or nothing where the sizes are CSS lengths, not numbers.
- * Measured: a row's 17.25 and a sub-row's 17.1667, the pill at the line's top in both.
- */
-function cellLine(t: ReturnType<typeof useTokens>, strutScale: number, dpr: number): { line: number; top: number } | undefined {
-  const strut = t.scaled("size-app", strutScale);
-  const box = t.scaled("size-app", 10.5 / 12.5);
-  if (typeof strut !== "number" || typeof box !== "number") return undefined;
-  const metrics = (css: number, lineHeight: number): { up: number; down: number } => {
-    const size = css * dpr;
-    const [ascent, descent] = [Math.round(size * 0.992), Math.round(size * 0.31)];
-    const line = Math.floor(css * lineHeight * dpr * 64) / 64;
-    const up = ascent + Math.floor((line - ascent - descent) / 2);
-    return { up, down: line - up };
-  };
-  const [s, b] = [metrics(strut, 1.5), metrics(box, 1.6)];
-  const up = Math.max(s.up, b.up);
-  return { line: (up + Math.max(s.down, b.down)) / dpr, top: (up - b.up) / dpr };
-}
+/** The columns: the function's name, its defaults, then each set sharing what is left, never under SET_MIN. */
+const NAME_W = 200;
+const DEFAULTS_W = 72;
+const SET_MIN = 58;
 
-/** One cell's contents, as the table and its measuring pass both draw it. */
+/** A set's head: its bucket's name over the first of the bucket's sets, then its own, up to two lines. */
 function HeadCell({ column, first }: { column: SetColumn; first: boolean }): JSX.Element {
   return (
-    <View alignItems="center">
-      {/* The bucket's name is a line of its own, on the head's 1.5. */}
+    <View alignItems="center" paddingTop={18} position="relative">
+      {/* The bucket's name runs on over its other sets' heads, which leave it the room. */}
       {first ? (
-        <Txt spec={{ voice: "data", scale: (10.5 / 12.5) * (12.5 / 12), weight: 600, lineHeight: 1.5 }}>
+        <Txt spec={{ voice: "data", scale: (10.5 / 12.5) * (12.5 / 12), weight: 600, lineHeight: 1.5 }} numberOfLines={1} position="absolute" top={0} left={4} width={160}>
           {column.bucket}
         </Txt>
       ) : null}
-      <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "dim" }} numberOfLines={1}>
+      <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "dim" }} numberOfLines={2} textAlign="center">
         {column.name}
       </Txt>
     </View>
   );
 }
 
+/** A function's mode in one set, as a pill (the short words: `ask 3`), which opens that set. */
 function Cell({ column, name, onOpenSet }: { column: SetColumn; name: string; onOpenSet: (id: string) => void }): JSX.Element {
   const t = useTokens();
-  const { text, title, kind } = cellOf(column, name);
+  const { short, title, kind } = cellOf(column, name);
   const ground = kind === "allow" ? t.v("tint-ok") : kind === "deny" ? t.v("tint-bad") : kind === "fn" ? t.v("tint-accent") : kind === "none" || kind === "unavailable" ? "transparent" : t.v("panel-3");
   const ink = kind === "allow" ? "ok" : kind === "deny" ? "bad" : kind === "fn" ? "accent" : kind === "none" ? "rule" : kind === "unavailable" ? "tok-hint" : "text";
   return (
     <Press
       onPress={() => onOpenSet(column.id)}
       title={title}
-      minWidth={44}
+      minWidth={40}
+      maxWidth="100%"
       alignSelf="center"
       alignItems="center"
       justifyContent="center"
-      paddingHorizontal={7}
+      paddingHorizontal={4}
       borderRadius={999}
       backgroundColor={ground as never}
       {...(kind === "unavailable" ? { borderWidth: 1, borderStyle: "dashed", borderColor: t.v("line") as never } : {})}
       {...(column.here && kind !== "none" ? ({ boxShadow: `inset 0 0 0 1.5px ${String(t.v("warn"))}` } as object) : {})}
     >
       <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: ink }} numberOfLines={1} textAlign="center">
-        {text}
+        {short}
       </Txt>
     </Press>
   );
 }
 
-function FnName({ name, sub, what, onToggle, open }: { name: string; sub: boolean; what?: string | undefined; onToggle: () => void; open: boolean }): JSX.Element {
+/**
+ * A category's mode in one set, as a bar: how many of its functions the set allows (--ok), asks of
+ * (--rule), hands to a function (--accent) and denies (--bad), in proportion, on --line for the ones it
+ * does not offer. Six views at most, where a row of pills was one press and its words per function.
+ */
+function SplitBar({ column, names }: { column: SetColumn; names: readonly string[] }): JSX.Element {
+  const t = useTokens();
+  const split = modeSplitOf(column, names);
+  const parts: Array<[number, unknown]> = [
+    [split.allow, t.v("ok")],
+    [split.ask, t.v("rule")],
+    [split.fn, t.v("accent")],
+    [split.deny, t.v("bad")],
+    [split.none, "transparent"],
+  ];
   return (
-    <Press onPress={onToggle} {...({ "aria-expanded": open } as object)} flexDirection="row" alignItems="baseline" gap={8} alignSelf="flex-start" {...(sub ? { paddingLeft: 16 } : {})}>
+    <View height={8} borderRadius={3} overflow="hidden" flexDirection="row" backgroundColor={t.v("line") as never} alignSelf="stretch">
+      {parts.map(([n, color], i) => (n > 0 ? <View key={i} flexGrow={n} flexBasis={0} backgroundColor={color as never} /> : null))}
+    </View>
+  );
+}
+
+/**
+ * A function's name cell: the name (which opens the function), and on a program's folded row the count
+ * of its subcommands, which opens or closes them. A program's subcommand is set in 28 (`deep`).
+ */
+function FnCell({ row, open, onToggle, onFold }: { row: FnRow; open: boolean; onToggle: () => void; onFold: () => void }): JSX.Element {
+  const t = useTokens();
+  const name = <FnName name={row.name} sub={row.sub} deep={row.deep === true} what={row.what} open={open} onToggle={onToggle} />;
+  if (row.fold === undefined) return name;
+  const { count, noun, open: unfolded } = row.fold;
+  return (
+    <View flexDirection="row" alignItems="center" gap={8} alignSelf="flex-start" maxWidth="100%">
+      {name}
+      <Press onPress={onFold} title={unfolded ? `Hide ${row.name}'s ${noun}` : `Show ${row.name}'s ${noun}`} {...({ "aria-expanded": unfolded } as object)} flexDirection="row" alignItems="center" gap={3} flexShrink={0}>
+        {({ hovered }) => (
+          <>
+            <Txt spec={{ ...SUB, color: hovered ? "accent" : "dim" }} numberOfLines={1}>
+              {`${count} ${noun}`}
+            </Txt>
+            <View width={12} height={12} transform={[{ rotate: unfolded ? "0deg" : "-90deg" }]}>
+              <Icon name="chevron" size={12} color={String(t.v(hovered ? "accent" : "dim"))} />
+            </View>
+          </>
+        )}
+      </Press>
+    </View>
+  );
+}
+
+function FnName({ name, sub, deep = false, what, onToggle, open }: { name: string; sub: boolean; deep?: boolean; what?: string | undefined; onToggle: () => void; open: boolean }): JSX.Element {
+  return (
+    <Press onPress={onToggle} {...({ "aria-expanded": open } as object)} flexDirection="row" alignItems="baseline" gap={8} alignSelf="flex-start" flexShrink={1} minWidth={0} {...(deep ? { paddingLeft: 28 } : sub ? { paddingLeft: 16 } : {})}>
       {({ hovered }) => (
         <>
-          <Txt spec={{ ...(sub ? SUB : CELL), weight: 500, color: hovered ? "accent" : "text" }} numberOfLines={1}>
+          <Txt spec={{ ...(sub ? SUB : CELL), weight: 500, color: hovered ? "accent" : "text" }} numberOfLines={1} flexShrink={0}>
             {name}
           </Txt>
           {what !== undefined ? (
-            <Txt spec={{ ...(sub ? SUB : CELL), color: "dim" }} numberOfLines={1}>
+            <Txt spec={{ ...(sub ? SUB : CELL), color: "dim" }} numberOfLines={1} flexShrink={1} minWidth={0}>
               {what}
             </Txt>
           ) : null}
@@ -256,159 +352,105 @@ function FnName({ name, sub, what, onToggle, open }: { name: string; sub: boolea
 }
 
 /**
- * Half of a collapsed border (`border-collapse: collapse`): a cell's 1px rule is drawn centred on the
- * line between it and its neighbour, half in each, so each cell's box reaches half-way into the rules
- * on its sides and the table's last rule stands half outside it.
+ * The table: a row per category, each set's cell a bar of how the set splits the category's functions
+ * between the modes; a category opens to its functions, a pill per set. Its columns are fixed — the
+ * name and defaults at their widths, the sets sharing the rest — so nothing is measured: a table measured
+ * first, each column as wide as its widest cell, drew every cell twice, and with every function and
+ * command a row it was tens of thousands of views, which Windows took minutes to let go of when the page
+ * was left (2026-12-05). Narrower than the sets need, it scrolls sideways.
  */
-const HALF = 1 / 3;
-
-/** A collapsed rule: centred on its cell's bottom (or left) edge, over whatever the next row paints. */
-function CollapsedRule({ side }: { side: "bottom" | "left" }): JSX.Element {
+function FunctionsTable({ columns, rows, open, onToggle, onCategory, onFold, onOpenSet, detail }: { columns: SetColumn[]; rows: TableRow[]; open: string | null; onToggle: (name: string) => void; onCategory: (id: string) => void; onFold: (program: string) => void; onOpenSet: (id: string) => void; detail: (name: string) => JSX.Element }): JSX.Element {
   const t = useTokens();
-  return side === "bottom" ? (
-    <View position="absolute" left={0} right={0} bottom={-HALF} height={0} zIndex={1} pointerEvents="none" {...(edge(t, { top: 1 }) as object)} />
-  ) : (
-    <View position="absolute" top={0} bottom={0} left={-HALF} width={0} zIndex={1} pointerEvents="none" {...(edge(t, { left: 1 }) as object)} />
-  );
-}
-
-/**
- * The table: measured once (each column as wide as its widest cell, every cell drawn where nothing
- * sees it), then laid out row by row at those widths, the room left over shared in proportion. Its
- * rules are drawn as collapsed borders are (`CollapsedRule`, `HALF`).
- */
-function FunctionsTable({ columns, rows, open, onToggle, onOpenSet, detail }: { columns: SetColumn[]; rows: TableRow[]; open: string | null; onToggle: (name: string) => void; onOpenSet: (id: string) => void; detail: (name: string) => JSX.Element }): JSX.Element {
-  const t = useTokens();
-  const count = 2 + columns.length;
-  const [natural, setNatural] = useState<ReadonlyArray<number | undefined>>([]);
   const [width, setWidth] = useState<number | undefined>(undefined);
   const starts = columns.map((column, i) => i === 0 || columns[i - 1]!.bucket !== column.bucket);
-  const fns = rows.filter((row): row is Extract<TableRow, { kind: "fn" }> => row.kind === "fn");
-  const measured = natural.length === count && natural.every((w) => w !== undefined) && width !== undefined;
-  const widths = measured ? shareOut(natural as number[], width) : undefined;
-  /** Whether column `i` starts a permission set's bucket (a rule on its left). */
-  const startsAt = (i: number): boolean => i >= 2 && starts[i - 2] === true;
-  /** A cell's padding (4 7), and the halves of the rules on its sides. */
-  const padOf = (i: number, head = false): object => ({
-    paddingTop: 4 + (head ? 0 : HALF),
-    paddingBottom: 4 + HALF,
-    paddingLeft: 7 + (startsAt(i) ? HALF : 0),
-    paddingRight: 7 + (startsAt(i + 1) ? HALF : 0),
-  });
-  // The device's pixels. In a browser, the ones Chromium lays the page out in — the studio's 1.5, a 1px
-  // border drawn ⅔ wide — which `devicePixelRatio` there does not report (it reads 2).
-  const dpr = Platform.OS === "web" ? 1.5 : PixelRatio.get();
-  const rowLine = cellLine(t, 11.5 / 12.5, dpr);
-  const subLine = cellLine(t, 11 / 12.5, dpr);
-  /** A cell's own rules: the one under it, and a bucket's on its left. */
-  const rules = (i: number): JSX.Element => (
-    <>
-      <CollapsedRule side="bottom" />
-      {startsAt(i) ? <CollapsedRule side="left" /> : null}
-    </>
-  );
-  const probe = (i: number, cells: ReactNode[]): JSX.Element => (
-    <View
-      key={i}
-      position="absolute"
-      opacity={0}
-      pointerEvents="none"
-      alignItems="flex-start"
-      onLayout={(e: LayoutChangeEvent) => {
-        const w = e.nativeEvent.layout.width;
-        setNatural((prev) => {
-          if (prev[i] === w) return prev;
-          const next = [...prev];
-          next.length = count;
-          next[i] = w;
-          return next;
-        });
-      }}
+  const tableWidth = width === undefined ? undefined : Math.max(width, NAME_W + DEFAULTS_W + columns.length * SET_MIN);
+  const line = edge(t, { bottom: 1 }) as object;
+  /** A set's column: its share of the room, a --line on its left where its bucket starts. */
+  const setCol = (c: number, pad = 5): object => ({ flexGrow: 1, flexBasis: 0, minWidth: SET_MIN, paddingHorizontal: pad, ...(starts[c] === true ? (edge(t, { left: 1 }) as object) : {}) });
+  const groupRow = (row: GroupRow): JSX.Element => (
+    <Press
+      key={`g:${row.id}`}
+      onPress={() => onCategory(row.id)}
+      title={row.open ? `Close ${row.label}` : `Open ${row.label}: its functions in every set`}
+      {...({ "aria-expanded": row.open } as object)}
+      flexDirection="row"
+      alignItems="center"
+      {...line}
+      box={({ hovered }: { hovered: boolean }) => ({ backgroundColor: row.open ? t.v("panel-2") : hovered ? t.v("fill-ghost-hover") : "transparent" })}
     >
-      {cells.map((cell, k) => (
-        <View key={k} {...padOf(i)}>
-          {cell}
+      <View width={NAME_W + DEFAULTS_W} flexDirection="row" alignItems="center" gap={8} paddingVertical={8} paddingHorizontal={7}>
+        <View width={12} height={12} transform={[{ rotate: row.open ? "0deg" : "-90deg" }]}>
+          <Icon name="chevron" size={12} color={String(t.v("dim"))} />
+        </View>
+        <Txt spec={{ ...CELL, weight: 600 }} numberOfLines={1} flexShrink={1}>
+          {row.label}
+        </Txt>
+        <Txt spec={{ ...SUB, color: "dim" }} numberOfLines={1} flexShrink={0}>
+          {String(row.names.length)}
+        </Txt>
+      </View>
+      {columns.map((column, c) => (
+        <View key={column.id} {...setCol(c)} alignSelf="stretch" justifyContent="center">
+          <SplitBar column={column} names={row.names} />
         </View>
       ))}
+    </Press>
+  );
+  const fnRow = (row: FnRow): JSX.Element => (
+    <View key={row.name}>
+      <View flexDirection="row" alignItems="stretch" minHeight={26} {...line} backgroundColor={open === row.name ? (t.v("tint-accent") as never) : "transparent"}>
+        <View width={NAME_W} paddingHorizontal={7} justifyContent="center" overflow="hidden">
+          <FnCell row={row} open={open === row.name} onToggle={() => onToggle(row.name)} onFold={() => onFold(row.name)} />
+        </View>
+        <View width={DEFAULTS_W} paddingHorizontal={7} justifyContent="center">
+          <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "dim" }} numberOfLines={1}>
+            {row.defaults}
+          </Txt>
+        </View>
+        {columns.map((column, c) => (
+          <View key={column.id} {...setCol(c, 3)} justifyContent="center">
+            <Cell column={column} name={row.name} onOpenSet={onOpenSet} />
+          </View>
+        ))}
+      </View>
+      {open === row.name ? <View {...line}>{detail(row.name)}</View> : null}
     </View>
   );
   return (
-    // The last row's rule is half outside the table: the table's box holds it.
-    <View overflow="hidden" paddingBottom={HALF} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
-      {/* The measuring pass: each column's cells in a column of their own, as wide as the widest. */}
-      <View height={0} overflow="hidden">
-        {probe(0, [<Txt key="h" spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500 }}>Function</Txt>, ...fns.map((row) => <FnName key={row.name} name={row.name} sub={row.sub} what={row.what} open={false} onToggle={() => undefined} />)])}
-        {probe(1, [<Txt key="h" spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500 }}>Defaults</Txt>, ...fns.map((row) => <Txt key={row.name} spec={{ voice: "app", scale: 10.5 / 12.5 }}>{row.defaults}</Txt>)])}
-        {columns.map((column, c) => probe(2 + c, [<HeadCell key="h" column={column} first={starts[c]!} />, ...fns.map((row) => <Cell key={row.name} column={column} name={row.name} onOpenSet={() => undefined} />)]))}
-      </View>
-      {widths === undefined ? null : (
-        <View flexDirection="column">
-          <View flexDirection="row" alignItems="stretch">
-            {/* The Function head is left-aligned; the Defaults head keeps the table's centre (only its cells are left). */}
-            {["Function", "Defaults"].map((word, i) => (
-              <View key={word} width={widths[i]} {...padOf(i, true)} position="relative" backgroundColor={t.v("panel-2") as never} justifyContent="flex-end" alignItems={i === 0 ? "flex-start" : "center"}>
-                <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "dim" }}>{word}</Txt>
-                {rules(i)}
+    <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
+      {tableWidth === undefined ? null : (
+        <Sideways on={tableWidth > (width ?? 0)}>
+          <View width={tableWidth} flexDirection="column">
+            <View flexDirection="row" alignItems="flex-end" {...line} backgroundColor={t.v("panel-2") as never}>
+              <View width={NAME_W} paddingHorizontal={7} paddingVertical={4}>
+                <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "dim" }}>Function</Txt>
               </View>
-            ))}
-            {columns.map((column, c) => (
-              <View key={column.id} width={widths[2 + c]} {...padOf(2 + c, true)} position="relative" backgroundColor={t.v("panel-2") as never} justifyContent="flex-end">
-                <HeadCell column={column} first={starts[c]!} />
-                {rules(2 + c)}
+              <View width={DEFAULTS_W} paddingHorizontal={7} paddingVertical={4}>
+                <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "dim" }}>Defaults</Txt>
               </View>
-            ))}
-          </View>
-          {rows.map((row, r) =>
-            row.kind === "group" ? (
-              <View key={`g${r}`} position="relative" paddingTop={7 + HALF} paddingBottom={4 + HALF} paddingHorizontal={7} backgroundColor={t.v("panel-2") as never}>
-                <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 600, ls: 0.1, upper: true, color: "dim" }}>{row.label}</Txt>
-                <CollapsedRule side="bottom" />
-              </View>
-            ) : (
-              <View key={row.name}>
-                <View flexDirection="row" alignItems="stretch" backgroundColor={open === row.name ? (t.v("tint-accent") as never) : "transparent"}>
-                  <View width={widths[0]} {...padOf(0)} position="relative" justifyContent="center">
-                    <FnName name={row.name} sub={row.sub} what={row.what} open={open === row.name} onToggle={() => onToggle(row.name)} />
-                    {rules(0)}
-                  </View>
-                  <View width={widths[1]} {...padOf(1)} position="relative" justifyContent="center">
-                    <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "dim" }} numberOfLines={1}>
-                      {row.defaults}
-                    </Txt>
-                    {rules(1)}
-                  </View>
-                  {columns.map((column, c) => {
-                    const line = row.sub ? subLine : rowLine;
-                    return (
-                      <View key={column.id} width={widths[2 + c]} {...padOf(2 + c)} position="relative" justifyContent="center">
-                        <View {...(line !== undefined ? { height: line.line, paddingTop: line.top } : {})} alignItems="center">
-                          <Cell column={column} name={row.name} onOpenSet={onOpenSet} />
-                        </View>
-                        {rules(2 + c)}
-                      </View>
-                    );
-                  })}
+              {columns.map((column, c) => (
+                <View key={column.id} {...setCol(c, 1)} paddingVertical={4}>
+                  <HeadCell column={column} first={starts[c]!} />
                 </View>
-                {open === row.name ? (
-                  <View position="relative" paddingTop={HALF} paddingBottom={HALF}>
-                    {detail(row.name)}
-                    <CollapsedRule side="bottom" />
-                  </View>
-                ) : null}
-              </View>
-            ),
-          )}
-        </View>
+              ))}
+            </View>
+            {rows.map((row) => (row.kind === "group" ? groupRow(row) : fnRow(row)))}
+          </View>
+        </Sideways>
       )}
     </View>
   );
 }
 
-/** Chromium's auto table layout, for cells that never wrap: each column its widest, the rest in proportion. */
-function shareOut(natural: readonly number[], width: number): number[] {
-  const total = natural.reduce((a, b) => a + b, 0);
-  if (total >= width || total === 0) return [...natural];
-  return natural.map((w) => w + ((width - total) * w) / total);
+/** The table's box: a sideways scroll view only while the table is wider than its column. */
+function Sideways({ on, children }: { on: boolean; children: ReactNode }): JSX.Element {
+  return on ? (
+    <ScrollView horizontal style={PLAIN_SCROLLER as never} contentContainerStyle={PLAIN_SCROLLER as never}>
+      {children}
+    </ScrollView>
+  ) : (
+    <>{children}</>
+  );
 }
 
 /** A function, opened: its defaults as rows of the schema form, and every permission set that uses it. */
