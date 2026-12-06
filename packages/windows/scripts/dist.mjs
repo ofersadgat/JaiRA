@@ -111,7 +111,7 @@ const parallel = Number.isInteger(compilers) && compilers > 0 ? ["/m:1", `/p:CL_
 
 /** Release, for this architecture, as `run-windows` builds it but with the given packaging properties. */
 function msbuild(target, extra) {
-  const { msbuild: exe, toolset } = msbuildPath();
+  const { msbuild: exe, toolset, toolArchitecture } = msbuildPath();
   run(
     exe,
     [
@@ -128,6 +128,8 @@ function msbuild(target, extra) {
       // and platform only when they are passed on to it.
       "/p:ShouldUnsetParentConfigurationAndPlatform=false",
       `/p:PlatformToolset=${toolset}`,
+      // The 64-bit compilers native to the machine, not the 32-bit ones (toolchain.mjs).
+      ...(toolArchitecture ? [`/p:PreferredToolArchitecture=${toolArchitecture}`] : []),
       `/p:WindowsTargetPlatformVersion=${windowsSdk()}`,
       "/p:WindowsAppSDKSelfContained=true",
       ...extra,

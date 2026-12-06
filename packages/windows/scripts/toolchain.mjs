@@ -4,15 +4,33 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
-/** MSBuild, and the platform toolset of the Visual Studio it comes with (`JAIRA_PLATFORM_TOOLSET` to choose one). */
+/**
+ * MSBuild native to this machine, the compilers' host to ask it for (`toolArchitecture`, MSBuild's
+ * `PreferredToolArchitecture`), and the platform toolset of the Visual Studio it comes with
+ * (`JAIRA_PLATFORM_TOOLSET` to choose one).
+ *
+ * Not `Bin\MSBuild.exe`: it is 32-bit, so it sees an x86 machine and runs the x86-hosted compilers, whose
+ * 4 GB of address space react-native-windows' precompiled header outgrew on the windows-arm64 runner
+ * (C3859 "Failed to create virtual memory for PCH", C1076 "internal heap limit reached", 2026-12-05 and
+ * -06, with a 51 GB commit limit and two compilers at once).
+ */
 export function msbuildPath() {
   const vswhere = join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
   const found = execFileSync(vswhere, ["-latest", "-prerelease", "-products", "*", "-requires", "Microsoft.Component.MSBuild", "-find", "MSBuild\\**\\Bin\\MSBuild.exe"], { encoding: "utf8" }).trim().split(/\r?\n/)[0];
   if (!found) throw new Error("no MSBuild: install Visual Studio with the C++ desktop and UWP workloads");
   const major = Number(execFileSync(vswhere, ["-latest", "-prerelease", "-products", "*", "-property", "installationVersion"], { encoding: "utf8" }).split(".")[0]);
-  return { msbuild: found, toolset: process.env.JAIRA_PLATFORM_TOOLSET ?? (major >= 18 ? "v145" : "v143") };
+  // The machine's own architecture, also when this process is emulated.
+  const host = (process.env.PROCESSOR_ARCHITEW6432 ?? process.env.PROCESSOR_ARCHITECTURE ?? "").toUpperCase();
+  const native = host === "ARM64" ? { dir: "arm64", tools: "arm64" } : host === "AMD64" ? { dir: "amd64", tools: "x64" } : undefined;
+  const nativeExe = native && join(dirname(found), native.dir, "MSBuild.exe");
+  const msbuild = nativeExe && existsSync(nativeExe) ? nativeExe : found;
+  return {
+    msbuild,
+    toolArchitecture: msbuild === nativeExe ? native.tools : undefined,
+    toolset: process.env.JAIRA_PLATFORM_TOOLSET ?? (major >= 18 ? "v145" : "v143"),
+  };
 }
 
 /**
