@@ -93,8 +93,11 @@ function Rail({
     return () => clearTimeout(timer);
   }, [copied]);
   const said = entry.text !== undefined && entry.text.length > 0;
-  const editable = onEdit !== undefined && entry.turn !== undefined && onEdit.can(entry.turn);
-  const cut = onEdit !== undefined && entry.turn !== undefined ? onEdit.cut?.(entry.turn) : undefined;
+  // A message the person sent is offered all three wherever the host says so: its place is found when pressed.
+  const sent = onEdit?.everySent === true && entry.role === "user" && entry.by === undefined && said;
+  const editable = onEdit !== undefined && (sent || (entry.turn !== undefined && onEdit.can(entry.turn)));
+  const cut = (onEdit !== undefined && entry.turn !== undefined ? onEdit.cut?.(entry.turn) : undefined) ?? (sent ? "before" : undefined);
+  const place = { turn: entry.turn, call: entry.call };
   const { given, mime, named, views, view } = reading;
   const asserted = types.override !== undefined;
   const radius = lengthToken(t, "control-radius-sm", 6);
@@ -136,9 +139,9 @@ function Rail({
       {...(entry.role === "user" ? { justifyContent: "flex-end" } : {})}
     >
       {act(copied ? "check" : "copy", "Copy", "Copy", copy)}
-      {editable ? act("pencil", "Edit", "Edit this message", () => onEdit.edit(entry.turn!, entry.text ?? "")) : null}
-      {cut !== undefined && onEdit?.rewind !== undefined ? act("rewind", cutTitleOf("rewind", cut).title, cutTitleOf("rewind", cut).label, () => onEdit.rewind!(entry.turn!, entry.text ?? "")) : null}
-      {cut !== undefined && onEdit?.fork !== undefined ? act("choice", cutTitleOf("fork", cut).title, cutTitleOf("fork", cut).label, () => onEdit.fork!(entry.turn!, entry.text ?? "")) : null}
+      {editable ? act("pencil", "Edit", "Edit this message", () => onEdit.edit(place, entry.text ?? "")) : null}
+      {cut !== undefined && onEdit?.rewind !== undefined ? act("rewind", cutTitleOf("rewind", cut).title, cutTitleOf("rewind", cut).label, () => onEdit.rewind!(place, entry.text ?? "")) : null}
+      {cut !== undefined && onEdit?.fork !== undefined ? act("choice", cutTitleOf("fork", cut).title, cutTitleOf("fork", cut).label, () => onEdit.fork!(place, entry.text ?? "")) : null}
       {said || entry.output !== undefined ? (
         <>
           <View width={1} alignSelf="stretch" marginVertical={3} marginHorizontal={5} backgroundColor={t.v("line") as never} />

@@ -22,6 +22,7 @@ import type { PushMessage } from "@jaira/shared";
 import { eventually, shippedLayer, testHome } from "@jaira/testing";
 import { AppService } from "@jaira/service";
 import { CHAT_SESSION, titleOf } from "../src/renderer/chatWorkflow";
+import { placeOfMessage } from "../src/renderer/chatThreadModel";
 
 let dir: string;
 let service: AppService;
@@ -224,5 +225,46 @@ describe("forking a conversation", { timeout: 60_000 }, () => {
     ]);
     expect(service.chatThread({ taskId })!.origin).toBeUndefined();
     expect(parked(taskId)).toBe(true);
+  });
+});
+
+/**
+ * Where a program's calls stand in its thread (`ChatThreadView.calls`): the program's record is the
+ * conversation, so each `input()` that took a message is that message — placed at its turn, with the
+ * cut before it — and the wait for the next one, after every record, is still a place to cut before.
+ * What lets every message the person sent offer Rewind, whether or not its part of the thread is
+ * loaded or its reply recorded (2026-12-06).
+ */
+describe("a program's calls, placed in its thread", { timeout: 60_000 }, () => {
+  it("places each message's input() at its turn, with the cut before it, and the wait for the next after everything", async () => {
+    const taskId = await threeLong();
+    const thread = service.chatThread({ taskId })!;
+    const places = Object.entries(thread.calls ?? {});
+    // The replies' own calls are said by the records they begin.
+    expect(places.filter(([, place]) => place.said === true && place.seq === undefined).map(([, place]) => place.turn)).toEqual([0, 2, 4]);
+    // Each typed message's input() is that message: its turn, and the very cut the thread's point names.
+    const taken = places.filter(([, place]) => place.said === true && place.seq !== undefined);
+    expect(taken.map(([, place]) => ({ turn: place.turn, seq: place.seq }))).toEqual(thread.points.map((point) => ({ turn: point.turn, seq: point.seq })));
+    for (const [call, place] of taken) expect(placeOfMessage(thread, { call })).toEqual(placeOfMessage(thread, { turn: place.turn }));
+    // The input() waiting now came after every record: no turn, and a cut before whatever it takes.
+    const waiting = places.filter(([, place]) => place.turn === undefined);
+    expect(waiting).toHaveLength(1);
+    expect(placeOfMessage(thread, { call: waiting[0]![0] })).toEqual({ cut: { seq: waiting[0]![1].seq, from: 6, side: "before" } });
+  });
+
+  it("keeps every place in a part of the thread, so a call above the part is known to be above it", async () => {
+    const taskId = await threeLong();
+    const whole = service.chatThread({ taskId })!;
+    const end = service.chatThread({ taskId, last: 1 })!;
+    expect(end.session.first).toBeGreaterThan(0);
+    expect(end.calls).toEqual(whole.calls);
+  });
+
+  it("rewinds by the call that took a message as by its turn", async () => {
+    const taskId = await threeLong();
+    const thread = service.chatThread({ taskId })!;
+    const [call] = Object.entries(thread.calls ?? {}).find(([, place]) => place.said === true && place.turn === 4 && place.seq !== undefined)!;
+    await rewound(taskId, placeOfMessage(thread, { call }).cut!.seq);
+    expect(said(taskId)).toEqual(["user: one", "assistant: first answer", "user: two", "assistant: second answer"]);
   });
 });

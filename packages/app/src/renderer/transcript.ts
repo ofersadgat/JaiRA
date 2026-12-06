@@ -74,6 +74,12 @@ export interface MessageEntry {
    */
   turn?: number;
   /**
+   * The program call that took this message (`input()`'s record id), when it was drawn from the
+   * program's own record rather than a reply's — what an edit, rewind or fork of it is placed by
+   * when pressed (`ChatThreadView.calls`), there being no {@link turn} to name yet.
+   */
+  call?: string;
+  /**
    * Set when this message's text IS the operation's structured output, serialized — the value it was
    * read as, and the schema it was declared with. See `SessionOutput`.
    *

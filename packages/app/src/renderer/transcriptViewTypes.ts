@@ -18,7 +18,14 @@ export type CutSide = "before" | "after" | "start";
  */
 export interface EditMessage {
   can: (turn: number) => boolean;
-  edit: (turn: number, text: string) => void;
+  edit: (at: MessageAt, text: string) => void;
+  /**
+   * Every message the person sent is offered Edit, Rewind and Fork, whether or not its place is known
+   * when drawn: the host finds it when one is pressed, and says so if it cannot (the person,
+   * 2026-12-06: "every message is a place you should be able to rewind to"). Without it a message is
+   * offered only what {@link can} and {@link cut} say of its turn.
+   */
+  everySent?: boolean | undefined;
   /**
    * Which CUT this message can be the point of, if any — see `cut.ts`.
    *
@@ -37,12 +44,22 @@ export interface EditMessage {
    * Not the fork {@link edit} makes: a rewind KEEPS nothing. It ARMS the deletion — the transcript
    * shows what would go and the host asks in words — and the host does it when the person says so.
    */
-  rewind?: ((turn: number, text: string) => void) | undefined;
+  rewind?: ((at: MessageAt, text: string) => void) | undefined;
   /**
    * A second conversation sharing everything before the cut. Arms the host's composer: the next
    * message is what starts the new conversation, so nothing exists until one is sent.
    */
-  fork?: ((turn: number, text: string) => void) | undefined;
+  fork?: ((at: MessageAt, text: string) => void) | undefined;
+}
+
+/**
+ * Which message a press was on: its turn in the record (`MessageEntry.turn`), and — drawn from a
+ * program's own record — the call that took it (`MessageEntry.call`). Neither, for a message the
+ * record does not hold yet.
+ */
+export interface MessageAt {
+  turn?: number | undefined;
+  call?: string | undefined;
 }
 
 /**

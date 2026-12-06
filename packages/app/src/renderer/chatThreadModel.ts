@@ -20,7 +20,7 @@ import { askDrawnAtItsCall } from "./approvalCall";
 import { programCallsOf, weaveProgramCalls, type ProgramCall } from "./programCalls";
 import type { OperationRecordView, QueuedMessageView } from "@jaira/shared/browser";
 import { holdsSentMessage, joinThread } from "@jaira/shared/browser";
-import type { CutSide } from "./transcriptViewTypes";
+import type { CutSide, EditMessage, MessageAt } from "./transcriptViewTypes";
 import { terminals } from "./terminalStore";
 import { yourCommandsNote } from "./terminalModel";
 
@@ -627,18 +627,30 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   /** "Every step" — the task view's offer of the program at the level of its calls (decision 0033 §1). */
   const [everyStep, setEveryStep] = useState(false);
   /**
-   * A program's calls from where the thread held begins (`SessionView.first`): the calls are read from
-   * the run's records whole, and woven by time each one before it would stand above the thread's end
-   * with nothing it said — every message the program ever took, at the top. A message's call ends as
-   * its turn arrives, so a call that ended a little before the first turn held is that turn's.
+   * A program's calls, where each stands in the conversation (`ChatThreadView.calls`): the program's
+   * record is the conversation, and the thread the part of it the replies' records hold, so the two are
+   * one sequence — a call the thread says is that message, and one above the part held is drawn when
+   * that part is. Placed by the journal's order, never by clocks: a wait answered ten minutes after it
+   * asked was drawn under the reply to it, a copy with no place to rewind to (2026-12-06). An engine
+   * that places none leaves them woven by time, from about where the thread held begins.
    */
+  const callPlaces = thread?.calls;
   const heldCalls = useMemo(() => {
+    if (callPlaces !== undefined) return programCalls;
     const since = heldFirst > 0 ? thread?.session.turns.find((turn) => turn.at !== undefined)?.at : undefined;
     return since === undefined ? programCalls : programCalls.filter((call) => (call.endedAt ?? call.at) >= since - CALL_BEFORE_TURN_MS);
-  }, [programCalls, heldFirst, thread]);
+  }, [programCalls, heldFirst, thread, callPlaces]);
   const entries = useMemo(
-    () => weaveProgramCalls(threadEntries, heldCalls, surface.density ?? "chat", undefined, surface.density === "task" && everyStep),
-    [threadEntries, heldCalls, surface.density, everyStep],
+    () =>
+      weaveProgramCalls(
+        threadEntries,
+        heldCalls,
+        surface.density ?? "chat",
+        undefined,
+        surface.density === "task" && everyStep,
+        callPlaces !== undefined ? { of: callPlaces, first: heldFirst } : undefined,
+      ),
+    [threadEntries, heldCalls, surface.density, everyStep, callPlaces, heldFirst],
   );
 
   /**
@@ -765,18 +777,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         .sort((a, b) => a.turn - b.turn),
     [thread],
   );
-  const opened = thread?.opening;
-  const cutAt = useCallback(
-    (turn: number): { seq: number; from: number; side: CutSide } | undefined => {
-      // The message it opened with is cut before itself too — which leaves nothing (`ChatThreadView.opening`).
-      if (opened !== undefined && opened.turn === turn) return { seq: opened.seq, from: opened.turn, side: "start" };
-      const own = cuts.find((c) => c.turn === turn);
-      if (own !== undefined) return { seq: own.seq, from: own.turn, side: "before" };
-      const next = cuts.find((c) => c.turn > turn);
-      return next === undefined ? undefined : { seq: next.seq, from: next.turn, side: "after" };
-    },
-    [cuts, opened],
-  );
+  const cutAt = useCallback((turn: number): MessageCut | undefined => cutOfTurn(thread, turn), [thread]);
   /**
    * Where this conversation was FORKED FROM, drawn as a seam between the shared part and its own.
    *
@@ -841,31 +842,49 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   // by accident would mean opening a chat on a branch nobody is having.
   const shown = split?.branches.find((b) => b.key === branch) ?? split?.branches.find((b) => b.key === KEPT);
   /** Replacing, cutting and forking: the same offer on either transcript, so it is stated once. */
-  const edit = useMemo(
+  /**
+   * Where a pressed message is (`placeOfMessage`): read off the thread held, and — when that does not
+   * say (a message taken since it was read, a part not loaded) — off the engine's thread as it is now.
+   * One it still cannot place is said, under the box: the buttons are on every message the person sent,
+   * and this is where one of them finds out it has nowhere to go.
+   */
+  const placed = (at: MessageAt, need: "branchAt" | "cut", then: (found: MessagePlace) => void): void => {
+    setError(null);
+    const found = placeOfMessage(thread, at);
+    if (found[need] !== undefined) return then(found);
+    void invoke("chat:thread", { taskId, last: 1, ...(project !== undefined ? { project } : {}) })
+      .then((now) => {
+        const again = placeOfMessage(now, at);
+        if (again[need] !== undefined) then(again);
+        else setError(need === "branchAt" ? NOT_EDITABLE : NOT_CUTTABLE);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  const placedRef = useRef(placed);
+  placedRef.current = placed;
+  const edit = useMemo<EditMessage>(
     () => ({
       can: (turn: number) => points.has(turn),
-      edit: (turn: number, text: string) => {
-        setArming({ kind: "edit", at: points.get(turn)!, was: text });
-        setDraft(text);
-      },
+      everySent: true,
+      edit: (at, text) =>
+        placedRef.current(at, "branchAt", (found) => {
+          setArming({ kind: "edit", at: found.branchAt!, was: text });
+          setDraft(text);
+        }),
       cut: (turn: number) => cutAt(turn)?.side,
       /**
        * ARMS a deletion: the transcript fades what would go and the banner asks, and nothing happens
        * until the banner's button is pressed. The box is left as it is until then; see
        * {@link confirmRewind} for what it holds after.
        */
-      rewind: (turn: number, text: string) => {
-        const cut = cutAt(turn);
-        if (cut === undefined) return;
-        setArming({ kind: "rewind", seq: cut.seq, from: cut.from, was: text, side: cut.side });
-      },
+      rewind: (at, text) =>
+        placedRef.current(at, "cut", ({ cut }) => setArming({ kind: "rewind", seq: cut!.seq, from: cut!.from, was: text, side: cut!.side })),
       /** Arms the box: the next message starts a new conversation that shares everything before the cut. */
-      fork: (turn: number, text: string) => {
-        const cut = cutAt(turn);
-        if (cut === undefined) return;
-        setArming({ kind: "fork", seq: cut.seq, from: cut.from, was: text, side: cut.side });
-        setDraft("");
-      },
+      fork: (at, text) =>
+        placedRef.current(at, "cut", ({ cut }) => {
+          setArming({ kind: "fork", seq: cut!.seq, from: cut!.from, was: text, side: cut!.side });
+          setDraft("");
+        }),
     }),
     [points, cutAt],
   );
@@ -1072,3 +1091,55 @@ function wholeOf(session: SessionView): SessionView {
   const { first: _first, ...whole } = session;
   return whole;
 }
+
+/** A cut a message is the point of: the journal position, the turn the deletion begins at, and which side of the message. */
+export interface MessageCut {
+  seq: number;
+  from: number;
+  side: CutSide;
+}
+
+/**
+ * The cut `turn`'s message is the point of in `view` — see `EditMessage.cut`. A message that begins a
+ * turn the journal names is cut BEFORE itself; a reply AFTER, at the next one named; the message the
+ * conversation opened with before itself too, which leaves nothing (`ChatThreadView.opening`).
+ */
+export function cutOfTurn(view: ChatThreadView | null, turn: number): MessageCut | undefined {
+  if (view === null) return undefined;
+  const opened = view.opening;
+  if (opened !== undefined && opened.turn === turn) return { seq: opened.seq, from: opened.turn, side: "start" };
+  let next: MessageCut | undefined;
+  for (const point of view.points) {
+    if (point.seq === undefined) continue;
+    if (point.turn === turn) return { seq: point.seq, from: point.turn, side: "before" };
+    if (point.turn > turn && (next === undefined || point.turn < next.from)) next = { seq: point.seq, from: point.turn, side: "after" };
+  }
+  return next;
+}
+
+/** Where a pressed message is: the position a replacement is sent at (`chat:send`'s `branchAt`), and its cut. */
+export interface MessagePlace {
+  branchAt?: string;
+  cut?: MessageCut;
+}
+
+/**
+ * Where the message a press was on is in `view`: by its turn, or — one drawn from the program's own
+ * record — by the call that took it (`ChatThreadView.calls`): the turn that call is said by, else, its
+ * reply not recorded yet, the cut before it the journal already names (`ChatCallPlace.seq`), which
+ * nothing can be sent in place of yet. Empty where `view` places it nowhere.
+ */
+export function placeOfMessage(view: ChatThreadView | null, at: MessageAt): MessagePlace {
+  if (view === null) return {};
+  const call = at.call !== undefined ? view.calls?.[at.call] : undefined;
+  const turn = at.turn ?? (call?.said === true ? call.turn : undefined);
+  const branchAt = turn !== undefined ? view.points.find((point) => point.turn === turn)?.at : undefined;
+  const end = (view.session.first ?? 0) + view.session.turns.length;
+  const cut = turn !== undefined ? cutOfTurn(view, turn) : call?.seq !== undefined ? { seq: call.seq, from: call.turn ?? end, side: "before" as const } : undefined;
+  return { ...(branchAt !== undefined ? { branchAt } : {}), ...(cut !== undefined ? { cut } : {}) };
+}
+
+/** Said when an Edit finds nothing to send in the message's place. */
+const NOT_EDITABLE = "This message can't be edited yet: the conversation has no place that begins with it. Its reply may not be recorded yet, or it joined a reply that was already being written.";
+/** Said when a Rewind or a Fork finds no point to cut at. */
+const NOT_CUTTABLE = "This message can't be rewound to or forked from yet: the conversation has no recorded point before it.";

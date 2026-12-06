@@ -5,7 +5,7 @@
  * (`session`, `session/call_0`, `session/input`, `session/call_1`, …).
  */
 import { describe, expect, it } from "vitest";
-import type { InstanceNode, OperationRecordView } from "@jaira/shared/browser";
+import type { ChatCallPlace, InstanceNode, OperationRecordView } from "@jaira/shared/browser";
 import { ANY, CALL_RENDERERS, functionNameOf, lookup, registryOf, roleOf, visibilityOf, withOverrides } from "../src/renderer/callRenderers";
 import { STEP_SLACK_MS, programCallInstance, programCallsOf, stepBlockOf, stepOf, stepsAt, weaveProgramCalls } from "../src/renderer/programCalls";
 import type { ToolEntry, TranscriptEntry } from "../src/renderer/transcript";
@@ -247,6 +247,51 @@ describe("woven into the thread", () => {
   it("keeps a live answer after everything recorded", () => {
     const live: TranscriptEntry[] = [...thread, { kind: "live", text: "thr" }];
     expect(weaveProgramCalls(live, calls, "chat").at(-1)!.kind).toBe("live");
+  });
+});
+
+describe("woven by where each call stands in the conversation (ChatThreadView.calls)", () => {
+  const calls = programCallsOf(root, records);
+  const shape = (entries: TranscriptEntry[]): string[] => entries.map((e) => (e.kind === "message" ? `${e.role}:${e.text}` : e.kind === "tool" ? `tool:${e.name}` : e.kind));
+  /** The thread as a record holds it: each message with its turn. */
+  const turned: TranscriptEntry[] = thread.map((entry, turn) => ({ ...(entry as Extract<TranscriptEntry, { kind: "message" }>), turn }));
+  // op-1 the first reply, op-2 the wait that took "two", op-3 its reply; the rest came after every record.
+  const of: Record<string, ChatCallPlace> = { "op-1": { turn: 0, said: true }, "op-2": { turn: 2, said: true, seq: 20 }, "op-3": { turn: 2, said: true }, "op-8": { seq: 50 } };
+
+  it("draws a message its call is said by once, and what came since after the records", () => {
+    const woven = weaveProgramCalls(turned, calls, "chat", undefined, false, { of, first: 0 });
+    expect(shape(woven)).toEqual(["user:one", "assistant:one", "user:two", "assistant:two", "tool:conversation_digest", "tool:notice", "tool:start_task", "user:three"]);
+    // The message the record does not hold yet is the call's: what a press on it is placed by.
+    expect(woven.at(-1)).toMatchObject({ kind: "message", role: "user", text: "three", call: "op-8" });
+  });
+
+  it("places by the conversation's order, not by when the wait ended — and not at all above the part held", () => {
+    // A wait answered long after it asked: its record ended after the reply to it (2026-12-06).
+    const late = calls.map((call) => (call.operationId === "op-2" ? { ...call, endedAt: T + 999_999 } : call));
+    const held = turned.slice(3);
+    const woven = shape(weaveProgramCalls(held, late, "chat", undefined, false, { of, first: 3 }));
+    expect(woven).not.toContain("user:two");
+    expect(woven[0]).toBe("assistant:two");
+    // Woven by time, the same wait was a copy of the message under the reply to it.
+    expect(shape(weaveProgramCalls(held, late, "chat"))).toContain("user:two");
+  });
+
+  it("puts a call made once a message was taken just after that message, before the reply", () => {
+    const woven = shape(weaveProgramCalls(turned, calls, "chat", undefined, false, { of: { ...of, "op-5": { turn: 2, after: true } }, first: 0 }));
+    expect(woven.slice(2, 5)).toEqual(["user:two", "tool:notice", "assistant:two"]);
+  });
+
+  it("puts a call before the message of the turn it stands at", () => {
+    const woven = shape(weaveProgramCalls(turned, calls, "chat", undefined, false, { of: { ...of, "op-4": { turn: 2 } }, first: 0 }));
+    expect(woven.slice(1, 4)).toEqual(["assistant:one", "tool:conversation_digest", "user:two"]);
+  });
+
+  it("is the message already drawn as sent from here, marked with its call rather than drawn twice", () => {
+    const sent: TranscriptEntry[] = [...turned, { kind: "message", role: "user", text: "three" }];
+    const woven = weaveProgramCalls(sent, calls, "chat", undefined, false, { of, first: 0 });
+    const threes = woven.filter((e) => e.kind === "message" && e.text === "three");
+    expect(threes).toHaveLength(1);
+    expect(threes[0]).toMatchObject({ kind: "message", role: "user", text: "three", call: "op-8" });
   });
 });
 

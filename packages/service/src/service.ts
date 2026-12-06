@@ -31,6 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createImproveHost } from "./improveHost";
+import { callPlacesOf, type DispatchedCall } from "./chatCallPlaces";
 import { versionSourceFor } from "./versionSource";
 import { passTurnsOf, sandboxedPermissionSet, SIMULATION_SET } from "./simulation";
 import type { ReportedCall, ReportedOutcome, ReportedRunInfo } from "./scriptEndpoint";
@@ -10072,11 +10073,26 @@ export class AppService {
     /** Inputs entered and not yet asking — each asks with its first call. */
     const inputs = new Set<string>();
     let asked: number | undefined;
+    /**
+     * Every call the program dispatched, in the journal's order: where each of its calls stands in the
+     * thread (`ChatThreadView.calls`). An `input()`'s carries where its state first asked — a cut before
+     * the message it took, as `asked` is for the reply's point.
+     */
+    const dispatched = new Map<string, DispatchedCall>();
+    const inputStates = new Set<string>();
+    const askedBy = new Map<string, number>();
     for (const row of project.events.list(request.taskId)) {
       if (row.instanceId === undefined) continue;
       if (row.type === "instance.entered" && runEntered === undefined) runEntered = row.seq;
       if (program) {
         const key = (row.event as { childKey?: string }).childKey;
+        if (row.type === "instance.entered" && key !== undefined && INPUT_CHILD.test(key)) inputStates.add(row.instanceId);
+        if (row.type === "operation.started" && inputStates.has(row.instanceId) && !askedBy.has(row.instanceId)) askedBy.set(row.instanceId, row.seq);
+        if (row.type === "operation.dispatched" && row.operationId !== undefined && !dispatched.has(row.operationId)) {
+          const input = inputStates.has(row.instanceId);
+          const at = askedBy.get(row.instanceId);
+          dispatched.set(row.operationId, { seq: row.seq, input, ...(input && at !== undefined ? { asked: at } : {}) });
+        }
         if (row.type === "instance.entered" && key !== undefined && INPUT_CHILD.test(key)) inputs.add(row.instanceId);
         else if (row.type === "instance.entered") turnStarts.set(row.instanceId, asked ?? runEntered!);
         else if (row.type === "operation.started" && inputs.delete(row.instanceId)) asked = row.seq;
@@ -10103,6 +10119,8 @@ export class AppService {
     const outputs: SessionOutput[] = [];
     /** Per branch: the turn its own rows begin at, so a fork can be reported as a turn index. */
     const begins = new Map<string, number>();
+    /** Each record, where its turns begin: what the program's calls are placed among. */
+    const recordsAt: Array<{ turn: number; recordId: string; opensWithMessage: boolean }> = [];
     for (const [i, row] of rows.entries()) {
       const at = turns.length;
       if (!begins.has(row.sessionId)) begins.set(row.sessionId, at);
@@ -10112,6 +10130,7 @@ export class AppService {
       // from the one the model is having.
       const said = turnsSaidBy(row);
       turns.push(...said);
+      if (program) recordsAt.push({ turn: at, recordId: row.recordId, opensWithMessage: said[0]?.role === "user" });
       // The run's own call is not a message somebody typed — editing it means running the task
       // again with different inputs, which is a different verb in a different place.
       const seq = seqOfRecord.get(row.recordId) ?? seqOfSeat.get(`${row.sessionId}@${row.seq}`);
@@ -10190,6 +10209,7 @@ export class AppService {
       ...(origin !== undefined ? { origin } : {}),
       ...(costUsd !== undefined ? { costUsd } : {}),
       ...(unsent.length > 0 ? { unsent } : {}),
+      ...(program ? { calls: callPlacesOf(recordsAt, dispatched) } : {}),
     };
   }
 

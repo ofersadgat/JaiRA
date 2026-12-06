@@ -16,7 +16,7 @@
  */
 import { createContext, type ReactNode } from "react";
 import type { JsonValue } from "@declarative-ai/json";
-import { readCall, type InstanceNode, type OperationRecordView } from "@jaira/shared/browser";
+import { holdsSentMessage, readCall, type ChatCallPlace, type InstanceNode, type OperationRecordView } from "@jaira/shared/browser";
 import { CALL_RENDERERS, functionNameOf, lookup, roleOf, visibilityOf, withOverrides, type CallRegistry, type CallView, type RendererEntry, type RendererId } from "./callRenderers";
 import type { EventEntry, MessageEntry, ToolEntry, TranscriptEntry } from "./transcript";
 import { askingInstanceOf } from "./stateSurfaceModel";
@@ -183,11 +183,20 @@ export function programCallsOf(root: InstanceNode | undefined, records: Readonly
   return out.sort((a, b) => a.at - b.at);
 }
 
-/** The text the thread's person said, to tell a call the thread already holds. */
+/** The text the thread's person said, to tell a call the thread already holds — where the thread does not place its calls. */
 function heldMessages(entries: readonly TranscriptEntry[]): Set<string> {
   const held = new Set<string>();
   for (const entry of entries) if (entry.kind === "message" && entry.role === "user" && entry.text !== undefined) held.add(entry.text.trim());
   return held;
+}
+
+/**
+ * Where the thread's program calls stand (`ChatThreadView.calls`), and the first turn the thread
+ * holds (`SessionView.first`): a call placed above it belongs to a part not loaded yet.
+ */
+export interface CallPlaces {
+  of: Readonly<Record<string, ChatCallPlace>>;
+  first: number;
 }
 
 const firstArgOf = (args: Record<string, JsonValue>): string => {
@@ -213,22 +222,25 @@ function toolOf(call: ProgramCall, name: string = call.label): ToolEntry {
   };
 }
 
-/** What one call adds to the thread, drawn by `entry` — nothing when the thread already says it. */
-function entriesOfCall(call: ProgramCall, entry: RendererEntry, held: ReadonlySet<string>, everyStep: boolean): TranscriptEntry[] {
+/**
+ * What one call adds to the thread, drawn by `entry` — nothing when the thread already says it
+ * (`says`, asked of the message it took or the prompt it answered).
+ */
+function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: string) => boolean, everyStep: boolean): TranscriptEntry[] {
   switch (entry.renderer) {
     case "none":
       return everyStep ? [toolOf(call)] : [];
     case "message": {
       const text = objectOf(call.result)?.["text"];
       // The wait, as a step of its own, where every step is asked for: what it was answered with is its result.
-      if (typeof text !== "string" || held.has(text.trim())) return everyStep ? [toolOf(call)] : [];
-      const message: MessageEntry = { kind: "message", role: "user", at: call.endedAt ?? call.at, text };
+      if (typeof text !== "string" || says(text)) return everyStep ? [toolOf(call)] : [];
+      const message: MessageEntry = { kind: "message", role: "user", at: call.endedAt ?? call.at, text, call: call.operationId };
       return everyStep ? [toolOf(call), message] : [message];
     }
     case "conversation": {
       // The thread's reply: its prompt is a message the thread holds, and what it added is the thread's.
       const prompt = call.args["prompt"];
-      if (typeof prompt === "string" && held.has(prompt.trim())) return everyStep ? [toolOf(call)] : [];
+      if (typeof prompt === "string" && says(prompt)) return everyStep ? [toolOf(call)] : [];
       // A call of its own — a check, a classifier: a row, with what it answered.
       return [toolOf(call)];
     }
@@ -307,19 +319,37 @@ export function weaveProgramCalls(
    * drawn among its messages rather than in place of them.
    */
   everyStep = false,
+  /**
+   * Where the thread places each call (`ChatThreadView.calls`). Given, a call is drawn where it stands
+   * in the conversation — one the thread says is that message, one above the part held is not drawn
+   * until that part is — and only what came after every record is woven by time. Absent (an engine
+   * that does not place them), every call is woven by time and told from the thread by its words.
+   */
+  places?: CallPlaces,
 ): TranscriptEntry[] {
   if (calls.length === 0) return [...entries];
   entries = datedByCalls(entries, calls);
+  if (places !== undefined) return wovenByPlace(entries, calls, view, registry, everyStep, places);
   const held = heldMessages(entries);
   const added: TranscriptEntry[] = [];
   for (const call of calls) {
-    // A scope's own registry entries, laid over the app's for this call.
-    const scoped = call.present?.renderers !== undefined ? withOverrides(registry, { entries: call.present.renderers }) : registry;
-    const role = roleOf(scoped, call.fn, call.present?.role);
-    if (visibilityOf(scoped, role, view) === "hidden" && !everyStep) continue;
-    const entry = call.present?.renderer === null ? { renderer: "none" as const } : (call.present?.renderer ?? lookup(scoped, call.fn, role));
-    added.push(...entriesOfCall(call, entry, held, everyStep));
+    const entry = rendererOf(call, view, registry, everyStep);
+    if (entry !== undefined) added.push(...entriesOfCall(call, entry, (text) => held.has(text.trim()), everyStep));
   }
+  return wovenByTime(entries, added);
+}
+
+/** How `view` draws `call`: its `renderUI` renderer, else the registry's for its role — `undefined` where its role hides it. */
+function rendererOf(call: ProgramCall, view: CallView, registry: CallRegistry, everyStep: boolean): RendererEntry | undefined {
+  // A scope's own registry entries, laid over the app's for this call.
+  const scoped = call.present?.renderers !== undefined ? withOverrides(registry, { entries: call.present.renderers }) : registry;
+  const role = roleOf(scoped, call.fn, call.present?.role);
+  if (visibilityOf(scoped, role, view) === "hidden" && !everyStep) return undefined;
+  return call.present?.renderer === null ? { renderer: "none" as const } : (call.present?.renderer ?? lookup(scoped, call.fn, role));
+}
+
+/** `added` among `entries` by time: each before the first entry that happened after it. */
+function wovenByTime(entries: readonly TranscriptEntry[], added: TranscriptEntry[]): TranscriptEntry[] {
   if (added.length === 0) return [...entries];
   added.sort((a, b) => (timeOf(a) ?? 0) - (timeOf(b) ?? 0));
   const out: TranscriptEntry[] = [];
@@ -333,6 +363,68 @@ export function weaveProgramCalls(
   }
   while (next < added.length) out.push(added[next++]!);
   return out;
+}
+
+/**
+ * The calls among the thread by where each stands in the conversation (`ChatThreadView.calls`) — its
+ * order, not the clocks': before the message of the turn it stands at, or just after it. One the thread
+ * says adds nothing; one above the part held is not drawn until that part is. A call after every
+ * record (a message taken whose reply is not recorded yet, a check since) is woven by time among what
+ * came after the records — and an `input()` there whose message is already drawn, as sent from here,
+ * is that message: it is marked with its call rather than drawn twice.
+ */
+function wovenByPlace(entries: readonly TranscriptEntry[], calls: readonly ProgramCall[], view: CallView, registry: CallRegistry, everyStep: boolean, places: CallPlaces): TranscriptEntry[] {
+  const placed: Array<{ turn: number; after: boolean; entries: TranscriptEntry[] }> = [];
+  const since: TranscriptEntry[] = [];
+  /** The person's messages drawn with no place in the record yet — sent from here, not recorded. */
+  const unplaced = entries.filter((entry): entry is MessageEntry => entry.kind === "message" && entry.role === "user" && entry.turn === undefined && entry.call === undefined && entry.text !== undefined);
+  const taken = new Map<TranscriptEntry, string>();
+  for (const call of calls) {
+    const entry = rendererOf(call, view, registry, everyStep);
+    if (entry === undefined) continue;
+    const place = places.of[call.operationId];
+    if (place?.turn !== undefined) {
+      if (place.turn < places.first) continue;
+      const drawn = entriesOfCall(call, entry, () => place.said === true, everyStep);
+      if (drawn.length > 0) placed.push({ turn: place.turn, after: place.after === true, entries: drawn });
+      continue;
+    }
+    const says = (text: string): boolean => {
+      if (call.fn !== "input") return false;
+      const copy = unplaced.find((one) => !taken.has(one) && holdsSentMessage(one.text, text.trim()));
+      if (copy === undefined) return false;
+      taken.set(copy, call.operationId);
+      return true;
+    };
+    since.push(...entriesOfCall(call, entry, says, everyStep));
+  }
+  // In the thread's order: by turn, and at one turn what stands before its message first. Stable, so
+  // calls at one place keep the order they were made in.
+  placed.sort((a, b) => a.turn - b.turn || Number(a.after) - Number(b.after));
+  const out: TranscriptEntry[] = [];
+  let next = 0;
+  /** Just past the last entry the records placed — where what came since begins. */
+  let recorded = 0;
+  for (const entry of entries) {
+    const call = taken.get(entry);
+    const drawn = call !== undefined ? { ...(entry as MessageEntry), call } : entry;
+    if (entry.kind === "message" && entry.turn !== undefined) {
+      const turn = entry.turn;
+      while (next < placed.length && (placed[next]!.turn < turn || (placed[next]!.turn === turn && !placed[next]!.after))) out.push(...placed[next++]!.entries);
+      out.push(drawn);
+      while (next < placed.length && placed[next]!.turn === turn && placed[next]!.after) out.push(...placed[next++]!.entries);
+      recorded = out.length;
+      continue;
+    }
+    out.push(drawn);
+  }
+  // Placed past the last message drawn (a record that opens with none): after what the records hold.
+  const rest = placed.slice(next).flatMap((one) => one.entries);
+  if (rest.length > 0) {
+    out.splice(recorded, 0, ...rest);
+    recorded += rest.length;
+  }
+  return [...out.slice(0, recorded), ...wovenByTime(out.slice(recorded), since)];
 }
 
 /**

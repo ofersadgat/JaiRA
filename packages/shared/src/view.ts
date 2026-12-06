@@ -1834,6 +1834,37 @@ export interface ChatThreadView {
    * (2026-11-12, the person: "i sent a message and no error showed up on screen").
    */
   unsent?: ChatUnsent[];
+  /**
+   * Where each of a PROGRAM's calls stands in this thread (decision 0029), by the call's record id:
+   * what the view draws them among the thread's messages by. Their order is the journal's, so a call
+   * is placed by where it happened in the conversation, never by its clock — a wait answered ten
+   * minutes after it asked was drawn under the reply to it (2026-12-06). The program's record IS the
+   * conversation; the thread is the part of it its replies' records hold, so a call the thread
+   * already says is the same item, not a second one. Absent for a conversation that is not a
+   * program's. A call after everything the thread holds (it happened since) has no `turn`.
+   */
+  calls?: Record<string, ChatCallPlace>;
+}
+
+/** Where one of a program's calls stands in its thread — see {@link ChatThreadView.calls}. */
+export interface ChatCallPlace {
+  /**
+   * The turn it stands at: before that turn's message, or just after it with {@link after}. Absent
+   * when it came after every record the thread holds.
+   */
+  turn?: number;
+  /** After the message that begins {@link turn}: the program did it once that message was taken. */
+  after?: true;
+  /**
+   * The thread already says what this call said: the `input()` whose answer is {@link turn}'s
+   * message, or the `llm()` whose record begins there. Drawn as that message, not again.
+   */
+  said?: true;
+  /**
+   * For an `input()`: the journal position the message it took begins at — where `task:rewind` and
+   * `task:fork` cut BEFORE it. Known before its reply is recorded, which a thread's points are not.
+   */
+  seq?: number;
 }
 
 /** One message that never reached its conversation — see {@link ChatThreadView.unsent}. */
