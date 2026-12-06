@@ -511,6 +511,15 @@ export interface TaskDetail {
   heading?: TaskHeading;
   /** Empty for a task that never started; otherwise the machine's one summary. */
   runs: RunView[];
+  /**
+   * Why a task that never started ENDED, failed — its row's failure when it has no run to carry it
+   * (`runs` is empty: no snapshot was made, nothing was journaled). Absent for everything else.
+   *
+   * 2026-12-05: a "Review a conversation for lessons" whose snapshot Windows would not rename opened as
+   * an empty conversation, "Select a run to continue its conversation." The reason was on the row all
+   * along; only `runs` read it, and a run needs a snapshot.
+   */
+  startFailure?: string;
   /** Most recent events last. */
   timeline: TimelineEntry[];
   /**

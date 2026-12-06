@@ -212,3 +212,11 @@ export function contextTotalOf(view: SessionView | null | undefined): ContextTot
   reportedUpTo(Number.POSITIVE_INFINITY);
   return held === undefined ? undefined : { held, compacted, compactions };
 }
+
+/**
+ * What a task that failed before it ran says (`TaskDetail.startFailure`): `could not start: EPERM…`, as
+ * `failUnstartedChild` words it, reads `This task could not start: EPERM…`.
+ */
+export function startFailureText(reason: string): string {
+  return `This task could not start: ${reason.replace(/^could not start:\s*/i, "")}`;
+}

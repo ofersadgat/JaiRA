@@ -220,11 +220,15 @@ export interface EnsureSnapshotOptions {
 }
 
 /**
- * Delay before each retry of the rename below, in ms — five attempts across roughly a third of a
- * second, which is long enough to outlast a scanner holding a handful of small JSON files and short
- * enough that a genuinely stuck rename still reports promptly.
+ * Delay before each retry of the rename below, in ms — eight attempts across about two and a half
+ * seconds: long enough to outlast a scanner holding a handful of small JSON files, short enough that a
+ * genuinely stuck rename still reports while the person is looking.
+ *
+ * It was four retries across a third of a second, and that was not always enough: twice (2026-11-26,
+ * 11-29) a review a topodiff conversation started failed on `EPERM … rename` after all of them, and the
+ * task ended before it ran.
  */
-const COMMIT_BACKOFF_MS = [20, 40, 80, 160] as const;
+const COMMIT_BACKOFF_MS = [20, 40, 80, 160, 320, 640, 1280] as const;
 
 /**
  * Throw away a staging directory, tolerating the same handles that make the rename fail.

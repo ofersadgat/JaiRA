@@ -216,6 +216,8 @@ describe("a start that throws after it has begun", () => {
     expect(detail.status).toBe("failed");
     // Why, where the conversation reads it (2026-12-03: it was in the log and the debug pane only).
     expect(startFailureOf({ hasThread: false, status: detail.status, runs: detail.runs })).toBe("a step of the start failed");
+    // A start that failed before any run began (its snapshot could not be made): the row's reason.
+    expect(startFailureOf({ hasThread: false, status: "failed", runs: [], startFailure: "could not start: EPERM" })).toBe("could not start: EPERM");
     expect(finished(taskId)).toBe(true);
     const open = session() as Session & { live: Map<string, unknown>; project: { jobs: { liveRunJob(taskId: string, nowMs: number): unknown } } };
     expect(open.live.has(taskId)).toBe(false);

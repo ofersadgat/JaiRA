@@ -141,11 +141,13 @@ export function strandedFor(at: { hasThread: boolean; notStarted: boolean; unrea
  * 2026-12-03: a start that threw ("several projects are open, so this call must name one") left the
  * conversation reading "Launching the agent in JaiRA", and the reason only in the log and the debug pane.
  */
-export function startFailureOf(at: { hasThread: boolean; status: TaskStatus | undefined; runs?: readonly { failure?: unknown }[] | undefined }): string | undefined {
+export function startFailureOf(at: { hasThread: boolean; status: TaskStatus | undefined; runs?: readonly { failure?: unknown }[] | undefined; startFailure?: string | undefined }): string | undefined {
   if (at.hasThread || at.status !== "failed") return undefined;
   const failure = at.runs?.at(-1)?.failure;
   const reason = failure !== null && typeof failure === "object" && !Array.isArray(failure) ? (failure as { reason?: unknown }).reason : undefined;
-  return typeof reason === "string" && reason.trim() !== "" ? reason : "its run failed before it said anything, and left no reason";
+  if (typeof reason === "string" && reason.trim() !== "") return reason;
+  // A run that never began (its snapshot could not be made) has no run to carry its reason: the row's.
+  return at.startFailure ?? "its run failed before it said anything, and left no reason";
 }
 
 /**
@@ -943,7 +945,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    */
   const starting = running && thread === null && surface.live === null && afterglow === null;
   /** Why the run failed before it said anything ({@link startFailureOf}). */
-  const startFailure = startFailureOf({ hasThread: thread !== null, status: surface.detail?.status, runs: surface.detail?.runs });
+  const startFailure = startFailureOf({ hasThread: thread !== null, status: surface.detail?.status, runs: surface.detail?.runs, startFailure: surface.detail?.startFailure });
   // Placed, the placement summary says it at the launch it stopped; never placed, it is the error.
   const startError = startFailure !== undefined && surface.detail?.placed === undefined ? `This conversation could not start: ${startFailure}` : null;
 

@@ -144,7 +144,7 @@ describe("snapshot commit under a rename that fails", () => {
         },
       }),
     ).rejects.toThrow(/EPERM/);
-    expect(attempts).toBe(5); // one try plus the four backoffs
+    expect(attempts).toBe(8); // one try plus the seven backoffs
     expect(staging()).toEqual([]);
     expect(existsSync(join(dir, snapshotHash(bundle)))).toBe(false);
   });

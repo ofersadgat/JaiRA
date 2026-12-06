@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ChatPlanView, ChatSettings, InstanceNode, PendingInteraction, TaskDetail } from "@jaira/shared/browser";
 import { actOnWaiting, useWaiting } from "@jaira/ui/limitsStore";
-import { contextNowOf, contextTotalOf, costOfConversation, lastContextOf, type ArmedRewind } from "@jaira/ui/runConversationModel";
+import { contextNowOf, contextTotalOf, costOfConversation, lastContextOf, startFailureText, type ArmedRewind } from "@jaira/ui/runConversationModel";
 import { invoke } from "@jaira/ui/store";
 import { ChatError } from "../chat/ChatThread";
 import { Composer } from "../chat/Composer";
@@ -299,9 +299,14 @@ export function RunComposer({
   const model = plan?.effective.model ?? "";
   const onCompact = /^claude-(cli|code)\//.test(model) ? (focus?: string) => send(focus !== undefined ? `/compact ${focus}` : "/compact") : undefined;
   const cutStrip = cut !== undefined ? <CutStrip armed={cut.armed} onConfirm={cut.onConfirm} onCancel={cut.onCancel} /> : null;
-  const errorLine = error !== null ? <ChatError text={error} /> : null;
+  // A task that failed before it ran has nothing else to say why (`TaskDetail.startFailure`).
+  const shown = error ?? (detail.startFailure !== undefined ? startFailureText(detail.startFailure) : null);
+  const errorLine = shown !== null ? <ChatError text={shown} /> : null;
+  // Nothing ran, so there is no conversation to pick: the strip says where the task stands (and offers to
+  // start it), not a box that asks for a run there is none of.
+  const unstarted = instanceId === undefined && detail.instances.length === 0;
 
-  if (plan === null && instanceId !== undefined) {
+  if (plan === null && (instanceId !== undefined || unstarted)) {
     // One band: the offline banner, the waiting lines and the error over the strip (or the cut's).
     const lead = (
       <>

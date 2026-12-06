@@ -1090,8 +1090,22 @@ export function taskDetailView(project: Project, taskId: string, options?: ViewO
               ...(row.failureJson !== undefined ? { failure: JSON.parse(row.failureJson) as JsonValue } : {}),
             },
           ],
+    ...startFailureOf(row),
     timeline,
   };
+}
+
+/** {@link TaskDetail.startFailure}: a failed row's reason, when no run was started to carry it. */
+function startFailureOf(row: { status: TaskStatus; archivedFrom?: TaskStatus; startedAt?: number; snapshotHash?: string; failureJson?: string }): { startFailure?: string } {
+  const failed = row.status === "failed" || (row.status === "archived" && row.archivedFrom === "failed");
+  if (!failed || (row.startedAt !== undefined && row.snapshotHash !== undefined) || row.failureJson === undefined) return {};
+  let reason: unknown;
+  try {
+    reason = (JSON.parse(row.failureJson) as { reason?: unknown } | null)?.reason;
+  } catch {
+    return {};
+  }
+  return typeof reason === "string" && reason.trim() !== "" ? { startFailure: reason } : {};
 }
 
 /**

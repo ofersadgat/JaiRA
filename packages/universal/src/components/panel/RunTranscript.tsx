@@ -5,7 +5,7 @@ import { type ConversationView, type InstanceNode, type OperationRecordView, typ
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
 import { useTaskRun } from "@jaira/ui/taskRun";
 import { RowSpyContext, type RowSpy, type SpiedRow } from "./rowSpy";
-import { armedRewindOf, callsOf, lastContextOf, settledGateCallOf, settledGateOf, toldOf, type ArmedRewind } from "@jaira/ui/runConversationModel";
+import { armedRewindOf, callsOf, lastContextOf, settledGateCallOf, settledGateOf, startFailureText, toldOf, type ArmedRewind } from "@jaira/ui/runConversationModel";
 import type { ComponentServices } from "@jaira/ui/changesetReviewModel";
 import type { EditMessage } from "@jaira/ui/transcriptViewTypes";
 import { invoke } from "@jaira/ui/store";
@@ -495,7 +495,8 @@ export function RunTranscript({
     // Nested, there is the page (its ground and padding) and nothing else — or, with nothing on it, the
     // sentence in its place.
     if (programRows !== null) return <View flexDirection="column" minWidth={0}>{programRows}</View>;
-    if (empty) return <NestedEmpty>This task had not entered a child yet.</NestedEmpty>;
+    // Nested there is no strip under it to say why a task that never ran failed, so it is said here.
+    if (empty) return <NestedEmpty>{detail.startFailure !== undefined ? startFailureText(detail.startFailure) : "This task had not entered a child yet."}</NestedEmpty>;
     return (
       <View flexDirection="column" backgroundColor={t.v("bg") as never} paddingTop={14} paddingHorizontal={16} paddingBottom={22} minWidth={0}>
         <SessionBands
@@ -536,7 +537,8 @@ export function RunTranscript({
         {programRows !== null ? (
           programRows
         ) : empty ? (
-          <Empty>This run has not entered a child yet.</Empty>
+          // Why it never ran is the strip's, under the scroller (`RunComposer`).
+          <Empty>{detail.startFailure !== undefined ? "This task never started." : "This run has not entered a child yet."}</Empty>
         ) : (
           <SessionBands
             bands={bands}
