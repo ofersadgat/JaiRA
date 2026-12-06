@@ -45,6 +45,7 @@ import {
   freezeModules,
   moduleHash,
   pendingApprovals,
+  prepareModules,
   requirePathFor,
   type ApprovalStore,
   type FrozenModules,
@@ -484,6 +485,41 @@ export function scriptModuleOptions(paths?: JairaPaths, searchPath?: readonly st
     // A config knob, written flat as an operation's knobs are — `OperationFields` types none of them.
     agent: { configRef: AGENT_PRESET } as ScriptModuleOptions["agent"],
   };
+}
+
+/**
+ * A run's script options, with every module its snapshot FROZE approved for that run — each one whose
+ * file on disk still compiles to exactly the frozen code.
+ *
+ * A module is frozen only once the gate let it through (`snapshotWithModules`: approved, or the
+ * built-in layer's), so the frozen list is what this run was agreed to run. The gate asked at RESUME is
+ * another process's, though, and it trusts the built-in layer by LOCATION — its own. A run started by
+ * one build and resumed by another (JaiRA for Windows' Release and Dev engines, the installed app and
+ * the dev app) imports its built-in helper from the first build's folder, which is no layer of the
+ * second's and was never asked about: refused (2026-12-04, every "Review a conversation" waiting on
+ * "Apply this change?" when another build took over the engine — `'…/x64/Release/engine/builtin/
+ * workflows/improve/author.ts' is not approved to run`).
+ *
+ * Only an unchanged file: compiling it again and comparing with the frozen emit is what keeps an edit
+ * since the freeze a question, as it is for any module.
+ */
+export async function withFrozenApprovals(options: ScriptModuleOptions | undefined, frozen: ReadonlyMap<string, string>): Promise<ScriptModuleOptions | undefined> {
+  if (options === undefined || frozen.size === 0 || options.approved === undefined || options.vfs === undefined) return options;
+  const gate = options.approved;
+  const held = new Set<string>();
+  for (const [source, emitted] of frozen) {
+    const file = canonicalModulePath(source);
+    if (gate(file)) continue;
+    try {
+      // Compiled, never run: the closure is walked for its imports, and nothing executes here.
+      const again = await prepareModules([file], { vfs: options.vfs, requirePath: options.requirePath ?? [], ...(options.roots !== undefined ? { roots: options.roots } : {}) });
+      if (again.emitted.get(file) === emitted) held.add(file);
+    } catch {
+      // Gone, unreadable or no longer compiling: not the frozen code, so the gate's answer stands.
+    }
+  }
+  if (held.size === 0) return options;
+  return { ...options, approved: (file) => held.has(canonicalModulePath(file)) || gate(file) };
 }
 
 /**

@@ -54,6 +54,8 @@ import {
   resolveUserFunctions,
   userModules,
   scriptModuleOptions,
+  withFrozenApprovals,
+  snapshotModules,
   ensureWorkspace,
   gitFor,
   historySize,
@@ -1472,7 +1474,8 @@ async function runTaskNow(
     // before the run: `prepare()` is what turns resolved functions into runnable ones, and SPEC
     // §7.5.5 puts that on the far side of the approval gate `beginTaskRun` already ran.
     await prepareResolvedFunctions();
-    const scripts = scriptModuleOptions(project.paths, project.config.workflows.path);
+    // What this run's snapshot froze is approved for it while unchanged (`withFrozenApprovals`).
+    const scripts = await withFrozenApprovals(scriptModuleOptions(project.paths, project.config.workflows.path), snapshotModules(project.paths.snapshotsDir, started.snapshotHash));
     const result = await executeWorkflow({
       // An adopted child is read through a stand-in state — see `withAdoptedStandIns`.
       bundle: withAdoptedStandIns(started.bundle, resume?.loaded),

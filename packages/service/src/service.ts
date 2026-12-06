@@ -94,6 +94,8 @@ import {
   loadPinnedBundle,
   userModules,
   scriptModuleOptions,
+  withFrozenApprovals,
+  snapshotModules,
   scriptModulesFor,
   loadPermissionFunction,
   workflowLoadOptions,
@@ -8050,7 +8052,10 @@ export class AppService {
         // Compile the workflow's own TypeScript before anything calls it — the step SPEC §7.5.5
         // puts on the far side of the approval gate `beginTaskRun`'s freeze already ran.
         if (userFns !== undefined) await prepareUserFunctions(userFns.userFunctions);
-        const scripts = scriptModuleOptions(project.paths, project.config.workflows.path);
+        // What this run's snapshot froze is approved for it, as long as it is unchanged — a run resumed
+        // by another build than the one that started it imports from that build's folder.
+        const pinned = project.runtime.get(taskId)?.snapshotHash;
+        const scripts = await withFrozenApprovals(scriptModuleOptions(project.paths, project.config.workflows.path), pinned !== undefined ? snapshotModules(project.paths.snapshotsDir, pinned) : new Map());
         const result = await executeWorkflow({
           // A loaded machine that ADOPTED a task (decision 0005 §2) reads that child through a
           // stand-in state — see `withAdoptedStandIns`. Every other run gets its bundle as pinned.
