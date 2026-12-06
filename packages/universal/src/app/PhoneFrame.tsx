@@ -1,6 +1,6 @@
 import { Activity, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { atRightEdge, drawerEnds, edgeWidth, panelSwipeOpens } from "@jaira/ui/phoneModel";
-import { Animated, PanResponder, Platform, View as RNView, useWindowDimensions } from "react-native";
+import { Animated, Keyboard, PanResponder, Platform, View as RNView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { inboxItemsOf } from "@jaira/ui/inboxModel";
 import { awaitingCount } from "@jaira/ui/noticesModel";
@@ -227,6 +227,8 @@ function DrawerHost({ open, children }: { open: boolean; children: ReactNode }):
   // and a drawer left standing at nothing would still take every touch.
   useEffect(() => {
     if (open) {
+      // Typing ends as the drawer comes out: the keyboard would stand over the sidebar's lower half.
+      Keyboard.dismiss();
       setShown(true);
       animate(width);
       return undefined;
@@ -266,6 +268,8 @@ function DrawerHost({ open, children }: { open: boolean; children: ReactNode }):
         settle(drawerEnds({ cancelled, at: start + g.dx, velocity: g.vx }, live.current.width, wasOpen));
     return {
       onPanResponderGrant: () => {
+        // A finger pulling the drawer out ends typing, as ▸| does (the store's opening, above).
+        Keyboard.dismiss();
         start = from();
         wasOpen = live.current.open;
         setShown(true);
