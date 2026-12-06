@@ -189,8 +189,7 @@ function ShellInboxRoom(): JSX.Element {
       onOpen={(item) => {
         if (item.taskId === undefined) return;
         phoneInbox.set(false);
-        actions.setView("tasks");
-        actions.select(item.taskId, item.project);
+        actions.openAttention(item.taskId, item.project);
         sheetAsk.set({ detent: "half", at: Date.now() });
       }}
     />

@@ -9,7 +9,7 @@ import { chatProjectOf } from "@jaira/ui/chatWorkflow";
 import { lookOf } from "@jaira/ui/appearanceLayer";
 import { askOfTask } from "@jaira/ui/approvalCall";
 import { closeFoldsOf, conversationInMainOf, openNewTaskWith, panelGeometryOf, panelHomeOf, panelRuleOf, parkedGateOf, rerunSurfaceFor, roomOf, runSurfaceFor, startAgainOf, useAdoptSubagent, useHeldStates, usePanelStacks, usePanelTween, useRoomRule, type PanelRoom } from "@jaira/ui/panelHost";
-import { EMPTY_STACK, topOf, type PanelEntry, type PanelStack } from "@jaira/ui/panelStack";
+import { EMPTY_STACK, reconcile, topOf, type PanelEntry, type PanelStack } from "@jaira/ui/panelStack";
 import { focusRuleOf, isRoom, leavePane, parentOf, pushPath, setPath, topOfPath, type PaneEntry } from "@jaira/ui/splitModel";
 import { PANE, PANEL_MIN, PANE_WIDE, SHUT, paneDefault, paneOf, shutOf } from "@jaira/ui/uiState";
 import type { PinnedValue } from "@jaira/ui/valuePanel";
@@ -106,6 +106,17 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
   const detail = state.detail;
   const inlineGate = state.view === "tasks" && detail !== null ? parkedGateOf(state.pending, detail.taskId) : undefined;
   useRoomRule(home, room, rule, inlineGate?.requestId, setStacks);
+  // A task opened from what awaits the person (`openAttention`): once the panel stands on it, its
+  // Conversation tab, unfolded — and the ask is let go.
+  const convoAsk = state.conversationAsk;
+  const askedHere = convoAsk !== null && room === "tasks" && rule?.kind === "task" && rule.taskId === convoAsk.taskId;
+  useEffect(() => {
+    if (!askedHere || home === null || rule === null) return;
+    setStacks((was) => ({ ...was, [home]: reconcile({ ...was[home], closedOn: null }, rule, { tab: "conversation" }) }));
+    panelUnfold.get()?.();
+    actions.clearConversationAsk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedHere, convoAsk?.at]);
   const hostGate = detail !== null ? parkedGateOf(state.pending, detail.taskId) : undefined;
 
   const selectedProject = state.selectedProject ?? undefined;

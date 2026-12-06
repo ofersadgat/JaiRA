@@ -85,7 +85,9 @@ import type {
 import { withNoticeRead } from "./noticesModel";
 import { appendInstallLog, installLogKey, startedInstallLog, type InstallLog } from "./installLog";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
-import { chatOnArriving, latestUnreadAt, type ArrivalPick } from "./chatArrival";
+import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
+import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
+import { attentionRoomOf } from "./inboxModel";
 import {
   clearedAbove,
   statesPath,
@@ -735,6 +737,12 @@ export interface AppState {
   /** Which project the selected task belongs to — a task id means nothing without it. */
   selectedProject: string | null;
   /**
+   * A task opened from what awaits the person (`openAttention`), whose side panel is to show its
+   * conversation: the panel takes it to its Conversation tab, unfolded, once it stands on that task, and
+   * lets it go. `at` tells the same task asked for twice apart.
+   */
+  conversationAsk: { taskId: string; at: number } | null;
+  /**
    * The answer currently being written, before it is a turn.
    *
    * A record persists once, at the end of its operation — so without this a long agent run shows an
@@ -1065,6 +1073,7 @@ const EMPTY: AppState = {
   levels: {},
   taskFocus: null,
   selectedProject: null,
+  conversationAsk: null,
   trail: [],
   trailState: null,
   section: "connections",
@@ -2192,6 +2201,22 @@ export function useApp() {
     return latestUnreadAt(now, at, now.settings.ui.seen ?? {}, now.settings.ui.groupWorkspaces !== false);
   }, []);
 
+  /**
+   * The window goes from where it stands to `at`, with the layout it had there (`projectLayout.ts`;
+   * the person, 2026-12-06: "switching projects should switch to the layout that that project had
+   * before"): the one left is kept, and `at`'s room, conversation and selection are put back in the same
+   * patch that moves the address — `extra` rides it — then the shell's panes and side panel. A project
+   * never left arrives as it always did (`chatOnArriving`).
+   */
+  const arriveAt = useCallback((at: string | null, extra: Partial<AppState> = {}): void => {
+    const back = leaveFor(ref.current, at);
+    const arrived = arrivedAt(ref.current, back, back === undefined ? arrivalPick(at) : undefined);
+    patch({ ...extra, at, view: arrived.view, chat: arrived.chat });
+    restoreLayoutOf(at);
+    // Opened, so its thread is fetched as any opened conversation's is — held unseen (`select` skips it).
+    if (arrived.select !== undefined) actionsRef.current.select(arrived.select.taskId, arrived.select.project);
+  }, [arrivalPick, patch]);
+
   const refreshDetail = useCallback(
     // The detail is RETURNED, because it is what a navigation seeds the address bar from: the run a
     // path stands on is an instance, and the instance tree is the only record that has one for a state
@@ -2419,11 +2444,8 @@ export function useApp() {
     const current = await invoke("project:current", undefined).catch(() => null);
     const at = current?.dir ?? null;
     // A project opened or made new is arrived at here: its Chat view is a new conversation in it.
-    if (at !== ref.current.at) {
-      const pick = arrivalPick(at);
-      patch({ at, chat: chatOnArriving(ref.current.chat, pick) });
-      if (pick !== undefined) actionsRef.current.select(pick.taskId, pick.project ?? undefined);
-    } else patch({ at });
+    if (at !== ref.current.at) arriveAt(at);
+    else patch({ at });
     // A project Settings' path names that the window no longer has is taken out of the path: the pages
     // must not go on saying they edit a document there is no way to reach. Only once the window lists
     // projects at all — before its first list, every project would look closed.
@@ -2574,17 +2596,8 @@ export function useApp() {
       if (kept.view === "chat" && kept.conversation !== null) actions.openConversation(kept.conversation);
       else if (kept.selected !== null) actions.select(kept.selected);
     });
-    // A task picked outside the window: a conversation opens in the Chat room, any other is selected in Tasks.
-    const openPicked = (taskId: string, project: string | undefined): void => {
-      const conversation = ref.current.allConversations.find((c) => c.taskId === taskId);
-      if (conversation !== undefined) {
-        actionsRef.current.setView("chat");
-        actionsRef.current.openConversation(taskId, conversation.project ?? project);
-      } else {
-        actionsRef.current.setView("tasks");
-        actionsRef.current.select(taskId, project);
-      }
-    };
+    // A task picked outside the window: as what awaits the person opens (`openAttention`).
+    const openPicked = (taskId: string, project: string | undefined): void => actionsRef.current.openAttention(taskId, project);
     outsideOpener = openPicked;
     const unsubscribe = bridge().subscribe((message: PushMessage) => {
       // The cache first (decision 0018): a page is applied, a missed one reconciled. An invalidate is a
@@ -2818,6 +2831,8 @@ export function useApp() {
           ...(taskId !== null && ref.current.inspect === "path" ? { inspectFrom: ref.current.stateId } : {}),
           // An opened process task stays open while it is the one selected (decision 0032, ruling 5).
           processOpen: taskId !== null && ref.current.processOpen === taskId ? taskId : null,
+          // Another task selected: what `openAttention` asked the panel to show about the last is let go.
+          ...(ref.current.conversationAsk !== null && ref.current.conversationAsk.taskId !== taskId ? { conversationAsk: null } : {}),
         });
         // A process task has a detail (its process) and nothing else to read: no run, no conversation.
         if (taskId !== null && isProcessTaskId(taskId)) {
@@ -2928,16 +2943,7 @@ export function useApp() {
        */
       standOn: (project: string | null) => {
         if (project === ref.current.at) return;
-        const pick = arrivalPick(project);
-        patch({
-          at: project,
-          taskFocus: project,
-          trail: [],
-          trailState: null,
-          chat: chatOnArriving(ref.current.chat, pick),
-        });
-        // Opened, so its thread is fetched as any opened conversation's is — held unseen (`select` skips it).
-        if (pick !== undefined) actionsRef.current.select(pick.taskId, pick.project ?? undefined);
+        arriveAt(project, { taskFocus: project, trail: [], trailState: null });
         // Told to the engine, which is where a reloaded window asks where it stands (`project:current`,
         // the project THIS connection opened last). Without it the address moved only here: a window
         // that crashed while standing on JaiRA came back on mist-server, the last project it had
@@ -3534,6 +3540,25 @@ export function useApp() {
        * view selects too, and coming back to a conversation you left should not find whichever card
        * was clicked in between.
        */
+      /**
+       * Open what awaits the person — the inbox strip's rows, a notice, a notification tapped — where it
+       * belongs (`attentionRoomOf`): a conversation in the Chat room; a task selected in Tasks, its side
+       * panel on the task's conversation (`conversationAsk`).
+       */
+      openAttention: (taskId: string, project?: string, atState?: string | null, atInstance?: string | null) => {
+        const actions = actionsRef.current;
+        if (attentionRoomOf(ref.current, taskId) === "chat") {
+          actions.setView("chat");
+          actions.openConversation(taskId, ref.current.allConversations.find((c) => c.taskId === taskId)?.project ?? project);
+          return;
+        }
+        actions.setView("tasks");
+        actions.select(taskId, project, atState ?? null, atInstance ?? null);
+        patch({ conversationAsk: { taskId, at: Date.now() } });
+      },
+      /** The side panel has shown what `openAttention` asked for. */
+      clearConversationAsk: () => patch({ conversationAsk: null }),
+
       openConversation: (taskId: string | null, project?: string) => {
         // Unnamed — a reload restoring it by id — its own project where a list knows it, so the
         // thread's header and composer say where it is rather than where the window stands.

@@ -20,6 +20,7 @@ import {
   pushPath,
   publishedOfEntry,
   rightWidthOf,
+  NO_SPLIT,
   ROOM,
   roomEntryOf,
   roomMoved,
@@ -33,7 +34,9 @@ import {
   walkTo,
   type PaneEntry,
   type PanePath,
+  type SplitState,
 } from "@jaira/ui/splitModel";
+import { registerLayoutPart } from "@jaira/ui/projectLayout";
 import { PANE, PANEL_RAIL, paneDefault, paneOf } from "@jaira/ui/uiState";
 import { Splitter } from "../components/files/Splitter";
 import { anchorRectOf } from "../components/floats/anchor";
@@ -49,7 +52,7 @@ import { PaneBody } from "./PaneBody";
 import { openInPanel, placeEntry } from "./places";
 import { useShell } from "./shell";
 import { RoomAddress, ShellSidebarToggle } from "./TitleBar";
-import { paneFaces, paneTitles, panelOpenWidth, splitView } from "./viewState";
+import { artifactInMain, paneFaces, paneTitles, panelOpenWidth, splitView } from "./viewState";
 import { usePhone } from "./phone";
 
 /**
@@ -414,6 +417,32 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
 }
 
 /**
+ * Where the room stood when the panes last moved with it (`Panes`' effect): the room, what it stands on,
+ * where in it. Kept with the split as a project is left, so the split put back as it is arrived at again
+ * is known to stand where the room does — and is not moved as if the room had gone somewhere.
+ */
+let panesAt = "";
+/** The split put back by arriving at a project, with where the room stood beside it, until the panes have seen it. */
+let restored: { split: SplitState; at: string } | null = null;
+
+/**
+ * The split and an artifact over the main view are a project's (`projectLayout.ts`): kept as it is left,
+ * put back as it is arrived at again — and a project never left starts with one pane and nothing over it.
+ */
+registerLayoutPart("split", {
+  save: () => ({ split: splitView.get(), at: panesAt }),
+  restore: (saved) => {
+    const was = saved as { split: SplitState; at: string } | undefined;
+    splitView.set(was?.split ?? NO_SPLIT);
+    restored = was === undefined ? null : { split: was.split, at: was.at };
+  },
+});
+registerLayoutPart("artifactInMain", {
+  save: () => artifactInMain.get(),
+  restore: (saved) => artifactInMain.set((saved as ReturnType<typeof artifactInMain.get> | undefined) ?? null),
+});
+
+/**
  * A room's middle column as its panes: one, or two side by side with the divider between (decision
  * 0025) — and one pane is the unsplit main view, the same pane: its head at the window's top (the title
  * bar is not drawn over a room with panes, `UniversalApp.tsx`). `here` is what the room stands on as a
@@ -458,6 +487,12 @@ export function Panes({ view, here = ROOM, at: where, room, roomBox = {}, onFoll
     if (phone) return;
     const switched = arrived.current && lastView.current !== view;
     lastView.current = view;
+    const now = `${view}|${here.key}|${whose ?? ""}|${where ?? ""}`;
+    panesAt = now;
+    // The split a project was left with, put back with the room where it stood then: nothing has moved.
+    const back = restored;
+    restored = null;
+    if (arrived.current && back !== null && back.split === splitView.get() && back.at === now) return;
     splitView.set(switched ? roomSwitched(splitView.get(), at.current) : roomMoved(splitView.get(), at.current, whereNow.current, arrived.current));
     arrived.current = true;
   }, [here.key, whose, where, phone, view]);

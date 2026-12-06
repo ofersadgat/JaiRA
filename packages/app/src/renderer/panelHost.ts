@@ -20,6 +20,7 @@ import type { RunSurface } from "./runPanelTypes";
 import type { RerunSurface } from "./panelViewsModel";
 import { pathOf } from "./panelViewsModel";
 import { isWorkflowScriptPath } from "./filesModel";
+import { registerLayoutPart } from "./projectLayout";
 import type { JsonValue } from "@declarative-ai/json";
 
 /** The rooms that have a side panel, and the fold each remembers — see `uiState.ts`'s `FOLD`. */
@@ -72,6 +73,23 @@ export function usePanelStacks(room: PanelRoom | null) {
   const stacksRef = useRef(stacks);
   stacksRef.current = stacks;
   const pinnedRef = useRef<PanelStack | null>(null);
+  const dismissedRef = useRef(dismissedOffer);
+  dismissedRef.current = dismissedOffer;
+  // What the panel stands on is a project's (`projectLayout.ts`): kept as the window leaves it, put
+  // back as it arrives again — empty for a project never left, where the room's rule fills it.
+  useEffect(
+    () =>
+      registerLayoutPart("panel", {
+        save: () => ({ stacks: stacksRef.current, pinned: pinnedRef.current, dismissed: dismissedRef.current }),
+        restore: (saved) => {
+          const was = saved as { stacks: Record<PanelRoom, PanelStack>; pinned: PanelStack | null; dismissed: string | null } | undefined;
+          setStacks(was?.stacks ?? EMPTY_STACKS);
+          setPinnedStack(was?.pinned ?? null);
+          setDismissedOffer(was?.dismissed ?? null);
+        },
+      }),
+    [],
+  );
   /** The stack the frame is drawing — the pinned one with its offer, or the room's. See below. */
   const shownRef = useRef<PanelStack>(EMPTY_STACK);
   const onStack = useCallback((next: (stack: PanelStack) => PanelStack): void => {

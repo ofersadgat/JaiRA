@@ -323,15 +323,12 @@ export function ShellInbox(): JSX.Element | null {
       tasks={state.allTasks}
       projects={state.projects}
       hues={projectHues}
-      onSelect={(taskId, project) => {
-        actions.setView("tasks");
-        actions.select(taskId, project);
-      }}
+      // Where it belongs: a conversation in Chat, a task in Tasks with its conversation beside it.
+      onSelect={(taskId, project) => actions.openAttention(taskId, project)}
       notice={shownNotice}
       now={now}
       onOpenNotice={(notice) => {
-        actions.setView("tasks");
-        actions.select(notice.taskId, notice.project, notice.stateId ?? null, notice.instanceId ?? null);
+        actions.openAttention(notice.taskId, notice.project, notice.stateId ?? null, notice.instanceId ?? null);
         actions.readNotice(notice, notices);
       }}
       onDismissNotice={(notice) => actions.readNotice(notice, notices)}
