@@ -85,15 +85,16 @@ export function ChildRunLine({
   const size = Number(t.scaled("size-app", 11.5 / 12.5)) || 11.5;
   const words = { voice: "app" as const, scale: 11.5 / 12.5, color: "dim" };
   const step = (text: string, color: string): JSX.Element => (
-    <Txt spec={{ ...words, voice: "data", weight: 600, color }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0}>
+    <Txt spec={{ ...words, voice: "data", weight: 600, color }} fontSize={t.scaled("size-app", 11.5 / 12.5)} ellip flexShrink={1} minWidth={0}>
       {text}
     </Txt>
   );
   const one = waits.length === 1 ? waits[0] : undefined;
   return (
-    // The nest is under the line, not a wrapped item of its row: see `StartedTaskLine`.
+    // The nest is under the line, not a wrapped item of its row, and the line is one row that never
+    // wraps, the name giving way first: see `StartedTaskLine`.
     <View role="note" minWidth={0}>
-      <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={8} padding={4} minWidth={0}>
+      <View flexDirection="row" alignItems="center" gap={8} padding={4} minWidth={0}>
         {onWalkIn !== undefined ? (
         <Press
           onPress={onWalkIn}
@@ -119,12 +120,12 @@ export function ChildRunLine({
         <Txt spec={words} flexShrink={0}>
           {verb}
         </Txt>
-        <Txt spec={{ ...words, weight: 600, color: "text" }} flexShrink={0}>
+        <Txt spec={{ ...words, weight: 600, color: "text" }} ellip flexShrink={1} minWidth={0}>
           {name}
         </Txt>
         {waits.length > 0 ? (
           <>
-            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: "faint" }} flexShrink={0}>·</Txt>
             <View alignSelf="center">
               <Icon name="pause" size={12} color={String(t.v("warn"))} />
             </View>
@@ -133,19 +134,19 @@ export function ChildRunLine({
             </Txt>
             {one !== undefined ? (
               <>
-                {one.verb !== undefined ? <Txt spec={{ ...words, color: "warn", weight: 600 }}>{one.verb}</Txt> : null}
+                {one.verb !== undefined ? <Txt spec={{ ...words, color: "warn", weight: 600 }} flexShrink={0}>{one.verb}</Txt> : null}
                 {step(one.step, "warn")}
                 <Txt spec={words} flexShrink={1} minWidth={0} ellip>
                   {[one.path.length > 0 ? `in ${one.path.join(" › ")}` : "", one.note ?? ""].filter((part) => part !== "").join(" · ")}
                 </Txt>
               </>
             ) : (
-              <Txt spec={{ ...words, color: "warn" }}>{waits.length} things</Txt>
+              <Txt spec={{ ...words, color: "warn" }} flexShrink={0}>{waits.length} things</Txt>
             )}
           </>
         ) : running !== undefined ? (
           <>
-            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: "faint" }} flexShrink={0}>·</Txt>
             <View alignSelf="center">
               <Pulse />
             </View>
@@ -161,14 +162,15 @@ export function ChildRunLine({
           </>
         ) : null}
         {/* A phase's tail (`WorkSummary.tsx` PhaseTail): how many steps, how long, and the chevron that opens them here. */}
-        <View flexShrink={0} marginLeft="auto" paddingLeft={8} flexDirection="row" alignItems="center" gap={4}>
-          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
+        <View flexShrink={1} minWidth={0} marginLeft="auto" paddingLeft={8} flexDirection="row" alignItems="center" gap={4}>
+          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3} ellip flexShrink={1} minWidth={0}>
             {steps} {steps === 1 ? "step" : "steps"} · {took}
           </Txt>
           <Press
             onPress={onToggle}
             label={open ? `hide ${name}'s run` : `show ${name}'s run here`}
             {...({ "aria-expanded": open } as object)}
+            flexShrink={0}
             width={20}
             height={20}
             alignItems="center"

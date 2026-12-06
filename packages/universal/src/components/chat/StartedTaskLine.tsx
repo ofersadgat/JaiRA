@@ -188,11 +188,14 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
   // The nest is a row of its own under the line, not a wrapped item of the line's row: Yoga resolves a
   // `flexBasis: "100%"` only when the row's width is known as it measures, and otherwise kept the nest on
   // the line's row, squeezed to no width and so drawn as a tall blank (JaiRA for Windows, 2026-12-04).
+  // The line itself is ONE row that never wraps: the name gives way first, cut short. Wrapping put a
+  // long name on a row of its own under the arrow and the wait on a third, and Yoga measured that
+  // wrapped row shorter than it drew it, so the wait and the tail fell under the card's edge, half
+  // hidden (JaiRA for Windows, 2026-12-05, the person: "text that is partially cut off").
   return (
     <View role="note" minWidth={0}>
       <View
         flexDirection="row"
-        flexWrap="wrap"
         alignItems="center"
         gap={8}
         padding={4}
@@ -220,7 +223,8 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
             <Icon name="chevron" size={13} color={String(t.v("dim"))} />
           </View>
         </Press>
-        <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexShrink={1} title={`${name} — ${here ? "fold it" : "show it here"}`}>
+        {/* The name gives way first (its shrink weighs a hundred times the rest), then the wait and the tail, cut with an ellipsis: nothing runs past the line. */}
+        <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexShrink={100} title={`${name} — ${here ? "fold it" : "show it here"}`}>
           <Txt spec={words} flexShrink={0}>
             started
           </Txt>
@@ -230,7 +234,7 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
         </Press>
         {first !== undefined ? (
           <>
-            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: "faint" }} flexShrink={0}>·</Txt>
             <View position="relative" flexShrink={1} minWidth={0} {...waitHover}>
               <Press
                 onPress={toggleDeep}
@@ -249,7 +253,7 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
                 <Txt spec={{ ...words, color: "warn" }} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
                   waiting for
                 </Txt>
-                <Txt spec={{ ...words, voice: "data", weight: 600, color: "warn" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
+                <Txt spec={{ ...words, voice: "data", weight: 600, color: "warn" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} ellip flexShrink={1} minWidth={0} textDecorationLine={showWaitGroup ? "underline" : "none"}>
                   {waitWords}
                 </Txt>
               </Press>
@@ -273,28 +277,28 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
           </>
         ) : step !== undefined ? (
           <>
-            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: "faint" }} flexShrink={0}>·</Txt>
             <View alignSelf="center">
               <Pulse />
             </View>
             <Txt spec={words} flexShrink={0}>
               running
             </Txt>
-            <Txt spec={{ ...words, voice: "data", weight: 600, color: "text" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} flexShrink={0}>
+            <Txt spec={{ ...words, voice: "data", weight: 600, color: "text" }} fontSize={t.scaled("size-app", 11.5 / 12.5)} ellip flexShrink={1} minWidth={0}>
               {step.step}
             </Txt>
           </>
         ) : standing !== undefined ? (
           <>
-            <Txt spec={{ ...words, color: "faint" }}>·</Txt>
+            <Txt spec={{ ...words, color: "faint" }} flexShrink={0}>·</Txt>
             <Txt spec={{ ...words, color: standing.tone }} flexShrink={0}>
               {standing.word}
             </Txt>
           </>
         ) : null}
         {/* The steps and time, pushed right — hidden, not moved, under the line's group while it is hovered. */}
-        <View flexShrink={0} marginLeft="auto" paddingLeft={8} opacity={showLineGroup ? 0 : 1}>
-          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3}>
+        <View flexShrink={1} minWidth={0} marginLeft="auto" paddingLeft={8} opacity={showLineGroup ? 0 : 1}>
+          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim", tabular: true }} paddingHorizontal={3} ellip>
             {root !== undefined ? `${steps} ${steps === 1 ? "step" : "steps"} · ${took}` : ""}
           </Txt>
         </View>
