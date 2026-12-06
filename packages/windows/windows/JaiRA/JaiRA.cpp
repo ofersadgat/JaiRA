@@ -226,6 +226,11 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
 #else
       (void)top;
 #endif
+      // The mouse in a page's hole, which the content's own input drops (`JairaHostImpl::ToContentInHole`).
+      JairaHostImpl::g_toContent = [root = rnWindow.ReactNativeIsland()](UINT message, WPARAM w, LPARAM l) {
+        root.as<winrt::Microsoft::ReactNative::Composition::Experimental::IInternalCompositionRootView>().SendMessage(
+            message, static_cast<uint64_t>(w), static_cast<int64_t>(l));
+      };
       auto island = rnWindow.ReactNativeIsland().Island();
       if (!island) {
         OutputDebugStringW(L"JaiRA: no island for system keys\n");

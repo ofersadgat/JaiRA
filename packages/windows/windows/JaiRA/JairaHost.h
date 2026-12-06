@@ -84,7 +84,118 @@ inline std::mutex g_regionLock;
 inline std::vector<RECT> g_caption;
 inline std::vector<RECT> g_passthrough;
 
+/**
+ * The window's content, as a mouse message for it (`IInternalCompositionRootView.SendMessage`, JaiRA.cpp):
+ * the point in the content's pixels, as a test's mouse gives it.
+ */
+inline std::function<void(UINT message, WPARAM w, LPARAM l)> g_toContent;
+
+/**
+ * Whether a point on the screen is in a page's hole: inside a page's window (`JairaWebView.cpp`), in what
+ * it cut out of itself for a float over it (`Place`). Windows sends a press there to the content, the page's
+ * region not covering it, but the content takes the page's window for what stands there - it asks which
+ * child holds the point, which a region does not answer - and the press is no one's: the composer's Tools
+ * panel over a design in the split took no press (2026-12-05, the person: "when I dismissed the side panel,
+ * the clicks started working properly again").
+ */
+inline bool InPageHole(HWND top, POINT screen) {
+  bool hole = false;
+  for (HWND child = GetWindow(top, GW_CHILD); child != nullptr; child = GetWindow(child, GW_HWNDNEXT)) {
+    wchar_t name[32];
+    RECT at{};
+    if (!IsWindowVisible(child) || GetClassNameW(child, name, 32) == 0 || wcscmp(name, L"JairaWebViewHost") != 0) continue;
+    if (!GetWindowRect(child, &at) || !PtInRect(&at, screen)) continue;
+    HRGN region = CreateRectRgn(0, 0, 0, 0);
+    bool cut = GetWindowRgn(child, region) != ERROR && !PtInRegion(region, screen.x - at.left, screen.y - at.top);
+    DeleteObject(region);
+    if (!cut) return false;  // the page's own: the page has it
+    hole = true;
+  }
+  return hole;
+}
+
+/** A press begun in a page's hole, given to the content to its end wherever the pointer goes. */
+inline bool g_holePress = false;
+
+/**
+ * The mouse in a page's hole, given to the content itself (`g_toContent`) rather than to the content's own
+ * input, which drops it: a press, its moves and its release, a move (a hover) and the wheel.
+ */
+inline bool ToContentInHole(HWND content, HWND top, UINT message, WPARAM w, LPARAM l) {
+  if (!g_toContent) return false;
+  UINT mouse = 0;
+  WPARAM keys = 0;
+  POINT screen{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+  bool wheel = false;
+  switch (message) {
+    case WM_POINTERDOWN:
+    case WM_POINTERUP:
+    case WM_POINTERUPDATE:
+    case WM_POINTERWHEEL:
+    case WM_POINTERHWHEEL: {
+      POINTER_INFO info{};
+      if (!GetPointerInfo(GET_POINTERID_WPARAM(w), &info) || info.pointerType != PT_MOUSE) return false;
+      bool down = (info.pointerFlags & POINTER_FLAG_DOWN) != 0;
+      bool up = (info.pointerFlags & POINTER_FLAG_UP) != 0;
+      auto change = info.ButtonChangeType;
+      if (message == WM_POINTERWHEEL || message == WM_POINTERHWHEEL) {
+        mouse = message == WM_POINTERWHEEL ? WM_MOUSEWHEEL : WM_MOUSEHWHEEL;
+        wheel = true;
+        keys = MAKEWPARAM(0, static_cast<WORD>(GET_WHEEL_DELTA_WPARAM(w)));
+      } else if (down || up) {
+        bool left = change == POINTER_CHANGE_FIRSTBUTTON_DOWN || change == POINTER_CHANGE_FIRSTBUTTON_UP;
+        bool right = change == POINTER_CHANGE_SECONDBUTTON_DOWN || change == POINTER_CHANGE_SECONDBUTTON_UP;
+        bool middle = change == POINTER_CHANGE_THIRDBUTTON_DOWN || change == POINTER_CHANGE_THIRDBUTTON_UP;
+        if (!left && !right && !middle) return false;
+        mouse = down ? (left ? WM_LBUTTONDOWN : right ? WM_RBUTTONDOWN : WM_MBUTTONDOWN) : (left ? WM_LBUTTONUP : right ? WM_RBUTTONUP : WM_MBUTTONUP);
+      } else {
+        mouse = WM_MOUSEMOVE;
+      }
+      if (!wheel) {
+        if (IS_POINTER_FIRSTBUTTON_WPARAM(w)) keys |= MK_LBUTTON;
+        if (IS_POINTER_SECONDBUTTON_WPARAM(w)) keys |= MK_RBUTTON;
+        if (IS_POINTER_THIRDBUTTON_WPARAM(w)) keys |= MK_MBUTTON;
+      }
+      if (GetKeyState(VK_SHIFT) & 0x8000) keys |= MK_SHIFT;
+      if (GetKeyState(VK_CONTROL) & 0x8000) keys |= MK_CONTROL;
+      break;
+    }
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_MOUSEMOVE: {
+      ClientToScreen(content, &screen);
+      mouse = message;
+      keys = w;
+      break;
+    }
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+      mouse = message;
+      keys = w;
+      wheel = true;
+      break;
+    default:
+      return false;
+  }
+  bool press = mouse == WM_LBUTTONDOWN || mouse == WM_RBUTTONDOWN || mouse == WM_MBUTTONDOWN;
+  bool release = mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP || mouse == WM_MBUTTONUP;
+  if (!g_holePress && !InPageHole(top, screen)) return false;
+  if (!g_holePress && release) return false;  // the release of a press the content had itself
+  if (press) g_holePress = true;
+  if (release && (keys & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0) g_holePress = false;
+  // The wheel's point is the screen's, as the message has it; the rest the window's client pixels.
+  POINT at = screen;
+  if (!wheel) ScreenToClient(top, &at);
+  g_toContent(mouse, keys, MAKELPARAM(at.x, at.y));
+  return true;
+}
+
 inline LRESULT CALLBACK ContentHitTest(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR top) {
+  if (ToContentInHole(window, reinterpret_cast<HWND>(top), message, w, l)) return 0;
   if (message == WM_NCHITTEST) {
     POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     ScreenToClient(reinterpret_cast<HWND>(top), &at);
