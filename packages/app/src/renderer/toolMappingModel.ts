@@ -12,6 +12,8 @@ export interface MappedResource {
   name: string;
   /** `Files · Read`. */
   label: string;
+  /** `Read`: the access alone, where the resource is already said (the picker's row). */
+  access: string;
   /** The resource's id, for its colour. */
   resource: string;
   icon: string;
@@ -46,7 +48,7 @@ export function resourcesSettingOf(doc: unknown): Record<string, string[]> {
 /** `files.read` as a chip says it. */
 export function mappedResourceOf(name: string): MappedResource | undefined {
   const found = resourceAccessOf(name);
-  return found === undefined ? undefined : { name, label: `${found.resource.label} · ${found.access.label}`, resource: found.resource.id, icon: found.access.icon };
+  return found === undefined ? undefined : { name, label: `${found.resource.label} · ${found.access.label}`, access: found.access.label, resource: found.resource.id, icon: found.access.icon };
 }
 
 /** Every resource permission, by resource, for the picker. */

@@ -44,7 +44,7 @@ describe("the tool mapping", () => {
   });
 
   it("toggles a resource and writes the tool's list, or takes the layer's word away", () => {
-    const row = { resources: [{ name: "files.read", label: "", resource: "files", icon: "read" }] };
+    const row = { resources: [{ name: "files.read", label: "", access: "", resource: "files", icon: "read" }] };
     expect(toggledResources(row, "machine.clipboard")).toEqual(["files.read", "machine.clipboard"]);
     expect(toggledResources(row, "files.read")).toEqual([]);
     expect(mappingWriteOf("grep", ["files.read"])).toEqual([["permissions", "resources", "grep"], ["files.read"]]);

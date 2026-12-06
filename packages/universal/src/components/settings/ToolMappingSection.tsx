@@ -5,27 +5,43 @@ import { mappingWriteOf, pickerGroupsOf, toggledResources, toolMappingGroupsOf, 
 import { Press, Txt } from "../../primitives";
 import { useTokens, type Tokens } from "../../tokens";
 import { Icon, type IconName } from "../panel/Icon";
-import { SettingsSection } from "./SettingsPage";
+import { InheritButton, SettingsSection } from "./SettingsPage";
 
 /**
  * Settings → Tools → Tool mapping (decision 0034): which resource permissions each tool touches — what
  * the permission board groups tools by. Right after Permission sets, so what a set answers and what a
  * tool touches are read in one place. Layered like the rest of the page: a row the page's layer states
- * is marked, and Reset takes the layer's word away. The rows are `toolMappingModel.ts`'s.
+ * is marked, and ↺ takes the layer's word away. The rows are `toolMappingModel.ts`'s.
+ *
+ * A row reads as a table's: the tool, what it touches, and at its right end only what differs from what
+ * ships and an Edit. Editing is one row at a time: the row is tinted, its chips take an ×, and the
+ * picker opens under it, lined up with the chips.
  *
  * How it looks:
  *
- *   a group's head   app 9.5/600 upper, --tok-hint, padding 10 0 4
- *   a row            row, centred, gap 10, min height 34, a --panel-2 line under it
- *   the tool         data 11.5/500, 190 wide
- *   a resource chip  app 10.5/600 in its resource's colour, at 8% over --panel, at 30% around, radius 6,
- *                    padding 2 7, its access's icon 11; × takes it off
- *   + resource       app 10.5/500 --accent, a dashed --accent at 40% around, radius 6
- *   the picker       under the row: each resource's accesses as chips, the held ones filled
- *   its word         app 10 --tok-hint (built in) or --accent (changed here) at the right end, and Reset
+ *   the card's inset    16 left and right; a group's rows a --panel-2 line apart, inset too
+ *   a group's head      row, baseline, gap 8, padding 14 16 6: app 9.5/600 upper --tok-hint, its count
+ *                       app 10 --tok-hint at 70%
+ *   a row               row, centred, gap 12, min height 38, padding 6 8, margin 0 8, radius 8; while
+ *                       edited --accent at 5%
+ *   the tool            data 11.5/450 --text, 200 wide
+ *   a resource chip     app 10.5/550 in its resource's colour, at 9% over --panel, at 28% around,
+ *                       radius 5, height 22, padding 0 8, its access's icon 11; × only while edited
+ *   none                app 10.5 --tok-hint italic: "touches nothing"
+ *   its word            app 10 --accent "set here" with ↺, or --tok-hint "set in a layer below"; nothing
+ *                       when it is what ships
+ *   Edit                26 square, radius 6, the pencil 12 --tok-hint (--text hovered); Done, while edited,
+ *                       --accent with a check
+ *   the picker          under the row, from the chips' column: a resource's name 96 wide, then its
+ *                       accesses as chips (the access alone), wrapping beside the name, the held ones filled
  */
 
 const RESOURCE_HUE: Readonly<Record<string, string>> = { files: "ws-read", commands: "p3", sites: "p1", repositories: "p2", programs: "ws-run", services: "p2", packages: "warn", machine: "p0", workflows: "ws-tool", skills: "p3", artifacts: "ws-tool" };
+
+/** The tool's column, and where the chips — and the picker under them — start. */
+const NAME_WIDTH = 200;
+const ROW_INSET = 16;
+const GAP = 12;
 
 export function ToolMappingSection({ effective, layerDoc, locked, onWrite }: { effective: unknown; layerDoc: unknown; locked: boolean; onWrite: (writes: PathWrite[]) => void }): JSX.Element {
   const t = useTokens();
@@ -40,20 +56,24 @@ export function ToolMappingSection({ effective, layerDoc, locked, onWrite }: { e
       wide
     >
       {untouched.length > 0 ? (
-        <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6} paddingVertical={8} paddingHorizontal={10} marginBottom={6} borderRadius={9} borderWidth={1} borderStyle="dashed" borderColor={t.tint("ws-tool", 45) as never} backgroundColor={t.mix(t.v("ws-tool"), 5, t.v("panel")) as never}>
-          <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 600 }}>
-            {untouched.length} tool{untouched.length === 1 ? " touches" : "s touch"} no resource
+        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={10} paddingHorizontal={ROW_INSET}>
+          <Icon name="info" size={12} color={String(t.v("tok-hint"))} />
+          <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} flexShrink={1}>
+            {untouched.length} tool{untouched.length === 1 ? " touches" : "s touch"} no resource — the board shows {untouched.length === 1 ? "it" : "them"} on {untouched.length === 1 ? "its" : "their"} own, under Other.
           </Txt>
-          <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "tok-hint" }}>the board shows them as themselves, under Other.</Txt>
         </View>
       ) : null}
       {groups.map((group) => (
-        <View key={group.label} flexDirection="column">
-          <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 600, upper: true, ls: 0.06, color: "tok-hint" }} paddingTop={10} paddingBottom={4}>
-            {group.label}
-          </Txt>
-          {group.rows.map((row) => (
-            <MappingRow key={row.tool} t={t} row={row} locked={locked} picking={picking === row.tool} onPick={() => setPicking((was) => (was === row.tool ? undefined : row.tool))} onWrite={onWrite} />
+        <View key={group.label} flexDirection="column" paddingBottom={8}>
+          <View flexDirection="row" alignItems="baseline" gap={8} paddingTop={14} paddingBottom={6} paddingHorizontal={ROW_INSET}>
+            <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 600, upper: true, ls: 0.06, color: "tok-hint" }}>{group.label}</Txt>
+            <Txt spec={{ voice: "app", scale: 10 / 12.5, color: t.mix(t.v("tok-hint"), 70, "transparent") }}>{group.rows.length}</Txt>
+          </View>
+          {group.rows.map((row, i) => (
+            <View key={row.tool} flexDirection="column">
+              {i > 0 ? <View height={0} marginHorizontal={ROW_INSET} borderTopWidth={1} borderTopColor={t.v("panel-2") as never} /> : null}
+              <MappingRow t={t} row={row} locked={locked} picking={picking === row.tool} onPick={() => setPicking((was) => (was === row.tool ? undefined : row.tool))} onWrite={onWrite} />
+            </View>
           ))}
         </View>
       ))}
@@ -61,7 +81,7 @@ export function ToolMappingSection({ effective, layerDoc, locked, onWrite }: { e
   );
 }
 
-function ResourceChip({ t, resource, on = true, onPress, removable = false }: { t: Tokens; resource: MappedResource; on?: boolean; onPress?: () => void; removable?: boolean }): JSX.Element {
+function ResourceChip({ t, resource, on = true, onPress, removable = false, short = false }: { t: Tokens; resource: MappedResource; on?: boolean; onPress?: () => void; removable?: boolean; short?: boolean }): JSX.Element {
   const hue = String(t.v(RESOURCE_HUE[resource.resource] ?? "dim"));
   return (
     <Press
@@ -73,65 +93,99 @@ function ResourceChip({ t, resource, on = true, onPress, removable = false }: { 
         flexDirection: "row",
         alignItems: "center",
         gap: 5,
-        paddingVertical: 2,
-        paddingHorizontal: 7,
-        borderRadius: 6,
+        height: 22,
+        paddingHorizontal: 8,
+        borderRadius: 5,
         borderWidth: 1,
-        borderColor: t.mix(hue, on ? 40 : 22, "transparent"),
-        backgroundColor: on ? t.mix(hue, hovered ? 16 : 10, t.v("panel")) : hovered ? t.v("panel-2") : t.v("panel"),
+        borderColor: on ? t.mix(hue, 28, "transparent") : hovered ? t.v("line") : t.mix(t.v("line"), 70, "transparent"),
+        backgroundColor: on ? t.mix(hue, hovered && onPress !== undefined ? 15 : 9, t.v("panel")) : hovered ? t.v("panel-2") : t.v("panel"),
       })}
     >
       <Icon name={resource.icon as IconName} size={11} color={on ? hue : String(t.v("tok-hint"))} />
-      <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600, color: on ? hue : "dim" }}>{resource.label}</Txt>
-      {removable ? <Icon name="cross" size={9} color={String(t.v("tok-hint"))} /> : null}
+      <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 550, color: on ? hue : "dim" }}>{short ? resource.access : resource.label}</Txt>
+      {removable ? <Icon name="cross" size={8} color={hue} /> : null}
     </Press>
   );
 }
 
 function MappingRow({ t, row, locked, picking, onPick, onWrite }: { t: Tokens; row: ToolMappingRow; locked: boolean; picking: boolean; onPick: () => void; onWrite: (writes: PathWrite[]) => void }): JSX.Element {
   const set = (name: string): void => onWrite([mappingWriteOf(row.tool, toggledResources(row, name))]);
+  const editing = picking && !locked;
   return (
-    <View flexDirection="column" borderBottomWidth={1} borderBottomColor={t.v("panel-2") as never}>
-      <View flexDirection="row" alignItems="center" gap={10} minHeight={34} paddingVertical={4}>
-        <Txt spec={{ voice: "data", scale: 11.5 / 12, weight: 500 }} width={190} flexShrink={0} ellip>
+    <View flexDirection="column" marginHorizontal={ROW_INSET / 2} borderRadius={8} backgroundColor={(editing ? t.tint("accent", 5) : "transparent") as never}>
+      <View flexDirection="row" alignItems="center" gap={GAP} minHeight={38} paddingVertical={6} paddingHorizontal={ROW_INSET / 2}>
+        <Txt spec={{ voice: "data", scale: 11.5 / 12, weight: 450 }} width={NAME_WIDTH} flexShrink={0} ellip>
           {row.tool}
         </Txt>
-        <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={5} flex={1} minWidth={0}>
+        <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6} flex={1} minWidth={0}>
           {row.resources.length === 0 ? (
-            <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 600, upper: true, ls: 0.05, color: "ws-tool" }}>no resource</Txt>
+            <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "tok-hint", italic: true }}>touches nothing</Txt>
           ) : (
-            row.resources.map((resource) => <ResourceChip key={resource.name} t={t} resource={resource} removable={!locked} {...(!locked ? { onPress: () => set(resource.name) } : {})} />)
+            row.resources.map((resource) => <ResourceChip key={resource.name} t={t} resource={resource} removable={editing} {...(editing ? { onPress: () => set(resource.name) } : {})} />)
           )}
-          {!locked ? (
-            <Press onPress={onPick} label={`map ${row.tool} to a resource`} fill={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 7, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: t.tint("accent", 40), backgroundColor: hovered || picking ? t.tint("accent", 8) : "transparent" })}>
-              <Icon name="plus" size={10} color={String(t.v("accent"))} />
-              <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "accent" }}>resource</Txt>
-            </Press>
-          ) : null}
         </View>
-        <View flexDirection="row" alignItems="center" gap={8} flexShrink={0}>
-          <Txt spec={{ voice: "app", scale: 10 / 12.5, color: row.stated ? "accent" : "tok-hint" }}>{row.stated ? "set here" : row.changed ? "set in a layer under this" : "built in"}</Txt>
-          {row.stated && !locked ? (
-            <Press onPress={() => onWrite([mappingWriteOf(row.tool, undefined)])} label={`reset ${row.tool}`} fill={false} box={({ hovered }) => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
-              <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 500, color: "accent" }}>Reset</Txt>
-            </Press>
+        <View flexDirection="row" alignItems="center" gap={4} flexShrink={0}>
+          {row.stated ? (
+            <>
+              <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 500, color: "accent" }}>set here</Txt>
+              {!locked ? <InheritButton label={`reset ${row.tool} to what it would be without this layer`} onInherit={() => onWrite([mappingWriteOf(row.tool, undefined)])} /> : null}
+            </>
+          ) : row.changed ? (
+            <Txt spec={{ voice: "app", scale: 10 / 12.5, color: "tok-hint" }}>set in a layer below</Txt>
           ) : null}
+          {!locked ? <EditButton t={t} tool={row.tool} editing={editing} onPress={onPick} /> : null}
         </View>
       </View>
-      {picking && !locked ? (
-        <View flexDirection="column" gap={6} paddingBottom={10} paddingLeft={200}>
+      {editing ? (
+        <View flexDirection="column" gap={6} paddingTop={2} paddingBottom={12} paddingLeft={ROW_INSET / 2 + NAME_WIDTH + GAP} paddingRight={ROW_INSET / 2}>
           {pickerGroupsOf().map((group) => (
-            <View key={group.resource} flexDirection="row" flexWrap="wrap" alignItems="center" gap={5}>
-              <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600, color: "dim" }} width={90}>
-                {group.label}
-              </Txt>
-              {group.options.map((option) => (
-                <ResourceChip key={option.name} t={t} resource={option} on={row.resources.some((each) => each.name === option.name)} onPress={() => set(option.name)} />
-              ))}
+            <View key={group.resource} flexDirection="row" alignItems="flex-start" gap={6}>
+              <View width={96} height={22} flexShrink={0} justifyContent="center">
+                <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600, color: "dim" }}>{group.label}</Txt>
+              </View>
+              <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6} flex={1} minWidth={0}>
+                {group.options.map((option) => (
+                  <ResourceChip key={option.name} t={t} resource={option} short on={row.resources.some((each) => each.name === option.name)} onPress={() => set(option.name)} />
+                ))}
+              </View>
             </View>
           ))}
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** The row's Edit — a quiet pencil — and, while the row is edited, its Done. */
+function EditButton({ t, tool, editing, onPress }: { t: Tokens; tool: string; editing: boolean; onPress: () => void }): JSX.Element {
+  return (
+    <Press
+      onPress={onPress}
+      label={editing ? `done mapping ${tool}` : `edit what ${tool} touches`}
+      title={editing ? "Done" : "Edit"}
+      fill={false}
+      box={({ hovered }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 5,
+        height: 26,
+        minWidth: 26,
+        paddingHorizontal: editing ? 9 : 0,
+        borderRadius: 6,
+        backgroundColor: editing ? (hovered ? t.mix(t.v("accent"), 88, "black") : t.v("accent")) : hovered ? t.v("fill-ghost-hover") : "transparent",
+      })}
+    >
+      {({ hovered }) =>
+        editing ? (
+          <>
+            <Icon name="check" size={11} color={String(t.v("on-accent"))} />
+            <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600, color: "on-accent" }}>Done</Txt>
+          </>
+        ) : (
+          <Icon name="pencil" size={12} color={String(t.v(hovered ? "text" : "tok-hint"))} />
+        )
+      }
+    </Press>
   );
 }
