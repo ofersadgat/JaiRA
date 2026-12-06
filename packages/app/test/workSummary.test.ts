@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { iconOf, takenApartOf, type ToolEntry, type TranscriptEntry, type WorkEntry } from "../src/renderer/transcript";
-import { ACTIVE_NAME, approvalWordsOf, checkedAbove, checkWordsOf, chipsOf, runToneOf, countOf, currentPhaseOf, inFlight, isIdle, isQuiet, liveIndexOf, phasesOf, runsOf, secondsOf, sentenceOf, spanOf, thoughtLineOf, windowOf, WITHHELD } from "../src/renderer/workSummary";
+import { ACTIVE_NAME, approvalWordsOf, askedCallOf, checkedAbove, checkWordsOf, chipsOf, runToneOf, countOf, currentPhaseOf, inFlight, isIdle, isQuiet, liveIndexOf, phasesOf, runsOf, secondsOf, sentenceOf, spanOf, thoughtLineOf, windowOf, WITHHELD } from "../src/renderer/workSummary";
 import { approvalCallIndex, askDrawnAtItsCall, askOfTask } from "../src/renderer/approvalCall";
 import { toolLineOf } from "../src/renderer/transcriptRows";
 import { durationOf } from "../src/renderer/runActivityModel";
@@ -469,6 +469,11 @@ describe("in the transcript", () => {
       expect(runToneOf([fetchCall, check({ verdict: "deny", tookMs: 1 })], runsOf([fetchCall, check({ verdict: "deny", tookMs: 1 })], [1])[0]!)).toBeUndefined();
       expect(checkedAbove(asking, 3)).toBe(true);
       expect(checkedAbove([think(7), fetchCall, approve], 2)).toBe(false);
+      // The call the question is about — the row the page keeps under the summary while it has no
+      // result — is the call that made it, past the check between them; an ask no tool made is its own.
+      expect(askedCallOf(asking, 3)).toBe(1);
+      expect(askedCallOf([think(7), approve], 1)).toBe(-1);
+      expect(askedCallOf([think(7), fetchCall], 1)).toBe(1);
       // Another function is named as itself.
       expect(checkWordsOf({ ...(check() as ToolEntry), args: { function: "policy.judge" } } as ToolEntry)).toMatchObject({ name: "policy.judge is checking it", preview: "" });
     });

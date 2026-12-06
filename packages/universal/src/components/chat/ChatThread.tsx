@@ -31,6 +31,7 @@ import { useChatEnvironment } from "./environment";
 import { useChildRunHost } from "./childRunHost";
 import { PictureSizesContext } from "../pictureSize";
 import { AgentPage, AgentTranscript } from "./AgentPage";
+import { AskSpot } from "./askSpot";
 import { SeenWhileShown } from "../../app/SeenWhileShown";
 
 /**
@@ -74,7 +75,7 @@ export function ChatThread({
   const look = useLook();
   // Whether the reader let go of the live edge, and "to the live edge": the page's (`AgentPage`).
   const [away, setAway] = useState(false);
-  const jumpRef = useRef<() => void>(() => undefined);
+  const jumpRef = useRef<(to?: string) => void>(() => undefined);
   const jump = (): void => jumpRef.current();
   const m = useChatThread(surface, jumpRef);
   // The gate a call of the conversation's own program asks, drawn under that call's row (`CallGateContext`),
@@ -87,7 +88,11 @@ export function ChatThread({
     if (gate === undefined || onGate === undefined) return undefined;
     const asking = gate.callId ?? (instances !== undefined ? askingCallIdOf(instances) : undefined);
     if (asking === undefined) return undefined;
-    return (callId: string): ReactNode | undefined => (callId === asking ? <GateSurface key={gate.requestId} pending={gate} onSubmit={(value) => onGate(gate.requestId, value)} plain /> : undefined);
+    return (callId: string): ReactNode | undefined => (callId === asking ? (
+      <AskSpot key={gate.requestId} id={gate.requestId}>
+        <GateSurface pending={gate} onSubmit={(value) => onGate(gate.requestId, value)} plain />
+      </AskSpot>
+    ) : undefined);
   }, [gate, onGate, instances]);
   // The sizes the person gave its pictures: kept while the conversation is open, dropped when it is left.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,7 +105,7 @@ export function ChatThread({
   const lookedAt = shell.chat.unseenHold !== undefined && shell.chat.unseenHold === surface.taskId ? () => surface.onLooked?.(shell.chat.unseenHold!) : undefined;
   const jumpIf = away ? { onJump: jump } : {};
   const live = surface.live ?? m.afterglow;
-  const runs = useChildRunHost(surface, () => jumpRef.current(), m.status !== null && place === "pill" ? <LiveStatusPill status={m.status} {...jumpIf} /> : undefined, {
+  const runs = useChildRunHost(surface, (to) => jumpRef.current(to), m.status !== null && place === "pill" ? <LiveStatusPill status={m.status} {...jumpIf} /> : undefined, {
     session: m.thread?.session ?? null,
     entries: m.entries,
     live,
@@ -136,17 +141,23 @@ export function ChatThread({
       <>
         {strayGate !== undefined ? (
           <InlineHost>
-            <GateSurface key={strayGate.requestId} pending={strayGate} onSubmit={(value) => onGate!(strayGate.requestId, value)} plain />
+            <AskSpot key={strayGate.requestId} id={strayGate.requestId}>
+              <GateSurface pending={strayGate} onSubmit={(value) => onGate!(strayGate.requestId, value)} plain />
+            </AskSpot>
           </InlineHost>
         ) : null}
         {ownApproval && !m.approvalInThread && surface.approval !== undefined ? (
           <InlineHost>
-            <ApprovalSurface key={surface.approval.requestId} pending={surface.approval} onDecide={(decision, scope, extras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras)} />
+            <AskSpot key={surface.approval.requestId} id={surface.approval.requestId}>
+              <ApprovalSurface pending={surface.approval} onDecide={(decision, scope, extras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras)} />
+            </AskSpot>
           </InlineHost>
         ) : null}
         {ownQuestion && surface.question !== undefined ? (
           <InlineHost>
-            <QuestionSurface key={surface.question.requestId} pending={surface.question} onSubmit={(answers) => surface.onQuestion!(surface.question!.requestId, answers)} />
+            <AskSpot key={surface.question.requestId} id={surface.question.requestId}>
+              <QuestionSurface pending={surface.question} onSubmit={(answers) => surface.onQuestion!(surface.question!.requestId, answers)} />
+            </AskSpot>
           </InlineHost>
         ) : null}
       </>
@@ -160,7 +171,12 @@ export function ChatThread({
   const subAtItsCall = sub !== null && subApproval !== undefined && askDrawnAtItsCall(sub.sub.entries, subApproval.pending, sub.sub.running);
   const subAsk = subAtItsCall ? subApproval : undefined;
   const subGate = sub?.gate;
-  const subGateSurface = subGate !== undefined ? <GateSurface key={subGate.pending.requestId} pending={subGate.pending} onSubmit={subGate.onGate} plain /> : undefined;
+  const subGateSurface =
+    subGate !== undefined ? (
+      <AskSpot key={subGate.pending.requestId} id={subGate.pending.requestId}>
+        <GateSurface pending={subGate.pending} onSubmit={subGate.onGate} plain />
+      </AskSpot>
+    ) : undefined;
   const subGateCall = subGate?.pending.callId;
   const subGateAt = useMemo(
     () => (subGateSurface === undefined || subGateCall === undefined ? undefined : (callId: string): ReactNode | undefined => (callId === subGateCall ? subGateSurface : undefined)),
@@ -173,7 +189,9 @@ export function ChatThread({
       <>
         {subApproval !== undefined && !subAtItsCall ? (
           <InlineHost>
-            <ApprovalSurface key={subApproval.pending.requestId} pending={subApproval.pending} onDecide={subApproval.onDecide} />
+            <AskSpot key={subApproval.pending.requestId} id={subApproval.pending.requestId}>
+              <ApprovalSurface pending={subApproval.pending} onDecide={subApproval.onDecide} />
+            </AskSpot>
           </InlineHost>
         ) : null}
         {subGateSurface !== undefined && !subGateAtItsCall ? <InlineHost>{subGateSurface}</InlineHost> : null}

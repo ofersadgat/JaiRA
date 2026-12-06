@@ -96,13 +96,13 @@ describe("what it waits on", () => {
   it("places an agent's approval in the run its instance is in, else in the conversation", () => {
     const inRun = { requestId: "a", tool: "shell", command: "git push origin x", instanceId: "draft", at: T + 9 } as unknown as PendingApproval;
     const own = { requestId: "b", tool: "web_fetch", instanceId: "chat:root", at: T + 7 } as unknown as PendingApproval;
-    expect(waitsOf({ instances, approval: inRun }).find((w) => w.instanceId === "draft")).toEqual({ instanceId: "draft", path: ["feature", "product", "draft"], step: "git push", verb: "approve", kind: "approve", note: "a shell command", since: T + 9 });
+    expect(waitsOf({ instances, approval: inRun }).find((w) => w.instanceId === "draft")).toEqual({ instanceId: "draft", path: ["feature", "product", "draft"], step: "git push", verb: "approve", kind: "approve", note: "a shell command", since: T + 9, requestId: "a" });
     expect(waitsOf({ instances, approval: own }).find((w) => w.instanceId === "chat:root")).toMatchObject({ path: [], step: "web_fetch", verb: "approve", own: true });
   });
   it("makes a gate an agent's tool call asked that call's — the conversation's own, never a run's step", () => {
     const pushGate = { requestId: "g", taskId: "t", project: "p", component: "confirm_action", inputs: {}, callId: "toolu_push", config: { prompt: "Push main to GitHub?" } } as unknown as PendingInteraction;
     const waits = waitsOf({ instances, gate: pushGate });
-    expect(waits.filter((w) => w.callId !== undefined)).toEqual([{ instanceId: "", path: [], step: "Push main to GitHub?", kind: "ask", own: true, callId: "toolu_push" }]);
+    expect(waits.filter((w) => w.callId !== undefined)).toEqual([{ instanceId: "", path: [], step: "Push main to GitHub?", kind: "ask", own: true, callId: "toolu_push", requestId: "g" }]);
     // The run's own asking state still waits for itself; the gate is not laid on it.
     expect(waits.filter((w) => w.callId === undefined).map((w) => w.instanceId)).toEqual(["answer"]);
   });

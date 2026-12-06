@@ -150,6 +150,8 @@ export interface RunWait {
   chain?: string[];
   /** A gate an agent's tool call asked (`PendingInteraction.callId`): the call it is drawn under. */
   callId?: string;
+  /** The approval, question or gate it is, where the page draws it: what a press scrolls to (`AskSpot`). */
+  requestId?: string;
 }
 
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -209,16 +211,16 @@ export function waitsOf(input: {
   if (input.approval !== undefined) {
     const { step, note } = approvalStep(input.approval);
     const path = placed(input.approval.instanceId);
-    waits.push({ instanceId: input.approval.instanceId ?? "", path, step, verb: "approve", kind: "approve", ...(note !== undefined ? { note } : {}), since: input.approval.at, ...own(path) });
+    waits.push({ instanceId: input.approval.instanceId ?? "", path, step, verb: "approve", kind: "approve", ...(note !== undefined ? { note } : {}), since: input.approval.at, ...own(path), requestId: input.approval.requestId });
   }
   if (input.question !== undefined) {
     const path = placed(input.question.instanceId);
-    waits.push({ instanceId: input.question.instanceId ?? "", path, step: "answer", kind: "ask", note: plural(input.question.questions.length, "question"), since: input.question.at, ...own(path) });
+    waits.push({ instanceId: input.question.instanceId ?? "", path, step: "answer", kind: "ask", note: plural(input.question.questions.length, "question"), since: input.question.at, ...own(path), requestId: input.question.requestId });
   }
   // The conversation's own until a subagent is found holding the call (`withSubagentWaits`).
   if (toolGate !== undefined) {
     const prompt = toolGate.config?.prompt?.trim();
-    waits.push({ instanceId: "", path: [], step: prompt !== undefined && prompt.length > 0 ? prompt : toolGate.component, kind: "ask", own: true, callId: toolGate.callId! });
+    waits.push({ instanceId: "", path: [], step: prompt !== undefined && prompt.length > 0 ? prompt : toolGate.component, kind: "ask", own: true, callId: toolGate.callId!, requestId: toolGate.requestId });
   }
   return waits;
 }

@@ -16,6 +16,7 @@ import { AgentHostContext } from "../panel/AgentRail";
 import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
 import { EDGE_START, UP_KEYS, dragging, pressed, readerUp, repin, resized, scrolled, settled, type EdgeState } from "./liveEdge";
 import { useStepBookmarks } from "./stepBookmarks";
+import { AskSpotsContext, type AskSpots } from "./askSpot";
 import { EarlierContext, KEEP_WINDOW, type Earlier } from "./earlier";
 import { DRAWS_SLICES, FlatPageContext, PageItemContext, type FlatPage } from "./Paper";
 import type { useChildRunHost } from "./childRunHost";
@@ -66,8 +67,8 @@ export function AgentPage({
   pillSpace?: number | undefined;
   /** The steps marked on the page (`useStepBookmarks`): the run's root, what is on the page, a step to go to, where the reader is. */
   steps?: { root: InstanceNode | undefined; entries: readonly TranscriptEntry[]; focus?: { instance: string; at: number } | undefined; onHere?: ((instance: string | undefined, onScreen?: ReadonlySet<string>) => void) | undefined } | undefined;
-  /** Where the host's "to the live edge" is handed (a send, a pill's jump). */
-  jumpRef?: MutableRefObject<() => void> | undefined;
+  /** Where the host's "to the live edge" is handed (a send, a pill's jump); given an ask's request id, to that ask. */
+  jumpRef?: MutableRefObject<(to?: string) => void> | undefined;
   /** The reader let go of the live edge, or came back to it. */
   onAway?: ((away: boolean) => void) | undefined;
   /** What is on the page, given the scroller's height (the sheet is at least that tall). */
@@ -164,7 +165,47 @@ export function AgentPage({
     scroller.current?.scrollTo({ y: 1e9, animated: false });
     scrollWindow.atEnd();
   };
-  const jump = (): void => {
+  // Where the page draws what it asks (`AskSpot`), by request id.
+  const asks = useRef(new Map<string, unknown>());
+  const askSpots = useMemo<AskSpots>(
+    () => ({
+      place: (id, node) => void asks.current.set(id, node),
+      drop: (id, node) => {
+        if (asks.current.get(id) === node) asks.current.delete(id);
+      },
+    }),
+    [],
+  );
+  /**
+   * The ask `id` brought into view, false when the page does not draw it: its bottom just above the pills
+   * over the box, or its top at the view's top when it is taller than the view. Left of the live edge
+   * unless that is where it is (`scrolled` pins again there).
+   */
+  const toAsk = (id: string): boolean => {
+    const node = asks.current.get(id);
+    if (node === undefined) return false;
+    const go = (top: number, height: number, view: number): void => {
+      const room = view - pillSpace;
+      const to = height + 32 <= room ? top + height - room + 16 : top - 16;
+      settle(readerUp(edge.current));
+      scroller.current?.scrollTo({ y: Math.max(0, to), animated: true });
+    };
+    if (isWeb) {
+      const box = scrollNode();
+      if (box === null || !(node instanceof Element) || !node.isConnected) return false;
+      const rect = node.getBoundingClientRect();
+      go(rect.top - box.getBoundingClientRect().top + box.scrollTop, rect.height, box.clientHeight);
+      return true;
+    }
+    const inside = scrollWindow.window.content();
+    const view = node as { measureLayout?: (to: unknown, ok: (x: number, y: number, w: number, h: number) => void, fail: () => void) => void };
+    if (inside === null || typeof view.measureLayout !== "function") return false;
+    view.measureLayout(inside, (_x, y, _w, h) => go(y, h, viewportOf.current ?? edge.current.viewport), () => toEnd());
+    return true;
+  };
+  /** To the live edge — or, given an ask's request id, to that ask where the page draws it. */
+  const jump = (to?: string): void => {
+    if (to !== undefined && toAsk(to)) return;
     settle(repin(edge.current));
     toEnd();
   };
@@ -429,9 +470,11 @@ export function AgentPage({
             <SubagentHostContext.Provider value={hosts?.subagentHost}>
               <AgentHostContext.Provider value={hosts?.agentHost}>
                 <ApprovalAskContext.Provider value={ask}>
-                  <CallInterruptContext.Provider value={interrupt}>
-                    <CallGateContext.Provider value={gateAt}>{laidOut(children(viewport))}</CallGateContext.Provider>
-                  </CallInterruptContext.Provider>
+                  <AskSpotsContext.Provider value={askSpots}>
+                    <CallInterruptContext.Provider value={interrupt}>
+                      <CallGateContext.Provider value={gateAt}>{laidOut(children(viewport))}</CallGateContext.Provider>
+                    </CallInterruptContext.Provider>
+                  </AskSpotsContext.Provider>
                 </ApprovalAskContext.Provider>
               </AgentHostContext.Provider>
             </SubagentHostContext.Provider>

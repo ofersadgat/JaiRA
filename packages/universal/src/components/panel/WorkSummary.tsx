@@ -16,6 +16,7 @@ import {
   refusalWordsOf,
   refusedOf,
   runToneOf,
+  askedCallOf,
   checkedAbove,
   secondsOf,
   sentenceOf,
@@ -32,6 +33,7 @@ import type { WorkEntry } from "@jaira/ui/transcript";
 import { Press, Txt, edge, faceOf, useHover } from "../../primitives";
 import { useTokens, type Tokens } from "../../tokens";
 import { Pulse } from "../chat/Pulse";
+import { AskSpot } from "../chat/askSpot";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
 import { Float } from "../floats/Float";
 import { HoverFloatLayer, Tap, useHoverFloat, type HoverFloat } from "../floats/hoverFloat";
@@ -82,7 +84,7 @@ import { ShellLine } from "./WorkRows";
  *                   a press on it opens every row; then a phase's tail over every row, the time "so far"
  *                   while it works; hovered, the words --text on --panel-2
  *   every row, open padding 4 2 6, 1px --line but the top, radius 0 0 8 8
- *   the kept rows   6 above
+ *   the kept rows   6 above; the asking call's prompt under its own kept row when it is one of them
  *   a hover card    at most 560 (the window less 32), padding 6, 1px --line, radius 10, --panel, --lift;
  *                   its head row, spaced, 4 under, padding 4 8 6, a --line under, app 11/12.5 --dim;
  *                   it stays where it opened while its rows are unfolded (`settle`), and follows
@@ -799,7 +801,9 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
     askAt >= 0 && ask !== undefined ? (
       <Ask afterRow={afterRow || narrow}>
         {/* A function's question sits under the check that put it, whose row says why: not said twice. */}
-        <ApprovalSurface key={ask.pending.requestId} pending={ask.pending} onDecide={ask.onDecide} heading={false} reasons={!checkedAbove(entries, askAt)} />
+        <AskSpot id={ask.pending.requestId}>
+          <ApprovalSurface key={ask.pending.requestId} pending={ask.pending} onDecide={ask.onDecide} heading={false} reasons={!checkedAbove(entries, askAt)} />
+        </AskSpot>
       </Ask>
     ) : null;
   let promptPlaced = false;
@@ -812,6 +816,14 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
   // The lines drawn in an opened phase are not drawn again below the summary.
   const unfolded = new Set(phases.filter((phase) => opened.has(phase.indices[0]!)).flatMap(rowsOfPhase));
   const listed = (i: number): boolean => everyOpen || unfolded.has(i);
+  // The asking call kept under the summary (a shell command has no result until it is answered, so it is
+  // always kept): its prompt goes under that row, the call's last place on the page. Under the phase's
+  // latest line instead, every row kept after it — a background command's live terminal — stood between
+  // the prompt and the live edge, and the page, pinned there, showed the call without it (2026-12-06).
+  // The call is the one the approval is ABOUT (`askedCallOf`): the approval is a call of its own, nested
+  // under it, and is never kept.
+  const askedAt = askAt >= 0 ? askedCallOf(entries, askAt) : -1;
+  const askKept = askedAt >= 0 && kept.includes(askedAt) && !listed(askedAt);
   const wash = t.mix(t.v("panel-2"), 55, "transparent");
   const footRadius = open ? (bare ? { borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : { borderRadius: 0 }) : bare ? { borderRadius: 8 } : { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 8, borderBottomRightRadius: 8 };
   return (
@@ -871,7 +883,7 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
                 ) : win.shown.length > 0 ? (
                   <View marginTop={1} marginLeft={22} minWidth={0}>
                     {win.shown.map((run, k) => {
-                      const here = askAt >= 0 && k === win.shown.length - 1 && run.rows.includes(askAt);
+                      const here = askAt >= 0 && !askKept && k === win.shown.length - 1 && run.rows.includes(askAt);
                       if (here) promptPlaced = true;
                       // A call a tool made — its permission checked, or put to you — sits under the call it is about.
                       return (
@@ -903,11 +915,16 @@ export function WorkSummary({ entries, working, kept, rowOf, clock }: Rows & { e
         <View flexDirection="column" minWidth={0} marginTop={6}>
           {kept
             .filter((i) => !listed(i))
-            .map((i) => (
-              <View key={i} minWidth={0}>
-                {rowOf(i)}
-              </View>
-            ))}
+            .map((i) => {
+              const asksHere = askKept && i === askedAt;
+              if (asksHere) promptPlaced = true;
+              return (
+                <View key={i} minWidth={0}>
+                  {rowOf(i)}
+                  {asksHere ? prompt(true) : null}
+                </View>
+              );
+            })}
         </View>
       ) : null}
       {askAt >= 0 && !promptPlaced ? (

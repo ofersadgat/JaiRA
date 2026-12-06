@@ -2311,3 +2311,24 @@ diff --git a/Microsoft.ReactNative/Fabric/Composition/TextInput/WindowsTextInput
    std::vector<facebook::react::CompWindowsTextInputSubmitKeyEventsStruct> m_submitKeyEvents;
  };
  
+diff --git a/Microsoft.ReactNative/Fabric/WindowsComponentDescriptorRegistry.cpp b/Microsoft.ReactNative/Fabric/WindowsComponentDescriptorRegistry.cpp
+--- a/Microsoft.ReactNative/Fabric/WindowsComponentDescriptorRegistry.cpp
++++ b/Microsoft.ReactNative/Fabric/WindowsComponentDescriptorRegistry.cpp
+@@ -12,6 +12,7 @@
+ #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
+ #include <react/renderer/components/text/RawTextComponentDescriptor.h>
+ #include <react/renderer/components/text/TextComponentDescriptor.h>
++#include <react/renderer/components/view/LayoutConformanceComponentDescriptor.h>
+ #include <react/renderer/components/view/ViewComponentDescriptor.h>
+ 
+ #pragma warning(push)
+@@ -36,6 +37,9 @@ WindowsComponentDescriptorRegistry::WindowsComponentDescriptorRegistry()
+       facebook::react::ActivityIndicatorViewComponentDescriptor>());
+   add(facebook::react::concreteComponentDescriptorProvider<facebook::react::DebuggingOverlayComponentDescriptor>());
+   add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ImageComponentDescriptor>());
++  // JaiRA: <LayoutConformance mode="strict"> (display: contents) lays its subtree out as the web does, as on
++  // iOS and Android, which register it; unregistered here, it was an unimplemented view and changed nothing.
++  add(facebook::react::concreteComponentDescriptorProvider<facebook::react::LayoutConformanceComponentDescriptor>());
+   add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ParagraphComponentDescriptor>());
+   add(facebook::react::concreteComponentDescriptorProvider<facebook::react::RawTextComponentDescriptor>());
+   add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ScrollViewComponentDescriptor>());

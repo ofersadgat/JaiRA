@@ -53,7 +53,8 @@ function idsIn(node: InstanceNode): string[] {
  */
 export function useChildRunHost(
   surface: ChatSurface,
-  jump: () => void,
+  /** To the live edge; given an ask's request id, to that ask where the page draws it (`AgentPage`). */
+  jump: (to?: string) => void,
   /** The conversation's own status pill, first in the pills' row (`appearance.conversation.liveStatus`). */
   lead: ReactNode | undefined,
   /** The conversation's own thread: where its subagents are (`subagentModel.ts`). */
@@ -165,7 +166,7 @@ export function useChildRunHost(
     const run = askRun(wait.instanceId);
     if (run === undefined) {
       surface.onWalkInto(null);
-      setTimeout(jump, 50);
+      setTimeout(() => jump(wait.requestId), 50);
       return;
     }
     if (surface.walkedInto !== run.instanceId) surface.onWalkInto(run.instanceId);

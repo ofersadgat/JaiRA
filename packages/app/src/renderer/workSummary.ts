@@ -240,6 +240,24 @@ export function checkedAbove(entries: readonly WorkEntry[], at: number): boolean
 }
 
 /**
+ * The call the approval at `at` is about: its own index when a tool did not make it, else the call
+ * marked by its `calledBy` (a shell command's `approve_tool_call` stands under the command) — or -1 when
+ * that call is not among `entries`. The command is the row the page keeps under the summary until it has
+ * a result, so the prompt goes under that row (2026-12-06: matched by the approval's own index, it never
+ * was, and the prompt stood up in the phase above a background command's whole terminal).
+ */
+export function askedCallOf(entries: readonly WorkEntry[], at: number): number {
+  const ask = entries[at];
+  if (ask === undefined || ask.kind !== "tool") return -1;
+  if (ask.calledBy === undefined) return at;
+  for (let i = at - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (e.kind === "tool" && e.callId === ask.calledBy && e.calledBy === undefined) return i;
+  }
+  return -1;
+}
+
+/**
  * The ink a summary row is drawn in, when it is not the plain one (option B, 2026-10-24): the approval
  * the turn is waiting on is the person's — the waiting amber, as the status line and the board draw it —
  * and a check reads by what it came to: allowed in --ok, unsure or undecided in --warn, denied in the
