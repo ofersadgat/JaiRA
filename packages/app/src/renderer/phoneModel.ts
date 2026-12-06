@@ -183,6 +183,18 @@ export function drawerSettles(at: number, velocity: number, width: number): bool
 }
 
 /**
+ * Where the phone's drawer stands once a drag of it ends: out (true) or in. Let go, where `drawerSettles`
+ * puts it. Cut off (`cancelled`): the system took the touch from under the finger, as iOS does when a
+ * scroll view under it starts to scroll (the new conversation's page is one, the whole room). The drawer
+ * then goes back to where it stood before the drag (`wasOpen`). Every drag ends one of these two ways, and
+ * the drawer's layer stops taking touches either way: one left taking them with the drawer shut sat
+ * unseen over the whole screen, so neither ▸| nor the swipe that opens the drawer could reach it.
+ */
+export function drawerEnds(end: { cancelled: boolean; at: number; velocity: number }, width: number, wasOpen: boolean): boolean {
+  return end.cancelled ? wasOpen : drawerSettles(end.at, end.velocity, width);
+}
+
+/**
  * How much of the screen's edge a swipe in from it starts in: 20, or 36 on Android, whose gesture
  * navigation keeps the first 24 or so of either edge for its own Back — a swipe from just past that is ours.
  */

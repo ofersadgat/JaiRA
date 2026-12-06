@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { PendingApproval, PendingInteraction, PendingQuestion } from "@jaira/shared/browser";
 import { inboxItemsOf } from "../src/renderer/inboxModel";
-import { ancestorsOf, atRightEdge, dragHeight, drawerSettles, edgeWidth, isPhoneWidth, panelSwipeOpens, phoneTypography, railAt, railPull, scrubRow, settleSheet, sheetHeights, shownOf, stackedParts, swipeColumn, type StripColumn } from "../src/renderer/phoneModel";
+import { ancestorsOf, atRightEdge, dragHeight, drawerEnds, drawerSettles, edgeWidth, isPhoneWidth, panelSwipeOpens, phoneTypography, railAt, railPull, scrubRow, settleSheet, sheetHeights, shownOf, stackedParts, swipeColumn, type StripColumn } from "../src/renderer/phoneModel";
 
 describe("a phone's window", () => {
   it("is one narrower than 700", () => {
@@ -129,6 +129,15 @@ describe("the drawer", () => {
     expect(drawerSettles(100, 0, 330)).toBe(false);
     expect(drawerSettles(40, 0.8, 330)).toBe(true);
     expect(drawerSettles(300, -0.8, 330)).toBe(false);
+  });
+  it("ends a drag let go where it settles, and one the system cut off where it stood before", () => {
+    expect(drawerEnds({ cancelled: false, at: 200, velocity: 0 }, 330, false)).toBe(true);
+    expect(drawerEnds({ cancelled: false, at: 40, velocity: -0.8 }, 330, true)).toBe(false);
+    // A pull from the left edge that a scroll view under the finger took: the drawer stays shut, whatever
+    // the finger did before, so the layer over the room is let go rather than left holding every touch.
+    expect(drawerEnds({ cancelled: true, at: 200, velocity: 0.9 }, 330, false)).toBe(false);
+    // A push back on an open drawer, cut off: it stays open.
+    expect(drawerEnds({ cancelled: true, at: 10, velocity: -0.9 }, 330, true)).toBe(true);
   });
 });
 

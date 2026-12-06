@@ -1,5 +1,5 @@
 import { Activity, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { atRightEdge, drawerSettles, edgeWidth, panelSwipeOpens } from "@jaira/ui/phoneModel";
+import { atRightEdge, drawerEnds, edgeWidth, panelSwipeOpens } from "@jaira/ui/phoneModel";
 import { Animated, PanResponder, Platform, View as RNView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { inboxItemsOf } from "@jaira/ui/inboxModel";
@@ -52,7 +52,8 @@ import { pageGround, usePageRules, useWindowTitle } from "./windowPage";
  *   ▸|              44 wide, app 13/12.5; the dot 8 round, --warn, 3 after it and 2 above its top
  *   the drawer      the sidebar at 86% of the width (330 at most), sliding in over 180ms; --scrim over the
  *                   rest, as dark as the drawer is out. A swipe right from the screen's left edge (its first
- *                   20) pulls it out under the finger, a swipe left on it pushes it back (`drawerSettles`)
+ *                   20) pulls it out under the finger, a swipe left on it pushes it back (`drawerSettles`);
+ *                   a swipe the system cuts off puts it back where it stood (`drawerEnds`)
  *   the panel       a swipe left from the screen's right edge (its last 20) opens the room's context panel:
  *                   unfolded where it folds, its sheet raised to half at least (`panelSwipeOpens`: 48 in, or
  *                   a flick). Not while the drawer is out, nor where the room has no panel or nothing on it,
@@ -237,28 +238,42 @@ function DrawerHost({ open, children }: { open: boolean; children: ReactNode }):
   }, [open]);
   // Where the touch began: a pan's own start is not known until it is granted, and the edge is asked before.
   const began = useRef(Number.POSITIVE_INFINITY);
-  /** A drag that moves the drawer: from where it stood, settled by `drawerSettles`. */
+  /**
+   * A drag of the drawer is over, the drawer to stand out (`opened`) or in: slid there, the store told, and
+   * the layer no longer held for a finger. Shut, it slides away and is gone after the slide's time.
+   */
+  const settle = (opened: boolean): void => {
+    setDragging(false);
+    if (opened) {
+      animate(live.current.width);
+      phoneDrawer.set(true);
+    } else if (live.current.open) phoneDrawer.set(false);
+    else {
+      animate(0, () => setShown(false));
+      setTimeout(() => setShown(live.current.open), 260);
+    }
+  };
+  /**
+   * A drag that moves the drawer: from where it stood, settled by `drawerEnds` — where it is let go, or,
+   * cut off (iOS takes the touch when a scroll view under the finger starts to scroll), back where it was.
+   */
   const dragger = (from: () => number) => {
     let start = 0;
+    let wasOpen = false;
+    const end =
+      (cancelled: boolean) =>
+      (_e: unknown, g: { dx: number; vx: number }): void =>
+        settle(drawerEnds({ cancelled, at: start + g.dx, velocity: g.vx }, live.current.width, wasOpen));
     return {
       onPanResponderGrant: () => {
         start = from();
+        wasOpen = live.current.open;
         setShown(true);
         setDragging(true);
       },
       onPanResponderMove: (_e: unknown, g: { dx: number }) => out.setValue(Math.max(0, Math.min(live.current.width, start + g.dx))),
-      onPanResponderRelease: (_e: unknown, g: { dx: number; vx: number }) => {
-        setDragging(false);
-        const opened = drawerSettles(start + g.dx, g.vx, live.current.width);
-        if (opened) {
-          animate(live.current.width);
-          phoneDrawer.set(true);
-        } else if (live.current.open) phoneDrawer.set(false);
-        else {
-          animate(0, () => setShown(false));
-          setTimeout(() => setShown(live.current.open), 260);
-        }
-      },
+      onPanResponderRelease: end(false),
+      onPanResponderTerminate: end(true),
       onPanResponderTerminationRequest: () => false,
     };
   };
@@ -290,6 +305,7 @@ function DrawerHost({ open, children }: { open: boolean; children: ReactNode }):
           if (side.current === "right" && panelSwipeOpens(g.dx, g.vx)) phonePanelOpener.get()?.();
           return undefined;
         },
+        onPanResponderTerminate: (e, g) => (side.current === "left" ? pull.onPanResponderTerminate(e, g) : undefined),
         onPanResponderTerminationRequest: pull.onPanResponderTerminationRequest,
       });
     },
@@ -305,7 +321,9 @@ function DrawerHost({ open, children }: { open: boolean; children: ReactNode }):
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  const close = (): void => phoneDrawer.set(false);
+  // Shut through the store; and, were a drag ever left holding the layer over a shut drawer, the press on
+  // the layer lets it go too, rather than asking the store for a close it already has.
+  const close = (): void => settle(false);
   const slide = out.interpolate({ inputRange: [0, Math.max(1, width)], outputRange: [-width, 0], extrapolate: "clamp" });
   const dim = out.interpolate({ inputRange: [0, Math.max(1, width)], outputRange: [0, 1], extrapolate: "clamp" });
   return (
