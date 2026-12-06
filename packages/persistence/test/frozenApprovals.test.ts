@@ -41,8 +41,9 @@ describe("withFrozenApprovals", () => {
     const refusing = { vfs: nodeVfs(), requirePath: [], approved: () => false };
     const scripts = await withFrozenApprovals(refusing, await frozenOf(helper));
     expect(scripts?.approved?.(helper)).toBe(true);
-    // Spelled as the loader resolves it, or as Windows does.
-    expect(scripts?.approved?.(helper.replace(/\//g, "\\"))).toBe(true);
+    // Spelled as the loader resolves it, or as Windows does. Elsewhere a backslash is a filename's own
+    // character, not a separator, so that spelling names another file.
+    if (process.platform === "win32") expect(scripts?.approved?.(helper.replace(/\//g, "\\"))).toBe(true);
     // Not frozen by this run: the gate's answer stands.
     expect(scripts?.approved?.(other)).toBe(false);
   });
