@@ -148,7 +148,7 @@ import { declaredNative, standardOfAnyNative } from "./agentTools";
 import { lineResourceAnswer, mayNarrow, partScopeFor, placeNarrowingFor, scopeNarrowingFor, toolPlaceAnswer } from "./tools";
 import { namedPlacesOf, placesForCall } from "./linePlaces";
 import { mcpCallOf } from "./mcpServers";
-import { deniedEarlier, refusalWords, takeRefusal, type RefusedBy } from "./refusals";
+import { deniedEarlier, refusalWords, takeRefusal, type RefusedBy, type RefusingLine } from "./refusals";
 
 /** What a line comes to — DESIGN §10.1's vocabulary. */
 export type PolicyAction = "allow" | "deny" | "require_approval";
@@ -1617,6 +1617,8 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
   };
 
   const judgeCall: ScopeNarrowing = (tool, input, authored) => {
+    // What a refusal by the tool's mode reads its line from — the gate decides the mode after this.
+    noteJudgedUnder(input, authored as PermissionsDecl | undefined);
     // A list's rows the set asks about, put to the person once (`askToShow`).
     const reveal = input !== null && typeof input === "object" ? REVEALS.get(input) : undefined;
     if (reveal !== undefined) {
@@ -1743,7 +1745,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
    * and what the deciders wrote down on the way (`refusals.ts`).
    */
   const refusal: RefusalWords = (refused) => {
-    const by = refusedByOfCall(refused);
+    const by = refusedByOfCall(refused, { permissionSet: options.permissionSet, stack: options.stack });
     if (by.kind === "rule") options.onRefused?.({ tool: refused.tool, input: refused.input, by });
     return refusalWords(by, COMMAND_TOOLS.has(refused.tool) ? SHELL_SUBJECT : (standardOfAnyNative(refused.tool) ?? refused.tool));
   };
@@ -2073,21 +2075,24 @@ export interface RuleRefusal {
  * wrote down who answered it; a mode's `deny` is the permission set — or the person, who denied the
  * tool for longer than one call.
  */
-export function refusedByOfCall(refused: RefusedCall): RefusedBy {
+export function refusedByOfCall(refused: RefusedCall, compiled?: CompiledSet): RefusedBy {
   const noted = takeRefusal(refused.input);
   const decided = commandDecisionOf(refused.input);
   switch (refused.cause) {
     case "profile":
       return { kind: "rule", rule: "profile", ...(refused.profile !== undefined ? { profile: refused.profile } : {}) };
-    case "mode":
-      return { kind: "rule", rule: deniedEarlier(refused.sessionId, refused.tool) ? "earlier answer" : "permission set" };
+    case "mode": {
+      if (deniedEarlier(refused.sessionId, refused.tool)) return { kind: "rule", rule: "earlier answer", line: refused.tool };
+      return { kind: "rule", rule: "permission set", ...modeLineOf(refused.tool, refused.input, compiled) };
+    }
     case "narrowed": {
       // The line's own judgement refused it; or a line's PLACE did, for a direct call; or — when
       // neither did — the executor's scope floor.
       if (decided?.action === "deny") return refusedByOfDecision(decided);
       const placed = placeAnswerOf(refused.input);
       if (placed !== undefined && placed.mode === "deny") {
-        return { kind: "rule", rule: "permission set", reason: placed.place !== undefined ? `'${placed.subject}' in ${placed.place}` : `'${placed.subject}' where this call acts` };
+        const layer = layerOfLine(judgedUnderOf(refused.input)?.stack ?? compiled?.stack, placed.subject, placed.place);
+        return { kind: "rule", rule: "permission set", line: placed.subject, ...(placed.place !== undefined ? { place: placed.place } : {}), ...(layer !== undefined ? { layer } : {}) };
       }
       return { kind: "rule", rule: "scopes" };
     }
@@ -2111,8 +2116,54 @@ export function refusedByOfDecision(decision: CommandDecision): RefusedBy {
   const rule = decider?.source === "permissionSet" ? "permission set" : decider?.source === "scope" ? "scopes" : decider?.source === "remembered" ? "earlier answer" : "built-in rules";
   // The part itself is what a permission set's line or an earlier answer denied; a built-in or a scope
   // says why in its own sentence.
-  const reason = rule === "permission set" || rule === "earlier answer" ? part?.text : (decider?.reason ?? decision.reason);
-  return { kind: "rule", rule, ...(reason !== undefined && reason.length > 0 ? { reason } : {}) };
+  const named = rule === "permission set" || rule === "earlier answer";
+  const reason = named ? part?.text : (decider?.reason ?? decision.reason);
+  // And which line it was — the one entry the person would change.
+  const line: RefusingLine =
+    named && decider?.entry !== undefined
+      ? { line: decider.entry, ...(decider.place !== undefined ? { place: decider.place } : {}), ...(decider.layer !== undefined ? { layer: decider.layer } : {}) }
+      : {};
+  const said = reason !== undefined && reason.length > 0 && reason !== line.line;
+  return { kind: "rule", rule, ...(said ? { reason } : {}), ...line };
+}
+
+/** What a compiled policy was compiled FOR — the set and stack a call judged with no block of its own answers to. */
+export interface CompiledSet {
+  permissionSet?: PermissionSet | undefined;
+  stack?: PermissionStackDecl | undefined;
+}
+
+/** The block each call was judged under, by its input — what a `mode` refusal reads its line from. */
+const JUDGED_UNDER = new WeakMap<object, PermissionsDecl>();
+
+/** Keep the block a call is being judged under, for {@link modeLineOf}. */
+function noteJudgedUnder(input: unknown, block: PermissionsDecl | undefined): void {
+  if (block !== undefined && input !== null && typeof input === "object") JUDGED_UNDER.set(input, block);
+}
+
+function judgedUnderOf(input: unknown): PermissionsDecl | undefined {
+  return input !== null && typeof input === "object" ? JUDGED_UNDER.get(input) : undefined;
+}
+
+/**
+ * The line whose `deny` a tool's MODE came to, as the gate resolves it (upstream `authoredMode`): the
+ * tool's own line in the block, else the block's `other` — what an agent's own `Agent`, `Task` and any
+ * name no line names answer to — else the set the policy was compiled for, folded into its baseline.
+ * Nothing when no line said `deny` — the ledger's answer, or a mode nobody wrote.
+ */
+function modeLineOf(tool: string, input: unknown, compiled: CompiledSet | undefined): RefusingLine {
+  const found = (line: string, stack: PermissionStackDecl | undefined): RefusingLine => {
+    const layer = layerOfLine(stack, line);
+    return { line, ...(layer !== undefined ? { layer } : {}) };
+  };
+  const block = judgedUnderOf(input);
+  if (block !== undefined) {
+    if (block.tools !== undefined && Object.hasOwn(block.tools, tool)) return block.tools[tool] === "deny" ? found(tool, block.stack) : {};
+    if (block.other !== undefined) return block.other === "deny" ? found(OTHER_SUBJECT, block.stack) : {};
+  }
+  const set = compiled?.permissionSet;
+  if (set !== undefined && Object.hasOwn(set.entries, tool) && set.entries[tool]!.mode === "deny") return found(tool, compiled?.stack);
+  return {};
 }
 
 /** What a line's places answered for a direct call, by the call's input — see {@link notePlaceAnswer}. */
@@ -2202,6 +2253,7 @@ export function forgetCallDecisions(input: unknown): void {
   PLACE_ANSWERS.delete(input);
   FUNCTION_CALLS.delete(input);
   APPROVAL_REASONS.delete(input);
+  JUDGED_UNDER.delete(input);
 }
 
 /** The function a call is decided by, kept by the narrowing against the call's own input. */

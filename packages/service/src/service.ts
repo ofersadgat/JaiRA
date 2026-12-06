@@ -422,6 +422,7 @@ import {
   checkResultEntries,
   canonical,
   ruleLabel,
+  refusingLineWords,
   type CheckCallAnswer,
   type RuleRefusal,
   questionResultEntries,
@@ -13032,7 +13033,9 @@ export class AppService {
       at,
     );
     this.hostCall(session, taskId, call.live, call.record, at, chain);
-    const result = checkResultEntries(callId, calledBy, { verdict: "deny", ...(refused.by.reason !== undefined ? { reason: refused.by.reason } : {}), tookMs: 0 }, at);
+    // Why, and which permission did it — the line the person would change.
+    const reason = [refused.by.reason, refusingLineWords(refused.by)].filter((said) => said !== undefined && said.length > 0).join(" — ");
+    const result = checkResultEntries(callId, calledBy, { verdict: "deny", ...(reason.length > 0 ? { reason } : {}), tookMs: 0 }, at);
     this.hostCall(session, taskId, result.live, result.record, at, chain);
   }
 

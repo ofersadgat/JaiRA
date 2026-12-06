@@ -13,7 +13,7 @@
  * decision forgets what was kept for its input when it starts ({@link forgetRefusal}), so an earlier
  * call with the same input never answers for this one.
  */
-import { SMART_FUNCTION } from "@jaira/shared";
+import { OTHER_SUBJECT, SMART_FUNCTION } from "@jaira/shared";
 import { canonical } from "./hostCalls";
 
 /** A rule that refused a call without anybody being asked. */
@@ -29,9 +29,21 @@ export type RefusalRule =
   /** The session's profile leaves the tool out. */
   | "profile";
 
+/**
+ * The permission that refused a call: the set's line (`git push`, `write_file`, `other`), the place of
+ * it that answered where one did, and the layer of the stack that wrote it (decision 0023 §2.7) — what
+ * the person has to change for the call to run (the person, 2026-12-05: "the error message should say
+ * which permission was the one that caused the denial").
+ */
+export interface RefusingLine {
+  line?: string;
+  place?: string;
+  layer?: string;
+}
+
 /** Who refused a call. */
 export type RefusedBy =
-  | { kind: "rule"; rule: RefusalRule; reason?: string; profile?: string }
+  | ({ kind: "rule"; rule: RefusalRule; reason?: string; profile?: string } & RefusingLine)
   /** A permission function the permission set names — `smart`. */
   | { kind: "function"; function: string; reason?: string }
   /** The person, asked. */
@@ -99,23 +111,39 @@ function functionName(reference: string): string {
 }
 
 /**
- * The sentence the agent reads for a refused call — always "Not run:", then who, why when known, that
- * nothing happened, and what it may do instead. `tool` is the call's standard name where it has one.
+ * The permission behind a rule's refusal, as a clause — "its line 'git push: deny' (from read-only)",
+ * "its line 'other: deny', which answers for any tool no line names" — or `""` when nothing says which.
+ * What the agent reads after who refused, and what the step drawn under the call says.
+ */
+export function refusingLineWords(by: RefusedBy): string {
+  if (by.kind !== "rule" || by.line === undefined) return "";
+  const at = by.place !== undefined ? ` at ${by.place}` : "";
+  const from = by.layer !== undefined ? ` (from ${by.layer})` : "";
+  const other = by.line === OTHER_SUBJECT ? ", which answers for any tool no line names" : "";
+  return by.rule === "earlier answer" ? `your answer to '${by.line}'${at}` : `its line '${by.line}: deny'${at}${from}${other}`;
+}
+
+/**
+ * The sentence the agent reads for a refused call — always "Not run:", then who, why when known, which
+ * permission when a rule's line did, that nothing happened, and what it may do instead. `tool` is the
+ * call's standard name where it has one.
  */
 export function refusalWords(by: RefusedBy, tool: string): string {
   const nothing = `Nothing was ${verbOf(tool)}.`;
   const because = "reason" in by && by.reason !== undefined && by.reason.length > 0 ? ` (${by.reason})` : "";
+  const line = refusingLineWords(by);
+  const which = line.length > 0 ? ` — ${line}` : "";
   switch (by.kind) {
     case "rule":
       switch (by.rule) {
         case "permission set":
-          return `Not run: this conversation's permission set denies ${tool}${because}. ${nothing} Do not retry it; do the work another way, or ask the person to change the permission set.`;
+          return `Not run: this conversation's permission set denies ${tool}${because}${which}. ${nothing} Do not retry it; do the work another way, or ask the person to change the permission set.`;
         case "built-in rules":
           return `Not run: JaiRA's built-in rules refuse this ${tool} call${because}. ${nothing} Do not retry it; do the work another way.`;
         case "scopes":
           return `Not run: ${tool} would act outside where this conversation may act${because}. ${nothing} Do not retry it there.`;
         case "earlier answer":
-          return `Not run: the person denied ${tool} earlier in this conversation. ${nothing} Do not retry it; carry on without it, or ask them.`;
+          return `Not run: the person denied ${by.line !== undefined && by.line !== tool ? `'${by.line}'` : tool} earlier in this conversation. ${nothing} Do not retry it; carry on without it, or ask them.`;
         case "profile":
           return `Not run: this conversation is in ${by.profile ?? "a"} mode, which does not allow ${tool}. ${nothing} Do not retry it; say what you would do instead.`;
       }

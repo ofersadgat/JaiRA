@@ -4,9 +4,9 @@
  * deciders write down who stands behind it, and the policy's `refusal` says it.
  */
 import { describe, expect, it } from "vitest";
-import { PermissionLedger, withPermission, type PermissionDenied } from "@declarative-ai/permissions";
+import { createToolGate, PermissionLedger, withPermission, type PermissionDenied } from "@declarative-ai/permissions";
 import type { ExecServices, FunctionInputs, Tool } from "@declarative-ai/exec";
-import { lowerPermissionSet, parsePermissionSet } from "@jaira/shared";
+import { lowerPermissionSet, parsePermissionSet, permissionsOfPermissionSet } from "@jaira/shared";
 import { ApprovalHub, type ApprovalRequest } from "../src/approval";
 import { compilePolicy, type RuleRefusal } from "../src/policy";
 import { noteRefusal, refusalWords, takeRefusal } from "../src/refusals";
@@ -47,10 +47,39 @@ describe("the words the agent reads for a refused call", () => {
     expect(result).toEqual({
       denied: true,
       tool: "shell",
-      reason: "Not run: this conversation's permission set denies shell (git rm a.txt). Nothing was run. Do not retry it; do the work another way, or ask the person to change the permission set.",
+      reason: "Not run: this conversation's permission set denies shell (git rm a.txt) — its line 'git rm: deny'. Nothing was run. Do not retry it; do the work another way, or ask the person to change the permission set.",
     });
     expect(ran).toEqual([]);
-    expect(refusedByRule.map((r) => r.by)).toEqual([{ kind: "rule", rule: "permission set", reason: "git rm a.txt" }]);
+    expect(refusedByRule.map((r) => r.by)).toEqual([{ kind: "rule", rule: "permission set", reason: "git rm a.txt", line: "git rm" }]);
+  });
+
+  it("names the line a tool's mode came from — its own, or `other` for a name no line names — and the layer that wrote it", async () => {
+    const refusedByRule: RuleRefusal[] = [];
+    const policy = compilePolicy({}, { execEnv: { wsl: "test" }, onRefused: (r) => void refusedByRule.push(r) });
+    const authored = permissionsOfPermissionSet(parsePermissionSet({ ...PERMISSION_SET, start_task: "deny" }).permissionSet, undefined, { layers: [{ id: "read-only" }] });
+    const gate = createToolGate({
+      ledger: new PermissionLedger({ baseline: policy.baseline ?? {} }),
+      sessionId: "s1",
+      approve: () => ({ decision: "allow", scope: "once" }),
+      authored: authored as never,
+      scopeOf: policy.scopeOf!,
+      refusal: policy.refusal!,
+    });
+    // Claude's `Agent` reaches the gate as `start_task` (`translatedGate`): a subagent is a task started.
+    expect(await gate.check({ name: "start_task" }, { prompt: "look around" })).toEqual({
+      allow: false,
+      reason:
+        "Not run: this conversation's permission set denies start_task — its line 'start_task: deny' (from read-only). Nothing was done. Do not retry it; do the work another way, or ask the person to change the permission set.",
+    });
+    expect(await gate.check({ name: "TodoWrite" }, { todos: [] })).toEqual({
+      allow: false,
+      reason:
+        "Not run: this conversation's permission set denies TodoWrite — its line 'other: deny' (from read-only), which answers for any tool no line names. Nothing was done. Do not retry it; do the work another way, or ask the person to change the permission set.",
+    });
+    expect(refusedByRule.map((r) => r.by)).toEqual([
+      { kind: "rule", rule: "permission set", line: "start_task", layer: "read-only" },
+      { kind: "rule", rule: "permission set", line: "other", layer: "read-only" },
+    ]);
   });
 
   it("says the person denied it, and tells the host nothing: the person's answer is a step already", async () => {
