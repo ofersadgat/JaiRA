@@ -56,7 +56,7 @@ import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { arriveMotion, columnMotion, morphMotion, turnMotion } from "./stackMotion";
 import { PermissionBoard } from "./PermissionBoard";
 import type { PermissionBoardHost } from "@jaira/ui/permissionBoardHost";
-import { onWindowKey } from "../../desktop";
+import { TITLE_BAND, onWindowKey } from "../../desktop";
 
 /**
  * The composer's permission STACK (decision 0023 §4.1, design 6 of round 8): the Permissions chip as one
@@ -250,7 +250,7 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
   // Drawn once where it lands before anything eases: nothing comes in from where it never was.
   const [settled, setSettled] = useState(false);
   const height = natural === null ? null : natural + 2;
-  const placed = height === null ? null : placeFloat(anchor, { width, height }, win, "above", "start", 7);
+  const placed = height === null ? null : placeFloat(anchor, { width, height }, { ...win, top: TITLE_BAND }, "above", "start", 7);
   const shown = placed !== null;
   // Where it is drawn, for a page beside the composer (a design in the split) to cut out of itself.
   useFloatHole(placed !== null && height !== null ? { x: placed.left, y: placed.top, w: width, h: placed.maxHeight ?? height } : null);
@@ -445,9 +445,9 @@ export function StackPanel({
   // The board is as wide as it needs to be (it says), never wider than the window lets it.
   const [boardWidth, setBoardWidth] = useState<number | undefined>(undefined);
   const cols = nav.view === "board" && boardWidth !== undefined ? { ...panelCols, left: Math.min(boardWidth, room) } : panelCols;
-  const unfoldedHeight = Math.max(UNFOLDED_HEIGHT.min, Math.min(UNFOLDED_HEIGHT.max, anchor.top - 7 - 16));
+  const unfoldedHeight = Math.max(UNFOLDED_HEIGHT.min, Math.min(UNFOLDED_HEIGHT.max, anchor.top - TITLE_BAND - 7 - 16));
   // The rows a list shows before it scrolls: as many as the room over the bar leaves for them.
-  const listHeight = Math.max(160, Math.min(380, anchor.top - 7 - 16 - 170));
+  const listHeight = Math.max(160, Math.min(380, anchor.top - TITLE_BAND - 7 - 16 - 170));
 
   // Folding away, the contents stay drawn while their column narrows to nothing.
   const lastShown = useRef<Shown | undefined>(undefined);
@@ -607,7 +607,7 @@ export function StackPanel({
           onCommit={board.onCommit}
           by={board.by}
           onBy={board.onBy}
-          maxHeight={Math.max(220, anchor.top - 7 - 16 - 150)}
+          maxHeight={Math.max(220, anchor.top - TITLE_BAND - 7 - 16 - 150)}
           onWidth={setBoardWidth}
           layers={board.layers}
           {...(nav.order !== "tools" ? { onLayers: () => update({ view: "whole", shown: undefined }) } : onToolList !== undefined ? { onList: onToolList } : {})}
@@ -628,7 +628,7 @@ export function StackPanel({
         actionsOf={actionsOf}
         toolsBody={toolsBody}
         onAdd={onAdd}
-        paneHeight={Math.max(240, Math.min(480, anchor.top - 7 - 110))}
+        paneHeight={Math.max(240, Math.min(480, anchor.top - TITLE_BAND - 7 - 110))}
         onClose={close}
       />
     );

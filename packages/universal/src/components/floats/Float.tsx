@@ -4,6 +4,7 @@ import { View, isWeb } from "@tamagui/core";
 import { FLOAT_GAP, holdFloat, holdOf, placeFloat, type FloatAlign, type FloatHold, type FloatRect, type FloatSide } from "@jaira/ui/floatPlace";
 import { useKeyboardInset } from "./keyboard";
 import { useFloatHole } from "./overlay";
+import { TITLE_BAND } from "../../desktop";
 
 /**
  * A box placed against an anchor by `floatPlace.ts`'s arithmetic — on the side asked for, flipped when
@@ -46,7 +47,7 @@ export function Float({
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   // With `settle`: where it first stood against its anchor, kept from its first placing on.
   const held = useRef<FloatHold | null>(null);
-  const fresh = size === null ? null : placeFloat(anchor, size, win, side, align, offset);
+  const fresh = size === null ? null : placeFloat(anchor, size, { ...win, top: TITLE_BAND }, side, align, offset);
   if (settle && fresh !== null && held.current === null) held.current = holdOf(anchor, fresh);
   const placed = settle && size !== null && held.current !== null ? holdFloat(anchor, held.current, size.height, win) : fresh;
   // Where it is drawn, for a page under it to cut out of itself (`overlay.tsx`).

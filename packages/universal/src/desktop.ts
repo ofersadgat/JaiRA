@@ -168,6 +168,13 @@ export function usePassthroughOf(_box: { current: unknown }, _inStrip: boolean):
 }
 
 /**
+ * The band at the window's top that floats are kept under (`placeFloat`'s `view.top`): in JaiRA for
+ * Windows the title band, where the window drags and the caption buttons stand. On web a float may
+ * stand over the title row (its presses are `no-drag`); a phone has none.
+ */
+export const TITLE_BAND: number = 0;
+
+/**
  * Props that let a reader select a block of text with the mouse and copy it, off the DOM (JaiRA for
  * Windows: React Native's `selectable`, one paragraph at a time). On web text is selectable as it is;
  * a phone keeps its own long press. Here: nothing.

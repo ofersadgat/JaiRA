@@ -159,6 +159,19 @@ describe("placing a float", () => {
     expect(tall.top + tall.maxHeight!).toBeLessThanOrEqual(800);
   });
 
+  it("stays under a band at the window's top that is not its own (JaiRA for Windows' title band)", () => {
+    // The composer's Tools panel, taller than the room above its segment: it rose to the window's top,
+    // into the band where the window drags and the caption buttons stand, and its switch took no press.
+    const segment = { left: 400, top: 700, right: 480, bottom: 724 };
+    const banded = { ...view, top: 34 };
+    const tall = placeFloat(segment, { width: 300, height: 1000 }, banded, "above", "start", 7);
+    expect(tall.top).toBe(34 + 4);
+    expect(tall.maxHeight).toBe(700 - 7 - 34 - 4);
+    expect(placeFloat(segment, { width: 300, height: 1000 }, view, "above", "start", 7).top).toBe(4);
+    // Clamped from the side, too.
+    expect(placeFloat({ left: 400, top: 10, right: 480, bottom: 20 }, { width: 100, height: 100 }, banded, "right", "center", 6).top).toBe(34 + 4);
+  });
+
   it("stays where it opened when it is told to settle, and grows downward from there", () => {
     // A hover card whose rows open under the pointer. It opened under its anchor with room to spare.
     const low = { left: 400, top: 560, right: 480, bottom: 584 };

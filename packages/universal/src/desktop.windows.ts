@@ -280,6 +280,15 @@ export const CAPTION_GUTTER = 138;
  * anything moves, and when the window is resized.
  */
 const BAND = 34;
+
+/**
+ * Floats are placed under the band (`placeFloat`'s `view.top`): one drawn up into it was pressed in
+ * vain, the band dragging the window there and the caption buttons standing over it (2026-12-05, the
+ * person: "trying to toggle between the resources tab and tools tab and nothing is happening" — the
+ * Tools panel, grown up to the window's top, had its Resources/Tools switch in the band, under the
+ * minimise and maximise buttons).
+ */
+export const TITLE_BAND = BAND;
 type Box = [number, number, number, number];
 const passthrough = new Map<number, Box>();
 let nextPass = 0;
