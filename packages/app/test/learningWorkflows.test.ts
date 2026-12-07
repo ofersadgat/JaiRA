@@ -461,8 +461,32 @@ describe("noticing a correction (decision 0029 §6)", { timeout: 60_000 }, () =>
 
   // The person, 2026-11-23: "a parent task should not count as stopped when it has a non terminal child.
   // the parent task should be in the waiting state which lets me know that it has something that needs to be done".
-  it("leaves the conversation waiting while the lesson it started asks the person, and counts the lesson through it", async () => {
+  // The person, 2026-12-06: "I dont like that its always asking me to review the lessons. change the default
+  // to not ask me." The default already was `accept`; the conversation handed its lesson nothing, because
+  // the script compiler did not carry a variable used only in shorthand (`{ …, approval }`) across a call.
+  it("applies the lesson a conversation started without asking, by default", async () => {
     const { taskId } = service.createTask({ title: "Talk", workflow: "session", conversation: true, inputs: { message: "write a limerick" } });
+    await service.startTask({
+      taskId,
+      fake: [
+        { promptIncludes: "## The lesson", output: { lesson: true, rule: "Never use exclamation marks", lever: "instructions", target: "instructions", why: "A preference.", summary: "One line.", files: [{ path: "instructions.md", content: "No exclamation marks.\n" }] } },
+        { promptIncludes: "The person's message:", output: { verdict: "clear", lesson: "Never use exclamation marks", quote: "no exclamation marks" } },
+        { promptIncludes: "write a limerick", output: "there once was a cat!" },
+        { promptIncludes: "no exclamation marks", output: "there once was a cat." },
+      ],
+    });
+    await eventually(() => service.sessionHistory({ taskId }).length >= 1, "the first reply", 20_000);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "no exclamation marks" });
+    const lesson = () => service.listTasks().find((t) => t.workflow === "improve/lesson" && t.origin?.taskId === taskId);
+    await eventually(() => lesson() !== undefined && finished(lesson()!.taskId), "the lesson to finish", 30_000);
+    expect(service.pendingInteractions().some((p) => p.taskId === lesson()!.taskId)).toBe(false);
+    expect(readFileSync(join(dir, ".jaira", "instructions.md"), "utf8")).toBe("No exclamation marks.\n");
+    service.cancelTask(taskId);
+  });
+
+  it("leaves the conversation waiting while the lesson it started asks the person, and counts the lesson through it", async () => {
+    // `propose`: the lesson asks (the default, `accept`, applies it without asking — above).
+    const { taskId } = service.createTask({ title: "Talk", workflow: "session", conversation: true, inputs: { message: "write a limerick", approval: "propose" } });
     await service.startTask({
       taskId,
       fake: [
