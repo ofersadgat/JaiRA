@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, useWindowDimensions } from "react-native";
+import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { AgentInstall, InstallWay } from "@jaira/shared/browser";
 import { shelfTileOf, type InstallMenuRow } from "@jaira/ui/connectionsModel";
@@ -126,7 +126,7 @@ export function Tile({
 }): JSX.Element {
   const t = useTokens();
   useDrawnRow(true);
-  const foot = useRef<RNView | null>(null);
+  const foot = useRef<HostInstance | null>(null);
   const [menu, setMenu] = useState<FloatRect | null>(null);
   const openWays = (): void => foot.current?.measureInWindow((x, y, w, h) => setMenu({ left: x, top: y, right: x + w, bottom: y + h }));
   return (
@@ -218,7 +218,7 @@ export function WaysMenu({
   const window = useWindowDimensions();
   // The floats open to the right, a step each: where each hangs from, and its ways.
   const [steps, setSteps] = useState<Array<{ from: FloatRect; key: string; items: TileWay[] }>>([]);
-  const rows = useRef(new Map<string, RNView | null>());
+  const rows = useRef(new Map<string, HostInstance | null>());
   /** Open the ways after `way`, at `depth` (the float it is in), closing any further right. */
   const openAfter = (depth: number, way: TileWay, id: string): void => {
     const sub = way.sub;
@@ -363,7 +363,7 @@ export function InstallButton({
   onInstall: (way: InstallWay | undefined) => void;
 }): JSX.Element | null {
   const t = useTokens();
-  const foot = useRef<RNView | null>(null);
+  const foot = useRef<HostInstance | null>(null);
   const [menu, setMenu] = useState<FloatRect | null>(null);
   const { ways, menu: rows } = shelfTileOf(install);
   const first = ways[0];

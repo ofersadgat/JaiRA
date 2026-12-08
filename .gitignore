@@ -25,7 +25,7 @@ packages/app/shots/.verify/
 packages/client/.expo/
 packages/client/app/routes.d.ts
 packages/client/.native-graph/
-# The native projects `one prebuild` generates from app.json and the plugins (decision 0015): output, not source.
+# The native projects Expo's prebuild generates (with One's `vxrn/expo-plugin`) from app.json and the plugins (decision 0015): output, not source.
 packages/client/android/
 packages/client/ios/
 # Copiers' scratch rigs beside the shots (decision 0015): dotfiles, never the rigs themselves.

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX } from "react";
-import { Platform, TextInput, View as RNView, useWindowDimensions } from "react-native";
+import { Platform, TextInput, View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import { isInstalled, shownFamilies } from "@jaira/ui/appearance";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "../../primitives";
@@ -49,7 +49,7 @@ export function FamilyStack({
   onChange: (families: string[]) => void;
 }): JSX.Element {
   const t = useTokens();
-  const anchor = useRef<RNView | null>(null);
+  const anchor = useRef<HostInstance | null>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
   const toggle = (family: string): void => onChange(families.includes(family) ? families.filter((f) => f !== family) : [...families, family]);
   const shown = shownFamilies(families, voice);

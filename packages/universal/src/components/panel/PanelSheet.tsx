@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Animated, Keyboard, PanResponder, View as RNView } from "react-native";
+import { Animated, Keyboard, PanResponder, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { dragHeight, settleSheet, sheetHeights, type SheetDetent, type SheetHeights } from "@jaira/ui/phoneModel";
 import { Press, Txt, edge } from "../../primitives";
@@ -84,7 +84,7 @@ export function PanelSheet({
 
   // Typing into the sheet: full while the keyboard is up, then back where it was — with a Done on the
   // keyboard's edge, since a box of many lines has no key that puts the keyboard away.
-  const sheet = useRef<RNView>(null);
+  const sheet = useRef<HostInstance>(null);
   const before = useRef<SheetDetent | null>(null);
   const [typing, setTyping] = useState(false);
   const keyboard = useKeyboardShown();

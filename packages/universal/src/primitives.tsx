@@ -1,6 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import { Platform, Pressable, type GestureResponderEvent } from "react-native";
-import { Text, View, isWeb } from "@tamagui/core";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type JSX, type ReactNode, type Ref } from "react";
+import { Platform, Pressable, type GestureResponderEvent, type HostInstance } from "react-native";
+import { Text, View, isWeb, type TamaguiElement } from "@tamagui/core";
 import { useTokens, type Tokens } from "./tokens";
 import { steadyMemo } from "./steady";
 import { CAPTION_GUTTER, MENU_PROP, cursorStyle, hoverProps, isDesktop, keyHandler, keyboardFocusVisible, pointerPressed, tip, useMenuPress, usePassthroughOf } from "./desktop";
@@ -389,6 +389,14 @@ export function useNoDrag(): Record<string, unknown> {
  * `style`; nothing on a phone.
  */
 export const NO_SELECT: Record<string, unknown> = isWeb ? { userSelect: "none" } : {};
+
+/**
+ * A native host ref, for a Tamagui `View`. Tamagui types its element as `HTMLElement | View`, meaning
+ * React Native's `View` class; since React Native 0.88 `View` is a function component whose instance is
+ * `HostInstance`, which Tamagui's type (2.x and 3.x alike) no longer takes. What a native Tamagui `View`
+ * hands its ref is that host instance: only the type is out of step.
+ */
+export const hostRef = (ref: Ref<HostInstance> | undefined): Ref<TamaguiElement> | undefined => ref as unknown as Ref<TamaguiElement> | undefined;
 
 /**
  * A region of the window by what it is — the sidebar (`navigation`, a `<nav>`'s role), the title bar

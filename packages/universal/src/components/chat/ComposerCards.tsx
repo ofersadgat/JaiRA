@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, useWindowDimensions } from "react-native";
+import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { SettingOrigin } from "@jaira/shared/browser";
 import { EFFORT_HINTS, VENDOR_NAMES, cascadeOf, modalitiesOf, modalityIcon, originWordsOf, repoint, tierOf, type PickModel } from "@jaira/ui/composerCards";
@@ -40,8 +40,8 @@ import { isDesktop } from "../../desktop";
  */
 
 /** Where a box is in the window — what a card or a menu is placed against. */
-export function useAnchorRect(): [React.MutableRefObject<RNView | null>, (then: (at: FloatRect) => void) => void] {
-  const ref = useRef<RNView | null>(null);
+export function useAnchorRect(): [React.MutableRefObject<HostInstance | null>, (then: (at: FloatRect) => void) => void] {
+  const ref = useRef<HostInstance | null>(null);
   return [ref, (then) => ref.current?.measureInWindow((x, y, w, h) => then({ left: x, top: y, right: x + w, bottom: y + h }))];
 }
 

@@ -1,6 +1,6 @@
 import { useMemo, useRef, type JSX, type ReactNode } from "react";
 import type { LiftProps } from "./liftProps";
-import { View, type View as HostView } from "react-native";
+import { View, type HostInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 /**
@@ -28,7 +28,7 @@ const MOVED = 8;
 export function Lift(props: LiftProps): JSX.Element {
   const latest = useRef(props);
   latest.current = props;
-  const node = useRef<HostView>(null);
+  const node = useRef<HostInstance>(null);
   const moved = useRef(false);
   const gesture = useMemo(
     () =>

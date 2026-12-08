@@ -1,5 +1,5 @@
 import { Fragment, isValidElement, useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
-import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { InstanceNode, SessionView } from "@jaira/shared/browser";
 import { ApprovalAskContext, type ApprovalAsk } from "@jaira/ui/workSummaryContext";
@@ -75,7 +75,7 @@ export function AgentPage({
   children: (viewport: number | undefined) => ReactNode;
 }): JSX.Element {
   const t = useTokens();
-  const scroller = useRef<ScrollView | null>(null);
+  const scroller = useRef<ScrollViewInstance | null>(null);
   // What a phone keeps drawn of the page: what shows and three screens either side (`Virtual`).
   const scrollWindow = useScrollWindow(scroller);
   /** Whether the reader is pinned to the live edge, and what lets go of it (`liveEdge.ts`). */

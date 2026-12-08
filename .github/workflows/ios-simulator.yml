@@ -41,10 +41,10 @@ jobs:
           go-version-file: JaiRA/packages/tailnet/go.mod
           cache-dependency-path: JaiRA/packages/tailnet/go.sum
 
-      # Xcode 26, as the release builds with (release.yml).
-      - name: Select Xcode 26
+      # Xcode 27, as the release builds with (release.yml).
+      - name: Select Xcode 27
         run: |
-          xcode="$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)"
+          xcode="$(ls -d /Applications/Xcode_27*.app | grep -vi beta | sort -V | tail -1)"
           echo "Using $xcode"
           sudo xcode-select -s "$xcode"
 

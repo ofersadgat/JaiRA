@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
-import { ScrollView, View as RNView, type View as HostView } from "react-native";
+import { ScrollView, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import {
   addOf,
@@ -166,7 +166,7 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
   // The drag off the DOM (`Lift`): the row's cells measured as it lifts, the chip drawn where the pointer is.
   const targets = useLiftTargets();
   const cells = useRef(new Map<string, Cell>());
-  const grid = useRef<HostView>(null);
+  const grid = useRef<HostInstance>(null);
   const [ghost, setGhost] = useState<(Ghost & { held: Held }) | undefined>(undefined);
   const [headHeight, setHeadHeight] = useState(56);
   const [sectionHeights, setSectionHeights] = useState<Readonly<Record<string, number>>>({});
@@ -578,7 +578,7 @@ function Row({
   cells: Map<string, Cell>;
   liftOf: LiftOf;
   /** A cell's box, measured as a chip of its row is lifted (`liftTargets.ts`). */
-  host: (key: string) => (node: HostView | null) => void;
+  host: (key: string) => (node: HostInstance | null) => void;
   t: Tokens;
   row: Board["rows"][number];
   columns: readonly Column[];

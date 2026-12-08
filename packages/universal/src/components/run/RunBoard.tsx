@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent } from "react";
-import { Pressable, ScrollView, type View as HostView } from "react-native";
+import { Pressable, ScrollView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { InstanceNode, InstanceStatus, StateChild, TaskStatus } from "@jaira/shared/browser";
 import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import { NO_RUN_OFFERS, restingOf, runColumnsOf, runTileWordsOf, runsByChild } from "@jaira/ui/runBoardModel";
-import { PLAIN_SCROLLER, faceOf, scrollbarProps } from "../../primitives";
+import { PLAIN_SCROLLER, faceOf, hostRef, scrollbarProps } from "../../primitives";
 import { useLook, useTokens } from "../../tokens";
 import { Column, GraphPaper, graphPaperWeb } from "../Board";
 import { Lift } from "../Lift";
@@ -66,7 +66,7 @@ export function RunBoard({
   const draggable = onDrop !== undefined && offers.size > 0;
   // A phone's drag (`Lift`): the columns it may land in, and the picture following the finger.
   const targets = useLiftTargets();
-  const root = useRef<HostView>(null);
+  const root = useRef<HostInstance>(null);
   const [rootWidth, setRootWidth] = useState(0);
   const [ghost, setGhost] = useState<(Ghost & { node: InstanceNode; index: number; total: number }) | null>(null);
   const dropOf = (key: string) => {
@@ -92,7 +92,7 @@ export function RunBoard({
       {...(!isWeb ? { horizontal: false } : {})}
     >
       <View
-        {...(!isWeb ? { ref: root, onLayout: (e: { nativeEvent: { layout: { width: number } } }) => setRootWidth(e.nativeEvent.layout.width) } : {})}
+        {...(!isWeb ? { ref: hostRef(root), onLayout: (e: { nativeEvent: { layout: { width: number } } }) => setRootWidth(e.nativeEvent.layout.width) } : {})}
         flexGrow={1}
         flexDirection="column"
         gap={14}

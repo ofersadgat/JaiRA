@@ -219,8 +219,10 @@ async function build() {
   // scripts are the branch's, run against the release's commit.)
   const tailnet = join(CLIENT, "modules", "jaira-net", "build.mjs");
   if (existsSync(tailnet)) run("node", [tailnet, "ios"]);
-  // A prebuild replaces `ios/` whole, from app.json, app.config.cjs and the plugins.
-  run("npx", ["one", "prebuild", "--platform", "ios", "--no-install"], { cwd: CLIENT });
+  // A prebuild replaces `ios/` whole (`--clean`), from app.json, app.config.cjs and the plugins. Expo's:
+  // since One 2, `one prebuild` makes only Expo-free projects, and an app that keeps Expo lists
+  // `vxrn/expo-plugin` (One 1's `one/expo-plugin` was the same plugin) for Expo's prebuild to run.
+  run("npx", ["expo", "prebuild", "--platform", "ios", "--no-install", "--clean"], { cwd: CLIENT });
   run("pod", ["install"], { cwd: IOS });
 
   const workspace = readdirSync(IOS).find((name) => name.endsWith(".xcworkspace"));

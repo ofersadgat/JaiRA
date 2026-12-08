@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { Change, MediaKind, PatchFile } from "@jaira/shared/browser";
 import { changeStats, mimeOfPath, patchStats, totalStats } from "@jaira/shared/browser";
@@ -78,7 +78,7 @@ export function ChangesHead({ count, added, removed }: { count: number; added: n
 
 /** A box that scrolls past `maxHeight`: on web the element itself (`overflow: auto`), on a phone scroll views. */
 export function Scroll({ maxHeight, both, children, t }: { maxHeight: number; both?: boolean; children: ReactNode; t: Tokens }): JSX.Element {
-  const scroller = useRef<ScrollView | null>(null);
+  const scroller = useRef<ScrollViewInstance | null>(null);
   // Its own window (`Virtual`): what is drawn in here follows this box's scroll, not the page's.
   const scrollWindow = useScrollWindow(scroller);
   if (isWeb) {

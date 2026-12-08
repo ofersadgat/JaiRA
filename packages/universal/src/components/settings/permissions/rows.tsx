@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, useWindowDimensions } from "react-native";
+import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import {
   PERMISSION_MODES,
@@ -142,8 +142,8 @@ export function MenuRow({ on = false, icon, name, hint, mono = false, title, onP
 }
 
 /** Where a box is in the window, for a menu to open under it. */
-export function useAnchor(): [React.RefObject<RNView | null>, (then: (at: { x: number; y: number; w: number }) => void) => void] {
-  const ref = useRef<RNView | null>(null);
+export function useAnchor(): [React.RefObject<HostInstance | null>, (then: (at: { x: number; y: number; w: number }) => void) => void] {
+  const ref = useRef<HostInstance | null>(null);
   return [ref, (then) => ref.current?.measureInWindow((x, y, w, h) => then({ x, y: y + h, w }))];
 }
 

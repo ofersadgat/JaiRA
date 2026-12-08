@@ -306,7 +306,7 @@ npx tsx packages/app/shots/pair.mts --port 9301 --accept --scene <name>     # ke
 The emulator is the last check, once a change passes on web in every look.
 
 ```bash
-npm --workspace @jaira/client run build:island && (cd packages/client && npx one prebuild --platform android)
+npm --workspace @jaira/client run build:island && (cd packages/client && npx expo prebuild --platform android)
 (cd packages/client/android && ./gradlew assembleDebug)
 npx tsx packages/app/shots/android.mts [--serial emulator-5554] [--metro 8082] [--hold]   # end to end
 npx tsx packages/app/shots/android-check.mts up            # leave running: a desktop, Metro and the paired emulator

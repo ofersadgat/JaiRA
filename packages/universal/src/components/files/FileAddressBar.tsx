@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Pressable, View as RNView, useWindowDimensions } from "react-native";
+import { Pressable, View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { FileSource, FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { LAYER_LABEL, ROOT_WORD, crumbInputOf, crumbsOf, folderFactsOf, issueCountsOf, runToggleableOf, stateIdsOf, type CrumbInput, type FileSelection } from "@jaira/ui/filesModel";
@@ -114,7 +114,7 @@ function DocBar({
 export function FactsButton({ children }: { children: ReactNode }): JSX.Element {
   const t = useTokens();
   const win = useWindowDimensions();
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   const [open, setOpen] = useState<{ right: number; top: number } | null>(null);
   // Where the facts are drawn, for a page under them to cut out of itself (`floats/overlay.tsx`); none while shut.
   const hole = useFloatHole(open === null ? null : undefined);

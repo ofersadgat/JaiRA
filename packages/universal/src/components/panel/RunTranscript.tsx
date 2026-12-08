@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
-import { Platform, ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, ScrollView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { View } from "@tamagui/core";
 import { type ConversationView, type InstanceNode, type OperationRecordView, type PendingInteraction, type ReadCall, type SessionView, type TaskDetail } from "@jaira/shared/browser";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
@@ -237,7 +237,7 @@ export function RunTranscript({
   const content = useRef<unknown>(null);
   /** Each filed row's top against the top of the scroller's viewport, and the viewport's height. */
   const measure = useCallback(async (): Promise<{ rows: { row: SpiedRow; top: number }[]; height: number; scrolled: number } | null> => {
-    const scroller = follow.ref.current as (ScrollView & { getScrollableNode?: () => unknown }) | null;
+    const scroller = follow.ref.current as (ScrollViewInstance & { getScrollableNode?: () => unknown }) | null;
     if (scroller === null) return null;
     const filed = [...spied.current.entries()];
     if (Platform.OS === "web") {
@@ -727,7 +727,7 @@ function NestedEmpty({ children }: { children: ReactNode }): JSX.Element {
  * `reset` changes (a different run is a different conversation). Spread on the `ScrollView`.
  */
 export function useLiveEdge(reset: unknown): {
-  ref: RefObject<ScrollView | null>;
+  ref: RefObject<ScrollViewInstance | null>;
   onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
   scrollEventThrottle: number;
   onContentSizeChange: () => void;
@@ -739,7 +739,7 @@ export function useLiveEdge(reset: unknown): {
   /** Let go of the edge — a bookmark is about to take the reader elsewhere. */
   unpin: () => void;
 } {
-  const ref = useRef<ScrollView | null>(null);
+  const ref = useRef<ScrollViewInstance | null>(null);
   const following = useRef(true);
   const lastY = useRef(0);
   const lastSize = useRef(0);
@@ -787,7 +787,7 @@ export function useLiveEdge(reset: unknown): {
  * To the live edge. On web past it: the browser clamps to the true (fractional) end, where
  * `scrollToEnd` works it out from whole-pixel heights and stops a fraction short.
  */
-function toEnd(view: ScrollView | null): void {
+function toEnd(view: ScrollViewInstance | null): void {
   if (view === null) return;
   if (Platform.OS === "web") view.scrollTo({ y: 1e9, animated: false });
   else view.scrollToEnd({ animated: false });

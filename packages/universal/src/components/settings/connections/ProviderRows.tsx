@@ -1,5 +1,5 @@
 import { useContext, useRef, useState, type JSX } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, type HostInstance } from "react-native";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { View } from "@tamagui/core";
 import {
@@ -550,7 +550,7 @@ export function InstallPanel({
   const t = useTokens();
   // A row whose next step has more than one way opens them, step by step, from its ›.
   const [menu, setMenu] = useState<{ anchor: FloatRect; row: InstallPanelRow } | null>(null);
-  const arrows = useRef(new Map<string, RNView | null>());
+  const arrows = useRef(new Map<string, HostInstance | null>());
   const openWays = (row: InstallPanelRow): void =>
     arrows.current.get(row.key)?.measureInWindow((x, y, w, h) => setMenu({ anchor: { left: x, top: y, right: x + w, bottom: y + h }, row }));
   return (

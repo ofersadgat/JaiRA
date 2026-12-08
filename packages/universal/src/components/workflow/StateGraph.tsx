@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { PixelRatio, View as RNView, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { PixelRatio, View as RNView, type GestureResponderEvent, type LayoutChangeEvent, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { ExecutorInfo, FileTree, StateSlots, ValidateSchemaResult, WorkflowLayer, WorkflowSource } from "@jaira/shared/browser";
 import type { UiSurface } from "@jaira/ui/fileTypes";
@@ -584,7 +584,7 @@ function Graph({
   const [camera, setCamera] = useState<Camera | null>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [focus, setFocus] = useState<Focus | null>(null);
-  const map = useRef<RNView | null>(null);
+  const map = useRef<HostInstance | null>(null);
   const drag = useRef<{ x: number; y: number; from: Camera; panning: boolean } | null>(null);
   const onStack = panelOnStack.use();
 

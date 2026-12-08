@@ -21,8 +21,8 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

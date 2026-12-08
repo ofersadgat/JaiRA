@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
 import { useClock } from "@jaira/ui/clock";
-import { ScrollView, type GestureResponderEvent } from "react-native";
+import { ScrollView, type GestureResponderEvent, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { CommandDialect, ProcessSummary } from "@jaira/shared/browser";
 import { processEnded } from "@jaira/shared/browser";
@@ -279,7 +279,7 @@ function ProcessFollowCard({ process, project, fill, bare, onFold }: { process: 
   const earlier = Math.max(0, followed.screen.count - lines.length - (followed.screen.partial().length === 0 ? 1 : 0));
   const plain = (): string => followed.screen.plain();
   const foot = notOursOf(process);
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   useEffect(() => {
     if (following) scroller.current?.scrollToEnd({ animated: false });
   }, [following, followed.version]);

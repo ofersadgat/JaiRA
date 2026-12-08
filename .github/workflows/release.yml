@@ -341,12 +341,12 @@ jobs:
           ref: ${{ needs.plan.outputs.upstream }}
           path: declarative-ai
 
-      # Xcode 26, not the image's newest: the iOS 27 SDK needs a scene life cycle Expo 57 has only as an
-      # opt-in (decision 0017). The highest 26.x the image has, betas left out.
-      - name: Select Xcode 26
+      # Xcode 27, the iOS 27 SDK App Store Connect requires from April 2027: Expo 58's template has the
+      # scene life cycle it needs (decision 0017). The highest 27.x the image has, betas left out.
+      - name: Select Xcode 27
         if: steps.done.outputs.built != 'true'
         run: |
-          xcode="$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)"
+          xcode="$(ls -d /Applications/Xcode_27*.app | grep -vi beta | sort -V | tail -1)"
           echo "Using $xcode"
           sudo xcode-select -s "$xcode"
 

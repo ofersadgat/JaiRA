@@ -89,7 +89,8 @@ export function TabRail({
   const stop = tabItems.some((item) => item.id === selected) ? selected : tabItems[0]?.id;
   return (
     <View
-      {...(isWeb ? { onKeyDown: (event: RailKey) => railKey(event, tabItems, onSelect) } : {})}
+      // Web only, so the event is the DOM's; React Native 0.88 types `onKeyDown` with its own key event.
+      {...(isWeb ? { onKeyDown: (event: object) => railKey(event as RailKey, tabItems, onSelect) } : {})}
       width={width}
       flexShrink={0}
       flexDirection="column"

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type JSX } from "react";
-import { Animated, PanResponder, View as RNView } from "react-native";
+import { Animated, PanResponder, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { InstanceNode } from "@jaira/shared/browser";
 import { RAIL_OPEN, RAIL_WIDTH, ancestorsOf, railAt, railPull, scrubRow } from "@jaira/ui/phoneModel";
@@ -56,7 +56,7 @@ export function StepsRail({
     rows.current = next;
   }, []);
   const contentHeight = useRef(0);
-  const box = useRef<RNView>(null);
+  const box = useRef<HostInstance>(null);
   const boxTop = useRef(0);
   const byId = useMemo(() => new Map(instances.map((n) => [n.instanceId, n])), [instances]);
   const live = useRef({ onGoTo, byId });

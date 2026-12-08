@@ -51,7 +51,7 @@ export function NativeApp(): JSX.Element {
 
   useEffect(() => {
     if (initial !== undefined) return undefined;
-    const take = (url: string | null): void => {
+    const take = (url: string | null | undefined): void => {
       const next = readLink(url);
       if (next !== undefined) setLink(next);
     };

@@ -1,6 +1,6 @@
 import { Activity, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { atRightEdge, drawerEnds, edgeWidth, panelSwipeOpens } from "@jaira/ui/phoneModel";
-import { Animated, Keyboard, PanResponder, Platform, View as RNView, useWindowDimensions } from "react-native";
+import { Animated, Keyboard, PanResponder, Platform, View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { inboxItemsOf } from "@jaira/ui/inboxModel";
 import { awaitingCount } from "@jaira/ui/noticesModel";
@@ -71,7 +71,7 @@ export function PhoneFrame(): JSX.Element {
   // A choice made — a conversation, a file, a task, a Settings page, a run walked into — closes the drawer.
   useEffect(() => phoneDrawer.set(false), [state.chat.taskId, state.doc?.path, state.selected, state.section, state.trail.length]);
   // The keyboard's cover over the frame's foot, which the frame stands clear of.
-  const frame = useRef<RNView>(null);
+  const frame = useRef<HostInstance>(null);
   const keyboardTop = useKeyboardTop();
   const [cover, setCover] = useState(0);
   useEffect(() => {

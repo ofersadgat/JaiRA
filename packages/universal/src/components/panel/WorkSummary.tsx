@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { ScrollView, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { ScrollView, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { ApprovalAskContext, WorkLookContext, useNow, useReadOnlyVerdicts } from "@jaira/ui/workSummaryContext";
@@ -399,7 +399,7 @@ function More({ n, before, onPress, onWidth }: { n: number; before: boolean; onP
  */
 function Chips({ entries, indices, live, follow, rowOf }: Rows & { entries: readonly WorkEntry[]; indices: readonly number[]; live?: number | undefined; follow: boolean }): JSX.Element | null {
   const chips = chipsOf(entries, indices, live);
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   const node = useRef<HTMLElement | null>(null);
   const widths = useRef(new Map<string, number>());
   const view = useRef({ x: 0, width: 0, content: 0 });

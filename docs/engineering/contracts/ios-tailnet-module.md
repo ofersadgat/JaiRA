@@ -50,7 +50,7 @@ embedded Tailscale fails there at start, tailscale/tailscale#17311).
 | Item | Requirement | Why |
 | --- | --- | --- |
 | Host | macOS with Xcode 16.1 or later | TailscaleKit is Swift 6 and needs Xcode 16.1+ |
-| Native project | `npx one prebuild --platform ios` in `packages/client` (continuous native generation; `ios/` stays git-ignored, as `android/` is) | The project is generated; nothing native is committed but config plugins and the module |
+| Native project | `npx expo prebuild --platform ios` in `packages/client` (with `vxrn/expo-plugin`) (continuous native generation; `ios/` stays git-ignored, as `android/` is) | The project is generated; nothing native is committed but config plugins and the module |
 | Deployment target | iOS 17.0 | React Native 0.87 and One's native code need it (decision 0015) |
 | TailscaleKit | `TailscaleKit.xcframework` built from [tailscale/libtailscale](https://github.com/tailscale/libtailscale) at a pinned commit: `make ios-fat` (device + simulator) for development builds, `make ios` (device only) for App Store builds, then signed | libtailscale keeps the simulator slice out of the store framework on purpose |
 | Where it lands | `packages/client/modules/jaira-tailnet/ios/Frameworks/TailscaleKit.xcframework`, which the module's podspec lists under `vendored_frameworks`. Not committed: the build flow fetches or builds it, cached by the libtailscale commit | One input with one version, which the module code is written against |

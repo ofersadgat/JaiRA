@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type JSX, type ReactNode, type RefObject } from "react";
-import type { ScrollView } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 
 /**
  * `Virtual.tsx` in a browser. A browser keeps no bitmap per text box, so nothing drawn is ever let go
@@ -17,7 +17,7 @@ export interface ScrollWindow {
 const NOTHING = (): void => undefined;
 const ScrollWindowContext = createContext<ScrollWindow | null>(null);
 
-export function useScrollWindow(scroller: RefObject<ScrollView | null>): { window: ScrollWindow; scrolled: (y: number) => void; sized: (height: number) => void; moved: (width?: number, height?: number) => void; atEnd: () => void } {
+export function useScrollWindow(scroller: RefObject<ScrollViewInstance | null>): { window: ScrollWindow; scrolled: (y: number) => void; sized: (height: number) => void; moved: (width?: number, height?: number) => void; atEnd: () => void } {
   const window = useMemo<ScrollWindow>(
     () => ({
       content: () => null,

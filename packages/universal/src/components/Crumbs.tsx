@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { isAllCrumb, type Crumb } from "@jaira/ui/crumbModel";
 import { PLAIN_SCROLLER, font, Press, Txt, edge } from "../primitives";
@@ -117,7 +117,7 @@ function Chevron({ open, first, onPress }: { open: boolean; first: boolean; onPr
   const t = useTokens();
   // The menu opens under the chevron's left edge, 2 below it: measured where it stands in the window
   // when pressed.
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   return (
     <RNView ref={at} collapsable={false} style={{ flexShrink: 0, ...PLAIN_SCROLLER, ...(first ? { marginRight: 2 } : {}) } as never}>
       <Press

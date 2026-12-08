@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import {
   REASONING_EFFORTS,
@@ -235,7 +235,7 @@ export function Composer({
   /** The Tools card on Everything (§7.4) rather than this conversation's lines. */
   const [everything, setEverything] = useState(false);
   // The `@` list stands over the box it completes into, at the box's width.
-  const box = useRef<TextInput | null>(null);
+  const box = useRef<TextInputInstance | null>(null);
   const [boxAt, setBoxAt] = useState<FloatRect | null>(null);
 
   const send = (): void => {
@@ -851,8 +851,8 @@ function FullWriter({ t, value, onValue, placeholder, canSend, onSend, onClose }
 const has = (tray: ReactNode): boolean => tray !== undefined && tray !== null && tray !== false;
 
 /** Measure a chip's box in the window and hand it to what opens from it. */
-function useOpener(onOpen: (at: FloatRect) => void): [React.MutableRefObject<RNView | null>, () => void] {
-  const ref = useRef<RNView | null>(null);
+function useOpener(onOpen: (at: FloatRect) => void): [React.MutableRefObject<HostInstance | null>, () => void] {
+  const ref = useRef<HostInstance | null>(null);
   return [ref, () => ref.current?.measureInWindow((x, y, w, h) => onOpen({ left: x, top: y, right: x + w, bottom: y + h }))];
 }
 

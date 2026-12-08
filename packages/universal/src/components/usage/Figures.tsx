@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import type { LimitAccountView, UsageFigures } from "@jaira/shared/browser";
 import { formatResetAt, formatUntil } from "@jaira/shared/browser";
@@ -46,9 +46,9 @@ export function FigureFace({ t, figure, mode, text }: { t: Tokens; figure: Usage
 }
 
 /** The account's card, opened from its figure's button: measured where the button stands when pressed. */
-function useAccountCard(account: LimitAccountView | undefined): { at: React.RefObject<RNView | null>; open: () => void; shown: boolean; layer: JSX.Element | null } {
+function useAccountCard(account: LimitAccountView | undefined): { at: React.RefObject<HostInstance | null>; open: () => void; shown: boolean; layer: JSX.Element | null } {
   const limits = useLimits();
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   const [anchor, setAnchor] = useState<FloatRect | null>(null);
   return {
     at,
@@ -67,7 +67,7 @@ function inkOf(figure: UsageFigure): string {
 }
 
 /** The ring button: the figure, pressed to open the account; hovered or open its ground lit. */
-function RingButton({ figure, mode, title, at, on, onPress, marginLeft }: { figure: UsageFigure; mode: UsageFigures; title: string; at: React.RefObject<RNView | null>; on: boolean; onPress: () => void; marginLeft?: number }): JSX.Element {
+function RingButton({ figure, mode, title, at, on, onPress, marginLeft }: { figure: UsageFigure; mode: UsageFigures; title: string; at: React.RefObject<HostInstance | null>; on: boolean; onPress: () => void; marginLeft?: number }): JSX.Element {
   const t = useTokens();
   const face = { voice: "data" as const, scale: 10.5 / 12, weight: 500, color: inkOf(figure), tabular: true, lineHeight: { px: 10.5 } };
   return (

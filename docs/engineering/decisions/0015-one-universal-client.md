@@ -2,7 +2,7 @@
 id: engineering/decisions/0015-one-universal-client
 type: decision
 status: accepted
-updated: 2026-10-04
+updated: 2026-12-08
 decides_for: [engineering/units/app-shell, engineering/units/ipc-bridge, engineering/units/renderer-store]
 ---
 
@@ -72,7 +72,8 @@ primitives. That is the real cost, and it is paid per component.
 3. **Transport: throwaway.** (It landed as [0013, machines](0013-machines.md).) "There is another session building out the remote properly … just do the
    quickest thing to get it working and expect to throw it away."
 4. **One 1.27.1, Tamagui 2.7, Metro for native, and the native side thin** ([Version](#version)). The
-   person: "your recommendations sound fine."
+   person: "your recommendations sound fine." Moved to One 2.24.0 on 2026-12-08 ([Moved to
+   2](#moved-to-2-amended-2026-12-08)); Tamagui 2.7, Metro and the thin native side stay.
 7. **Electron is the first desktop target; native desktop comes later.** The person: "there are react
    native builds for windows and mac … we should also support an electron build which will be the first
    target and we'll think of true native desktop solutions after that." See
@@ -405,6 +406,30 @@ drops its own Vite. Until then, the two must not be hoisted into one copy.
 
 **Move to 2 when** it has a published release or a non-draft announcement, or when 1.x stops building
 against a Tamagui or react-native-webview release we need.
+
+### Moved to 2 (amended 2026-12-08)
+
+The person, 2026-12-08: "upgrade the version of one and then upgrade the xcodeproject version to 27".
+One 2 has been published since October (`2.24.0`, 2026-11-17, is `latest`; the 2013 package's
+versions stop at 6.0.1, so pin exactly). The client is on `one`, `vxrn` and `@vxrn/vite-plugin-metro`
+2.24.0, and with them:
+
+- **Expo 58** (from 57), which One 2's peers need (React Native 0.88, React 19.3), and whose iOS template
+  has the scene life cycle Xcode 27 asks for (decision 0017). Expo stays: Expo prebuild with
+  `vxrn/expo-plugin` (One 1's `one/expo-plugin` was the same plugin). `one prebuild` now makes only
+  Expo-free projects and refuses an app that declares `expo`, so every prebuild is `npx expo prebuild`.
+- **React Native 0.88.0**, exactly: `@vxrn/vite-plugin-metro` pins its patch, as 1.27.1 pinned 0.86.2.
+  Its types make `View`, `ScrollView` and `TextInput` function components, so a ref is typed by the
+  instance (`HostInstance`, `ScrollViewInstance`, `TextInputInstance`), and `hostRef` (`primitives.tsx`)
+  hands one to a Tamagui `View`, whose `TamaguiElement` still names React Native's old `View` class.
+- **React 19.3.0**, one copy for everything but `packages/windows`, which keeps 19.2.3 for its React
+  Native 0.85 (react-native-windows has nothing newer). The root's overrides force 19.3.0 only on
+  what resolves to 19.3 or above, so the Windows package's own pin stands.
+- `react-native.config.cjs` is One's `one/react-native-config`: One's commands, and its own native
+  dependencies (Nitro, op-sqlite) linked. Gesture handler 3.3, react-native-webview 14.0.1 (its
+  `WebView` defaults its props parameter to `undefined`, so `Island.native.tsx` names it), screens 4.30,
+  safe-area 5.11, React Navigation 8 alpha (still imported by nothing here).
+- The `.json` tree-shake workaround in `vite.config.ts` is gone: One 2 anchors that extension test.
 
 ## What the spike found
 

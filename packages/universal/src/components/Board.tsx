@@ -1,5 +1,5 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, View as RNView, type View as HostView } from "react-native";
+import { Animated, PanResponder, Pressable, ScrollView, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { PROCESS_WORKFLOW, type BoardCard, type BoardColumn, type BoardView, type NextMove } from "@jaira/shared/browser";
 import { canPickUp, columnDropOf, connectDragOf, CONFIRM_YES, type ColumnDrop, type ConnectDrop, type MoveQuestion } from "@jaira/ui/boardDrag";
@@ -10,7 +10,7 @@ import { unseenKindOf } from "@jaira/ui/taskListModel";
 import { shownOf, stackedParts, swipeColumn, type BoardShown, type StripColumn } from "@jaira/ui/phoneModel";
 import { usePhone } from "../app/phone";
 import { ContextMenu, type MenuAt } from "./Menu";
-import { Press, Txt, edge, useHover } from "../primitives";
+import { Press, Txt, edge, hostRef, useHover } from "../primitives";
 import { useLook, useTokens, type Look, type Tokens } from "../tokens";
 import { ConnectPop, Kind } from "./ConnectPop";
 import { Chip } from "./files/Chip";
@@ -119,7 +119,7 @@ export const StickyScroll = createContext<StickyScrollValue | null>(null);
  */
 function StickyHead({ room, children }: { room: number; children: ReactNode }): JSX.Element {
   const sticky = useContext(StickyScroll);
-  const ref = useRef<HostView>(null);
+  const ref = useRef<HostInstance>(null);
   const [top, setTop] = useState<number | null>(null);
   const measure = (): void => {
     const content = sticky?.content();
@@ -237,7 +237,7 @@ export function Board({
     columnDropOf({ card: dragging, column, dragOffers, drag: connecting.current, connect: connectDrop, onTaskDrop, putDown, confirm: setConfirming });
   // A phone's drag (`Lift`): the columns it may land in, the picture following the finger.
   const targets = useLiftTargets();
-  const root = useRef<HostView>(null);
+  const root = useRef<HostInstance>(null);
   const [rootWidth, setRootWidth] = useState(0);
   const [ghost, setGhost] = useState<(Ghost & { card: BoardCard }) | null>(null);
   // Held at the scroller's edge, the card scrolls the board: the columns are measured again where they
@@ -247,7 +247,7 @@ export function Board({
     setGhost((g) => (g === null ? g : { ...ghostScrolled(g, by), card: g.card }));
   });
   const liftOf = (card: BoardCard, hold: ((x: number, y: number) => void) | undefined) => ({
-    onLift: (node: HostView | null, x: number, y: number) => {
+    onLift: (node: HostInstance | null, x: number, y: number) => {
       pickUp(card);
       targets.measure();
       edges.begin();
@@ -403,7 +403,7 @@ export function Board({
   const atLevel = board.atLevel.filter((card) => card.status !== "archived");
   return (
     <View
-      {...(!isWeb ? { ref: root, onLayout: (e: { nativeEvent: { layout: { width: number } } }) => setRootWidth(e.nativeEvent.layout.width) } : {})}
+      {...(!isWeb ? { ref: hostRef(root), onLayout: (e: { nativeEvent: { layout: { width: number } } }) => setRootWidth(e.nativeEvent.layout.width) } : {})}
       flexDirection="column"
       gap={14}
       padding={10}
@@ -812,7 +812,7 @@ export function Column({
   /** A phone's: the lifted card is over this column (`Lift`). On web the column tracks `dragover` itself. */
   over?: boolean;
   /** A phone's: the column's view, measured when a card is lifted (`liftTargets.ts`). */
-  host?: ((node: HostView | null) => void) | undefined;
+  host?: ((node: HostInstance | null) => void) | undefined;
   confirm?: ReactNode;
   /**
    * The cards, given the column's own click (for what inside it passes the click on) and whether

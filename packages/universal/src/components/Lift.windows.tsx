@@ -1,5 +1,5 @@
 import { useEffect, useRef, type JSX } from "react";
-import { View, type GestureResponderEvent, type View as HostView } from "react-native";
+import { View, type GestureResponderEvent, type HostInstance } from "react-native";
 import { onWindowPointer, setPressWasLift, trackPointer } from "../desktop";
 import type { LiftProps } from "./liftProps";
 
@@ -20,7 +20,7 @@ const MOVED = 6;
 export function Lift(props: LiftProps): JSX.Element {
   const latest = useRef(props);
   latest.current = props;
-  const node = useRef<HostView>(null);
+  const node = useRef<HostInstance>(null);
   /** Where the press began on this box, until the button comes up. */
   const down = useRef<{ x: number; y: number } | null>(null);
   const lifted = useRef(false);

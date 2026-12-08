@@ -9,7 +9,7 @@
  * way for the three paths the `react` block needs.
  *
  * FIRST in app.json's plugins, so that its mod runs LAST: Expo runs `app/build.gradle` mods in reverse, and
- * `one/expo-plugin` (vxrn) replaces the whole `react` block with its own template, dropping anything added before it.
+ * `vxrn/expo-plugin` replaces the whole `react` block with its own template, dropping anything added before it.
  */
 const { withAppBuildGradle } = require("expo/config-plugins");
 

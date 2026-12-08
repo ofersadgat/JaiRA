@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
-import { ScrollView, type View as HostView } from "react-native";
+import { ScrollView, type HostInstance, type ScrollViewInstance } from "react-native";
 import { Lift } from "./Lift";
 import { LiftScroller } from "./LiftScroller";
 import type { LiftProps } from "./liftProps";
@@ -441,7 +441,7 @@ const PROJECT_DRAG = "application/x-jaira-project";
  */
 function RailList({ scroller, children }: { scroller: MutableRefObject<EdgeScroller | null>; children: ReactNode }): JSX.Element {
   const t = useTokens();
-  const view = useRef<ScrollView | null>(null);
+  const view = useRef<ScrollViewInstance | null>(null);
   const y = useRef(0);
   useEffect(() => {
     if (isWeb) return;
@@ -507,7 +507,7 @@ type ProjectReorder = {
   /** The project being dragged. */
   dragging: string | null;
   /** A tile's box: the places a lift lands in off the DOM, what slides on web. */
-  host: (key: string) => (node: HostView | null) => void;
+  host: (key: string) => (node: HostInstance | null) => void;
   web: (key: string) => Record<string, unknown>;
   /** The rail's own handlers on web: a tile let go anywhere in it lands where the rail shows it. */
   rail: Record<string, unknown>;
@@ -546,7 +546,7 @@ function useProjectReorder(keys: readonly string[], onReorder: ((from: number, t
   listed.current = keys;
   // Web: each tile's DOM box, and where each stood before the rail was redrawn, for the slide.
   const boxes = useRef(new Map<string, HTMLElement>());
-  const hosts = useRef(new Map<string, (node: HostView | null) => void>());
+  const hosts = useRef(new Map<string, (node: HostInstance | null) => void>());
   const before = useRef<Map<string, number> | null>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const order = arranged(keys, preview);

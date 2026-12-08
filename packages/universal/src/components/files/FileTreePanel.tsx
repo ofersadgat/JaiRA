@@ -1,6 +1,6 @@
 import { copyText } from "../../clipboard";
 import { useRef, useState, type JSX } from "react";
-import { ScrollView, TextInput, View as RNView } from "react-native";
+import { ScrollView, TextInput, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { FileMutationResult, FileNode, FileRoot, FileTree, MoveWorkflowRequest, WorkflowLayer, WorkflowMutationResult, WritableLayer } from "@jaira/shared/browser";
 import { isWritableLayer } from "@jaira/shared/browser";
@@ -254,7 +254,7 @@ function RootRow({ root, writable, onNew, onMenu }: { root: FileRoot; writable: 
  */
 function MoreButton({ label, shown, onMenu }: { label: string; shown: boolean; onMenu: (x: number, y: number) => void }): JSX.Element | null {
   const t = useTokens();
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   if (!isWeb) return null;
   return (
     <RNView ref={at} collapsable={false} style={{ flexShrink: 0, ...PLAIN_SCROLLER } as never}>
@@ -284,7 +284,7 @@ function MoreButton({ label, shown, onMenu }: { label: string; shown: boolean; o
 /** A folder's (or a root's) `+`, hidden until its row is hovered. */
 function AddButton({ label, shown, onNew }: { label: string; shown: boolean; onNew: (x: number, y: number) => void }): JSX.Element {
   const t = useTokens();
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   return (
     <RNView ref={at} collapsable={false} style={{ flexShrink: 0, ...PLAIN_SCROLLER } as never}>
       <Press

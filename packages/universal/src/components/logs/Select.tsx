@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { MenuItem } from "@jaira/ui/menuTypes";
 import { sourceGroups } from "@jaira/ui/logsModel";
@@ -62,7 +62,7 @@ export function Select({
   disabled?: boolean;
 }): JSX.Element {
   const t = useTokens();
-  const box = useRef<RNView | null>(null);
+  const box = useRef<HostInstance | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // The widest choice as laid out (web): rounded up to a whole device pixel below, as a menulist's is.
   const [widest, setWidest] = useState<number | null>(null);

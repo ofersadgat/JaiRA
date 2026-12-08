@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
-import { ScrollView, TextInput, type GestureResponderEvent } from "react-native";
+import { ScrollView, TextInput, type GestureResponderEvent, type ScrollViewInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { processEnded, type CommandDialect, type ProcessSummary } from "@jaira/shared/browser";
 import { processStatusOf, statusBelow } from "@jaira/ui/processCardModel";
@@ -401,7 +401,7 @@ export function pressedAt(e: GestureResponderEvent): { x: number; y: number } {
 
 /** The screen's scroller: a card's is as tall as its lines (at most 320 once opened out); a filled one scrolls and follows the end. */
 function Scroller({ fill, follow, signal, capped = false, children }: { fill: boolean; follow: boolean; signal: number; capped?: boolean; children: ReactNode }): JSX.Element {
-  const ref = useRef<ScrollView>(null);
+  const ref = useRef<ScrollViewInstance>(null);
   useEffect(() => {
     if (follow) ref.current?.scrollToEnd({ animated: false });
   }, [follow, signal]);

@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX } from "react";
-import { Pressable, TextInput, View as RNView } from "react-native";
+import { Pressable, TextInput, View as RNView, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import { contextFill, formatAge, formatTokens, formatUsd, toneOfContext, type ContextPart, type ContextReading, type LimitAccountView } from "@jaira/shared/browser";
 import { colourOf } from "@jaira/ui/contextParts";
@@ -375,7 +375,7 @@ export function ContextCard({ anchor, context, total, route, busy, onCompact, on
   const [shown, setShown] = useState<string | undefined>(undefined);
   const [focusing, setFocusing] = useState(false);
   const [focus, setFocus] = useState("");
-  const section = useRef<RNView | null>(null);
+  const section = useRef<HostInstance | null>(null);
   const [beside, setBeside] = useState<FloatRect | null>(null);
   // A part's breakdown opens beside the section: under a pointer that hovers, while it is on the part's
   // row; under a finger, on a press of the row, and a press outside the breakdown closes it.

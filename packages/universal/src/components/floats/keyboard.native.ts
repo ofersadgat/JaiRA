@@ -32,7 +32,7 @@ export function useKeyboardShown(): boolean {
 export function useKeyboardTop(): number | null {
   const [top, setTop] = useState<number | null>(() => {
     const m = Keyboard.isVisible() ? Keyboard.metrics() : undefined;
-    return m === undefined ? null : m.screenY;
+    return m == null ? null : m.screenY;
   });
   useEffect(() => {
     const ios = Platform.OS === "ios";

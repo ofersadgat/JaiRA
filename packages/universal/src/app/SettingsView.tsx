@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { ScrollView, View as RNView, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ScrollView, View as RNView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type HostInstance } from "react-native";
 import { JUST_YOU_VIEWS, settingsFrameOf, settingsLeadParts, type JustYouView } from "@jaira/ui/settingsSections";
 import { pathNamesOf } from "@jaira/ui/settingsScope";
 import { useMachines } from "@jaira/ui/machinesModel";
@@ -62,8 +62,8 @@ export function SettingsView(): JSX.Element {
   };
 
   // The page's scroll box, for the sidebar's accordion (`parts.ts`): where it is, and how to move it.
-  const scroller = useRef<ScrollView | null>(null);
-  const box = useRef<RNView | null>(null);
+  const scroller = useRef<ScrollViewInstance | null>(null);
+  const box = useRef<HostInstance | null>(null);
   // Once the page's refs are all set (a parent's is set after its children's), and again for a new page.
   useEffect(() => {
     newPage(box.current, (y, animated) => scroller.current?.scrollTo({ y, animated }));

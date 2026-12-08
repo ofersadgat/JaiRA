@@ -2,7 +2,7 @@
 id: engineering/decisions/0017-ios-releases
 type: decision
 status: built
-updated: 2026-10-04
+updated: 2026-12-08
 decides_for: [engineering/units/app-shell]
 ---
 
@@ -28,8 +28,12 @@ them.
 
 ## Decision
 
-1. **Build with Xcode 26** until the Expo upgrade that brings the scene life cycle; move to Xcode 27
-   before April 2027. The GitLab Mac stays on Tahoe 26.x (it runs both), not macOS 27.
+1. **Build with Xcode 27** (amended 2026-12-08; Xcode 26 until then). Expo 58, which came with One 2
+   (decision 0015, "Moved to 2"), generates a `SceneDelegate` and a scene manifest by default, the scene
+   life cycle the iOS 27 SDK asks for. Both CIs select the highest 27.x, betas left out: GitHub with
+   `xcode-select` on `macos-26`, GitLab's Mac through `DEVELOPER_DIR` for its iOS jobs only, failing if
+   no Xcode 27 is in `/Applications`. The GitLab Mac stays on Tahoe 26.x (it runs both), not macOS 27.
+   A stable release promoting a nightly from before One 2 would build Expo 57, without scenes, under it.
 2. **Apple's cloud signing.** The archive is built unsigned; `xcodebuild -exportArchive` with an App
    Store Connect API key (`-allowProvisioningUpdates`, `-authenticationKey*`) has Apple sign it with a
    distribution certificate Apple keeps, and uploads it (`destination: upload`). A builder needs only the

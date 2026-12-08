@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
-import { Platform, View, type ScrollView } from "react-native";
+import { Platform, View, type ScrollViewInstance, type HostInstance } from "react-native";
 
 /**
  * What a phone keeps drawn of a long scroll: the part in view and three screens either side of it.
@@ -19,7 +19,7 @@ import { Platform, View, type ScrollView } from "react-native";
  */
 export interface ScrollWindow {
   /** The scroll view's content, which every piece is measured against. */
-  content(): View | null;
+  content(): HostInstance | null;
   /** The band kept drawn, in the content's coordinates. */
   band(): { top: number; bottom: number };
   /** Hears the band moving (`"scrolled"`) and the content moving under it (`"moved"`: measure again). */
@@ -43,7 +43,7 @@ const STEP = 120;
  * of a conversation pinned to its foot, every piece of it a box (seen on the emulator, 2026-10-27).
  * The scroll view's content is then given the window with {@link ScrollWindowProvider}.
  */
-export function useScrollWindow(scroller: RefObject<ScrollView | null>): {
+export function useScrollWindow(scroller: RefObject<ScrollViewInstance | null>): {
   window: ScrollWindow;
   scrolled: (y: number) => void;
   sized: (height: number) => void;
@@ -55,7 +55,7 @@ export function useScrollWindow(scroller: RefObject<ScrollView | null>): {
     () => ({
       // `getInnerViewRef`: the content view, a host instance `measureLayout` takes (the typings this
       // project compiles against have only the older node handle, `getInnerViewNode`).
-      content: () => (scroller.current as unknown as { getInnerViewRef(): View | null } | null)?.getInnerViewRef() ?? null,
+      content: () => (scroller.current as unknown as { getInnerViewRef(): HostInstance | null } | null)?.getInnerViewRef() ?? null,
       band: () => {
         const margin = Math.max(state.height * SCREENS, AT_LEAST);
         return { top: state.y - margin, bottom: state.y + state.height + margin };
@@ -133,7 +133,7 @@ export function Virtual({ children }: { children: ReactNode }): JSX.Element {
 }
 
 function LetGo({ scroll, children }: { scroll: ScrollWindow; children: ReactNode }): JSX.Element {
-  const ref = useRef<View>(null);
+  const ref = useRef<HostInstance>(null);
   const box = useRef<{ y: number; height: number } | null>(null);
   // The height of the box left in its place, or `null`: drawn.
   const [left, setLeft] = useState<number | null>(null);
@@ -172,7 +172,7 @@ function LetGo({ scroll, children }: { scroll: ScrollWindow; children: ReactNode
  */
 export function Near({ onNear, children }: { onNear: () => void; children: ReactNode }): JSX.Element {
   const scroll = useContext(ScrollWindowContext);
-  const ref = useRef<View>(null);
+  const ref = useRef<HostInstance>(null);
   const told = useRef(false);
   const tell = useRef(onNear);
   tell.current = onNear;

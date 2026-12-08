@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import type { ScrollView } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { isWeb } from "@tamagui/core";
 import type { InstanceNode } from "@jaira/shared/browser";
 import { stepBlockOf, stepOf, stepsAt, type BlockSpan } from "@jaira/ui/programCalls";
@@ -10,7 +10,7 @@ interface DrawnBlock extends BlockSpan {
   el: HTMLElement;
 }
 
-const boxOf = (scroller: RefObject<ScrollView | null>): HTMLElement | undefined => {
+const boxOf = (scroller: RefObject<ScrollViewInstance | null>): HTMLElement | undefined => {
   const box = (scroller.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
   return box === null || box === undefined || typeof box.querySelectorAll !== "function" ? undefined : box;
 };
@@ -37,7 +37,7 @@ function blocksIn(box: HTMLElement): DrawnBlock[] {
  * query, and no index beside the thread.
  */
 export function useStepBookmarks(
-  scroller: RefObject<ScrollView | null>,
+  scroller: RefObject<ScrollViewInstance | null>,
   root: InstanceNode | undefined,
   entries: readonly TranscriptEntry[],
   focus: { instance: string; at: number } | undefined,

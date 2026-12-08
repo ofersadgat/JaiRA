@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
-import type { View as HostView } from "react-native";
+import type { HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 
 /**
@@ -26,7 +26,7 @@ const subscribe = (on: () => void): (() => void) => {
 };
 
 export function SuggestLayer({ box, popup, layout }: { box: ReactNode; popup: ReactNode | null; layout?: Record<string, unknown> }): JSX.Element {
-  const ref = useRef<HostView>(null);
+  const ref = useRef<HostInstance>(null);
   const owner = useRef({}).current;
   const hosted = useSyncExternalStore(subscribe, () => hosts > 0, () => false);
   // After every draw: the popup is a new element each time (its lines, the one picked).
@@ -75,7 +75,7 @@ export function SuggestLayer({ box, popup, layout }: { box: ReactNode; popup: Re
  */
 export function SuggestHost(): JSX.Element {
   const at = useSyncExternalStore(subscribe, () => shown, () => null);
-  const ref = useRef<HostView>(null);
+  const ref = useRef<HostInstance>(null);
   const laid = useRef(0);
   const [origin, setOrigin] = useState<{ x: number; y: number; scale: number } | null>(null);
   useEffect(() => {

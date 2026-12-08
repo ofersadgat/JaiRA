@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX } from "react";
-import { View as RNView } from "react-native";
+import { View as RNView, type HostInstance } from "react-native";
 import { ContextMenu, type MenuAt } from "./Menu";
 import { PLAIN_SCROLLER, Press, Txt } from "../primitives";
 import { useTokens } from "../tokens";
@@ -26,7 +26,7 @@ export function HiddenColumns({
 }): JSX.Element | null {
   const t = useTokens();
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const at = useRef<RNView>(null);
+  const at = useRef<HostInstance>(null);
   const count = columns.filter((column) => hidden.has(column.stateId)).length;
   if (count === 0) return null;
   const items = (): MenuAt["items"] => [

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { View as HostView } from "react-native";
+import type { HostInstance } from "react-native";
 
 /**
  * Where a lifted thing may land on a phone (`Lift.tsx`), found by the finger's point: on web `dragover`
@@ -12,7 +12,7 @@ import type { View as HostView } from "react-native";
 type Rect = { x: number; y: number; w: number; h: number };
 
 export interface LiftTargets {
-  host: (key: string) => (node: HostView | null) => void;
+  host: (key: string) => (node: HostInstance | null) => void;
   /** Measures the places — those `only` keeps, where a lift can land in a few of many (a board's row). */
   measure: (only?: (key: string) => boolean) => void;
   hit: (x: number, y: number) => string | null;
@@ -24,14 +24,14 @@ export interface LiftTargets {
 }
 
 export function useLiftTargets(): LiftTargets {
-  const hosts = useRef(new Map<string, HostView>());
+  const hosts = useRef(new Map<string, HostInstance>());
   const rects = useRef(new Map<string, Rect>());
-  const refs = useRef(new Map<string, (node: HostView | null) => void>());
+  const refs = useRef(new Map<string, (node: HostInstance | null) => void>());
   const [over, setOver] = useState<string | null>(null);
   const host = useCallback((key: string) => {
     let ref = refs.current.get(key);
     if (ref === undefined) {
-      ref = (node: HostView | null) => {
+      ref = (node: HostInstance | null) => {
         if (node === null) hosts.current.delete(key);
         else hosts.current.set(key, node);
       };
@@ -64,7 +64,7 @@ export function useLiftTargets(): LiftTargets {
  */
 export type Ghost = { left: number; top: number; width: number; dx: number; dy: number; x0: number; y0: number; scale: number };
 
-export function ghostOf(node: HostView | null, root: HostView | null, rootWidth: number, x: number, y: number, done: (ghost: Ghost) => void): void {
+export function ghostOf(node: HostInstance | null, root: HostInstance | null, rootWidth: number, x: number, y: number, done: (ghost: Ghost) => void): void {
   if (node === null || root === null || rootWidth <= 0) return;
   root.measureInWindow((rx, ry, rw) => {
     node.measureInWindow((nx, ny, nw) => {

@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import type { StyleProp, View as HostView, ViewStyle } from "react-native";
+import type { StyleProp, HostInstance, ViewStyle } from "react-native";
 
 /** What Lift takes, on a phone and on Windows alike (Lift.tsx, Lift.windows.tsx). */
 export interface LiftProps {
   /** Whether it can be picked up at all. */
   enabled: boolean;
   /** Picked up: the view that was, and where the finger is. */
-  onLift: (node: HostView | null, x: number, y: number) => void;
+  onLift: (node: HostInstance | null, x: number, y: number) => void;
   onMove: (x: number, y: number) => void;
   /** Let go after moving, at this point. */
   onLand: (x: number, y: number) => void;

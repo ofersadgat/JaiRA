@@ -1,6 +1,6 @@
 import { galleryServices } from "@jaira/ui/galleryRemote";
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { ScrollView, type LayoutChangeEvent, useWindowDimensions } from "react-native";
+import { ScrollView, type LayoutChangeEvent, useWindowDimensions, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { GALLERY_GROUPS, schemaById, surfacesOfGroups, type GalleryGroup, type GallerySurface, type ValidateSchemaResult } from "@jaira/shared/browser";
 import {
@@ -111,7 +111,7 @@ function ComponentGallery({ groups = GALLERY_GROUPS, validateSchema }: { groups?
       return { ...held, [id]: { ...seed, ...next } };
     });
   // Each row's track, and its width: which slide a row shows is the track's own scroll (`slideAt`).
-  const tracks = useRef<Record<string, { scroll: ScrollView | null; width: number }>>({});
+  const tracks = useRef<Record<string, { scroll: ScrollViewInstance | null; width: number }>>({});
   const [showing, setShowing] = useState<Record<string, number>>({});
   const slideTo = (group: GalleryGroup, index: number): void => {
     const track = tracks.current[group.id];

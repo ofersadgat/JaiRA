@@ -1,5 +1,5 @@
 import { Children, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import type { LayoutChangeEvent, View as RNView } from "react-native";
+import type { LayoutChangeEvent, HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import type { LeadPart } from "@jaira/ui/settingsSections";
 import type { RowLayer } from "@jaira/ui/settingsRows";
@@ -269,7 +269,7 @@ export function SettingsSection({
   // A stated section counts as drawn on its own; otherwise it is drawn while one of its rows is.
   useDrawnRow((layer?.stated === true && !layered.hidden) || holds);
   const hidden = at?.onlyStated === true && layer?.stated !== true && !holds && count === 0;
-  const view = useRef<RNView | null>(null);
+  const view = useRef<HostInstance | null>(null);
   const gone = hidden || (layer !== undefined && layered.hidden);
   useEffect(() => {
     if (gone || view.current === null) return undefined;

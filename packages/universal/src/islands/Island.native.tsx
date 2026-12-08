@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from "react";
-import { Platform, View } from "react-native";
+import { Platform, View, type HostInstance } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Paths } from "expo-file-system";
 import { useLook } from "../tokens";
@@ -46,9 +46,11 @@ function rectIn(value: unknown): Rect | undefined {
 }
 
 export function Island({ component, props, height, appearance, onEvent, onReport, handle }: IslandProps): JSX.Element {
-  const web = useRef<WebView>(null);
+  // `WebView<object>`, here and below: react-native-webview 14 defaults its props parameter to `undefined`,
+  // and `WebViewProps & undefined` is `never`, so no prop would type-check (13 defaulted it to `{}`).
+  const web = useRef<WebView<object>>(null);
   /** The box round the page, measured in the window for a rect the page reports. */
-  const box = useRef<View>(null);
+  const box = useRef<HostInstance>(null);
   /** The box's width as it was laid out, before any scale a host draws it at. */
   const laid = useRef(0);
   const look = useLook();
@@ -129,7 +131,7 @@ export function Island({ component, props, height, appearance, onEvent, onReport
   const tall = height ?? measured;
   return (
     <View ref={box} collapsable={false} style={{ height: tall }} onLayout={(e) => (laid.current = e.nativeEvent.layout.width)}>
-      <WebView
+      <WebView<object>
         ref={web}
         source={{ uri: page }}
         originWhitelist={["*"]}

@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
-import type { View as HostView } from "react-native";
+import type { HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { EVENT_SPECS, isEventName } from "@jaira/shared/browser";
 import { INTO_NAME, LAYER_HEADING, LAYER_HERE, badgeFor, newLineOf, useAutomationsHost, type AutomationsPaneProps, type AutomationsViewProps } from "@jaira/ui/automationsHost";
@@ -28,7 +28,7 @@ import {
 } from "@jaira/ui/automationsModel";
 import { runSchemaOf } from "@jaira/ui/runForm";
 import type { ValueSources } from "@jaira/ui/schemaForm/types";
-import { Txt, edge, useHover, type FontSpec } from "../../primitives";
+import { Txt, edge, hostRef, useHover, type FontSpec } from "../../primitives";
 import { Lift } from "../Lift";
 import { useLiftTargets, type LiftTargets } from "../liftTargets";
 import { useTokens } from "../../tokens";
@@ -400,7 +400,7 @@ function Grip({ index, locked, targets, onDrop }: { index: number; locked: boole
 }
 
 /** A line's row: the line on the left, its control at the top right (aligned to the start). */
-function LineRow({ children, control, onDropFrom, host }: { children: ReactNode; control: ReactNode; onDropFrom?: (from: string) => void; host?: (node: HostView | null) => void }): JSX.Element {
+function LineRow({ children, control, onDropFrom, host }: { children: ReactNode; control: ReactNode; onDropFrom?: (from: string) => void; host?: (node: HostInstance | null) => void }): JSX.Element {
   // A line of the layer's own takes a dropped grip: `preventDefault` on drag-over is what lets the drop
   // land; the drop reads the grip's index off the transfer.
   const web =
@@ -415,7 +415,7 @@ function LineRow({ children, control, onDropFrom, host }: { children: ReactNode;
         }
       : {};
   return (
-    <View {...(web as object)} {...(!isWeb && host !== undefined ? { ref: host } : {})} paddingVertical={13} paddingHorizontal={16}>
+    <View {...(web as object)} {...(!isWeb && host !== undefined ? { ref: hostRef(host) } : {})} paddingVertical={13} paddingHorizontal={16}>
       <View flexDirection="row" alignItems="flex-start" columnGap={32}>
         <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0}>
           {children}

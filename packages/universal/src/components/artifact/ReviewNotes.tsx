@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type Ref } from "react";
-import { TextInput } from "react-native";
+import { TextInput, type TextInputInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { anchorNotes, decisionWordOf, shortQuote, type ReviewNote } from "@jaira/shared/browser";
 import { forgeName, repliesOnForge } from "@jaira/ui/remoteStrip";
@@ -49,7 +49,7 @@ const BODY = { voice: "app", scale: 13 / 12.5 } as const;
 export function NoteComposer({ selection, author, onSave, onCancel }: { selection: PendingSelection; author: string; onSave: (body: string) => void; onCancel: () => void }): JSX.Element {
   const t = useTokens();
   const [body, setBody] = useState("");
-  const input = useRef<TextInput>(null);
+  const input = useRef<TextInputInstance>(null);
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -282,7 +282,7 @@ function NoteThread({
  * `readOnly`: a settled record's — nothing typed, the ring kept at --line under the pointer, no text
  * cursor over it.
  */
-export const PlainBox = ({ t, app = false, rows, multiline, readOnly = false, ref, ...rest }: { t: Tokens; app?: boolean; rows?: number; multiline?: boolean; readOnly?: boolean; ref?: Ref<TextInput> } & Record<string, unknown>): JSX.Element => {
+export const PlainBox = ({ t, app = false, rows, multiline, readOnly = false, ref, ...rest }: { t: Tokens; app?: boolean; rows?: number; multiline?: boolean; readOnly?: boolean; ref?: Ref<TextInputInstance> } & Record<string, unknown>): JSX.Element => {
   const [pointed, hover] = useHover();
   const hovered = pointed && !readOnly;
   const size = Number(t.scaled(app ? "size-app" : "size-data", app ? 13 / 12.5 : 1)) || 13;

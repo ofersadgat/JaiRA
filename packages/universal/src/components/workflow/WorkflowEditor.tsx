@@ -1,6 +1,6 @@
 import { Children, useRef, useState, type JSX, type ReactNode } from "react";
 import { tip } from "../../desktop";
-import { ScrollView, Text as RNText, View as RNView } from "react-native";
+import { ScrollView, Text as RNText, View as RNView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import {
   WORKFLOW_JSON,
@@ -382,7 +382,7 @@ export function Chip({ tone = "plain", title, children }: { tone?: "plain" | "wa
  * 2026-11-18 and 2026-11-24), disabled where it cannot be had. Short, so the tab toggle beside it stays.
  */
 function LayerBar({ model, busy, comparing, onAction }: { model: LayerBarModel | null; busy: boolean; comparing: boolean; onAction: (id: LayerBarAction["id"]) => void }): JSX.Element | null {
-  const box = useRef<RNView | null>(null);
+  const box = useRef<HostInstance | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   if (model === null) return null;
   const more = model.actions.filter((action) => action.more === true);

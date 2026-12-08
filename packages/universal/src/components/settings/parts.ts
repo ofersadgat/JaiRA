@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { AccessibilityInfo, type View } from "react-native";
+import { AccessibilityInfo, type HostInstance } from "react-native";
 import { CLICK_HOLD_MS, PART_MARGIN, readingPartOf, wantedStep, type SettingsPart, type WantedPart } from "@jaira/ui/settingsParts";
 
 /**
@@ -21,14 +21,14 @@ import { CLICK_HOLD_MS, PART_MARGIN, readingPartOf, wantedStep, type SettingsPar
  */
 interface Entry {
   label: string;
-  view: View;
+  view: HostInstance;
   /** Top of the section from the top of the scroll box, as last measured. */
   top: number | null;
 }
 
 const entries = new Map<string, Entry>();
 const scroll = { top: 0, height: 0, contentHeight: 0 };
-let box: View | null = null;
+let box: HostInstance | null = null;
 let scrollTo: ((y: number, animated: boolean) => void) | null = null;
 let held: { id: string; until: number } | null = null;
 let pending = false;
@@ -102,7 +102,7 @@ function remeasure(): void {
 }
 
 /** A section is on the page: `id`, its label, and its view. */
-export function placePart(id: string, label: string, view: View): void {
+export function placePart(id: string, label: string, view: HostInstance): void {
   const had = entries.get(id);
   if (had !== undefined && had.label === label && had.view === view) return remeasure();
   entries.set(id, { label, view, top: had?.top ?? null });
@@ -124,7 +124,7 @@ export function scrolled(next: Partial<typeof scroll>): void {
 }
 
 /** A new page: its scroll box and how to move it, back at its top. */
-export function newPage(view: View | null, to: ((y: number, animated: boolean) => void) | null): void {
+export function newPage(view: HostInstance | null, to: ((y: number, animated: boolean) => void) | null): void {
   box = view;
   scrollTo = to;
   held = null;

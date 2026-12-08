@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX } from "react";
-import { TextInput, View as RNView } from "react-native";
+import { TextInput, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { steppedSize } from "@jaira/ui/sizeStep";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "../../primitives";
@@ -57,7 +57,7 @@ export function SelectInput({
   const t = useTokens();
   // In a reading (`useReadingForm`): no ground or ring, --text; a disabled one's 0.55 stays.
   const reading = useReadingForm();
-  const box = useRef<RNView | null>(null);
+  const box = useRef<HostInstance | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // The widest choice as laid out (web), rounded up to a whole device pixel below.
   const [widest, setWidest] = useState<number | null>(null);

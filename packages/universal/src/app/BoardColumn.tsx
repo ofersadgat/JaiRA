@@ -5,7 +5,7 @@ import { processes } from "@jaira/ui/processStore";
 import { ProcessIndexContext, useProcessIndex } from "../components/process/ProcessBits";
 import { ProcessStrip } from "../components/process/ProcessStrip";
 import { ProcessTaskView } from "../components/process/ProcessTaskView";
-import { Animated, ScrollView } from "react-native";
+import { Animated, ScrollView, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { boardCardOrderOf, pickCard, type BoardPick } from "@jaira/ui/boardModel";
 import { openColumnMenu, openTaskMenu, type BoardMenuHost } from "@jaira/ui/boardMenus";
@@ -79,7 +79,7 @@ export function BoardColumn(): JSX.Element {
   );
   // The tail is as tall as the column: the scroller's own height, measured.
   const [height, setHeight] = useState(0);
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   /** The projects as the address bar names them: a workspace by its group's name. */
   const namedProjects = useMemo(() => state.projects.map((p) => ({ ...p, label: groupOf(groups, p.project)?.label ?? p.label })), [state.projects, groups]);
   // One board per group, its workspaces merged by column (decision 0013 §4) — kept between draws, since
