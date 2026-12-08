@@ -15,6 +15,8 @@ import { ensureSnapshot, loadSnapshot, readWorkflowFiles } from "./snapshots";
 import { currentPin, recordVersionPickUp, versionAt, WORKFLOW_VERSION_EVENT } from "./documents";
 import { freezeForRun, moduleApprovalsFor, moduleEntriesOf, scriptApprovalsFor, scriptContextOf, scriptFilesOf, scriptModulesFor, userModules, watchingForUnapproved, type ModuleGate, type WithheldSymbol } from "./userModules";
 import { nodeVfs } from "./vfs";
+import { freezeUiFunctions, withUiFunctions } from "./uiFunctions";
+import { createHash } from "node:crypto";
 import { workflowLoadOptions } from "./workflowRefs";
 import { refuseIfDisabled } from "./disabled";
 import type { Project } from "./project";
@@ -355,7 +357,10 @@ export async function pinWorkflow(
       const note = unreadable.length > 0 ? `\n  unreadable files:\n  ${unreadable.join("\n  ")}` : "";
       throw refusal(log, `${(e as Error).message}${note}`);
     }
-    const report = validateBundle(bundle, options.functions ? { functions: options.functions } : {});
+    // Against the run's registry, with the UI functions it will register once the run has a snapshot
+    // (decision 0035) — their signatures are what types `get_ui_submit_value`'s answer here.
+    const uiPath = scriptContextOf(project.paths, project.config.workflows.path).searchPath;
+    const report = validateBundle(bundle, options.functions ? { functions: withUiFunctions(options.functions, uiPath) } : {});
     if (report.errors.length > 0) {
       const detail = report.errors.map((e) => `${e.stateId} ${e.path}: ${e.message}`).join("\n  ");
       throw refusal(log, `workflow validation failed for '${workflow}':\n  ${detail}`);
@@ -396,18 +401,35 @@ export async function snapshotWithModules(
   // (decision 0029 §1): a script nobody agreed to — edited by a person, or written by an improver —
   // is a question before the run, never code that ran because it was in a workflow.
   refuseIfScriptsUnapproved(modules, scriptFilesOf(bundle));
+  // The UI functions it reaches (decision 0035): approved like a module, and frozen beside them, so a
+  // run draws the components that were approved when it began. One question for both kinds of file.
+  const ui = freezeUiFunctions(modules.searchPath, (file) => modules.approvals.approved(file), bundle);
+  if (ui.problems.length > 0) throw refusal(log, `this workflow names UI functions that cannot be drawn:\n  ${ui.problems.join("\n  ")}`);
+  if (entries.length === 0 && ui.pending.length > 0) throw new ApprovalRequired(approvalRefusalMessage(ui.pending), ui.pending);
   if (entries.length === 0) {
-    const snap = await ensureSnapshot(project.paths.snapshotsDir, bundle);
-    return { hash: snap.hash, dir: snap.dir, bundle };
+    const withUi: WorkflowBundle = ui.digest !== undefined ? { ...bundle, moduleDigest: ui.digest } : bundle;
+    const snap = await ensureSnapshot(project.paths.snapshotsDir, withUi, ui.frozen.size > 0 ? { uiFunctions: ui.frozen } : {});
+    return { hash: snap.hash, dir: snap.dir, bundle: withUi };
   }
   // The freeze refuses with a message; this refuses with a QUESTION, and it has to come first or the
   // question never gets asked. Both cases reach here — a module approved but since edited, and an
   // import of an approved module that was never approved itself — and neither shows up as a withheld
   // symbol, because a bundle that names an approved module loads perfectly well.
-  await refuseIfUnapproved([], entries, modules);
+  try {
+    await refuseIfUnapproved([], entries, modules);
+  } catch (e) {
+    if (e instanceof ApprovalRequired && ui.pending.length > 0) {
+      const pending = [...e.pending, ...ui.pending];
+      throw new ApprovalRequired(approvalRefusalMessage(pending), pending);
+    }
+    throw e;
+  }
+  if (ui.pending.length > 0) throw new ApprovalRequired(approvalRefusalMessage(ui.pending), ui.pending);
   const frozen = await freezeForRun(modules, entries);
-  const withDigest: WorkflowBundle = { ...bundle, moduleDigest: frozen.digest };
-  const snap = await ensureSnapshot(project.paths.snapshotsDir, withDigest, { modules: frozen.emitted });
+  // Both digests in the one value the snapshot hash covers, so editing a component is a new version.
+  const digest = ui.digest !== undefined ? createHash("sha256").update(`${frozen.digest}\n${ui.digest}`).digest("hex") : frozen.digest;
+  const withDigest: WorkflowBundle = { ...bundle, moduleDigest: digest };
+  const snap = await ensureSnapshot(project.paths.snapshotsDir, withDigest, { modules: frozen.emitted, ...(ui.frozen.size > 0 ? { uiFunctions: ui.frozen } : {}) });
   return { hash: snap.hash, dir: snap.dir, bundle: withDigest };
 }
 

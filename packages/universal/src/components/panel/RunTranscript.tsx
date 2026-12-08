@@ -32,6 +32,7 @@ import { useSteadyHandlers } from "../../steady";
 import { PLAIN_SCROLLER, Txt, edge, scrollbarProps } from "../../primitives";
 import { useLook, useTokens } from "../../tokens";
 import { GateSurface } from "./Gate";
+import { UiFunctionTaskContext, UiFunctionView, useUiFunctionNames } from "../ui/UiFunction";
 import { Icon } from "./Icon";
 import { SessionBands, baselineOf, collapsed, sheetLookOf, type CutOffer } from "./SessionBands";
 import { Transcript } from "./SessionTranscript";
@@ -361,7 +362,7 @@ export function RunTranscript({
     const settledCall = settledGateCallOf(piece.node, records, gate !== undefined && isAsking(piece.node, true));
     if (settledCall !== undefined) return <SettledGate call={settledCall} node={piece.node} taskId={detail.taskId} project={source.project} services={source.gateServices} />;
     const silent = piece.sessionId === undefined && surfaceKindOf(piece.node) !== "conversation";
-    if (silent || piece.node.operation?.status === "failed") return <SilentState node={piece.node} records={records} />;
+    if (silent || piece.node.operation?.status === "failed") return <SilentState node={piece.node} records={records} taskId={detail.taskId} project={source.project} />;
     const view = sessions[sessionKey(recordAt(piece))];
     if (view === undefined) return <Empty>Loading…</Empty>;
     const matches =
@@ -590,10 +591,12 @@ function ProgramRows({ detail, parent, source, gate, onGate }: { detail: TaskDet
     [gate, onGate, askingCall, source.gateServices],
   );
   const project = source.project ?? undefined;
+  const uiTask = useMemo(() => ({ taskId: detail.taskId, project }), [detail.taskId, project]);
   const startedAt = useCallback((taskId: string, nest: NestHandle): ReactNode => <StartedTaskLine taskId={taskId} project={project} nest={nest} />, [project]);
   const { approval, onApproval, question, onQuestion } = source;
   return (
     <CallGateContext.Provider value={gateAt}>
+      <UiFunctionTaskContext.Provider value={uiTask}>
       <StartedTaskHostContext.Provider value={startedAt}>
         <Transcript session={null} entries={entries} working={detail.status === "running"} empty="This run has not made a call yet." />
         {approval !== undefined && onApproval !== undefined ? (
@@ -607,6 +610,7 @@ function ProgramRows({ detail, parent, source, gate, onGate }: { detail: TaskDet
           </InlineHost>
         ) : null}
       </StartedTaskHostContext.Provider>
+      </UiFunctionTaskContext.Provider>
     </CallGateContext.Provider>
   );
 }
@@ -897,17 +901,24 @@ function SettledGate({ call, node, taskId, project, services }: { call: ReadCall
  *   the slots          column, gap 4, 10 under (in a call)
  *   a slot's name      data 11/12, --dim, 2 under; its value data 12/12, --text, ellipsed
  */
-function SilentState({ node, records }: { node: InstanceNode; records: Record<string, OperationRecordView> }): JSX.Element {
+function SilentState({ node, records, taskId, project }: { node: InstanceNode; records: Record<string, OperationRecordView>; taskId: string; project: string | undefined }): JSX.Element {
   const t = useTokens();
   const failure = node.operation?.status === "failed" ? node.operation.reason : undefined;
   const calls = useMemo(() => callsOf(node, records), [node, records]);
+  // A call to one of the task's UI functions (decision 0035) DREW something: it is that component, with
+  // the props it was called with, rather than a listing of them.
+  const uiFunctions = useUiFunctionNames(taskId, project);
   // A call after a call: 14 above, 12 inside, a --line over; a told line and a call 10 apart.
   const listed = calls.map((call, i) => {
     const told = toldOf(call) !== undefined;
     const before = i === 0 ? undefined : toldOf(calls[i - 1]!) !== undefined || told ? "told" : "call";
     return (
       <View key={i} minWidth={0} {...(before === "call" ? { marginTop: 14, paddingTop: 12, ...edge(t, { top: 1 }) } : before === "told" ? { marginTop: 10 } : {})}>
-        <CallBlock call={call} />
+        {call.kind === "function" && call.name !== undefined && call.error === undefined && uiFunctions.has(call.name) ? (
+          <UiFunctionView taskId={taskId} project={project} name={call.name} props={call.args} />
+        ) : (
+          <CallBlock call={call} />
+        )}
       </View>
     );
   });

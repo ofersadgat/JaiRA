@@ -34,6 +34,7 @@ import {
   type QuitChoice,
   type SaveFileRequest,
   type ExportArtboardRequest,
+  type UiModuleCode,
 } from "@jaira/shared";
 import type { JsonValue } from "@declarative-ai/json";
 import { autoUpdater } from "electron-updater";
@@ -1453,7 +1454,7 @@ function takeOver(): Promise<void> {
 
 void app.whenReady().then(async () => {
   registerArtifactProtocol();
-  registerClientProtocol(CLIENT_DIR);
+  registerClientProtocol(CLIENT_DIR, (request) => (link === undefined ? Promise.resolve(null) : (link.invoke("ui:module", request) as Promise<UiModuleCode | null>)));
   // No menu bar. Left alone, Electron installs a default File/Edit/View/Window menu whose every item
   // is either a no-op here or something the app offers better elsewhere — and on Windows and Linux
   // it takes a row across the top of the window to say so. Nulling it also disables the Alt key that

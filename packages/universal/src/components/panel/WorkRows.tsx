@@ -40,6 +40,7 @@ import { PLACES } from "@jaira/ui/splitModel";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
 import { useNestHandle } from "../chat/StartedTaskLine";
+import { useUiFunctionCall } from "../ui/UiFunction";
 
 /**
  * The transcript's work rows: one line of work — a call, a thought, a call being written, a journal
@@ -337,6 +338,8 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
   // An agent's own call asks too: a tool that puts a question mid-call (`git_push`'s publish question,
   // `PendingInteraction.callId`) is asked under its row, as a program's call is under its.
   const asked = held.callId !== undefined ? callGate?.(held.callId) : undefined;
+  // A UI function's call (decision 0035): the component it drew, or the answer it was given, drawn as it is.
+  const drawn = useUiFunctionCall(held, artifacts);
   const line = toolLineOf(held, open || askedHere, sub !== undefined || onOpenSidechain !== undefined, calls);
   // A shell call JaiRA ran is a terminal (decision 0028): live under its row while it runs, a press away
   // once it has ended, and placeable as an artifact is.
@@ -498,7 +501,7 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
     <Row
       {...head}
       {...(startedLine !== undefined ? { onPress: () => nest.press.current?.(), pressed: nest.state.mode !== "shut" } : {})}
-      {...(asked !== undefined ? { shown: asked } : live !== undefined ? { shown: live } : kept !== undefined ? { shown: kept } : shown !== undefined ? { shown } : {})}
+      {...(asked !== undefined ? { shown: asked } : drawn !== undefined ? { shown: drawn } : live !== undefined ? { shown: live } : kept !== undefined ? { shown: kept } : shown !== undefined ? { shown } : {})}
       body={
         <>
           {line.command !== undefined ? <FullCommand line={line.command} tool={line.called} /> : null}

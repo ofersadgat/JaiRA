@@ -154,6 +154,14 @@ describe("a program's calls", () => {
     expect((row as ToolEntry).result).toBeUndefined();
   });
 
+  it("sums up a call by its first argument, and a function passed as one by its name", () => {
+    const call = (args: Record<string, never>) => ({ instanceId: "i-ask", operationId: "a-1", at: T, fn: "get_ui_submit_value", label: "Ask", args, status: "running" });
+    const [passed] = weaveProgramCalls([], [call({ component: { kind: "function", functionRef: "show_counter" }, props: { start: 5 } } as never)], "task");
+    expect(passed).toMatchObject({ kind: "tool", name: "Ask", summary: "show_counter" });
+    const [plain] = weaveProgramCalls([], [call({ question: "Which one?" } as never)], "task");
+    expect(plain).toMatchObject({ summary: "Which one?" });
+  });
+
   it("is nothing for a run that is not a program", () => {
     expect(programCallsOf(undefined, records)).toEqual([]);
     expect(programCallsOf({ ...root, children: [] } as InstanceNode, records)).toEqual([]);

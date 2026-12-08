@@ -2084,6 +2084,78 @@ version that was approved. And an unapproved or changed file **stops the run bef
 anything executes**, as an error rather than a prompt: a run is not the moment to be
 deciding what code to trust.
 
+### 9.2 Drawing your own components: UI functions
+
+A **`.tsx` file** in a `functions/` or `workflows/` folder is a UI function: a React
+function component the conversation draws (decision 0035). It holds state with ordinary
+hooks and imports only `react`, `react/jsx-runtime` and `react-native` (the window's own
+renderer: react-native-web on the desktop, the native one on a phone or JaiRA for
+Windows). A named export contributes its name; a default export contributes the file's.
+
+```tsx
+// $BASE/functions/show_counter.tsx
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+
+export function show_counter(props: {
+  start: number;
+  label?: string;
+  onSubmit?: (count: number) => void;
+  submitted?: number;
+}) {
+  const [count, setCount] = useState(props.start);
+  if ("submitted" in props) return <Text>{props.label ?? "Count"}: {props.submitted}</Text>;
+  return (
+    <View>
+      <Pressable onPress={() => setCount(count + 1)}><Text>{count} (press to add one)</Text></Pressable>
+      {props.onSubmit && <Pressable onPress={() => props.onSubmit!(count)}><Text>Done</Text></Pressable>}
+    </View>
+  );
+}
+```
+
+**Called by name, it draws.** The call returns `null` at once and the conversation shows
+the component with the props it was given:
+
+```jsonc
+"operation": { "kind": "function", "function": "show_counter", "args": { "start": 3, "label": "Apples" } }
+```
+
+**Asked through `get_ui_submit_value`, it answers.** The component is drawn with an
+`onSubmit` beside its props, and the call's value is what `onSubmit` was called with.
+Pass the component itself and its props:
+
+```jsonc
+"operation": { "kind": "function", "function": "get_ui_submit_value(show_counter, { start: 3 })" },
+"outputs": { "count": { "schema": { "type": "number" }, "binding": ".operation.output" } }
+```
+
+The same call works inside any expression: `get_ui_submit_value(show_counter, { start: .inputs.n })`.
+
+- The **first** `onSubmit` is the answer; later calls are ignored.
+- Once answered the component is drawn again with `submitted` — present even when the
+  answer was `null`, so `'submitted' in props` tells answered from still asking.
+  Destructuring `submitted` is fine when `undefined` is not an answer the component gives.
+- An `undefined` answer is written as `null`.
+- **Types are read from the props type.** `get_ui_submit_value` returns the type
+  `onSubmit` takes — a number above — and its props must be the component's, so both are
+  checked when the workflow is validated, before anyone is asked. At run time the props are
+  checked again, and the answer against `onSubmit`'s parameter in main — the window is the
+  untrusted half. A parameter that may be `undefined` also accepts `null`.
+- **Any answer binds.** `.operation.output` is the answer itself; an object answer's
+  fields are also read as the state's outputs, exactly like a built-in gate's (§3.4).
+- A scripted run (`--interactions`) answers it by the **component's** name:
+  `{"show_counter": [4]}`.
+- Pass the component itself, not its name: `"args": { "component": "show_counter" }` is
+  refused when the workflow is validated (`expects a function but the producer is a string`),
+  because the answer's type is read off the component passed.
+
+**Approved like a module, but it runs in the window.** The same question as §9.1 is asked
+before the run, and it says the file runs in the app's window with the app's privileges —
+it is code in the UI, not in the engine. The transpiled code is frozen into the snapshot,
+so a run draws the component that was approved when it began, and a restart redraws it
+from there.
+
 ### Built-in operations
 
 Ship with the language; a built-in name wins over the path.

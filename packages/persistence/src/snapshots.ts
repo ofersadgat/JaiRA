@@ -34,6 +34,7 @@ import { isBareStateId, parseReferencedFile, snapshotHash, stateIdFromPath, type
 import { readJsonFile } from "@jaira/shared";
 import { scriptStatesIn } from "./workflowScripts";
 import type { ScriptContext } from "./userModules";
+import type { FrozenUiFunction } from "./uiFunctions";
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
 const log = createLogger("jaira.persistence.snapshots");
@@ -74,10 +75,18 @@ interface SnapshotMeta {
    * does.
    */
   modules?: Record<string, string>;
+  /**
+   * The UI functions this workflow reaches (decision 0035), by the name a workflow calls them by:
+   * what each was read as at the freeze, and the file inside `_ui/` holding its transpiled code. The
+   * window draws a run's components from here, so a run draws what was approved when it began.
+   */
+  uiFunctions?: Record<string, FrozenUiFunction & { code: string }>;
 }
 
 /** Where a frozen module's emitted CommonJS lives inside a snapshot. */
 const MODULES_DIR = "_modules";
+/** Where a frozen UI function's transpiled code lives inside a snapshot (decision 0035). */
+const UI_DIR = "_ui";
 
 function assertSafeStateId(stateId: string): void {
   if (stateId.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
@@ -208,6 +217,11 @@ export interface EnsureSnapshotOptions {
    * would store code the identity does not cover, which is the failure this exists to prevent.
    */
   modules?: ReadonlyMap<string, string>;
+  /**
+   * The frozen UI functions (decision 0035): name → what it was read as, and its transpiled code. As
+   * with `modules`, the caller has folded their digest into `bundle.moduleDigest` first.
+   */
+  uiFunctions?: ReadonlyMap<string, { frozen: FrozenUiFunction; code: string }>;
   /**
    * The rename {@link commitStaging} retries, for tests only.
    *
@@ -350,12 +364,22 @@ export async function ensureSnapshot(
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, emitted, "utf8");
   }
+  // The frozen UI functions (decision 0035), their code under content-derived names as the modules'.
+  const uiFunctions: Record<string, FrozenUiFunction & { code: string }> = {};
+  for (const [name, { frozen, code }] of options.uiFunctions ?? []) {
+    const fileName = `${createHash("sha256").update(code).digest("hex").slice(0, 16)}.cjs`;
+    const file = join(staging, UI_DIR, fileName);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, code, "utf8");
+    uiFunctions[name] = { ...frozen, code: fileName };
+  }
   const meta: SnapshotMeta = {
     rootId: bundle.rootId,
     hash,
     ...(Object.keys(ids).length > 0 ? { ids } : {}),
     ...(bundle.moduleDigest !== undefined ? { moduleDigest: bundle.moduleDigest } : {}),
     ...(Object.keys(modules).length > 0 ? { modules } : {}),
+    ...(Object.keys(uiFunctions).length > 0 ? { uiFunctions } : {}),
   };
   writeFileSync(join(staging, META_FILE), JSON.stringify(meta, null, 2) + "\n", "utf8");
   await commitStaging(staging, dir, options.rename ?? renameSync);
@@ -388,7 +412,7 @@ export function loadSnapshot(snapshotsDir: string, hash: string): WorkflowBundle
         // The frozen module emit is not a state file. Skipped by name rather than left to the
         // `.json` test below, so a `.cjs` that ever gained a `.json` sibling could not be read back
         // as a state.
-        if (d === dir && entry.name === MODULES_DIR) continue;
+        if (d === dir && (entry.name === MODULES_DIR || entry.name === UI_DIR)) continue;
         walk(full);
         continue;
       }
@@ -457,6 +481,25 @@ export function snapshotModules(snapshotsDir: string, hash: string): Map<string,
   for (const [source, name] of Object.entries(meta.modules ?? {})) {
     const file = join(dir, MODULES_DIR, name);
     if (existsSync(file)) out.set(source, readFileSync(file, "utf8"));
+  }
+  return out;
+}
+
+/**
+ * The UI functions a snapshot froze (decision 0035), by name: what each was read as, and its code.
+ * Empty for a snapshot that reaches none, or one taken before UI functions existed.
+ */
+export function snapshotUiFunctions(snapshotsDir: string, hash: string): Map<string, { frozen: FrozenUiFunction; code: string }> {
+  const dir = join(snapshotsDir, hash);
+  const metaFile = join(dir, META_FILE);
+  if (!existsSync(metaFile)) return new Map();
+  const meta = readJsonFile(metaFile) as SnapshotMeta;
+  const out = new Map<string, { frozen: FrozenUiFunction; code: string }>();
+  for (const [name, entry] of Object.entries(meta.uiFunctions ?? {})) {
+    const file = join(dir, UI_DIR, entry.code);
+    if (!existsSync(file)) continue;
+    const { code: _file, ...frozen } = entry;
+    out.set(name, { frozen, code: readFileSync(file, "utf8") });
   }
   return out;
 }

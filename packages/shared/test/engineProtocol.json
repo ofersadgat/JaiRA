@@ -264,6 +264,8 @@
     "chat:queueAct",
     "task:interrupt",
     "workspace:sync",
-    "workspace:syncRun"
+    "workspace:syncRun",
+    "ui:functions",
+    "ui:module"
   ]
 }

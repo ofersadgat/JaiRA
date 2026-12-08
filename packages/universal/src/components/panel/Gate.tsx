@@ -20,6 +20,7 @@ import { GateTitle } from "../floats/GateTitle";
 import { InlineGlyph } from "../floats/InlineGlyph";
 import { JsonSource } from "./ValueView";
 import { Markdown } from "../Markdown";
+import { UiFunctionView } from "../ui/UiFunction";
 
 /** One question, picked from its options alone: what this file's `ChooseOption` draws. */
 const plainChoice = (choices: readonly Choice[]): boolean => choices.length === 1 && choices[0]!.freeText === undefined && choices[0]!.multiple !== true && choices[0]!.requireConfirm !== true;
@@ -80,6 +81,8 @@ export function GateSurface({
   /** The host's own reach for a gate that mounts the changeset reviewer (`ChangesetGate`'s `services`). */
   services?: Partial<ComponentServices> | undefined;
 }): JSX.Element {
+  // A workflow's own component (decision 0035): it draws itself, its question and its answer alike.
+  if (pending.ui === true) return <UiFunctionGate pending={pending} onSubmit={onSubmit} settled={settled} />;
   const config = pending.config;
   // A flex column collapses no margin: the body's first block keeps all of its own, under the heading's 8.
   const flat = plain || flex;
@@ -121,6 +124,26 @@ export function GateSurface({
         {body}
       </View>
     </FieldFrame.Provider>
+  );
+}
+
+/**
+ * A UI function asked through `get_ui_submit_value` (decision 0035): the component with `onSubmit` while
+ * it is asking, and drawn again with `submitted` once answered. No heading: what the component draws is
+ * the question. A question nobody answered is the component as it stood, and the line that says so.
+ */
+function UiFunctionGate({ pending, onSubmit, settled }: { pending: PendingInteraction; onSubmit: (value: unknown) => void; settled: { value: unknown } | undefined }): JSX.Element {
+  const props = (pending.inputs ?? {}) as Record<string, unknown>;
+  const project = pending.project === "" ? undefined : pending.project;
+  if (settled === undefined) return <UiFunctionView taskId={pending.taskId} project={project} name={pending.component} props={props} onSubmit={onSubmit} />;
+  if (settled.value !== undefined) return <UiFunctionView taskId={pending.taskId} project={project} name={pending.component} props={props} submitted={{ value: settled.value }} />;
+  return (
+    <View minWidth={0}>
+      <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }} marginBottom={8}>
+        Never answered.
+      </Txt>
+      <UiFunctionView taskId={pending.taskId} project={project} name={pending.component} props={props} />
+    </View>
   );
 }
 

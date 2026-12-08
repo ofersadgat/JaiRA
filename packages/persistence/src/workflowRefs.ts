@@ -29,6 +29,7 @@ import { stateFilePath } from "@declarative-ai/hw";
 import { parseJsonText, workflowSearchPath, type JairaPaths } from "@jaira/shared";
 import { hostCalleeSignatures, readDefinition } from "@jaira/runtime";
 
+import { withUiSignatures } from "./uiFunctions";
 import { scriptContextOf, userModules, type ScriptContext, type UnapprovedWatch } from "./userModules";
 import { scriptStateFor } from "./workflowScripts";
 import { nodeVfs } from "./vfs";
@@ -146,7 +147,11 @@ export function workflowLoadOptions(paths: JairaPaths, options: WorkflowRefOptio
     // consulted where the path finds nothing, so `on_user_event('task_drag')` resolves in any
     // workflow without a file anybody had to create, and a project that puts its own
     // `functions/on_user_event.json` on the path still wins.
-    functions: HOST_FUNCTIONS,
+    //
+    // And a workflow's own UI functions (decision 0035), typed from their props, with the generic
+    // `get_ui_submit_value` — so `get_ui_submit_value(show_counter, {count: 3})` resolves and returns
+    // what `show_counter` submits. Read only when a name nothing else answers is asked for.
+    functions: withUiSignatures(HOST_FUNCTIONS, scripts.searchPath),
     // js/ts function modules (SPEC §7.5). Both halves come from the pair this process built at
     // startup, and BOTH are omitted when it did not: a loader that can find a symbol and cannot type
     // it would report "not an operation document" about a file that is perfectly good, so the two

@@ -6,7 +6,7 @@
  * and `RunActivity.tsx` (`packages/universal/src/components/panel`) and `run/RunConversation.tsx` do.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import { compactionOfEvent, contextDropped, isComponentName, parseComponentConfig, readCall, type ContextReading, type InstanceNode, type OperationRecordView, type PendingInteraction, type ReadCall, type SessionRef, type SessionView } from "@jaira/shared/browser";
+import { GET_UI_SUBMIT_VALUE, uiComponentNameOf, compactionOfEvent, contextDropped, isComponentName, parseComponentConfig, readCall, type ContextReading, type InstanceNode, type OperationRecordView, type PendingInteraction, type ReadCall, type SessionRef, type SessionView } from "@jaira/shared/browser";
 import type { BandNote } from "./sessionBands";
 import { cutNameOf } from "./sessionRows";
 import { surfaceKindOf } from "./stateSurfaceModel";
@@ -64,6 +64,20 @@ export function settledGateCallOf(node: InstanceNode, records: Record<string, Op
  */
 export function settledGateOf(call: ReadCall, node: InstanceNode, taskId: string | undefined, project: string | undefined): PendingInteraction {
   const component = call.name ?? call.ref ?? "function";
+  // A UI function's question (decision 0035): the COMPONENT it drew, with the props it was given —
+  // what the call's arguments name — and never `get_ui_submit_value` itself, which draws nothing.
+  const asked = uiComponentNameOf(call.args["component"]);
+  if (component === GET_UI_SUBMIT_VALUE && asked !== undefined) {
+    const props = call.args["props"];
+    return {
+      requestId: `settled:${node.instanceId}`,
+      taskId: taskId ?? "",
+      project: project ?? "",
+      component: asked,
+      inputs: props !== null && typeof props === "object" && !Array.isArray(props) ? (props as Record<string, JsonValue>) : {},
+      ui: true,
+    };
+  }
   const pending: PendingInteraction = {
     requestId: `settled:${node.instanceId}`,
     taskId: taskId ?? "",

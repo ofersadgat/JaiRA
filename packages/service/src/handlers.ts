@@ -238,6 +238,8 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "interaction:pending": (() => service.pendingInteractions()) as Handler,
     "interaction:submit": ((request: { requestId: string; value: never }) =>
       service.submitInteraction(request.requestId, request.value)) as Handler,
+    "ui:functions": ((request: Parameters<typeof service.uiFunctions>[0]) => service.uiFunctions(request)) as Handler,
+    "ui:module": ((request: Parameters<typeof service.uiModule>[0]) => service.uiModule(request)) as Handler,
     "approval:pending": (() => service.pendingApprovals()) as Handler,
     "approval:submit": ((request: SubmitApprovalRequest) =>
       service.submitApproval(request.requestId, request.decision, request.scope, request.remember, request.addTo, request.place, request.layer, request.answers)) as Handler,

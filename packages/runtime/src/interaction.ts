@@ -184,8 +184,10 @@ export class InteractionHub {
     onParked?: (requestId: string) => void,
     /** The agent's tool call asking — see {@link HubRequest.callId}. */
     callId?: string,
+    /** The asking call's signal — a SKIP settles the question, as it does a registered component's. */
+    abortSignal?: AbortSignal,
   ): Promise<FunctionResult<ResolvedValue, WorkflowMetrics>> {
-    return this.park(component, inputs as FunctionInputs, taskId, onParked, undefined, callId);
+    return this.park(component, inputs as FunctionInputs, taskId, onParked, abortSignal, callId);
   }
 
   private park(

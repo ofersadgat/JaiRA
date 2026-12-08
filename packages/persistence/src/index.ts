@@ -38,6 +38,7 @@ export * from "./repositoryIdentity";
 // js/ts function modules: the approval store, the process-wide symbol index, and the freeze
 // (SPEC §7.5.5).
 export * from "./userModules";
+export * from "./uiFunctions";
 export * from "./workflowScripts";
 export * from "./scriptEdits";
 export * from "./workflowSync";

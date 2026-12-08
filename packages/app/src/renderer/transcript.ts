@@ -123,6 +123,12 @@ export interface ToolEntry {
   kind: "tool";
   at?: number;
   name: string;
+  /**
+   * The function a PROGRAM's call made (`ProgramCall.fn`), where `name` is the step's label — what a row
+   * that draws by function (a UI function, decision 0035) reads. Absent on an agent's tool call, whose
+   * `name` is the tool.
+   */
+  fn?: string;
   /** The first argument worth showing on the collapsed line — a path, a command. */
   summary: string;
   ok?: boolean;

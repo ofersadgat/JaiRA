@@ -201,7 +201,9 @@ export interface CallPlaces {
 
 const firstArgOf = (args: Record<string, JsonValue>): string => {
   const first = Object.values(args)[0];
-  const value = objectOf(first) !== undefined ? Object.values(objectOf(first)!)[0] : first;
+  // A function passed as a value (`get_ui_submit_value(show_counter, …)`) reads as its name.
+  const passed = objectOf(first)?.["functionRef"];
+  const value = typeof passed === "string" ? passed : objectOf(first) !== undefined ? Object.values(objectOf(first)!)[0] : first;
   if (typeof value === "string") return value.length > 80 ? `${value.slice(0, 79)}…` : value;
   return value === undefined ? "" : JSON.stringify(value).slice(0, 80);
 };
@@ -213,6 +215,7 @@ function toolOf(call: ProgramCall, name: string = call.label): ToolEntry {
     kind: "tool",
     at: call.at,
     name,
+    fn: call.fn,
     summary: firstArgOf(call.args),
     args: call.args as JsonValue,
     ...(call.error !== undefined ? { result: call.error } : call.result !== undefined ? { result: call.result } : {}),

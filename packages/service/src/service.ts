@@ -10,7 +10,7 @@ import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarg
  * "task status is derived from the instance tree" is enforced: every view goes
  * through the projection, never through a UI-side copy of engine semantics.
  */
-import { isMissingChannel, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
+import { uiComponentNameOf, isMissingChannel, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
 import {
   copyFileSync,
   existsSync,
@@ -51,7 +51,7 @@ import {
   type WorkflowBundle,
   type VersionSource,
 } from "@declarative-ai/hw";
-import { hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
+import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
@@ -84,6 +84,11 @@ import {
   withRunVersions,
   writeAdoption,
   type ValueCheck,
+  GET_UI_SUBMIT_VALUE,
+  GET_UI_SUBMIT_VALUE_SIGNATURE,
+  snapshotUiFunctions,
+  uiFunctionSignature,
+  type FrozenUiFunction,
   rehydrateArtifactInputs,
   releaseRevivedFailures,
   resetUserModules,
@@ -831,6 +836,8 @@ import type {
   LiveTurnSnapshot,
   PendingApproval,
   PendingInteraction,
+  UiFunctionInfo,
+  UiModuleCode,
   PendingQuestion,
   PendingUserEvent,
   TaskMoveRequest,
@@ -1768,6 +1775,11 @@ export class AppService {
    */
   private valueAjv?: Ajv;
   private readonly valueValidators = new Map<string, ValidateFunction>();
+  /**
+   * The UI functions (decision 0035) frozen into each snapshot, by `<snapshotsDir>\0<hash>`. A
+   * snapshot never changes once written, so what was read once is right for as long as it is held.
+   */
+  private readonly uiFunctionsBySnapshot = new Map<string, ReadonlyMap<string, { frozen: FrozenUiFunction; code: string }>>();
   /** What the app has said about itself — see {@link Diagnostics}. */
   private readonly diagnostics: Diagnostics;
   /** This service's sink, held so {@link close} can tell whether it is still the installed one. */
@@ -6132,6 +6144,7 @@ export class AppService {
       const about = at >= 0 ? labels[at + 1] : undefined;
       if (about !== undefined && about !== pending.taskId) pending.about = about;
     }
+    if (owner !== undefined && this.isUiFunction(owner, pending.taskId, pending.component)) pending.ui = true;
     return withContract(pending);
   }
 
@@ -6162,7 +6175,145 @@ export class AppService {
       ...(isMoveQuestion(row.requestId) ? { moves: true as const } : { resumes: true }),
       ...(row.about !== undefined ? { about: row.about } : {}),
       ...(row.subjectProject !== undefined ? { subjectProject: row.subjectProject } : {}),
+      ...(session !== undefined && this.isUiFunction(session, row.taskId, row.component) ? { ui: true as const } : {}),
     });
+  }
+
+  /**
+   * A run's UI functions (decision 0035), registered into its registry.
+   *
+   * Each is a PLAIN function under its own name: calling it draws the component in the conversation
+   * with the props it was given and returns null at once — the record of the call is what the window
+   * draws from. Its props are checked against the props type first, as any function's inputs are.
+   *
+   * `get_ui_submit_value({component, props})` is the question: the same component drawn with an
+   * `onSubmit`, parked on the hub under the COMPONENT's name until the person submits, and settled with
+   * what was submitted. A script answers it by that name too. `asks` is `undefined` for a run that
+   * asks nobody (the events task), which gets the plain renders and no question.
+   */
+  private registerUiFunctions(
+    open: ProjectSession,
+    registry: ReturnType<typeof newRegistry>,
+    taskId: string,
+    snapshotHash: string,
+    asks: ScriptedFunctions | null | undefined,
+  ): ReadonlyMap<string, { frozen: FrozenUiFunction; code: string }> {
+    const uiFunctions = this.uiFunctionsAt(open.project.paths.snapshotsDir, snapshotHash);
+    const check = this.valueCheck();
+    const fail = (reason: string) => ({ error: failureOf(new Error(reason)) });
+    const propsProblem = (name: string, schema: JsonValue, props: JsonValue): string | undefined => {
+      const problem = check(schema, props);
+      return problem === undefined ? undefined : `${name}: props${problem.path} ${problem.message}`;
+    };
+    for (const [name, { frozen }] of uiFunctions) {
+      registry.functions.set(
+        name,
+        hostFunction(
+          async (inputs: FunctionInputs) => {
+            const problem = propsProblem(name, frozen.props, inputs as JsonValue);
+            return problem !== undefined ? fail(problem) : { value: null };
+          },
+          { interactive: false, readOnly: true, memoizable: false },
+          { signature: uiFunctionSignature(frozen) },
+        ),
+      );
+    }
+    if (asks === undefined) return uiFunctions;
+    open.interactive.add(GET_UI_SUBMIT_VALUE);
+    registry.functions.set(
+      GET_UI_SUBMIT_VALUE,
+      hostFunction(async (inputs: FunctionInputs, ctx: { abortSignal?: AbortSignal }) => {
+        // The component arrives as the OPERATION it is (`get_ui_submit_value(show_counter, …)` passes
+        // `show_counter` as a value). A name given as a string is taken too: validation refuses one in a
+        // workflow, but nothing stops a caller that is not validated from passing it.
+        const component = uiComponentNameOf(inputs["component"]);
+        if (component === undefined) return fail(`${GET_UI_SUBMIT_VALUE} needs \`component\`: a UI function`);
+        const entry = uiFunctions.get(component);
+        if (entry === undefined) return fail(`'${component}' is not a UI function of this workflow (a .tsx file in its functions folder)`);
+        if (entry.frozen.answer === undefined) return fail(`'${component}' takes no onSubmit, so it has nothing to submit`);
+        const given = inputs["props"] ?? {};
+        if (given === null || typeof given !== "object" || Array.isArray(given)) return fail(`${GET_UI_SUBMIT_VALUE}: \`props\` must be an object`);
+        const props = given as Record<string, JsonValue>;
+        const problem = propsProblem(component, entry.frozen.props, props);
+        if (problem !== undefined) return fail(problem);
+        let value: JsonValue | undefined;
+        const scriptedAnswer = asks?.take(component, props as FunctionInputs);
+        if (scriptedAnswer !== undefined) {
+          if ("error" in scriptedAnswer) return fail(scriptedAnswer.error);
+          value = scriptedAnswer.value;
+        } else {
+          const result = await open.hub.ask(component, props, taskId, undefined, undefined, ctx?.abortSignal);
+          if ("error" in result && result.error !== undefined) return result;
+          value = (result as { value?: JsonValue }).value;
+        }
+        value = value ?? null;
+        const wrong = check(entry.frozen.answer, value);
+        if (wrong !== undefined) return fail(`${component}: the submitted value${wrong.path} ${wrong.message}`);
+        return { value };
+      }, INTERACTIVE, { signature: GET_UI_SUBMIT_VALUE_SIGNATURE }),
+    );
+    return uiFunctions;
+  }
+
+  /**
+   * The UI functions frozen into the snapshot a task runs (decision 0035), by name — empty for a task
+   * with none, or with no snapshot yet.
+   */
+  private uiFunctionsOf(open: ProjectSession, taskId: string): ReadonlyMap<string, { frozen: FrozenUiFunction; code: string }> {
+    const hash = taskId === "" ? undefined : open.project.runtime.get(taskId)?.snapshotHash;
+    return hash === undefined ? new Map() : this.uiFunctionsAt(open.project.paths.snapshotsDir, hash);
+  }
+
+  private uiFunctionsAt(snapshotsDir: string, hash: string): ReadonlyMap<string, { frozen: FrozenUiFunction; code: string }> {
+    const key = `${snapshotsDir}\u0000${hash}`;
+    let found = this.uiFunctionsBySnapshot.get(key);
+    if (found === undefined) {
+      found = snapshotUiFunctions(snapshotsDir, hash);
+      this.uiFunctionsBySnapshot.set(key, found);
+    }
+    return found;
+  }
+
+  /** Whether `component` is one of the task's UI functions rather than a built-in gate. */
+  private isUiFunction(open: ProjectSession, taskId: string, component: string): boolean {
+    return !isComponentName(component) && this.uiFunctionsOf(open, taskId).has(component);
+  }
+
+  /**
+   * The answer schema of a parked UI function (decision 0035 §4), live or stored — what main checks a
+   * submitted value against. `undefined` when the request is not a UI function's.
+   */
+  private uiAnswerOf(requestId: string): JsonValue | undefined {
+    const ownerKey = this.requestOwner.get(requestId);
+    const owner = ownerKey === undefined ? undefined : this.sessions.get(ownerKey);
+    const live = owner?.hub.list().find((r) => r.requestId === requestId);
+    if (live !== undefined && owner !== undefined) {
+      const taskId = live.taskId ?? owner.requestTask.get(requestId) ?? "";
+      return this.isUiFunction(owner, taskId, live.component) ? (this.uiFunctionsOf(owner, taskId).get(live.component)?.frozen.answer ?? true) : undefined;
+    }
+    const stored = this.findStoredInteraction(requestId);
+    if (stored === undefined || !this.isUiFunction(stored.session, stored.row.taskId, stored.row.component)) return undefined;
+    return this.uiFunctionsOf(stored.session, stored.row.taskId).get(stored.row.component)?.frozen.answer ?? true;
+  }
+
+  /** The `ui:functions` read: a task's UI functions and their schemas, without their code. */
+  uiFunctions(request: { taskId: string; project?: string }): Record<string, UiFunctionInfo> {
+    const open = this.session(request.project);
+    const out: Record<string, UiFunctionInfo> = {};
+    for (const [name, { frozen }] of this.uiFunctionsOf(open, request.taskId)) {
+      out[name] = { exportName: frozen.exportName, props: frozen.props, ...(frozen.answer !== undefined ? { answer: frozen.answer } : {}) };
+    }
+    return out;
+  }
+
+  /**
+   * The `ui:module` read: one UI function's transpiled code, as frozen into the task's snapshot — what
+   * the window mounts. Never the file on disk: an edit after the approval is not what was approved.
+   */
+  uiModule(request: { taskId: string; name: string; project?: string }): UiModuleCode | null {
+    const open = this.session(request.project);
+    const entry = this.uiFunctionsOf(open, request.taskId).get(request.name);
+    return entry === undefined ? null : { code: entry.code, exportName: entry.frozen.exportName, hash: entry.frozen.hash };
   }
 
   /** The parsed contract for a parked request, when it has one — with the request's own inputs,
@@ -7685,7 +7836,12 @@ export class AppService {
     // is routed to the renderer.
     // Not for the events task: it runs unattended, so a component its workflow names is refused at the
     // call (nothing registered) rather than parked on a person nobody asked to watch it.
+    //
+    // A UI function (decision 0035) is none of those: called by name it only DRAWS, so it is a plain
+    // function, registered below and left out of this loop; the question is `get_ui_submit_value`'s.
+    const uiFunctions = this.registerUiFunctions(open, registry, taskId, started.snapshotHash, eventsTask ? undefined : scripted ?? null);
     for (const name of eventsTask ? [] : [...new Set([...functionNamesOf(started.bundle), ...scriptComponentNamesOf(started.bundle)])]) {
+      if (uiFunctions.has(name)) continue;
       open.interactive.add(name);
       // The task is named at REGISTRATION, so every request this run parks carries it. The service
       // used to label a request with whichever run came first in its live map — right only while
@@ -12839,6 +12995,14 @@ export class AppService {
           if (problem !== undefined) throw this.refusal("run", `invalid answer: ${question.name}${problem.path} ${problem.message}`);
         }
       }
+    }
+    // A UI function's answer (decision 0035 §4): the value its `onSubmit` was called with, held to that
+    // parameter's type — the window that drew it is the untrusted half. Undefined is written as null.
+    const uiAnswer = contract === undefined ? this.uiAnswerOf(requestId) : undefined;
+    if (uiAnswer !== undefined) {
+      value = value ?? null;
+      const problem = this.valueCheck()(uiAnswer, value);
+      if (problem !== undefined) throw this.refusal("run", `invalid answer${problem.path === "" ? "" : ` at ${problem.path}`}: ${problem.message}`);
     }
     // A MOVE's question (decision 0005, the rulings of 2026-09-22): no run is waiting on it — the
     // answer takes the move it holds.
@@ -18958,3 +19122,4 @@ function idleMsOf(idle: JsonValue | undefined): number | undefined {
 function overlaidVersions(overlay: DefinitionOverlay | undefined, source: VersionSource): VersionSource {
   return overlay === undefined ? source : (stateId, current) => withDefinitionOverlay(overlay, () => source(stateId, current));
 }
+

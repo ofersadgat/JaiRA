@@ -50,9 +50,13 @@ export function ModuleApprovalDialog({
   const t = useTokens();
   const changed = files.filter((f) => f.previousHash !== undefined).length;
   const em = Number(t.scaled("size-data", 1)) || 12;
+  // A UI function (decision 0035) runs in THIS window with the app's privileges, not in the engine: the
+  // heading says what is being approved, and each such file says where it runs.
+  const drawn = files.filter((f) => f.runsIn === "window").length;
+  const heading = drawn === 0 ? "Run this workflow's TypeScript?" : drawn === files.length ? "Draw this workflow's components?" : "Run this workflow's code?";
   return (
-    <ModalBox wide staged={staged} testID="module-approval" label="Run this workflow's TypeScript?">
-      <GateTitle icon="shield">Run this workflow&apos;s TypeScript?</GateTitle>
+    <ModalBox wide staged={staged} testID="module-approval" label={heading}>
+      <GateTitle icon="shield">{heading}</GateTitle>
       <Txt spec={SUB}>
         {files.length === 1 ? "1 file" : `${files.length} files`}
         {changed > 0 ? ` · ${changed} changed since you approved it` : ""} · nothing has run yet
@@ -67,7 +71,8 @@ export function ModuleApprovalDialog({
             {" —"}
             {" "}
             {file.previousHash !== undefined ? "changed since you approved it" : "never approved"}
-            {file.symbols !== undefined && file.symbols.length > 0 ? ` · calls ${file.symbols.join(", ")}` : ""}
+            {file.symbols !== undefined && file.symbols.length > 0 ? ` · ${file.runsIn === "window" ? "draws" : "calls"} ${file.symbols.join(", ")}` : ""}
+            {file.runsIn === "window" ? " · runs in this window with the app's privileges" : ""}
           </Txt>
           <View
             marginTop={12}

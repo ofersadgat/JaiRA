@@ -67,6 +67,11 @@ export interface ModuleApproval {
    * saying so is more honest than inventing a call site for it.
    */
   symbols?: readonly string[];
+  /**
+   * Where the code runs, when not in the engine: `window` for a UI function (decision 0035), a React
+   * component JaiRA's window mounts with the app's own privileges. Said, because it is the difference.
+   */
+  runsIn?: "window";
 }
 
 /**
@@ -96,8 +101,12 @@ export class ApprovalRequired extends Refusal {
  */
 export function approvalRefusalMessage(pending: readonly ModuleApproval[]): string {
   const lines = pending.map((entry) => {
+    // A UI function (decision 0035) is DRAWN, in the app's window and with its privileges: said so, since
+    // that is what approving it agrees to.
     const called = entry.symbols !== undefined && entry.symbols.length > 0
-      ? ` (calls ${entry.symbols.join(", ")})`
+      ? entry.runsIn === "window"
+        ? ` (draws ${entry.symbols.join(", ")} in the app's window)`
+        : ` (calls ${entry.symbols.join(", ")})`
       : " (reached as an import)";
     const why = entry.previousHash !== undefined ? "changed since it was approved" : "never approved";
     return `  ${entry.file}${called} — ${why}`;

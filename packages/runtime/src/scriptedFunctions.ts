@@ -86,6 +86,20 @@ export class ScriptedFunctions {
     return this;
   }
 
+  /**
+   * The next scripted answer for `name`, taken by a host function that asks on its own behalf —
+   * `get_ui_submit_value`, whose answer is keyed by the COMPONENT it draws (decision 0035), not by its
+   * own name. `undefined` when the script has no queue for it (nor a wildcard): the caller asks a
+   * person instead. An exhausted queue is a failure, as it is for a registered name.
+   */
+  take(name: string, inputs: FunctionInputs): { value: JsonValue } | { error: string } | undefined {
+    const queue = this.responses[name] ?? this.responses[ANY_FUNCTION];
+    if (queue === undefined) return undefined;
+    this.calls.push({ function: name, inputs });
+    const next = queue.shift();
+    return next === undefined ? { error: `scripted responses for '${name}' exhausted` } : { value: next };
+  }
+
   private impl(name: string): (inputs: FunctionInputs) => Promise<FunctionResult<ResolvedValue, WorkflowMetrics>> {
     return async (inputs: FunctionInputs) => {
       this.calls.push({ function: name, inputs });

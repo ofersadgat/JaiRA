@@ -457,6 +457,40 @@ export interface SubmitInteractionRequest {
   value: JsonValue;
 }
 
+/** What `get_ui_submit_value` is named (decision 0035), and what a workflow calls it by. */
+export const GET_UI_SUBMIT_VALUE = "get_ui_submit_value";
+
+/**
+ * The UI function a `get_ui_submit_value` call names in its `component` argument: the operation passed
+ * as a value (`get_ui_submit_value(show_counter, …)`), read by the function it names, or a name
+ * written as a string. `undefined` for anything else.
+ */
+export function uiComponentNameOf(component: unknown): string | undefined {
+  if (typeof component === "string") return component;
+  if (component === null || typeof component !== "object" || Array.isArray(component)) return undefined;
+  const op = component as { kind?: unknown; functionRef?: unknown };
+  return op.kind === "function" && typeof op.functionRef === "string" ? op.functionRef : undefined;
+}
+
+/** What a task's snapshot says of one UI function (decision 0035): `ui:functions`. */
+export interface UiFunctionInfo {
+  /** The export the component is: `default`, or its name. */
+  exportName: string;
+  /** JSON Schema of the props a workflow hands it. */
+  props: Record<string, JsonValue>;
+  /** JSON Schema of what it answers through `onSubmit`; absent when it cannot be asked. */
+  answer?: Record<string, JsonValue>;
+}
+
+/** A UI function's frozen code (decision 0035): `ui:module`. */
+export interface UiModuleCode {
+  /** CommonJS: `exports.<exportName>` is the component. */
+  code: string;
+  exportName: string;
+  /** The approved source's hash — what a window caches the evaluated module under. */
+  hash: string;
+}
+
 /** A pending interactive request the renderer must render. */
 export interface PendingInteraction {
   requestId: string;
@@ -511,6 +545,12 @@ export interface PendingInteraction {
   /** Set instead of `config` when the state's authored config is malformed, so the
    *  UI can show the authoring error rather than an empty dialog. */
   configError?: string;
+  /**
+   * {@link component} is a UI function (decision 0035) asked with `get_ui_submit_value`: the window
+   * draws that component from the task's snapshot (`ui:module`) with {@link inputs} as its props and
+   * an `onSubmit` that answers this request.
+   */
+  ui?: true;
   /**
    * Nothing is blocked on this answer right now — giving one CONTINUES the task rather than
    * unblocking it.
@@ -2303,6 +2343,16 @@ export interface IpcContract {
   "interaction:pending": { request: void; response: PendingInteraction[] };
   "interaction:submit": { request: SubmitInteractionRequest; response: { requestId: string } };
   /**
+   * The UI functions a task's snapshot froze (decision 0035), by the name its workflow calls them:
+   * what each takes and, for one that can be asked, what it answers. Empty for a task that has none.
+   */
+  "ui:functions": { request: { taskId: string; project?: string }; response: Record<string, UiFunctionInfo> };
+  /**
+   * One UI function's code as the task's snapshot froze it: CommonJS whose `require` is the window's
+   * (`react`, `react/jsx-runtime`, `react-native`). `null` when the task froze no function of that name.
+   */
+  "ui:module": { request: { taskId: string; name: string; project?: string }; response: UiModuleCode | null };
+  /**
    * The js/ts module files a task's start refused over, from the last attempt (SPEC §7.5.5).
    *
    * A separate READ rather than data on the rejection, because an Electron IPC rejection carries a
@@ -3069,6 +3119,8 @@ export const IPC_CHANNELS = [
   "job:output",
   "interaction:pending",
   "interaction:submit",
+  "ui:functions",
+  "ui:module",
   "functions:pending",
   "functions:approve",
   "approval:pending",
