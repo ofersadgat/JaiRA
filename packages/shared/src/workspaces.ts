@@ -13,6 +13,7 @@
  * does it, on the target machine (a request naming `machine` is forwarded there), reporting with
  * `workspace:progress` pushes and ending with `workspace:finished`.
  */
+import type { SetupReadiness, SetupStepNeed } from "@declarative-ai/workspace-setup";
 import type { ForgeRepository } from "./forge";
 
 export type WorkspaceSource =
@@ -47,23 +48,6 @@ export interface WorkspaceCheckout {
   /** New files git does not ignore. */
   untracked: number;
 }
-
-/**
- * What one setup step would take on a machine. `there`: nothing to do · `installs`: a tool is installed
- * first · `password`: an install needs one, typed on that machine · `runs`: a command runs · `brings`:
- * files git ignores are copied from a machine · `writes`: a file or a folder is written — a repository
- * put at a ref, or a file the step says (its `detail` says which) · `cannot`: it cannot be done there.
- */
-export interface SetupStepNeed {
-  label: string;
-  status: "there" | "installs" | "password" | "runs" | "brings" | "writes" | "cannot";
-  detail?: string;
-  /** Where it came from: `.nvmrc`, `.github/workflows/ci.yml · Install deps`. */
-  source?: string;
-}
-
-/** How a machine stands for a whole setup: the worst of its steps. */
-export type SetupReadiness = "ready" | "installs" | "password" | "cannot";
 
 export interface WorkspacePlanRequest {
   source: WorkspaceSource;

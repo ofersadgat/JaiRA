@@ -18,6 +18,7 @@
 
 import { createLogger } from "@declarative-ai/log";
 import { refusal } from "@jaira/shared";
+import { containerRefusal as containerRefusalOn } from "@declarative-ai/workspace-setup/run";
 
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
@@ -74,9 +75,7 @@ export function onMachine<T extends { execEnv?: ExecEnv }>(options: T): T {
  * its own machine).
  */
 export function containerRefusal(platform: string = process.platform, machine: ExecEnv = "windows"): string | undefined {
-  if (isWindowsHost(platform)) return "A workspace runs in a container on a Mac or a Linux machine only; on Windows, run it on the machine (leave out in: container) or in WSL.";
-  if (isWslEnv(machine)) return "A workspace runs in a container from a Mac or a Linux machine only, not from inside WSL; run it on the machine (leave out in: container).";
-  return undefined;
+  return containerRefusalOn(platform, isWslEnv(machine));
 }
 
 export function distroOf(env: ExecEnv): string | undefined {

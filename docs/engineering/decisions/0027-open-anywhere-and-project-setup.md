@@ -289,12 +289,19 @@ container. `use: "docker"` (an `image`, or a Dockerfile as `file`) and `use: "de
 
 ## Built
 
-- `@jaira/shared`: `setup.ts` (reading, `.local`, planning), `setupDelegates.ts` (what a `use` step comes
-  to), `setupInfer.ts` (the found setup), `workspaces.ts` (the wire types), `guessProjectsFolder` /
+- `@declarative-ai/workspace-setup` (in declarative-ai, moved there 2026-12-07): the format — `setup.ts`
+  (reading, `.local`, planning), `delegates.ts` (what a `use` step comes to), `infer.ts` (the found
+  setup), `needs.ts` (`SetupStepNeed`, `readinessOf`) — and, from `/run`, the runner (`runner.ts`:
+  what a setup would take, and running it, over a shell port per place), the files a step writes
+  (`files.ts`: `checkoutRepository`, `removeMatching`, `writeSetupFile`), and a workspace's container
+  (`container.ts`: `dockerUp`, `devcontainerUp`, `ensureContainer`, `containerPort`). `@jaira/shared`
+  re-exports the format, `@jaira/runtime` the runner.
+- `@jaira/shared`: `workspaces.ts` (the wire types), `guessProjectsFolder` /
   `workspaceFolderName`, `ForgeRepository`, `StartStep` kind `setup`, the state schema's `requires` and
   `setup`.
-- `@jaira/runtime`: `workspaceMake.ts` (clone, pack, unpack, collect and write ignored files, a repository put at a ref — `checkoutRepository` —, `removeMatching`),
-  `setupRun.ts` (what a setup would take, and running it), the forge providers' `repositories()` and
+- `@jaira/runtime`: `workspaceMake.ts` (pack, unpack, collect and write ignored files, over the package's
+  git), `setupRun.ts` (the package's runner re-exported, and `execShell`: a setup's line run by JaiRA's
+  Exec in its place), the forge providers' `repositories()` and
   `fileText()`.
 - `@jaira/service`: `workspaces.ts` (`WorkspaceMaker`: `forge:repositories`, `forge:branches`,
   `workspace:inspect`, `workspace:plan`, `workspace:create`, `workspace:cancel`; pushes
@@ -305,11 +312,11 @@ container. `use: "docker"` (an `image`, or a Dockerfile as `file`) and `use: "de
   `again` steps when its checkout's HEAD moves (looked at every 20 seconds, so a pull by anyone counts),
   for the files that changed between the two — `WorkspaceMaker.runPhase`, `Service.workspaceOpened` and
   `checkHeads`. Only a setup approved on that machine runs; one that is not is logged under `setup`.
-- A workspace's container (§9): `@jaira/runtime` `container.ts` (`dockerUp`, `devcontainerUp`,
-  `ensureContainer`, `containerPort`), the third `ExecEnv` (`paths.ts`: `isContainerEnv`,
+- A workspace's container (§9): the package's `container.ts`, and `@jaira/runtime` `container.ts`
+  (`workspaceContainerPort`: named `jaira-<hash>`, docker run natively), the third `ExecEnv` (`paths.ts`: `isContainerEnv`,
   `machineEnvOf`, `onMachine`, `containerRefusal`; `exec.ts`: `containerInvocation`), the setup's
-  container port (`setupRun.ts`: `SetupContainerPort`, `runContainerStep`, `needsOf`), the installer
-  inside a container (`inGuest`), `devcontainer` in the tool catalog; `@jaira/shared`
+  container port (the package's `runner.ts`: `SetupContainerPort`, `runContainerStep`, `needsOf`), the
+  installer inside a container (`inGuest`), `devcontainer` in the tool catalog; the package's
   `devcontainerShapeOf` and `devcontainerOverrideOf`, and `execEnvironment`'s `{ container }`;
   `@jaira/service` `WorkspaceMaker.environmentFor` and the engine's `recordWorkspaceEnv` and
   `keepContainerUp`; Settings' Where commands run row (`containerLine`).

@@ -55,6 +55,7 @@ import {
   type WorkspacePhase,
   type WorkspaceSource,
   type WorkspaceStepEvent,
+  readinessOf,
 } from "@jaira/shared";
 import {
   NodeExec,
@@ -62,7 +63,6 @@ import {
   checkoutState,
   cliGitCredentials,
   cloneRepository,
-  containerPort,
   excludeFromWorkspace,
   isWslEnv,
   machineEnvOf,
@@ -77,8 +77,10 @@ import {
   packCheckout,
   pushCredentials,
   readCheckoutFiles,
-  readinessOf,
   runSetup,
+  execShell,
+  placeOfExecEnv,
+  workspaceContainerPort,
   stepsFor,
   unpackCheckout,
   writeFiles,
@@ -252,15 +254,17 @@ export class WorkspaceMaker {
    * the machine's — and the port a container step brings one up through (decision 0027), with the
    * workspace and the folder its task worktrees go in mounted at their own paths.
    */
-  private environmentFor(dir: string): Pick<SetupRunContext, "exec" | "execEnv" | "tools" | "container"> {
+  private environmentFor(dir: string): Pick<SetupRunContext, "exec" | "shell" | "place" | "tools" | "container"> {
     const machine = machineEnvOf(this.host.execEnv());
     const execEnv = this.host.execEnvOf?.(dir) ?? machine;
     return {
-      // Each command says where it runs (`execEnv`); what spawns it is the machine's.
-      exec: this.host.exec ?? new NodeExec({ execEnv: machine }),
-      execEnv,
+      // Git, for the files a step writes, on the machine.
+      exec: this.exec(),
+      // Each line says where it runs (its place, as an ExecEnv); what spawns it is the machine's.
+      shell: execShell(this.host.exec ?? new NodeExec({ execEnv: machine }), machine),
+      place: placeOfExecEnv(execEnv),
       tools: this.host.tools(execEnv),
-      container: containerPort({
+      container: workspaceContainerPort({
         dir,
         mounts: [jairaPaths(dir, this.host.baseDir).worktreesDir],
         exec: this.exec(),

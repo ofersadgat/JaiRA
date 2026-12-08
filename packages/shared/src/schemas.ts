@@ -49,7 +49,7 @@ import {
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parseDocument } from "yaml";
 import { DEFAULT_MEDIA_TYPE, TYPE_NAMES } from "./slotTypes";
-import { setupSchema } from "./setup";
+import { setupSchema } from "@declarative-ai/workspace-setup";
 import composeSchema from "./vendor/schemas/compose-spec.schema.json";
 import githubWorkflowSchema from "./vendor/schemas/github-workflow.schema.json";
 import gitlabCiSchema from "./vendor/schemas/gitlab-ci.schema.json";

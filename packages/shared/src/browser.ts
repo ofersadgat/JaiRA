@@ -103,7 +103,7 @@ export * from "./thirdPartyLicenses";
 export * from "./sync";
 export * from "./lazy";
 export * from "./artifactPolicy";
-export * from "./setup";
-export * from "./setupDelegates";
-export * from "./setupInfer";
+// The setup file (decision 0027): its format, the CI files and Dev Containers it reads, a first one
+// inferred from a checkout — @declarative-ai/workspace-setup's, every name of it.
+export * from "@declarative-ai/workspace-setup";
 export * from "./workspaces";
