@@ -6,6 +6,11 @@
  * behaviour that produces these values lives in `@jaira/runtime`'s `executors.ts`.
  */
 
+import type { JairaOperationNode } from "./executorTree";
+import type { ForgeCheck } from "./forge";
+import type { JsonValue } from "@declarative-ai/json";
+import type { InstallChoice, InstallCommandShown, InstallMethod, InstallOutcome, InstallStepShown } from "@declarative-ai/tools-setup";
+
 /** How an executor is driven, which decides what a health check can even observe. */
 export type ExecutorKind = "sdk" | "cli" | "codex" | "generic";
 
@@ -388,11 +393,6 @@ export interface AgentAccount {
  * run here right now?* — and because the answer includes {@link AvailabilitySnapshot.defaultModel},
  * which is derived from BOTH halves and would otherwise be recomputed differently by each caller.
  */
-import type { JairaOperationNode } from "./executorTree";
-import type { ForgeCheck } from "./forge";
-import type { JsonValue } from "@declarative-ai/json";
-import type { InstallChoice, InstallCommandShown, InstallMethod, InstallOutcome, InstallStepShown } from "@declarative-ai/tools-setup";
-
 export interface AvailabilitySnapshot {
   /** Provider routes, keyed in `MODEL_ROUTE_KEYS` order. */
   routes: ProbeResult[];
