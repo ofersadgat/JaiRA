@@ -37,7 +37,12 @@ export default defineConfig({
     // alone, and 4 s or more for 139 passing tests when all 345 files share the machine. The default
     // failed a different one of them on almost every full run (2026-09-26: ten timeouts over three
     // runs, nine tests, every one passing alone). A hang still fails; it just fails at 30 s.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // Windows gets four times that: starting a process there costs ~90 ms and does not scale across
+    // cores, and this suite starts thousands (git, shells, the engine's own children), so with ~30
+    // workers spawning at once a test that takes 8 s alone took over 30 s (2026-12-08: 40 timeouts in
+    // 20 files, every one passing alone, each followed by an EPERM from the next test's cleanup of
+    // folders the timed-out test's children still held). A hang still fails, at 2 minutes.
+    testTimeout: process.platform === "win32" ? 120_000 : 30_000,
+    hookTimeout: process.platform === "win32" ? 120_000 : 30_000,
   },
 });

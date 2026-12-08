@@ -114,6 +114,8 @@ describe("what the macOS harness starts as JaiRA's child", () => {
   it("says a child that ended at once handed off, and does not keep it", async () => {
     const { harness, watchdog } = harnessWith({
       spawn: () => spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" }),
+      // Long enough for a Node to start and exit: 300 ms was not, on a busy Windows machine.
+      settleMs: 5_000,
     });
     const started = await harness.open({ action: "launch", app: "chrome" });
     expect(started).toMatchObject({ harnessed: false, closes_with_jaira: false });

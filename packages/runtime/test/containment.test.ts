@@ -261,6 +261,18 @@ describe("leftovers among a group's members", () => {
   it("walks from the call, adds what started during it, and leaves out the session's others", () => {
     expect(leftAmongMembers(members, 20, 5_000, [10, 30]).map((p) => p.pid)).toEqual([21, 22]);
   });
+  it("leaves out the call's own console host, still ending, though it started during the call", () => {
+    // Windows: the shell 20 brought its conhost 23, which outlives it a moment (longer on a busy machine).
+    // A program the call started brings its own console host (24, under 21), which is the program's.
+    const withHosts = [...members, { pid: 23, parent: 20, name: "conhost.exe", startedAt: 5_050 }, { pid: 24, parent: 21, name: "conhost.exe", startedAt: 5_150 }];
+    expect(leftAmongMembers(withHosts, 20, 5_000, [10, 30]).map((p) => p.pid)).toEqual([21, 24, 22]);
+    expect(topsOf(leftAmongMembers(withHosts, 20, 5_000, [10, 30])).map((p) => p.pid)).toEqual([21, 22]);
+  });
+  it("leaves out an excluded process's own console host, though it started during the call", () => {
+    // The session's other process 40 was started just before the call; its conhost 41 came up just after.
+    const withOther = [...members, { pid: 40, parent: 2, name: "node.exe", startedAt: 4_900 }, { pid: 41, parent: 40, name: "conhost.exe", startedAt: 5_060 }];
+    expect(leftAmongMembers(withOther, 20, 5_000, [10, 30, 40]).map((p) => p.pid)).toEqual([21, 22]);
+  });
 });
 
 describe("the escaped sweep", () => {

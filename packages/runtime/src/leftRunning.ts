@@ -102,11 +102,15 @@ export function leftAmongMembers(members: readonly ContainedProcess[], rootPid: 
   // Over-excluding is the safe side: an excluded process is never stopped as a leftover.
   const others = new Set<number>(exclude);
   for (const pid of exclude) for (const under of descendantsByStart(rows, pid, 0)) others.add(under.pid);
+  // The walk leaves a root's own console host out of what is under it; an excluded process's is its.
+  for (const row of rows) if (exclude.some((pid) => isCallsConsoleHost(row.parent_pid, pid, row.name))) others.add(row.pid);
   const seen = new Set([rootPid, ...walked.map((p) => p.pid)]);
   const windowed: LeftProcess[] = [];
   for (const row of rows) {
     if (seen.has(row.pid) || others.has(row.pid) || row.started === undefined) continue;
     if (Date.parse(row.started) < rootStartedAt - 1_000) continue;
+    // Left out of the walk, so left out here too, or it came back as a leftover of its own.
+    if (isCallsConsoleHost(row.parent_pid, rootPid, row.name)) continue;
     windowed.push({ pid: row.pid, name: row.name, started: row.started, ...(row.parent_pid !== undefined ? { parent: row.parent_pid } : {}) });
   }
   return [...walked.filter((p) => !others.has(p.pid)), ...windowed];
@@ -129,6 +133,15 @@ export function topsOf(left: readonly LeftProcess[]): LeftProcess[] {
   return left.filter((p) => p.parent === undefined || !pids.has(p.parent));
 }
 
+/**
+ * The call's own console host (Windows): the shell's `conhost`, which ends with it and may still be
+ * ending when the call is looked at (longer on a busy machine). Never the call's leftover: a program the
+ * call started brings its own, as its child.
+ */
+function isCallsConsoleHost(parent: number | undefined, rootPid: number, name: string | undefined): boolean {
+  return parent === rootPid && /^conhost(.exe)?$/i.test(name ?? "");
+}
+
 /** Under `rootPid` by parent pid, each child started no earlier than its parent (the root: `rootStartedAt`). */
 export function descendantsByStart(rows: readonly ProcessRow[], rootPid: number, rootStartedAt: number): LeftProcess[] {
   const byParent = new Map<number, ProcessRow[]>();
@@ -142,9 +155,7 @@ export function descendantsByStart(rows: readonly ProcessRow[], rootPid: number,
       const started = child.started !== undefined ? Date.parse(child.started) : Number.NaN;
       // Unknown start: not ours — a guess here would stop a stranger's program.
       if (Number.isNaN(started) || started < parent.startedAt) continue;
-      // The call's own console host (Windows): the shell's `conhost`, which ends with it and may still be
-      // ending when the call is looked at. A program the call started brings its own, as its child.
-      if (parent.pid === rootPid && /^conhost(.exe)?$/i.test(child.name ?? "")) continue;
+      if (isCallsConsoleHost(parent.pid, rootPid, child.name)) continue;
       out.push({ pid: child.pid, name: child.name, parent: parent.pid, started: child.started! });
       queue.push({ pid: child.pid, startedAt: started });
     }

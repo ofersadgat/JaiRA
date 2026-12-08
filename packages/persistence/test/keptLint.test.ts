@@ -82,6 +82,9 @@ describe("a kept lint", () => {
   });
 
   it("is not kept while a file it read changed in the last moments", () => {
+    // Dated now: written in `beforeEach`, they could be older than the lint's two settling seconds by
+    // here when opening the project was slow (a busy machine).
+    settle(0);
     const first = browseWorkflows(project).workflows[0]!;
     const second = browseWorkflows(project).workflows[0]!;
     expect(second.issues).not.toBe(first.issues);
