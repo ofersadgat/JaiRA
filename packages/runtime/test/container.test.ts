@@ -15,7 +15,7 @@ import { CONTAINER_PREFIX, workspaceContainerPort } from "../src/container";
 import { containerNameFor, ensureContainer } from "../src/setupRun";
 import { listExecutors, probeExecutor } from "../src/executors";
 import { Git } from "../src/git";
-import { checkTool } from "../src/install";
+import { checkTool, placed } from "../src/install";
 import { mcpServersIn } from "../src/mcpServers";
 import { containerRefusal, dialectFor, interpreterFor, isContainerEnv, isWslEnv, machineEnvOf, onMachine, pathFor, hostPathFor } from "../src/paths";
 import type { ExecOptions } from "../src/exec";
@@ -102,7 +102,7 @@ describe("the installer inside a container", () => {
       if (file === "sh" && args[0] === "-c") return { stdout: "home\t/root\nuid\t0\ntool\tapt-get\t/usr/bin/apt-get\n" };
       return undefined;
     });
-    const check = await checkTool({ tool: "jq" }, { exec, execEnv: BOX, deps: fakeFs({ platform: "darwin", path: LINUX_PATH, files: {} }) });
+    const check = await checkTool({ tool: "jq" }, { ...placed({ exec, execEnv: BOX }), deps: fakeFs({ platform: "darwin", path: LINUX_PATH, files: {} }) });
     expect(exec.calls[0]).toMatchObject({ file: "sh", execEnv: BOX });
     expect(check.satisfied).toBe(false);
     expect(check.plan).toMatchObject({ method: "apt" });

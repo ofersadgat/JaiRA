@@ -29,6 +29,7 @@
     "@declarative-ai/ops": "file:../../../declarative-ai/packages/ops",
     "@declarative-ai/permissions": "file:../../../declarative-ai/packages/permissions",
     "@declarative-ai/promptop": "file:../../../declarative-ai/packages/promptop",
+    "@declarative-ai/tools-setup": "file:../../../declarative-ai/packages/tools-setup",
     "@declarative-ai/validate": "file:../../../declarative-ai/packages/validate",
     "@declarative-ai/workspace-setup": "file:../../../declarative-ai/packages/workspace-setup",
     "@jaira/shared": "*",

@@ -42,7 +42,7 @@ import {
 } from "@jaira/shared";
 import { AGENT_CLI, AGENT_CODEX, AGENT_SDK, CLAUDE_TOKEN_VARIABLE } from "./agents";
 import { agentInstallOf, agentPackageOf, agentTitleOf, installChoicesFor } from "./agentInstall";
-import { gatherInstallFacts, inGuest, installOriginOf, type AgentPackage, type InstallDeps, type InstallFacts, type InstallLookup } from "./install";
+import { gatherInstallFacts, inGuest, installOriginOf, installPlace, type AgentPackage, type InstallDeps, type InstallFacts, type InstallLookup } from "./install";
 import { SIGN_IN_COMMANDS, signInCommand } from "./agentOutcome";
 import { AGENT_GENERIC_CLI, bridgesOnly } from "./genericAgent";
 import type { Exec } from "./exec";
@@ -292,7 +292,7 @@ export async function probeExecutor(info: ExecutorInfo, given: ProbeOptions): Pr
   // Where the binary is and how it got there, for an agent JaiRA can install — asked beside the
   // version, since a missing binary's row offers the install and a present one's the update.
   const pkg = options.install !== undefined ? agentPackageOf(info) : undefined;
-  let lookup = { exec: options.exec, deps: options.install!, ...(options.execEnv !== undefined ? { execEnv: options.execEnv } : {}), ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) };
+  let lookup: InstallLookup = { ...installPlace(options.exec, options.execEnv), deps: options.install!, ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) };
   let facts = pkg !== undefined ? await gatherInstallFacts(info.command, pkg, lookup) : undefined;
   const reached = pkg !== undefined && facts !== undefined ? reachBesideNode(pkg, facts, lookup, options.reach) : undefined;
   // Looked at again with the folder on the PATH: `deps` was read before `reach` changed this process's.

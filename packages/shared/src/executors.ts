@@ -250,13 +250,10 @@ export interface ProbeResult {
 export type AgentInstallMethod = "native" | "homebrew" | "npm" | "bun" | "pnpm" | "winget" | "chocolatey" | "scoop" | "command-line-tools";
 
 /**
- * Every way a tool is installed: an agent's ({@link AgentInstallMethod}), and the ones a project's
- * setup adds — the Linux system package managers (`apt`, `dnf`, which run as root through sudo) and
- * the version managers a machine may already keep a language with: nvm, fnm, Volta, mise and asdf
- * for Node; pyenv, uv, mise and asdf for Python; rbenv for Ruby; rustup for Rust; Corepack for pnpm
- * and yarn. A superset, so an agent's way is a tool's way; the agents' rows keep the narrower type.
+ * Every way a tool is installed — an agent's ({@link AgentInstallMethod}), and the ones a project's setup
+ * adds: the Linux system package managers and the version managers. `@declarative-ai/tools-setup`'s.
  */
-export type InstallMethod = AgentInstallMethod | "apt" | "dnf" | "nvm" | "fnm" | "volta" | "mise" | "asdf" | "pyenv" | "uv" | "rbenv" | "rustup" | "corepack";
+export type { InstallMethod };
 
 /**
  * The git programs Settings → Connections → Git checks: git itself, which JaiRA runs for worktrees,
@@ -275,42 +272,9 @@ export interface AgentInstallCommand {
   display: string;
 }
 
-/**
- * One command of an install that takes more than one, as shown before it runs: what it installs, the
- * way, and the command as a person would type it. `elevated` asks for an administrator's password in
- * the system's own window (macOS's, polkit's on Linux, Windows' UAC) — JaiRA never sees it.
- */
-/** A command an install runs, as its output names it: what it runs, and — of several steps — which step it is. */
-export interface InstallCommandShown {
-  display: string;
-  /** `Step 2 of 3: Node.js (fnm)`. */
-  step?: string;
-}
-
-export interface InstallStepShown {
-  /** What this step installs: "fnm", "Node.js", "Homebrew", "Gemini CLI". */
-  title: string;
-  via: string;
-  display: string;
-  elevated?: boolean;
-}
-
-/**
- * One row of an install menu. A row is one step: it runs its `steps` (one command — or a few, where
- * what it installs needs its own installer first: "fnm — installs fnm, then Node.js") and then the
- * first of `next`, whose others are the other ways to take the step after. A row with no steps only
- * groups the ways to get something the install needs ("Node.js"). Pressed, a row runs to the end by
- * the first of each `next`; chosen through its arrows, by the path chosen.
- */
-export interface InstallChoice {
-  /** Unique among its siblings; a path of keys from the top names one way through ({@link AgentInstall.choices}). */
-  key: string;
-  /** What the row says: "Node.js", "fnm", "npm", "Homebrew". */
-  name: string;
-  steps: InstallStepShown[];
-  /** The ways to take the step after this one, the recommended first; absent at the last step. */
-  next?: InstallChoice[];
-}
+// A command an install runs, a step of one as shown before it runs, and a row of the install menu:
+// `@declarative-ai/tools-setup`'s.
+export type { InstallChoice, InstallCommandShown, InstallStepShown };
 
 /** Where an agent's binary is, how it was installed, and what installs or updates it. */
 export interface AgentInstall {
@@ -357,7 +321,7 @@ export function installRequestOf(way: InstallWay | undefined): AgentInstallReque
  * What an install or update came to. `path` is where the binary is now, and `onPath` whether the bare
  * command reaches it from this app — false is an install that worked and a command that still will not.
  */
-export type AgentInstallOutcome = { ok: true; path?: string; onPath?: boolean } | { ok: false; reason: string };
+export type AgentInstallOutcome = InstallOutcome;
 
 /**
  * Why an agent a check looked at cannot answer, in words for the person — or `undefined` when it can,
@@ -427,6 +391,7 @@ export interface AgentAccount {
 import type { JairaOperationNode } from "./executorTree";
 import type { ForgeCheck } from "./forge";
 import type { JsonValue } from "@declarative-ai/json";
+import type { InstallChoice, InstallCommandShown, InstallMethod, InstallOutcome, InstallStepShown } from "@declarative-ai/tools-setup";
 
 export interface AvailabilitySnapshot {
   /** Provider routes, keyed in `MODEL_ROUTE_KEYS` order. */

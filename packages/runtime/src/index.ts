@@ -96,6 +96,8 @@ export * from "./executors";
 // Installing tools — agents, git programs, and what a project's setup asks for — the way the machine
 // already installs them; `agentInstall` is the agents' part of it.
 export * from "./install";
+// The package's `CommandRunner` is structurally JaiRA's own; the name is containment's here.
+export type { CommandRunner } from "./containment";
 export * from "./agentInstall";
 export * from "./workspaceMake";
 export * from "./sshAccess";

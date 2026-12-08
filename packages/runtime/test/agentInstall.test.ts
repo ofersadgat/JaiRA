@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import type { ExecutorInfo } from "@jaira/shared";
 import type { Exec, ExecResult } from "../src/exec";
 import { AGENT_PACKAGES, agentInstallOf, agentPackageOf, installAgent } from "../src/agentInstall";
-import { installFactsOf, installOriginOf, locateBinary, parseWslFacts, planOf, type InstallDeps } from "../src/install";
+import { GIT_CLI_PACKAGES, installFactsOf, installOriginOf, locateBinary, parseWslFacts, planOf, type InstallDeps } from "../src/install";
+import { DEBIAN, LINUX_HOME, LINUX_PATH, fakeFs as rigFs } from "./installRig";
 import { probeExecutor } from "../src/executors";
 
 const CLAUDE = AGENT_PACKAGES["claude"]!;
@@ -365,7 +366,7 @@ describe("installAgent", () => {
     const bare = fakeFs({ path: ["/usr/bin", "/bin"], files: { ...SYSTEM } });
     expect(await installAgent(CLAUDE_CLI, "homebrew", { exec, deps: bare })).toEqual({ ok: false, reason: "Homebrew cannot install claude here" });
     const odd = fakeFs({ path: ["/opt/tools", "/usr/bin", "/bin"], files: { ...SYSTEM, "/opt/tools/claude": "file" } });
-    expect(await installAgent(CLAUDE_CLI, undefined, { exec, deps: odd })).toMatchObject({ ok: false, reason: expect.stringMatching(/not installed in a way JaiRA can update/) });
+    expect(await installAgent(CLAUDE_CLI, undefined, { exec, deps: odd })).toMatchObject({ ok: false, reason: expect.stringMatching(/not installed in a way that can be updated from here/) });
     expect(exec.calls).toEqual([]);
   });
 
@@ -442,5 +443,14 @@ describe("the probe, asked about the install", () => {
   it("looks nothing up unless asked — every probe without it is as it was", async () => {
     const exec: Exec = { run: () => Promise.reject(new Error("spawn claude ENOENT")) };
     expect((await probeExecutor(CLAUDE_CLI, { exec })).install).toBeUndefined();
+  });
+});
+
+describe("an agent's or a git program's row", () => {
+  it("knows only its own ways: apt, which a setup may install the tool by, is left off it", () => {
+    const deps = rigFs({ platform: "linux", home: LINUX_HOME, path: LINUX_PATH, files: { ...DEBIAN } });
+    const gh = GIT_CLI_PACKAGES.gh;
+    expect(planOf(gh, installFactsOf("gh", gh, deps)).install.map((one) => one.method)).toEqual(["apt"]);
+    expect(agentInstallOf(gh, installFactsOf("gh", gh, deps)).install).toBeUndefined();
   });
 });

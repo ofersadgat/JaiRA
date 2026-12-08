@@ -160,6 +160,9 @@ it a step at a time, each planned from what is on the machine when it starts.
   install first would each be one more entry in `chain.ts`.
 - On a Windows whose App Installer the Store has not yet registered, the WinGet row registers it: a
   second's work, not an install.
+- The installer this describes (`install/plan.ts`, `install/chain.ts`, `install/shellEnv.ts`, ...) moved to
+  `@declarative-ai/tools-setup` in declarative-ai on 2026-12-07; `@jaira/runtime`'s `install/` re-exports it, and
+  keeps the agents' part (`agentInstall.ts`) and the lookups by `ExecEnv` (`placed`, `placedOnMachine`).
 
 ## Revisit when
 

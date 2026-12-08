@@ -23,7 +23,6 @@ import { interpreterFor, isContainerEnv, isWslEnv, type ExecEnv, type MachineExe
 // an ExecEnv), and the package's `CommandRunner` and `GitOptions`, here as `SetupCommandRunner` and
 // `SetupGitOptions`.
 export {
-  nodeCommandRunner,
   WorkspaceError,
   runGit,
   runGitOk,

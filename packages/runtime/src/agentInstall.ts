@@ -27,9 +27,9 @@ import {
   type InstallFacts,
   type InstallLookup,
   type InstallPlan,
-  type InstallRunOptions,
+  placedOnMachine,
+  type PlacedRunOptions,
 } from "./install";
-import { onMachine } from "./paths";
 
 /**
  * The agents JaiRA can install, as their vendors ship them (observed 2026-11):
@@ -176,12 +176,12 @@ export function agentPackageOf(info: ExecutorInfo): AgentPackage | undefined {
  * one is reinstalled). Only a way the facts offer is run: the request names a way or a path, never a
  * command. Answers when the last installer exits, with where the binary is now.
  */
-export async function installAgent(info: ExecutorInfo, request: AgentInstallRequest | AgentInstallMethod | undefined, options: InstallRunOptions, hooks: ChainRunHooks = {}): Promise<AgentInstallOutcome> {
+export async function installAgent(info: ExecutorInfo, request: AgentInstallRequest | AgentInstallMethod | undefined, options: PlacedRunOptions, hooks: ChainRunHooks = {}): Promise<AgentInstallOutcome> {
   const pkg = agentPackageOf(info);
   if (pkg === undefined) return { ok: false, reason: `JaiRA does not know how to install ${info.name}` };
   const asked: AgentInstallRequest = typeof request === "string" ? { method: request } : (request ?? {});
   // An agent is the machine's: never installed into a workspace's container (decision 0027).
-  const machine = onMachine(options);
+  const machine = placedOnMachine(options);
   const command = info.command ?? pkg.binary;
   if (asked.choice !== undefined && asked.choice.length > 0) return runChoice(pkg, agentTitleOf(info), command, asked.choice, machine, hooks);
   return runInstall(pkg, command, asked.method, machine);

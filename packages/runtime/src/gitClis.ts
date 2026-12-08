@@ -24,13 +24,15 @@ import {
   withoutApplePlaceholder,
   type AppleWait,
   type InstallFacts,
+  placed,
   type InstallLookup,
-  type InstallRunOptions,
+  type PlacedLookup,
+  type PlacedRunOptions,
 } from "./install";
 import { isWslEnv, onMachine } from "./paths";
 
 /** What a check of the git programs needs, beside the lookups. */
-export interface GitCliCheckOptions extends InstallLookup {
+export interface GitCliCheckOptions extends PlacedLookup {
   /**
    * Make a folder reachable by the bare command from here on — called for a program found only in its
    * installer's usual folder, which the PATH this app was started with does not name (a Mac app started
@@ -53,7 +55,7 @@ export async function probeGitCli(name: GitCliName, given: GitCliCheckOptions): 
   const options = onMachine(given);
   const pkg = GIT_CLI_PACKAGES[name];
   const native = options.execEnv === undefined || !isWslEnv(options.execEnv);
-  const looked = await gitCliFacts(name, options);
+  const looked = await gitCliFacts(name, placed(options));
   if (looked === undefined) return { name, status: "not-checked", detail: `could not look for ${SPOKEN[name]} where agents run` };
   let facts = looked.facts;
   const placeholder = looked.placeholder;
@@ -62,12 +64,12 @@ export async function probeGitCli(name: GitCliName, given: GitCliCheckOptions): 
   // again — with the folder on the PATH looked through, since `deps` is the machine as it was read before
   // `reach` changed this process's PATH, and would still say the folder is not on it.
   let reached: string | undefined;
-  let lookup: GitCliCheckOptions = options;
+  let lookup: InstallLookup = placed(options);
   if (facts.found !== undefined && !facts.found.broken && !facts.found.onPath && native && options.reach !== undefined) {
     reached = (facts.platform === "win32" ? win32 : posix).dirname(facts.found.path);
     options.reach(reached);
     const pathDirs = options.deps.pathDirs.includes(reached) ? options.deps.pathDirs : [...options.deps.pathDirs, reached];
-    lookup = { ...options, deps: { ...options.deps, pathDirs } };
+    lookup = { ...lookup, deps: { ...options.deps, pathDirs } };
     facts = (await gitCliFacts(name, lookup))?.facts ?? facts;
   }
 
@@ -144,8 +146,8 @@ function missingFix(name: GitCliName, facts: InstallFacts, installable: boolean)
  * Tools install in a window of their own — `xcode-select --install` only asks for it — so that way
  * answers once git is there, on Cancel, or after an hour.
  */
-export async function installGitCli(name: GitCliName, request: AgentInstallRequest | AgentInstallMethod | undefined, given: InstallRunOptions & { wait?: AppleWait }): Promise<AgentInstallOutcome> {
-  const options = onMachine(given);
+export async function installGitCli(name: GitCliName, request: AgentInstallRequest | AgentInstallMethod | undefined, given: PlacedRunOptions & { wait?: AppleWait }): Promise<AgentInstallOutcome> {
+  const options = placed(onMachine(given));
   const pkg = GIT_CLI_PACKAGES[name];
   const asked: AgentInstallRequest = typeof request === "string" ? { method: request } : (request ?? {});
   if (asked.choice !== undefined && asked.choice.length > 0) {
