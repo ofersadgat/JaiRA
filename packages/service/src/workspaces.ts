@@ -30,10 +30,12 @@ import {
   SETUP_FILE_NAMES,
   SETUP_LOCAL_FILE_NAMES,
   inferSetup,
+  bringSourceOf,
   jairaPaths,
   mergeSetupFiles,
   parseSetupText,
   planSetupTarget,
+  repositoryIdentity,
   setupFormatOf,
   setupMachineOf,
   workspaceFolderName,
@@ -56,10 +58,12 @@ import {
 } from "@jaira/shared";
 import {
   NodeExec,
+  checkoutRepository,
   checkoutState,
   cliGitCredentials,
   cloneRepository,
   containerPort,
+  excludeFromWorkspace,
   isWslEnv,
   machineEnvOf,
   collectIgnored,
@@ -110,7 +114,8 @@ export interface WorkspaceMakerHost {
   peer(machineId: string): { invoke(channel: string, request: unknown): Promise<unknown> } | undefined;
   labelOf(machineId: string): string;
   integrations(): JairaIntegrationsConfig;
-  secrets(): SecretResolver;
+  /** This machine's secrets: the keychain, the `.env` files — the project's at `dir` when given — and the environment. */
+  secrets(dir?: string): SecretResolver;
   forgeHttp?: ForgeHttp;
   /** A forge's own command line, for a connection no token is stored for (`ForgeOptions.cli`). */
   forgeCli?(): ForgeCliOptions | undefined;
@@ -211,7 +216,7 @@ export class WorkspaceMaker {
     const setup = await this.readSetup(files.read, files.readMany);
     const target = request.target ?? DEFAULT_TARGET;
     const steps = this.planned(setup, target);
-    const ctx: SetupReadContext & { tools: SetupToolPort } = { readFile: files.read, os: this.osTag(), tools: this.host.tools() };
+    const ctx: SetupReadContext & { tools: SetupToolPort } = { readFile: files.read, os: this.osTag(), tools: this.host.tools(), secret: this.secretOf(dir) };
     const needs = steps.ok ? await needsOf(steps.steps, ctx) : [];
     const problems = [...(files.unread !== undefined ? [files.unread] : []), ...(setup.problems ?? []), ...(steps.ok ? [] : steps.problems)];
     const checkout = request.source.kind === "machine" ? await this.checkoutOf(request.source).catch(() => undefined) : undefined;
@@ -221,7 +226,7 @@ export class WorkspaceMaker {
       projectsFolder,
       ...(taken !== undefined ? { taken } : {}),
       setup: { from: setup.from, target, steps: needs, readiness: readinessOf(needs), ...(problems.length > 0 ? { problems } : {}) },
-      bring: steps.ok ? steps.steps.flatMap((step) => ("bring" in step ? step.bring : [])) : [],
+      bring: steps.ok ? steps.steps.flatMap((step) => ("bring" in step && bringSourceOf(step) === "machine" ? step.bring : [])) : [],
       ...(checkout !== undefined ? { checkout } : {}),
     };
   }
@@ -459,13 +464,20 @@ export class WorkspaceMaker {
       ...this.environmentFor(dir),
       os: this.osTag(),
       readFile: read,
+      secret: this.secretOf(dir),
       bring: (step) => this.bring(dir, step, request.bringFrom, request.source, identity, out.say),
-      clone: (step) => this.cloneBeside(dir, step, out, signal),
+      checkout: (step) => this.checkoutInto(dir, step, out.say, signal),
       onOutput: out.say,
       onStep: (event) => out.step(event),
       abortSignal: signal,
     });
     return { ok: result.ok, steps: result.steps, ...(result.reason !== undefined ? { reason: result.reason } : {}) };
+  }
+
+  /** A variable's value from this machine's secrets, the workspace at `dir`'s own `.env` files among them. */
+  private secretOf(dir: string): (name: string) => string | undefined {
+    const resolver = this.host.secrets(dir);
+    return (name) => resolver.lookup(name)?.value;
   }
 
   /** Bring files git ignores into `dir` from the machine that has them. */
@@ -508,18 +520,36 @@ export class WorkspaceMaker {
     return workspaces.find((w) => w.machineId === this.host.selfId()) ?? workspaces[0];
   }
 
-  /** A CI part's second checkout: another repository cloned beside (or inside) the workspace. */
-  private async cloneBeside(dir: string, step: { repository: string; ref?: string; path: string }, out: JobOutput, signal: AbortSignal): Promise<void> {
-    const host = /^[\w.-]+\.[a-z]{2,}\//i.test(step.repository) ? step.repository.split("/")[0]! : "github.com";
-    const project = host === step.repository.split("/")[0] ? step.repository.split("/").slice(1).join("/") : step.repository;
-    const url = `https://${host}/${project}.git`;
+  /**
+   * A repository put at a ref in a folder relative to the workspace: a setup's `bring` from a
+   * repository, or a CI part's second checkout (`../lib`). Signed in through this machine's connection
+   * for its host when one serves it; a public repository needs none. A checkout made inside the
+   * workspace is kept out of the workspace's own changes on this machine.
+   */
+  private async checkoutInto(dir: string, step: { url: string; ref?: string; path: string }, say: (text: string) => void, signal: AbortSignal | undefined): Promise<string> {
     const target = resolve(dir, step.path);
-    if (existsSync(target)) {
-      out.say(`${target} is already there; leaving it as it is.\n`);
-      return;
+    const wanted = repositoryIdentity(step.url);
+    const done = await checkoutRepository(
+      {
+        url: step.url,
+        dir: target,
+        ...(step.ref !== undefined ? { ref: step.ref } : {}),
+        sameRepository: (remote) => (wanted !== undefined ? repositoryIdentity(remote) === wanted : remote === step.url),
+      },
+      { exec: this.exec(), onOutput: say, ...(signal !== undefined ? { abortSignal: signal } : {}), ...(await this.credentialsFor(step.url)) },
+    );
+    if (done.made === "cloned") await excludeFromWorkspace(dir, step.path, { exec: this.exec() }).catch(() => undefined);
+    const at = done.head.slice(0, 12);
+    switch (done.made) {
+      case "cloned":
+        return `cloned at ${at}`;
+      case "moved":
+        return `moved to ${at}`;
+      case "already":
+        return `already at ${at}`;
+      case "written":
+        return `${done.files ?? 0} files written, at ${at}`;
     }
-    // A public repository clones without a connection.
-    await cloneRepository({ url, dir: target, ...(step.ref !== undefined ? { branch: step.ref } : {}) }, { exec: this.exec(), onOutput: out.say, abortSignal: signal, ...(await this.credentialsFor(url, host)) });
   }
 
   private async fetchPack(source: Extract<WorkspaceSource, { kind: "machine" }>, say: (text: string) => void): Promise<CheckoutPack> {
@@ -659,8 +689,9 @@ export class WorkspaceMaker {
       ...this.environmentFor(request.projectDir),
       os: this.osTag(),
       readFile: runRead,
+      secret: this.secretOf(request.projectDir),
       bring: (step) => this.bring(request.runIn, step, undefined, undefined, identity, say),
-      clone: (step) => this.cloneBeside(request.runIn, step, { say, phase: () => undefined, step: () => undefined, end: () => undefined }, request.abortSignal ?? new AbortController().signal),
+      checkout: (step) => this.checkoutInto(request.runIn, step, say, request.abortSignal),
       onOutput: say,
       ...(request.abortSignal !== undefined ? { abortSignal: request.abortSignal } : {}),
     });
@@ -701,8 +732,9 @@ export class WorkspaceMaker {
         ...this.environmentFor(request.dir),
         os: this.osTag(),
         readFile: read,
+        secret: this.secretOf(request.dir),
         bring: (step) => this.bring(request.dir, step, undefined, undefined, identity, say),
-        clone: (step) => this.cloneBeside(request.dir, step, { say, phase: () => undefined, step: () => undefined, end: () => undefined }, request.abortSignal ?? new AbortController().signal),
+        checkout: (step) => this.checkoutInto(request.dir, step, say, request.abortSignal),
         onOutput: say,
         ...(request.abortSignal !== undefined ? { abortSignal: request.abortSignal } : {}),
       },

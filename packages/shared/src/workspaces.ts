@@ -51,11 +51,12 @@ export interface WorkspaceCheckout {
 /**
  * What one setup step would take on a machine. `there`: nothing to do · `installs`: a tool is installed
  * first · `password`: an install needs one, typed on that machine · `runs`: a command runs · `brings`:
- * files are copied · `cannot`: it cannot be done there.
+ * files git ignores are copied from a machine · `writes`: a file or a folder is written — a repository
+ * put at a ref, or a file the step says (its `detail` says which) · `cannot`: it cannot be done there.
  */
 export interface SetupStepNeed {
   label: string;
-  status: "there" | "installs" | "password" | "runs" | "brings" | "cannot";
+  status: "there" | "installs" | "password" | "runs" | "brings" | "writes" | "cannot";
   detail?: string;
   /** Where it came from: `.nvmrc`, `.github/workflows/ci.yml · Install deps`. */
   source?: string;

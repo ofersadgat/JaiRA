@@ -19,7 +19,15 @@
  *   their own fields: `{ "use": "github", "file": ".github/workflows/ci.yml", "job": "build",
  *   "through": "Build deps" }`. {@link USE_KINDS} lists what is understood and which fields each takes.
  * - `run` — a command, in the workspace (or `cwd` under it).
- * - `bring` — files git ignores (`.env*.local`), copied from a machine that has them.
+ * - `bring` — files git ignores (`.env*.local`), copied from a machine that has them, to the same
+ *   paths. Or, when `from` is a git repository (`https://github.com/acme/sdk.git#v2.1.0`, its ref after
+ *   `#`: a commit, a tag or a branch), that repository at that ref, put where `bring` names: a missing
+ *   or empty folder becomes its checkout, and a folder that is already there — the workspace itself,
+ *   `"."` — has the repository's files written into it. Or what the step itself says, to the one
+ *   file `bring` names: `data` as it is, a `data_template` with each `${NAME}` filled from the
+ *   machine's secrets, or `env`, one variable's value as the whole file.
+ * - `remove` — files and folders of the workspace, by pattern, removed: the same on every machine,
+ *   with no shell.
  * - `first` — alternatives; the first one this machine can do is the one that runs.
  *
  * And any step may say `on` (machine tags — `macos`, `linux`, `windows`, `wsl`, an architecture, a
@@ -89,10 +97,92 @@ export interface RunStep extends SetupStepCommon {
 }
 
 export interface BringStep extends SetupStepCommon {
-  /** Patterns of files git ignores, relative to the workspace. */
+  /**
+   * Patterns of files git ignores, relative to the workspace. With a repository `from`: the one folder
+   * it goes in, relative to the workspace (`.` is the workspace itself, `../lib` beside it).
+   */
   bring: string[];
-  /** The machine to bring them from. Absent: the one the code came from, else the one that changed them last. */
+  /**
+   * The machine to bring them from — absent: the one the code came from, else the one that changed
+   * them last — or a git repository, at the ref after its `#` ({@link repositorySourceOf}).
+   */
   from?: string;
+  /** Text written, as it is, to the one file `bring` names. */
+  data?: string;
+  /**
+   * Text written to the one file `bring` names, each `${NAME}` in it filled from this machine's
+   * secrets ({@link templateParts}); `$${` is a literal `${`.
+   */
+  data_template?: string;
+  /** A variable whose value, from this machine's secrets, is the whole of the one file `bring` names. */
+  env?: string;
+}
+
+/**
+ * Where a `bring` takes what it puts in the workspace: a machine's ignored files, a repository, or
+ * what the step itself says — `data` as it is, a `data_template` filled in, or one variable's value.
+ */
+export type BringSource = "machine" | "repository" | "data" | "template" | "env";
+
+export function bringSourceOf(step: BringStep): BringSource {
+  if (step.data !== undefined) return "data";
+  if (step.data_template !== undefined) return "template";
+  if (step.env !== undefined) return "env";
+  return repositorySourceOf(step.from) !== undefined ? "repository" : "machine";
+}
+
+/** A variable's name, as `env` and a template's `${NAME}` take one. */
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** A template read: its literal text and the variables between, in order; or what is wrong with it. */
+export type TemplateRead = { ok: true; parts: (string | { name: string })[] } | { ok: false; message: string };
+
+/** Read a `data_template`: `${NAME}` is a variable, `$${` a literal `${`, any other `$` itself. */
+export function templateParts(text: string): TemplateRead {
+  const parts: (string | { name: string })[] = [];
+  let literal = "";
+  let at = 0;
+  while (at < text.length) {
+    if (text.startsWith("$${", at)) {
+      literal += "${";
+      at += 3;
+    } else if (text.startsWith("${", at)) {
+      const end = text.indexOf("}", at + 2);
+      const name = end < 0 ? undefined : text.slice(at + 2, end);
+      if (name === undefined) return { ok: false, message: "A '${' here is not closed; write $${ for a '${' of its own." };
+      if (!VARIABLE_NAME.test(name)) return { ok: false, message: `\${${name}} is not a variable's name: letters, digits and '_', not starting with a digit.` };
+      if (literal !== "") parts.push(literal);
+      literal = "";
+      parts.push({ name });
+      at = end + 1;
+    } else {
+      literal += text[at]!;
+      at++;
+    }
+  }
+  if (literal !== "") parts.push(literal);
+  return { ok: true, parts };
+}
+
+/** The variables a template names, each once, in the order they first appear. */
+export function templateNames(text: string): string[] {
+  const read = templateParts(text);
+  if (!read.ok) return [];
+  return [...new Set(read.parts.flatMap((part) => (typeof part === "string" ? [] : [part.name])))];
+}
+
+/** A template filled in from `value`; the names that have none, when any lack one. */
+export function fillTemplate(text: string, value: (name: string) => string | undefined): { ok: true; text: string } | { ok: false; missing: string[] } {
+  const read = templateParts(text);
+  if (!read.ok) throw new Error(read.message);
+  const missing = templateNames(text).filter((name) => value(name) === undefined);
+  if (missing.length > 0) return { ok: false, missing };
+  return { ok: true, text: read.parts.map((part) => (typeof part === "string" ? part : value(part.name)!)).join("") };
+}
+
+export interface RemoveStep extends SetupStepCommon {
+  /** Patterns of files and folders, relative to the workspace, as `bring` writes them. */
+  remove: string[];
 }
 
 export interface FirstStep extends SetupStepCommon {
@@ -105,7 +195,7 @@ export interface UseStep extends SetupStepCommon {
   fields: Record<string, string | string[]>;
 }
 
-export type SetupStep = InstallStep | TargetStep | RunStep | BringStep | FirstStep | UseStep;
+export type SetupStep = InstallStep | TargetStep | RunStep | BringStep | RemoveStep | FirstStep | UseStep;
 
 export interface SetupTarget {
   /** Machine tags or names the whole target is kept to. */
@@ -220,7 +310,7 @@ export function useFileOf(step: UseStep): string | undefined {
 }
 
 /** Which kind of step this is. */
-export type SetupStepKind = "install" | "target" | "use" | "run" | "bring" | "first";
+export type SetupStepKind = "install" | "target" | "use" | "run" | "bring" | "remove" | "first";
 
 export function stepKindOf(step: SetupStep): SetupStepKind {
   if ("install" in step) return "install";
@@ -228,7 +318,57 @@ export function stepKindOf(step: SetupStep): SetupStepKind {
   if ("use" in step) return "use";
   if ("run" in step) return "run";
   if ("bring" in step) return "bring";
+  if ("remove" in step) return "remove";
   return "first";
+}
+
+/** A git repository a `bring` takes from, and the ref after its `#`. */
+export interface RepositorySource {
+  url: string;
+  /** A commit, a tag or a branch. Absent: the repository's default branch. */
+  ref?: string;
+}
+
+/**
+ * The repository a `bring` step's `from` names, or undefined when it names a machine. A repository is
+ * a URL (`https://`, `ssh://`, `git://`, `file://`), an scp-like address (`git@github.com:acme/sdk.git`)
+ * or anything ending in `.git`; what follows its last `#` is the ref.
+ */
+export function repositorySourceOf(from: string | undefined): RepositorySource | undefined {
+  if (from === undefined) return undefined;
+  const text = from.trim();
+  const hash = text.lastIndexOf("#");
+  const url = hash >= 0 ? text.slice(0, hash) : text;
+  const ref = hash >= 0 ? text.slice(hash + 1).trim() : undefined;
+  const isRepository = /^(https?|ssh|git|file):\/\//i.test(url) || /^[\w.-]+@[\w.-]+:/.test(url) || /\.git\/?$/i.test(url);
+  if (!isRepository) return undefined;
+  return { url, ...(ref !== undefined && ref !== "" ? { ref } : {}) };
+}
+
+/**
+ * A CI file's name for another repository (`org/lib`, `gitlab.com/org/lib`) as a URL to clone: GitHub's
+ * when no host leads it.
+ */
+export function repositoryUrlOf(repository: string): string {
+  if (repositorySourceOf(repository) !== undefined) return repository;
+  const parts = repository.split("/");
+  const host = parts.length > 2 && /^[\w.-]+\.[a-z]{2,}$/i.test(parts[0]!) ? parts[0]! : "github.com";
+  const project = host === parts[0] ? parts.slice(1).join("/") : repository;
+  return `https://${host}/${project}.git`;
+}
+
+/**
+ * What is wrong with a path a step names, if anything. A `pattern` is gitignore's kind, relative to the
+ * workspace (a leading `/` anchors it there), with no `..`. A `folder` a repository goes in is relative,
+ * and `..` may lead it, to put it beside the workspace as CI's `../lib`.
+ */
+function pathProblem(path: string, as: "pattern" | "folder"): string | undefined {
+  if (/^([a-z]:|~)/i.test(path) || (as === "folder" && /^[\\/]/.test(path))) return "A path here is relative to the workspace.";
+  const parts = path.replace(/\\/g, "/").split("/");
+  if (as === "pattern" && parts.includes("..")) return "A path here stays inside the workspace: no '..'.";
+  const first = parts.findIndex((part) => part !== "..");
+  if (as === "folder" && parts.slice(first < 0 ? parts.length : first).includes("..")) return "'..' may only lead the path, to put it beside the workspace.";
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -267,7 +407,7 @@ export function parseSetupText(text: string, format: SetupFormat): SetupRead {
 }
 
 const COMMON_KEYS = ["on", "when", "again", "check", "optional"] as const;
-const KIND_KEYS = ["install", "target", "use", "run", "bring", "first"] as const;
+const KIND_KEYS = ["install", "target", "use", "run", "bring", "remove", "first"] as const;
 
 /** Check an already-parsed value as a setup file. */
 export function readSetupValue(value: unknown): SetupRead {
@@ -368,11 +508,46 @@ function readStep(raw: unknown, path: string, problems: SetupProblem[]): SetupSt
       return run === undefined ? undefined : { ...common, run, ...(cwd !== undefined ? { cwd } : {}), ...(env ? { env } : {}) };
     }
     case "bring": {
-      own(["bring", "from"]);
+      own(["bring", "from", "data", "data_template", "env"]);
       const bring = typeof raw["bring"] === "string" ? [raw["bring"]] : readStringList(raw["bring"], `${path}.bring`, problems);
       const from = raw["from"] === undefined ? undefined : readString(raw["from"], `${path}.from`, problems);
       if (bring && bring.length === 0) problems.push({ path: `${path}.bring`, message: "Say which files to bring." });
-      return bring === undefined || bring.length === 0 ? undefined : { ...common, bring, ...(from !== undefined ? { from } : {}) };
+      if (bring === undefined || bring.length === 0) return undefined;
+      const writes = (["data", "data_template", "env"] as const).filter((key) => raw[key] !== undefined);
+      if (writes.length > 0) return readWrite(raw, path, common, bring, writes, problems);
+      if (repositorySourceOf(from) !== undefined) {
+        if (/#\s*$/.test(from!)) problems.push({ path: `${path}.from`, message: "Say the ref after '#' — a commit, a tag or a branch — or leave the '#' out for the default branch." });
+        if (bring.length !== 1) {
+          problems.push({ path: `${path}.bring`, message: 'From a repository, bring names the one folder it goes in ("." for the workspace itself).' });
+          return undefined;
+        }
+        const wrong = pathProblem(bring[0]!, "folder");
+        if (wrong !== undefined) problems.push({ path: `${path}.bring`, message: wrong });
+      } else {
+        for (const [n, one] of bring.entries()) {
+          const wrong = pathProblem(one, "pattern");
+          if (wrong !== undefined) problems.push({ path: `${path}.bring[${n}]`, message: wrong });
+        }
+      }
+      return { ...common, bring, ...(from !== undefined ? { from } : {}) };
+    }
+    case "remove": {
+      own(["remove"]);
+      const remove = typeof raw["remove"] === "string" ? [raw["remove"]] : readStringList(raw["remove"], `${path}.remove`, problems);
+      if (remove === undefined) return undefined;
+      if (remove.length === 0) {
+        problems.push({ path: `${path}.remove`, message: "Say which files to remove." });
+        return undefined;
+      }
+      for (const [n, one] of remove.entries()) {
+        const at = `${path}.remove[${n}]`;
+        const wrong = pathProblem(one, "pattern");
+        if (wrong !== undefined) problems.push({ path: at, message: wrong });
+        const bare = one.replace(/\\/g, "/").replace(/^(\.\/|\/)+/, "").replace(/\/+$/, "");
+        if (bare === "" || bare === "." || /^[*/]+$/.test(bare)) problems.push({ path: at, message: "remove takes some of what is in the workspace, not all of it." });
+        if (bare.split("/").includes(".git")) problems.push({ path: at, message: "remove leaves .git alone." });
+      }
+      return { ...common, remove };
     }
     case "first": {
       own(["first"]);
@@ -386,6 +561,44 @@ function readStep(raw: unknown, path: string, problems: SetupProblem[]): SetupSt
     case "use":
       return readUse(raw, path, common, problems);
   }
+}
+
+/** A `bring` that writes what the step says — `data`, `data_template` or `env` — to the one file it names. */
+function readWrite(
+  raw: Record<string, unknown>,
+  path: string,
+  common: SetupStepCommon,
+  bring: string[],
+  writes: readonly ("data" | "data_template" | "env")[],
+  problems: SetupProblem[],
+): BringStep | undefined {
+  if (writes.length > 1) {
+    problems.push({ path, message: `A bring writes one of data, data_template or env; this one says ${writes.join(" and ")}.` });
+    return undefined;
+  }
+  if (raw["from"] !== undefined) problems.push({ path: `${path}.from`, message: `A bring that writes ${writes[0]} takes nothing from elsewhere: leave out from.` });
+  if (bring.length !== 1) {
+    problems.push({ path: `${path}.bring`, message: `With ${writes[0]}, bring names the one file it writes.` });
+    return undefined;
+  }
+  const file = bring[0]!;
+  const wrong = pathProblem(file, "pattern");
+  const bare = file.replace(/\\/g, "/").replace(/^(\.\/|\/)+/, "");
+  if (wrong !== undefined) problems.push({ path: `${path}.bring`, message: wrong });
+  else if (bare === "" || bare === "." || bare.endsWith("/") || /[*?[]/.test(bare)) problems.push({ path: `${path}.bring`, message: `With ${writes[0]}, bring names a file, not a pattern or a folder.` });
+  else if (bare.split("/").includes(".git")) problems.push({ path: `${path}.bring`, message: "bring leaves .git alone." });
+  const key = writes[0]!;
+  const value = raw[key];
+  if (typeof value !== "string") {
+    problems.push({ path: `${path}.${key}`, message: "This should be some text." });
+    return undefined;
+  }
+  if (key === "data_template") {
+    const read = templateParts(value);
+    if (!read.ok) problems.push({ path: `${path}.data_template`, message: read.message });
+  }
+  if (key === "env" && !VARIABLE_NAME.test(value)) problems.push({ path: `${path}.env`, message: "env names a variable: letters, digits and '_', not starting with a digit." });
+  return { ...common, bring, [key]: value };
 }
 
 function readUse(raw: Record<string, unknown>, path: string, common: SetupStepCommon, problems: SetupProblem[]): UseStep | undefined {
@@ -695,7 +908,19 @@ export function setupSchema(): Record<string, unknown> {
           step("install", { install: { ...text, description: "a tool or a package" }, version: { oneOf: [text, { type: "number" }], description: "a version, or a file that holds one (.nvmrc, package.json)" } }, [], "install a tool or a package"),
           step("target", { target: { ...text, description: "another target of this file" } }, [], "run another target"),
           step("run", { run: text, cwd: { ...text, description: "a folder under the workspace" }, env: { type: "object", additionalProperties: text } }, [], "run a command in the workspace"),
-          step("bring", { bring: { ...textOrList, description: "patterns of files git ignores" }, from: { ...text, description: "the machine to bring them from" } }, [], "copy files git ignores from a machine that has them"),
+          step(
+            "bring",
+            {
+              bring: { ...textOrList, description: 'patterns of files git ignores; from a repository, the folder it goes in ("." is the workspace)' },
+              from: { ...text, description: "the machine to bring them from, or a git repository with its ref after '#' (https://github.com/acme/sdk.git#v2.1.0)" },
+              data: { ...text, description: "text written, as it is, to the one file bring names" },
+              data_template: { ...text, description: "text written to the one file bring names, each ${NAME} filled from this machine's secrets ($${ is a literal ${)" },
+              env: { ...text, description: "a variable whose value, from this machine's secrets, is the whole of the one file bring names" },
+            },
+            [],
+            "copy files git ignores from a machine that has them, put a git repository at a ref in a folder, or write a file",
+          ),
+          step("remove", { remove: { ...textOrList, description: "patterns of files and folders in the workspace" } }, [], "remove files and folders from the workspace, the same on every machine"),
           step("first", { first: { type: "array", minItems: 1, items: { $ref: "#/definitions/step" } } }, [], "the first alternative this machine can do"),
           ...uses,
         ],

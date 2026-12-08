@@ -10,6 +10,11 @@ import {
   parseSetupText,
   planSetupTarget,
   readSetupValue,
+  fillTemplate,
+  templateNames,
+  templateParts,
+  repositorySourceOf,
+  repositoryUrlOf,
   setupFormatOf,
   setupMachineOf,
   setupOsTag,
@@ -194,5 +199,120 @@ describe("planning a target for a machine", () => {
     expect(onFits(["linux"], wsl)).toBe(false);
     expect(onFits(["linux", "wsl"], wsl)).toBe(true);
     expect(onFits(["macos"], MAC)).toBe(true);
+  });
+});
+
+describe("bring from a repository, and remove", () => {
+  it("reads a repository from, its ref after '#', and tells a machine apart", () => {
+    expect(repositorySourceOf("https://github.com/acme/sdk.git#a1b2c3d")).toEqual({ url: "https://github.com/acme/sdk.git", ref: "a1b2c3d" });
+    expect(repositorySourceOf("git@gitlab.com:acme/sdk.git#v2.1.0")).toEqual({ url: "git@gitlab.com:acme/sdk.git", ref: "v2.1.0" });
+    expect(repositorySourceOf("file:///srv/sdk")).toEqual({ url: "file:///srv/sdk" });
+    expect(repositorySourceOf("mac-air")).toBeUndefined();
+    expect(repositorySourceOf(undefined)).toBeUndefined();
+    expect(repositoryUrlOf("org/lib")).toBe("https://github.com/org/lib.git");
+    expect(repositoryUrlOf("gitlab.com/org/lib")).toBe("https://gitlab.com/org/lib.git");
+  });
+
+  it("takes one folder for a repository — the workspace, inside it, or beside it — and patterns for a remove", () => {
+    const file = read({
+      version: 1,
+      default: [
+        { bring: ".", from: "https://github.com/acme/template.git#main" },
+        { bring: "vendor/sdk", from: "https://github.com/acme/sdk.git#a1b2c3d" },
+        { bring: "../lib", from: "git@github.com:acme/lib.git" },
+        { remove: ["dist", "*.tmp"] },
+        { remove: "/build" },
+      ],
+    });
+    expect(file.targets["default"]!.steps.map(stepKindOf)).toEqual(["bring", "bring", "bring", "remove", "remove"]);
+    expect(file.targets["default"]!.steps[4]).toEqual({ remove: ["/build"] });
+  });
+
+  it("says what is wrong with a repository's folder or a remove's patterns", () => {
+    const result = readSetupValue({
+      version: 1,
+      default: [
+        { bring: ["a", "b"], from: "https://github.com/acme/sdk.git" },
+        { bring: "/abs", from: "https://github.com/acme/sdk.git#" },
+        { bring: "x/../../y", from: "https://github.com/acme/sdk.git" },
+        { bring: "../.env", from: "mac-air" },
+        { remove: "." },
+        { remove: ["**"] },
+        { remove: ".git/hooks" },
+        { remove: "../elsewhere" },
+        { remove: [] },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    const paths = result.ok ? [] : result.problems.map((p) => p.path);
+    expect(paths).toEqual([
+      "default[0].bring",
+      "default[1].from",
+      "default[1].bring",
+      "default[2].bring",
+      "default[3].bring[0]",
+      "default[4].remove[0]",
+      "default[5].remove[0]",
+      "default[6].remove[0]",
+      "default[7].remove[0]",
+      "default[8].remove",
+    ]);
+  });
+});
+
+describe("bring that writes a file", () => {
+  it("reads data as it is, a data_template's variables, and env's one name", () => {
+    const file = read({
+      version: 1,
+      default: [
+        { bring: ".env.local", data: "PORT=3000\nCOST=${HOME}$5\n" },
+        { bring: ".npmrc", data_template: "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n" },
+        { bring: ".secrets/token", env: "DEPLOY_TOKEN" },
+        { bring: "empty.txt", data: "" },
+      ],
+    });
+    expect(file.targets["default"]!.steps).toEqual([
+      { bring: [".env.local"], data: "PORT=3000\nCOST=${HOME}$5\n" },
+      { bring: [".npmrc"], data_template: "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n" },
+      { bring: [".secrets/token"], env: "DEPLOY_TOKEN" },
+      { bring: ["empty.txt"], data: "" },
+    ]);
+  });
+
+  it("fills a template's variables, keeps $${ as a literal and any other $ as itself, and names what is missing", () => {
+    const text = "A=${ONE} B=${TWO} C=${ONE} literal=$${ONE} cost=$5 $";
+    expect(templateNames(text)).toEqual(["ONE", "TWO"]);
+    const values: Record<string, string> = { ONE: "1", TWO: "2" };
+    expect(fillTemplate(text, (n) => values[n])).toEqual({ ok: true, text: "A=1 B=2 C=1 literal=${ONE} cost=$5 $" });
+    expect(fillTemplate(text, (n) => (n === "ONE" ? "1" : undefined))).toEqual({ ok: false, missing: ["TWO"] });
+    expect(templateParts("x ${nope").ok).toBe(false);
+    expect(templateParts("x ${2BAD}").ok).toBe(false);
+  });
+
+  it("says what is wrong with a write", () => {
+    const result = readSetupValue({
+      version: 1,
+      default: [
+        { bring: "a", data: "x", env: "B" },
+        { bring: ["a", "b"], data: "x" },
+        { bring: "*.env", data: "x" },
+        { bring: "../out", data: "x" },
+        { bring: "a", data_template: "${not closed" },
+        { bring: "a", env: "not a name" },
+        { bring: "a", data: 3 },
+        { bring: "a", data: "x", from: "mac-air" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.problems.map((p) => p.path)).toEqual([
+      "default[0]",
+      "default[1].bring",
+      "default[2].bring",
+      "default[3].bring",
+      "default[4].data_template",
+      "default[5].env",
+      "default[6].data",
+      "default[7].from",
+    ]);
   });
 });

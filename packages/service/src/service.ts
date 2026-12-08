@@ -1879,7 +1879,7 @@ export class AppService {
       peer: (machineId) => this.fleet.client(machineId),
       labelOf: (machineId) => this.fleet.labelOf(machineId),
       integrations: () => this.effectiveConfig().integrations,
-      secrets: () => this.secretResolver(),
+      secrets: (dir) => (dir !== undefined ? this.secretResolverAt(dir) : this.secretResolver()),
       ...(options.forgeHttp !== undefined ? { forgeHttp: options.forgeHttp } : {}),
       forgeCli: () => this.forgeCli(),
       workspacesOf: (identity) => {
@@ -18368,10 +18368,15 @@ export class AppService {
    * the shared root's. Absent ⇒ the focused project, which is every ordinary caller.
    */
   private secretResolver(target?: ProjectSession): SecretResolver {
-    const keychain = this.options.keychain;
     const anchor = target ?? this.sessionOf();
+    return this.secretResolverAt(anchor?.dir);
+  }
+
+  /** The secrets as a folder sees them — its own `.env` files first — whether or not it is open. */
+  private secretResolverAt(dir: string | undefined): SecretResolver {
+    const keychain = this.options.keychain;
     return new SecretResolver({
-      ...(anchor !== undefined ? { projectDir: anchor.dir } : {}),
+      ...(dir !== undefined ? { projectDir: dir } : {}),
       baseDir: this.baseDir,
       ...(keychain?.available() === true ? { keychain: (name: string) => keychain.get(name) } : {}),
     });

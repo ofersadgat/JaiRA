@@ -140,7 +140,10 @@ already sit in, else `Code` in its home folder (`guessProjectsFolder`).
     { "install": "vips" },
     { "run": "brew bundle", "on": ["mac"] },
     { "bring": ".env*.local" },
-    { "run": "pnpm install", "again": ["pnpm-lock.yaml"] }
+    { "bring": "vendor/sdk", "from": "https://github.com/acme/sdk.git#a1b2c3d" },
+    { "bring": ".npmrc", "data_template": "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n" },
+    { "run": "pnpm install", "again": ["pnpm-lock.yaml"] },
+    { "remove": ["dist", "*.tmp"] }
   ],
   "node": [{ "install": "node", "version": ".nvmrc" }, { "install": "pnpm", "version": "package.json" }],
   "environment": [{ "first": [{ "use": "compose", "file": "compose.dev.yml", "when": "open" }, { "install": "postgres", "version": "16" }] }]
@@ -153,7 +156,50 @@ already sit in, else `Code` in its home folder (`guessProjectsFolder`).
   `docker`, `compose`, `nvm`, `fnm`, `pyenv`, `rbenv`, `rustup`, `mise`, `asdf`, `uv`, `poetry`, `venv`,
   `conda`, `bundler`, `nix`, `devbox`, `shell`, `make`, `just`, `npm` — with its settings in fields:
   `file`, `job`, `from`, `through`, `skip`, `part`, `in`, `rule`, `recipe`, `script`…), `run`, `bring`,
-  `first` (the first alternative this machine can do).
+  `remove`, `first` (the first alternative this machine can do).
+- **`bring` takes from a machine or from a repository** (amended 2026-12-07; the person: "what if we
+  made it so that bring can specify a git url which results in a checkout? this way, the url can have
+  the repo at a specific hash/commit/etc", then "could you make the contents of the git repo referenced
+  clone in to the root of the resulting directory?"). From a machine, `bring` is patterns of files git
+  ignores, written to the same paths. When `from` is a git repository — a URL, an scp-like address, or
+  anything ending in `.git` — with its ref after `#` (a commit, a tag or a branch; none: the default
+  branch), `bring` names the one folder it goes in, relative to the workspace: `"."` is the workspace
+  itself, and a leading `..` puts it beside (as CI's `../lib`).
+  - A missing or empty folder becomes the repository's checkout, at the ref; inside the workspace, it is
+    kept out of the workspace's changes on that machine (`.git/info/exclude`), never in its `.gitignore`.
+  - A checkout of the same repository is moved to the ref — refused, and left as it is, when it has
+    changes of its own.
+  - Any other folder that is there — the workspace itself, with `"."` — has the repository's files at the
+    ref written into it, over what is there; the folder's own `.git` is left alone, so they stand as the
+    workspace's changes.
+  - It signs in as Open does: the forge connection for its host, else none (a public repository). A CI
+    part's second checkout (`actions/checkout` of another repository) goes the same way
+    (`checkoutRepository`; the engine's `checkoutInto`).
+- **`bring` writes a file the step says** (amended 2026-12-07; the person: "expand bring a little more
+  to allow writing data into a file. Also allow writing an environment variable into a file. so, bring
+  names the destination and "data" names the raw data and "env" names the environment variable name",
+  then "data should be raw data. we can have "data_template" which allows template variables in it").
+  `bring` names the one file, inside the workspace, and one of:
+  - `data` — written as it is, `$` and all.
+  - `data_template` — each `${NAME}` filled in; `$${` is a literal `${`, any other `$` itself.
+  - `env` — one variable's value is the whole file.
+  A variable is looked up as JaiRA looks up any secret on that machine (`SecretResolver`): the
+  keychain (Settings), the workspace's `.jaira/.env.local`, `.jaira/.env`, `.env.local`, `.env`, the
+  machine's `~/.jaira/.env.local` and `.env`, then the engine's environment — a variable exported in a
+  shell is often not in an engine the app started. One that is not set anywhere is said before the setup
+  runs (the step `cannot`) and fails the step, naming it; nothing is written. The file is replaced each
+  run. A file holding a variable's value is a secret's: its text is never in the log, the plan or the
+  result; it is readable by its owner alone on Mac and Linux; and it is kept out of the workspace's
+  changes on that machine (`.git/info/exclude`), so it is not committed by mistake. Approval covers the
+  setup file, so a variable's name, not its value. In the plan these steps, and a repository's, are
+  `writes` (`SetupStepNeed`), shown under Then.
+- **`remove`** (amended 2026-12-07; the person: "we should have run "rm ..." work and on windows
+  platforms translate it to do the right thing", then "lets go with an imperative remove step") takes
+  patterns, as Bring writes them (a bare name at any depth, `./dist` or `/dist` the workspace's own), and
+  removes what they match, a folder whole, through the engine's own file calls: no shell, so it reads the
+  same on every machine. `run` lines are not translated — rewriting one shell's commands into another's
+  works for some lines and not others, with no way to tell which. `remove` keeps to the workspace (no
+  `..`, not the workspace itself or all of it) and never touches `.git`.
 - Any step: `on` (machine tags — the OS tag `mac`/`linux`/`windows`, and `wsl`, its own: `["linux",
   "wsl"]` means either — an architecture, the person's tags, or machine names), `when: "open"`, `again`,
   `check`, `optional`. A whole target may be `{ "on": [...], "steps": [...] }`.
@@ -247,7 +293,7 @@ container. `use: "docker"` (an `image`, or a Dockerfile as `file`) and `use: "de
   to), `setupInfer.ts` (the found setup), `workspaces.ts` (the wire types), `guessProjectsFolder` /
   `workspaceFolderName`, `ForgeRepository`, `StartStep` kind `setup`, the state schema's `requires` and
   `setup`.
-- `@jaira/runtime`: `workspaceMake.ts` (clone, pack, unpack, collect and write ignored files),
+- `@jaira/runtime`: `workspaceMake.ts` (clone, pack, unpack, collect and write ignored files, a repository put at a ref — `checkoutRepository` —, `removeMatching`),
   `setupRun.ts` (what a setup would take, and running it), the forge providers' `repositories()` and
   `fileText()`.
 - `@jaira/service`: `workspaces.ts` (`WorkspaceMaker`: `forge:repositories`, `forge:branches`,

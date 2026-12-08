@@ -3,7 +3,7 @@
  * each moment runs, `check` and `optional`, versions read from files, a `use` step read out of the CI
  * file it names, and what a plan would take before anything runs.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -72,7 +72,7 @@ function context(dir: string, extra: Partial<SetupRunContext> = {}): SetupRunCon
     },
     tools: tools(),
     bring: async () => 2,
-    clone: async () => undefined,
+    checkout: async () => "cloned",
     onOutput: (text) => log.push(text),
     log,
     ...extra,
@@ -136,13 +136,78 @@ describe("running a setup", () => {
     const dir = folder({ ".github/workflows/ci.yml": ci });
     const cloned: unknown[] = [];
     const asked: ToolRequestLike[] = [];
-    const ctx = context(dir, { tools: tools(asked), clone: async (r) => void cloned.push(r) });
+    const ctx = context(dir, { tools: tools(asked), checkout: async (r) => (cloned.push(r), "cloned") });
     const steps = plan({ version: 1, default: [{ use: "github", file: ".github/workflows/ci.yml", job: "build", through: "deps" }] });
     const result = await runSetup(steps, ctx);
     expect(result.ok).toBe(true);
-    expect(cloned).toEqual([{ repository: "org/lib", path: "../lib" }]);
+    expect(cloned).toEqual([{ url: "https://github.com/org/lib.git", path: "../lib" }]);
     expect(asked).toEqual([{ tool: "node", version: "20" }]);
     expect(readFileSync(join(dir, "deps.txt"), "utf8").trim()).toBe("deps");
+  });
+
+  it("puts a repository at its ref where bring names, and removes files with no shell", async () => {
+    const dir = folder({ "dist/app.js": "x", "src/a.tmp": "x", "src/keep.ts": "x" });
+    const checkouts: unknown[] = [];
+    const ctx = context(dir, { checkout: async (r) => (checkouts.push(r), "4 files written, at a1b2c3d") });
+    const steps = plan({
+      version: 1,
+      default: [{ bring: ".", from: "https://github.com/acme/template.git#a1b2c3d" }, { bring: ".env" }, { remove: ["dist", "*.tmp"] }],
+    });
+    const result = await runSetup(steps, ctx);
+    expect(result.ok).toBe(true);
+    expect(checkouts).toEqual([{ url: "https://github.com/acme/template.git", ref: "a1b2c3d", path: "." }]);
+    expect(result.steps.map((s) => [s.label, s.detail])).toEqual([
+      ["Bring https://github.com/acme/template.git at a1b2c3d into the workspace", "4 files written, at a1b2c3d"],
+      ["Bring .env", "2 files"],
+      ["Remove dist, *.tmp", "2 removed"],
+    ]);
+    expect(existsSync(join(dir, "dist"))).toBe(false);
+    expect(existsSync(join(dir, "src", "a.tmp"))).toBe(false);
+    expect(existsSync(join(dir, "src", "keep.ts"))).toBe(true);
+  });
+});
+
+describe("a bring that writes a file", () => {
+  const secrets: Record<string, string> = { NPM_TOKEN: "npm-secret", DEPLOY_TOKEN: "deploy-secret" };
+
+  it("writes data as it is, a template filled in and a variable's value — never saying a secret", async () => {
+    const dir = folder({});
+    const ctx = context(dir, { secret: (name: string) => secrets[name] });
+    const steps = plan({
+      version: 1,
+      default: [
+        { bring: ".env.local", data: "PORT=${PORT}\n" },
+        { bring: ".npmrc", data_template: "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n" },
+        { bring: "keys/deploy", env: "DEPLOY_TOKEN" },
+      ],
+    });
+    const result = await runSetup(steps, ctx);
+    expect(result.ok).toBe(true);
+    expect(result.steps.map((s) => [s.label, s.detail])).toEqual([
+      ["Write .env.local", "written"],
+      ["Write .npmrc with NPM_TOKEN", "written, kept to this machine"],
+      ["Write keys/deploy from DEPLOY_TOKEN", "written, kept to this machine"],
+    ]);
+    expect(readFileSync(join(dir, ".env.local"), "utf8")).toBe("PORT=${PORT}\n");
+    expect(readFileSync(join(dir, ".npmrc"), "utf8")).toBe("//registry.npmjs.org/:_authToken=npm-secret\n");
+    expect(readFileSync(join(dir, "keys", "deploy"), "utf8")).toBe("deploy-secret");
+    expect(ctx.log.join("")).not.toMatch(/npm-secret|deploy-secret/);
+    expect(JSON.stringify(result)).not.toMatch(/npm-secret|deploy-secret/);
+  });
+
+  it("fails a write whose variable this machine does not have, naming it, and says so beforehand", async () => {
+    const dir = folder({});
+    const ctx = context(dir, { secret: (name: string) => secrets[name] });
+    const steps = plan({ version: 1, default: [{ bring: ".npmrc", data_template: "${NPM_TOKEN} ${MISSING_ONE}" }, { bring: "x", data: "x" }] });
+    const needs = await needsOf(steps, ctx);
+    expect(needs.map((n) => [n.status, n.detail])).toEqual([
+      ["cannot", "MISSING_ONE is not set on this machine — in Settings, a .env, or its environment"],
+      ["writes", undefined],
+    ]);
+    const result = await runSetup(steps, ctx);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/MISSING_ONE is not set/);
+    expect(existsSync(join(dir, ".npmrc"))).toBe(false);
   });
 });
 

@@ -12,7 +12,7 @@
  *   step's file marks so, like a Dev Container's `postStartCommand`).
  * - `again` — a pull changed files: the steps whose `again` names one of them.
  *
- * What it takes from the machine are ports — the tool installer, Bring, a clone, a container — so the
+ * What it takes from the machine are ports — the tool installer, Bring, a checkout, a container — so the
  * engine wires them and a test can stand in for them.
  *
  * A container step (`use: docker`, or `use: devcontainer` with `in: container`) brings the workspace's
@@ -26,10 +26,16 @@ import {
   githubPart,
   gitlabPart,
   isVersionFile,
+  bringSourceOf,
+  fillTemplate,
+  repositorySourceOf,
+  templateNames,
+  repositoryUrlOf,
   simpleUsePart,
   useFileOf,
   versionFromFile,
   type DelegateRead,
+  type BringStep,
   type DelegatedStep,
   type PlannedStep,
   type SetupReadiness,
@@ -39,7 +45,7 @@ import {
 import type { ContainerOutcome, ContainerRequest } from "./container";
 import type { Exec } from "./exec";
 import { containerRefusal, interpreterFor, machineEnvOf, type ContainerExecEnv, type ExecEnv } from "./paths";
-import { patternTest } from "./workspaceMake";
+import { patternTest, removeMatching, writeSetupFile } from "./workspaceMake";
 
 /** What a tool request comes to on this machine, as the installer answers it. */
 export interface ToolRequestLike {
@@ -106,6 +112,11 @@ export interface SetupReadContext {
   readFile(path: string): Promise<string | undefined>;
   /** Where its commands run, for the few kinds that differ (a venv's paths). */
   os: "mac" | "linux" | "windows" | "wsl";
+  /**
+   * A variable's value from this machine's secrets — the keychain, the `.env` files, the environment —
+   * for a `bring` that writes one. Absent: such a step cannot be looked at beforehand, and fails.
+   */
+  secret?(name: string): string | undefined;
 }
 
 export interface SetupRunContext extends SetupReadContext {
@@ -117,8 +128,11 @@ export interface SetupRunContext extends SetupReadContext {
   tools: SetupToolPort;
   /** Copy files git ignores into the workspace from the machine that has them; the number brought. */
   bring(request: { patterns: string[]; from?: string }): Promise<number>;
-  /** Clone another repository beside or inside the workspace (a CI part's second checkout). */
-  clone(request: { repository: string; ref?: string; path: string }): Promise<void>;
+  /**
+   * Put a repository at a ref in a folder relative to the workspace — a `bring` from a repository, or a
+   * CI part's second checkout — and say what it came to.
+   */
+  checkout(request: { url: string; ref?: string; path: string }): Promise<string>;
   /**
    * The workspace's container, for a container step; absent, such a step fails saying why. Once one is
    * up, `execEnv` and `tools` are the container's for the steps that follow.
@@ -137,7 +151,24 @@ export interface SetupRunContext extends SetupReadContext {
 export function setupStepLabel(step: PlannedStep | DelegatedStep): string {
   if ("install" in step) return `Install ${step.install}${step.version !== undefined ? ` ${step.version}` : ""}`;
   if ("run" in step) return step.run.split("\n")[0]!;
-  if ("bring" in step) return `Bring ${step.bring.join(", ")}`;
+  if ("bring" in step) {
+    const file = step.bring[0]!;
+    switch (bringSourceOf(step)) {
+      case "data":
+        return `Write ${file}`;
+      case "template":
+        return `Write ${file} with ${templateNames(step.data_template!).join(", ") || "no variables"}`;
+      case "env":
+        return `Write ${file} from ${step.env!}`;
+      default:
+        break;
+    }
+    const repository = repositorySourceOf(step.from);
+    if (repository === undefined) return `Bring ${step.bring.join(", ")}`;
+    const into = step.bring[0] === "." || step.bring[0] === "./" ? "the workspace" : step.bring[0]!;
+    return `Bring ${repository.url}${repository.ref !== undefined ? ` at ${repository.ref}` : ""} into ${into}`;
+  }
+  if ("remove" in step) return `Remove ${step.remove.join(", ")}`;
   if ("clone" in step) return `Clone ${step.clone} into ${step.path}`;
   const file = useFileOf(step) ?? (typeof step.fields["image"] === "string" ? step.fields["image"] : undefined);
   const job = typeof step.fields["job"] === "string" ? `#${step.fields["job"]}` : "";
@@ -247,8 +278,8 @@ export async function needsOf(steps: readonly PlannedStep[], ctx: SetupReadConte
       installing.add(step.install.trim().toLowerCase());
       const version = await versionWanted(step, ctx);
       await tool({ tool: step.install, ...(version !== undefined ? { version } : {}) }, setupStepLabel({ ...step, ...(version !== undefined ? { version } : {}) }), step.version !== undefined && isVersionFile(step.version) ? step.version : undefined);
-    } else if ("run" in step) out.push({ label: setupStepLabel(step), status: "runs" });
-    else if ("bring" in step) out.push({ label: setupStepLabel(step), status: "brings" });
+    } else if ("run" in step || "remove" in step) out.push({ label: setupStepLabel(step), status: "runs" });
+    else if ("bring" in step) out.push(bringNeed(step, ctx));
     else if (isContainerStep(step)) out.push(await containerNeed(step, ctx, installing));
     else {
       const read = await delegatedOf(step, ctx);
@@ -267,6 +298,38 @@ export async function needsOf(steps: readonly PlannedStep[], ctx: SetupReadConte
     }
   }
   return out;
+}
+
+/** What a `bring` would take: a machine's files copied, a repository cloned, or a file written — whose variables must be there. */
+function bringNeed(step: BringStep & { via: string[] }, ctx: SetupReadContext): SetupStepNeed {
+  const label = setupStepLabel(step);
+  const source = bringSourceOf(step);
+  if (source === "machine") return { label, status: "brings" };
+  if (source === "repository") return { label, status: "writes", detail: "clones" };
+  if (source === "data") return { label, status: "writes" };
+  const names = source === "env" ? [step.env!] : templateNames(step.data_template!);
+  const missing = ctx.secret === undefined ? [] : names.filter((name) => ctx.secret!(name) === undefined);
+  if (missing.length > 0) return { label, status: "cannot", detail: missingWords(missing) };
+  return { label, status: "writes" };
+}
+
+function missingWords(names: readonly string[]): string {
+  return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} not set on this machine — in Settings, a .env, or its environment`;
+}
+
+/** What a `bring` that writes says, its variables filled in; why it cannot, when one is missing. */
+function writtenText(step: BringStep, ctx: SetupRunContext): { ok: true; text: string; secret: boolean } | { ok: false; reason: string } {
+  if (step.data !== undefined) return { ok: true, text: step.data, secret: false };
+  const lookup = ctx.secret;
+  if (lookup === undefined) return { ok: false, reason: "nothing here can look up this machine's secrets." };
+  if (step.env !== undefined) {
+    const value = lookup(step.env);
+    return value === undefined ? { ok: false, reason: missingWords([step.env]) } : { ok: true, text: value, secret: true };
+  }
+  const filled = fillTemplate(step.data_template!, (name) => lookup(name));
+  if (!filled.ok) return { ok: false, reason: missingWords(filled.missing) };
+  // A template that names no variable holds nothing secret.
+  return { ok: true, text: filled.text, secret: templateNames(step.data_template!).length > 0 };
 }
 
 /**
@@ -346,7 +409,25 @@ async function runOne(step: PlannedStep, label: string, ctx: SetupRunContext, ph
     const result = await shell(step.run, ctx, step.cwd, step.env);
     return result.ok ? { label, status: "done" } : { label, status: "failed", detail: result.reason };
   }
+  if ("remove" in step) {
+    const removed = await removeMatching(ctx.dir, step.remove);
+    for (const path of removed) ctx.onOutput(`  removed ${path}\n`);
+    return { label, status: "done", detail: removed.length === 0 ? "nothing matched" : `${removed.length} removed` };
+  }
   if ("bring" in step) {
+    const source = bringSourceOf(step);
+    if (source === "data" || source === "template" || source === "env") {
+      const written = writtenText(step, ctx);
+      if (!written.ok) return { label, status: "failed", detail: written.reason };
+      // The text is never said: it may hold a secret.
+      await writeSetupFile(ctx.dir, step.bring[0]!, written.text, { exec: ctx.exec, secret: written.secret });
+      return { label, status: "done", detail: written.secret ? "written, kept to this machine" : "written" };
+    }
+    const repository = repositorySourceOf(step.from);
+    if (repository !== undefined) {
+      const said = await ctx.checkout({ url: repository.url, ...(repository.ref !== undefined ? { ref: repository.ref } : {}), path: step.bring[0]! });
+      return { label, status: "done", detail: said };
+    }
     const count = await ctx.bring({ patterns: step.bring, ...(step.from !== undefined ? { from: step.from } : {}) });
     return { label, status: "done", detail: count === 0 ? "nothing matched" : `${count} file${count === 1 ? "" : "s"}` };
   }
@@ -368,8 +449,8 @@ async function runParts(steps: readonly DelegatedStep[], step: PlannedStep, ctx:
     let r: SetupStepResult;
     if ("install" in inner) r = await ensure({ tool: inner.install, ...(inner.version !== undefined ? { version: inner.version } : {}), ...(inner.through ? { through: inner.through } : {}) }, innerLabel, ctx);
     else if ("clone" in inner) {
-      await ctx.clone({ repository: inner.clone, ...(inner.ref !== undefined ? { ref: inner.ref } : {}), path: inner.path });
-      r = { label: innerLabel, status: "done" };
+      const said = await ctx.checkout({ url: repositoryUrlOf(inner.clone), ...(inner.ref !== undefined ? { ref: inner.ref } : {}), path: inner.path });
+      r = { label: innerLabel, status: "done", detail: said };
     } else {
       const result = await shell(inner.run, ctx, inner.cwd, inner.env);
       r = result.ok ? { label: innerLabel, status: "done" } : { label: innerLabel, status: "failed", detail: result.reason };

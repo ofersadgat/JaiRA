@@ -231,6 +231,8 @@ export function needWords(need: SetupStepNeed): { text: string; tone: "ok" | "ac
       return { text: "runs", tone: "dim" };
     case "brings":
       return { text: "copies", tone: "dim" };
+    case "writes":
+      return { text: need.detail ?? "writes", tone: "dim" };
     case "cannot":
       return { text: need.detail !== undefined ? `can't: ${need.detail}` : "can't run there", tone: "bad" };
   }
