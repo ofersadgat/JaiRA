@@ -18,6 +18,7 @@ import { SelfTest } from "./SelfTest";
 import { SelectTest } from "./SelectTest";
 import { TableTest } from "./TableTest";
 import { TranscriptTest } from "./TranscriptTest";
+import { ScrollTest } from "./ScrollTest";
 
 /**
  * A test screen instead of the app, for a development check that needs no clicking: the island
@@ -46,6 +47,9 @@ const laidOut = (e: LayoutChangeEvent): void => rootLaidOut(e.nativeEvent.layout
 
 export function WindowsApp(): JSX.Element {
   const test = useTestScreen();
+  if (test === "scrolltest") return <ScrollTest />;
+  if (test === "scrolltest:fast") return <ScrollTest fast />;
+  if (test === "scrolltest:local") return <ScrollTest local />;
   if (test === "svg") return <SvgTest />;
   if (test === "selftest") return <SelfTest />;
   if (test === "select") return <SelectTest />;

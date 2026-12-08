@@ -13,6 +13,7 @@ import { log } from "./host";
  */
 
 type Report = { hr: number; scale: number; tries: number; outcome: 0 | 1 | 2 };
+type SurfaceReport = { bytes: number; surfaces: number; taken: number; budget: number };
 export type RecordApp = (level: "info" | "warn" | "error", message: string, detail: Record<string, unknown>) => Promise<unknown>;
 
 /** The codes a draw is known to fail with, by name. */
@@ -58,6 +59,18 @@ export function installDrawReports(record: RecordApp): void {
     log(`draw: ${message}`);
     record(level, message, detail).catch((e: unknown) => log("draw: could not put it in the engine's log", e));
   };
+
+  // The store of text surfaces grown past its budget (`JairaSurfaceReport`): Windows never gives a text
+  // surface's memory back, so the patch keeps every one it made, and only texts near what shows make it
+  // grow past this. Heard at most once per 64 MB.
+  DeviceEventEmitter.addListener("jairaSurfaceReport", (r: SurfaceReport) => {
+    const mb = (bytes: number): number => Math.round(bytes / 2 ** 20);
+    const message = `Windows window: text surfaces at ${mb(r.bytes)} MB, past their ${mb(r.budget)} MB budget (${plural(r.surfaces, "surface")}, ${plural(r.taken, "time")} one was taken from a text away from what shows)`;
+    log(`draw: ${message}`);
+    record("info", message, { bytes: r.bytes, surfaces: r.surfaces, taken: r.taken, budget: r.budget }).catch((e: unknown) =>
+      log("draw: could not put it in the engine's log", e),
+    );
+  });
 
   DeviceEventEmitter.addListener("jairaDrawReport", (r: Report) => {
     if (batch === undefined) {

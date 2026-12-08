@@ -74,6 +74,17 @@ inline void __cdecl DrawReported(int32_t hr, float scale, uint32_t tries, int32_
 }
 
 /**
+ * React Native for Windows' store of text surfaces grown past its budget (this package's patch to it:
+ * `JairaSetSurfaceReport`), said to the script as `jairaSurfaceReport`, which puts it in the engine's log
+ * (`drawReports.ts`). Heard on the UI thread.
+ */
+inline std::function<void(uint64_t bytes, uint32_t surfaces, uint64_t taken, uint64_t budget)> g_surfaceReport;
+inline void __cdecl SurfacesReported(uint64_t bytes, uint32_t surfaces, uint64_t taken, uint64_t budget) noexcept {
+  if (g_surfaceReport)
+    g_surfaceReport(bytes, surfaces, taken, budget);
+}
+
+/**
  * The title row's regions, in the window's client pixels (`setNonClientRegions`), for the content
  * window's hit test below: WinAppSDK's own non-client window is layered with nothing drawn, so the
  * mouse falls through it to the content (the DesktopChildSiteBridge), which says "client" everywhere.
@@ -524,6 +535,18 @@ struct JairaHost {
     if (auto set = reinterpret_cast<SetDrawReport>(
             GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaSetDrawReport")))
       set(&JairaHostImpl::DrawReported);
+    JairaHostImpl::g_surfaceReport = [context](uint64_t bytes, uint32_t surfaces, uint64_t taken, uint64_t budget) {
+      winrt::Microsoft::ReactNative::JSValueObject body;
+      body["bytes"] = static_cast<int64_t>(bytes);
+      body["surfaces"] = static_cast<int64_t>(surfaces);
+      body["taken"] = static_cast<int64_t>(taken);
+      body["budget"] = static_cast<int64_t>(budget);
+      Emit(context, L"jairaSurfaceReport", std::move(body));
+    };
+    using SetSurfaceReport = void(__cdecl *)(void(__cdecl *)(uint64_t, uint32_t, uint64_t, uint64_t));
+    if (auto set = reinterpret_cast<SetSurfaceReport>(
+            GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaSetSurfaceReport")))
+      set(&JairaHostImpl::SurfacesReported);
     // A web view's request for a granted artifact (on the UI thread), to the script that fetches it.
     g_jairaArtifactAsk = [context](int64_t id, std::string token, std::string path) {
       winrt::Microsoft::ReactNative::JSValueObject body;

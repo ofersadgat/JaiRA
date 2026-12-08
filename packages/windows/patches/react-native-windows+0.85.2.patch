@@ -1404,7 +1404,7 @@ index 4b0ce41..1fead47 100644
    if (oldViewProps.testId != newViewProps.testId) {
      Visual().Comment(winrt::to_hstring(newViewProps.testId));
 diff --git a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
-index 6555715..6ec0c52 100644
+index 6555715..d8d4e1c 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
 +++ b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.h
 @@ -11,6 +11,7 @@
@@ -1415,7 +1415,17 @@ index 6555715..6ec0c52 100644
  #include <winrt/Windows.UI.Composition.h>
  #include <chrono>
  #include "CompositionHelpers.h"
-@@ -26,6 +27,10 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+@@ -18,6 +19,9 @@
+ 
+ namespace winrt::Microsoft::ReactNative::Composition::implementation {
+ 
++// JaiRA: a text band's surface in the store, with the visual that shows it (ParagraphComponentView.cpp).
++struct JairaSurface;
++
+ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView, ViewComponentView> {
+   using Super = ParagraphComponentViewT<ParagraphComponentView, ViewComponentView>;
+ 
+@@ -26,6 +30,10 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
        facebook::react::Tag tag,
        winrt::Microsoft::ReactNative::ReactContext const &reactContext) noexcept;
  
@@ -1426,7 +1436,7 @@ index 6555715..6ec0c52 100644
    void MountChildComponentView(
        const winrt::Microsoft::ReactNative::ComponentView &childComponentView,
        uint32_t index) noexcept override;
-@@ -63,6 +68,10 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+@@ -63,6 +71,10 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
    // Called when losing focus, when another text starts selection, or when clicking outside text bounds.
    void ClearSelection() noexcept;
  
@@ -1437,7 +1447,7 @@ index 6555715..6ec0c52 100644
    // Text selection pointer event handlers
    void OnPointerPressed(
        const winrt::Microsoft::ReactNative::Composition::Input::PointerRoutedEventArgs &args) noexcept override;
-@@ -81,6 +90,7 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+@@ -81,6 +93,7 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
        facebook::react::Tag tag,
        winrt::Microsoft::ReactNative::ReactContext const &reactContext);
  
@@ -1445,7 +1455,7 @@ index 6555715..6ec0c52 100644
   private:
    void updateVisualBrush() noexcept;
    void DrawText() noexcept;
-@@ -93,7 +103,19 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+@@ -93,7 +106,19 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
    bool IsTextSelectableAtPoint(facebook::react::Point pt) noexcept;
    std::optional<int32_t> GetTextPositionAtPoint(facebook::react::Point pt) noexcept;
    std::optional<int32_t> GetClampedTextPosition(facebook::react::Point pt) noexcept;
@@ -1466,7 +1476,7 @@ index 6555715..6ec0c52 100644
  
    // Copies currently selected text to the system clipboard
    void CopySelectionToClipboard() noexcept;
-@@ -115,6 +137,55 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
+@@ -115,6 +140,75 @@ struct ParagraphComponentView : ParagraphComponentViewT<ParagraphComponentView,
    bool m_requireRedraw{true};
    winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush m_drawingSurface;
  
@@ -1479,38 +1489,58 @@ index 6555715..6ec0c52 100644
 +  // 2.7 alike; Trim, Close or a new graphics device do not help). So a reply streaming in (a new, taller
 +  // bitmap at every word), a conversation opened and left, a long message laid out again, each left its
 +  // bitmaps behind for good — 4 GB a reply — until the graphics card was full (21 GB) and new text came out
-+  // blank. Bands come in few sizes (`JairaBandWidth`, `JairaRowHeight`), so the memory of one let go is
-+  // reused by the next. A surface drawn again while it shows still loses some memory when it is let go (the
-+  // same Windows issue): a reply's bands, drawn while it streamed in, left about 40 MB behind. So a band's
-+  // surface is not let go but kept for the next band of its size (`JairaTakeBand`, `JairaReleaseBand`), up
-+  // to 64 MB of them. Both are workarounds for those two issues: once Windows frees what is let go, a text
-+  // can be one surface again, made anew only when its size changes and drawn again in place otherwise.
++  // blank. Bands come in few sizes (`JairaBandWidth`, `JairaRowHeight`), so a surface made for one fits
++  // others. A surface drawn again while it shows still loses some memory when it is let go (the same Windows
++  // issue). So no surface is ever let go: every one made is kept in one store for the life of
++  // the process (`JairaSurface`), either held by a text's band or free for the next band it fits, as an
++  // operating system keeps its page frames. The store has one budget (`JairaSurfaceBudget`): under it a band
++  // with no free surface that fits gets a new one; at it, the band takes the surface of the band away
++  // longest from what shows; past it, only for bands near what shows when none is away. A text far from
++  // what shows keeps what it drew until its surfaces are taken, so scrolling back finds it drawn: each draw
++  // also keeps about 20 KB for good (the same Windows issue). A band is only as tall as the text needs, in
++  // a power of two (`JairaBandSize`), and takes the smallest free surface at least its size: when every band
++  // was the full half million pixels, each one-line label took 2 MB. These are workarounds for those two
++  // issues: once Windows frees what is let go, a text can be one surface again, made anew only when its
++  // size changes and drawn again in place otherwise.
 +  // Which bands of the text are near what shows (all, outside a window); false if none.
 +  bool JairaNearRows(int32_t &first, int32_t &last) noexcept;
 +  // A band's surface: the text's width rounded up to 256 pixels, so texts of near widths (and a window
 +  // being resized) share surfaces, and its height.
 +  int32_t JairaBandWidth() const noexcept;
 +  int32_t JairaRowHeight() const noexcept;
-+  // Every band let go, its surface kept for the next band of its size (`JairaReleaseBand`).
++  // Every band's surface back to the store, free (`JairaReleaseBand`).
 +  void JairaPark() noexcept;
 +  // As many bands as the text is tall, all of its width and band height (made again when those change).
 +  bool JairaEnsureBands() noexcept;
-+  // Draws the bands from first to last not drawn yet, and lets go of those outside them.
++  // Draws the bands from first to last not drawn yet.
 +  HRESULT JairaDrawRows(int32_t first, int32_t last) noexcept;
++  // Gives back the surfaces of the bands outside first to last (all of them when first > last).
++  void JairaLetGoOutside(int32_t first, int32_t last) noexcept;
++  // A draw that could not begin: the text stays owed, is tried again shortly (`ScheduleRedraw`), and the
++  // app is told (`JairaReportDraw`).
++  void JairaDrawFailed(HRESULT hr) noexcept;
 +  static void JairaNearPass() noexcept;
 +  // Laid out to nothing: nothing to draw into.
 +  bool m_emptyText{false};
 +  struct JairaBand {
-+    winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush brush{nullptr};
-+    winrt::Microsoft::ReactNative::Composition::Experimental::ISpriteVisual visual{nullptr};
++    JairaSurface *surface{nullptr};
++    // The part of the surface it shows, in pixels (`JairaBandSize`); the surface may be larger.
++    SIZE pixels{0, 0};
 +    bool drawn{false};
 +  };
++  // The size a band needs: the band width, and the row height but for the last band, which is only as tall
++  // as the text's end needs, rounded up to a power of two (at least 64): a line of text is not a surface
++  // half a million pixels big, and the sizes stay few.
++  SIZE JairaBandSize(int32_t row) const noexcept;
++  // The band's surface back to the store, free.
 +  void JairaReleaseBand(JairaBand &band) noexcept;
-+  winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush JairaTakeBand() noexcept;
-+  // The text's bands, top to bottom (one not near has no surface), under one visual beneath the text's.
++  // A surface of at least that size for the band, from the store (`JairaSurface`).
++  void JairaTakeBand(JairaBand &band, SIZE pixels, int32_t row) noexcept;
++  // The text's bands, top to bottom (one not drawn may have no surface), under one visual beneath the text's.
 +  std::vector<JairaBand> m_bands;
 +  winrt::Microsoft::ReactNative::Composition::Experimental::ISpriteVisual m_bandsVisual{nullptr};
-+  // Every band's surface size in pixels (`JairaBandWidth`, `JairaRowHeight`).
++  // The band width and the row height in pixels (`JairaBandWidth`, `JairaRowHeight`): a band's place is its
++  // row times the row height.
 +  SIZE m_bandPixels{0, 0};
 +
 +  // JaiRA: a draw that could not begin (`DrawText`) is tried again a moment later, rather than the text
@@ -1523,19 +1553,18 @@ index 6555715..6ec0c52 100644
    std::optional<int32_t> m_selectionEnd;
    bool m_isSelecting{false};
 diff --git a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
-index aff556b..a80f1af 100644
+index aff556b..67b80cb 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/ParagraphComponentView.cpp
-@@ -8,6 +8,8 @@
+@@ -8,6 +8,7 @@
  #include <react/renderer/textlayoutmanager/WindowsTextLayoutManager.h>
  
  #include <AutoDraw.h>
 +#include <atomic>
-+#include <deque>
  #include <Fabric/ReactTaggedView.h>
  #include <Utils/IcuUtils.h>
  #include <Utils/ValueUtils.h>
-@@ -21,6 +23,19 @@
+@@ -21,6 +22,27 @@
  #include "RootComponentView.h"
  #include "TextDrawing.h"
  
@@ -1551,11 +1580,19 @@ index aff556b..a80f1af 100644
 +  if (auto report = g_jairaDrawReport.load())
 +    report(static_cast<int32_t>(hr), scale, tries, outcome);
 +}
++// JaiRA (2026-12-07): who hears that the store of text surfaces (`JairaSurface`) has grown past its budget
++// — the app, which puts it in its log. `bytes` of `surfaces` kept, `taken` the times a band took the surface
++// of one away from what shows, `budget` in bytes. Called on the UI thread.
++using JairaSurfaceReport = void(__cdecl *)(uint64_t bytes, uint32_t surfaces, uint64_t taken, uint64_t budget);
++static std::atomic<JairaSurfaceReport> g_jairaSurfaceReport{nullptr};
++extern "C" __declspec(dllexport) void __cdecl JairaSetSurfaceReport(JairaSurfaceReport report) noexcept {
++  g_jairaSurfaceReport = report;
++}
 +
  namespace winrt::Microsoft::ReactNative::Composition::implementation {
  
  // Automatically restores the original DPI of a render target
-@@ -123,6 +138,8 @@ void ParagraphComponentView::updateState(
+@@ -123,6 +145,8 @@ void ParagraphComponentView::updateState(
    m_paragraphAttributes = facebook::react::ParagraphAttributes(newState.getData().paragraphAttributes);
  
    m_textLayout = nullptr;
@@ -1564,7 +1601,7 @@ index aff556b..a80f1af 100644
  }
  
  void ParagraphComponentView::updateLayoutMetrics(
-@@ -130,7 +147,14 @@ void ParagraphComponentView::updateLayoutMetrics(
+@@ -130,7 +154,14 @@ void ParagraphComponentView::updateLayoutMetrics(
      facebook::react::LayoutMetrics const &oldLayoutMetrics) noexcept {
    Super::updateLayoutMetrics(layoutMetrics, oldLayoutMetrics);
  
@@ -1580,7 +1617,7 @@ index aff556b..a80f1af 100644
      m_textLayout = nullptr;
    }
  }
-@@ -348,65 +372,21 @@ void ParagraphComponentView::updateVisualBrush() noexcept {
+@@ -348,65 +379,21 @@ void ParagraphComponentView::updateVisualBrush() noexcept {
      requireNewBrush = true;
    }
  
@@ -1657,7 +1694,7 @@ index aff556b..a80f1af 100644
    }
  
    if (m_requireRedraw) {
-@@ -505,7 +485,7 @@ void ParagraphComponentView::DrawSelectionHighlight(
+@@ -505,7 +492,7 @@ void ParagraphComponentView::DrawSelectionHighlight(
  }
  
  void ParagraphComponentView::DrawText() noexcept {
@@ -1666,7 +1703,7 @@ index aff556b..a80f1af 100644
      return;
  
    if (m_layoutMetrics.frame.size.width == 0 || m_layoutMetrics.frame.size.height == 0) {
-@@ -513,38 +493,66 @@ void ParagraphComponentView::DrawText() noexcept {
+@@ -513,38 +500,70 @@ void ParagraphComponentView::DrawText() noexcept {
      return;
    }
  
@@ -1686,18 +1723,9 @@ index aff556b..a80f1af 100644
 -
 -      // Draw selection highlight behind text
 -      DrawSelectionHighlight(*d2dDeviceContext, textOffsetX, textOffsetY, m_layoutMetrics.pointScaleFactor);
--
--      RenderText(
--          *d2dDeviceContext,
--          *m_textLayout,
--          m_attributedStringBox.getValue(),
--          props.textAttributes,
--          {textOffsetX, textOffsetY},
--          m_layoutMetrics.pointScaleFactor,
--          *theme());
 +  // JaiRA (2026-12-06): what was drawn is out of date; drawn again are the bands of it near what the window
-+  // shows, and the rest let go (`JairaDrawRows`). Far from what shows, it keeps nothing; it is drawn when
-+  // it comes near (`JairaNearPass`).
++  // shows (`JairaDrawRows`), and the rest give their surfaces back. Far from what shows, it keeps nothing;
++  // it is drawn when it comes near (`JairaNearPass`).
 +  int32_t first = 0;
 +  int32_t last = -1;
 +  if (!JairaNearRows(first, last)) {
@@ -1709,6 +1737,7 @@ index aff556b..a80f1af 100644
 +    return;
 +  for (auto &band : m_bands)
 +    band.drawn = false;
++  JairaLetGoOutside(first, last);
 +  const HRESULT began = JairaDrawRows(first, last);
 +  const bool drawn = SUCCEEDED(began);
 +  if (drawn && !isnan(paragraphProps().opacity)) {
@@ -1724,11 +1753,22 @@ index aff556b..a80f1af 100644
 +    m_requireRedraw = false;
 +    m_redrawTries = 0;
 +  } else {
-+    m_requireRedraw = true;
-+    JairaReportDraw(
-+        FAILED(began) ? began : E_POINTER, m_layoutMetrics.pointScaleFactor, m_redrawTries, m_redrawTries >= 40 ? 2 : 0);
-+    ScheduleRedraw();
++    JairaDrawFailed(FAILED(began) ? began : E_POINTER);
 +  }
++}
+ 
+-      RenderText(
+-          *d2dDeviceContext,
+-          *m_textLayout,
+-          m_attributedStringBox.getValue(),
+-          props.textAttributes,
+-          {textOffsetX, textOffsetY},
+-          m_layoutMetrics.pointScaleFactor,
+-          *theme());
++void ParagraphComponentView::JairaDrawFailed(HRESULT hr) noexcept {
++  m_requireRedraw = true;
++  JairaReportDraw(hr, m_layoutMetrics.pointScaleFactor, m_redrawTries, m_redrawTries >= 40 ? 2 : 0);
++  ScheduleRedraw();
 +}
  
 -      if (!isnan(props.opacity)) {
@@ -1762,7 +1802,7 @@ index aff556b..a80f1af 100644
  }
  
  void ParagraphComponentView::ClearSelection() noexcept {
-@@ -553,6 +561,7 @@ void ParagraphComponentView::ClearSelection() noexcept {
+@@ -553,6 +572,7 @@ void ParagraphComponentView::ClearSelection() noexcept {
    m_selectionEnd = std::nullopt;
    m_isSelecting = false;
    m_isWordSelecting = false;
@@ -1770,7 +1810,7 @@ index aff556b..a80f1af 100644
    if (hadSelection) {
      // Clears selection highlight
      DrawText();
-@@ -594,14 +603,28 @@ void ParagraphComponentView::OnPointerPressed(
+@@ -594,14 +614,28 @@ void ParagraphComponentView::OnPointerPressed(
      auto now = std::chrono::steady_clock::now();
      auto timeSinceLastClick = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastClickTime);
      const UINT doubleClickTime = GetDoubleClickTime();
@@ -1801,7 +1841,7 @@ index aff556b..a80f1af 100644
        SelectWordAtPosition(*charPosition);
        if (m_selectionStart && m_selectionEnd) {
          m_isWordSelecting = true;
-@@ -612,6 +635,7 @@ void ParagraphComponentView::OnPointerPressed(
+@@ -612,6 +646,7 @@ void ParagraphComponentView::OnPointerPressed(
        }
      } else {
        // Single-click: start drag selection
@@ -1809,7 +1849,7 @@ index aff556b..a80f1af 100644
        m_selectionStart = charPosition;
        m_selectionEnd = charPosition;
        m_isSelecting = true;
-@@ -648,35 +672,155 @@ void ParagraphComponentView::OnPointerMoved(
+@@ -648,35 +683,155 @@ void ParagraphComponentView::OnPointerMoved(
      return;
    }
  
@@ -1932,19 +1972,13 @@ index aff556b..a80f1af 100644
 +        start = wordStart;
 +      } else if (*focusPos >= m_wordAnchorEnd) {
 +        end = wordEnd;
-       }
--      DrawText();
--      args.Handled(true);
--    } else if (charPosition != m_selectionEnd) {
--      m_selectionEnd = charPosition;
--      DrawText();
--      args.Handled(true);
-     }
++      }
++    }
 +    JairaSetRange(start, end);
 +    if (root)
 +      root->SetViewWithTextSelection(*get_strong());
 +    return;
-   }
++  }
 +
 +  // Across texts: this one from where it was pressed, those between whole, the one at the pointer to it.
 +  const auto indexOf = [&](ParagraphComponentView *view) {
@@ -1978,17 +2012,23 @@ index aff556b..a80f1af 100644
 +        else
 +          start = (m_isWordSelecting && *focusPos < length) ? focus->GetWordBoundariesAtPosition(*focusPos).first
 +                                                             : *focusPos;
-+      }
-+    }
+       }
+-      DrawText();
+-      args.Handled(true);
+-    } else if (charPosition != m_selectionEnd) {
+-      m_selectionEnd = charPosition;
+-      DrawText();
+-      args.Handled(true);
+     }
 +    text->JairaSetRange(start, end);
 +    covered.push_back(*text->get_strong());
-+  }
+   }
 +  if (root)
 +    root->SetViewsWithTextSelection(covered);
  }
  
  void ParagraphComponentView::OnPointerReleased(
-@@ -700,6 +844,7 @@ void ParagraphComponentView::OnPointerReleased(
+@@ -700,6 +855,7 @@ void ParagraphComponentView::OnPointerReleased(
  
    m_isSelecting = false;
    m_isWordSelecting = false;
@@ -1996,7 +2036,7 @@ index aff556b..a80f1af 100644
  
    ReleasePointerCapture(args.Pointer());
  
-@@ -715,7 +860,13 @@ void ParagraphComponentView::OnPointerReleased(
+@@ -715,7 +871,13 @@ void ParagraphComponentView::OnPointerReleased(
  
  void ParagraphComponentView::onLostFocus(
      const winrt::Microsoft::ReactNative::Composition::Input::RoutedEventArgs &args) noexcept {
@@ -2011,7 +2051,7 @@ index aff556b..a80f1af 100644
  
    Super::onLostFocus(args);
  }
-@@ -725,6 +876,7 @@ void ParagraphComponentView::OnPointerCaptureLost() noexcept {
+@@ -725,6 +887,7 @@ void ParagraphComponentView::OnPointerCaptureLost() noexcept {
    if (m_isSelecting) {
      m_isSelecting = false;
      m_isWordSelecting = false;
@@ -2019,7 +2059,7 @@ index aff556b..a80f1af 100644
  
      if (!m_selectionStart || !m_selectionEnd || *m_selectionStart == *m_selectionEnd) {
        m_selectionStart = std::nullopt;
-@@ -762,7 +914,8 @@ std::string ParagraphComponentView::GetSelectedText() const noexcept {
+@@ -762,7 +925,8 @@ std::string ParagraphComponentView::GetSelectedText() const noexcept {
  }
  
  void ParagraphComponentView::CopySelectionToClipboard() noexcept {
@@ -2029,7 +2069,7 @@ index aff556b..a80f1af 100644
    if (selectedText.empty()) {
      return;
    }
-@@ -841,7 +994,7 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+@@ -841,7 +1005,7 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
      return;
    }
  
@@ -2038,7 +2078,7 @@ index aff556b..a80f1af 100644
    const std::wstring utf16Text{facebook::react::WindowsTextLayoutManager::GetTransformedText(m_attributedStringBox)};
    const bool hasText = !utf16Text.empty();
  
-@@ -862,7 +1015,13 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
+@@ -862,7 +1026,13 @@ void ParagraphComponentView::ShowContextMenu() noexcept {
      // Copy
      CopySelectionToClipboard();
    } else if (cmd == 2) {
@@ -2052,7 +2092,7 @@ index aff556b..a80f1af 100644
      DrawText();
    }
  
-@@ -877,7 +1036,7 @@ void ParagraphComponentView::OnKeyDown(
+@@ -877,7 +1047,7 @@ void ParagraphComponentView::OnKeyDown(
  
    // Handle Ctrl+C for copy
    if (isCtrlDown && args.Key() == winrt::Windows::System::VirtualKey::C) {
@@ -2061,7 +2101,7 @@ index aff556b..a80f1af 100644
        CopySelectionToClipboard();
        args.Handled(true);
        return;
-@@ -928,11 +1087,289 @@ std::pair<facebook::react::Cursor, HCURSOR> ParagraphComponentView::cursor() con
+@@ -928,11 +1098,419 @@ std::pair<facebook::react::Cursor, HCURSOR> ParagraphComponentView::cursor() con
    return Super::cursor();
  }
  
@@ -2080,6 +2120,8 @@ index aff556b..a80f1af 100644
 +constexpr float JairaNearAtLeast = 2000.0f;
 +// The pass runs this long after what showed moved: a scroll's frames come together into one look.
 +constexpr std::chrono::milliseconds JairaPassDelay{50};
++// Counts passes, for which band was near what shows last (`JairaSurface::nearAt`).
++uint64_t g_jairaPasses = 0;
 +
 +// Kept for the life of the process, never destroyed: a timer let go after its thread's queue has gone would
 +// fault at exit.
@@ -2092,6 +2134,62 @@ index aff556b..a80f1af 100644
 +}
 +bool g_jairaPassPending = false;
 +
++} // namespace
++
++// A surface in the store: every one made is kept for the life of the process, never let go, since Windows
++// never gives back the memory of a surface that was shown (the header's band explanation). The UI thread's.
++struct JairaSurface {
++  // The composition context it was made in, which alone draws with it.
++  void *context{nullptr};
++  SIZE size{0, 0};
++  winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush brush{nullptr};
++  // The visual that shows it, kept with it: a visual made for each band drawn added up too.
++  winrt::Microsoft::ReactNative::Composition::Experimental::ISpriteVisual visual{nullptr};
++  // The text whose band holds it, and which band; none while it is free.
++  ParagraphComponentView *holder{nullptr};
++  int32_t row{0};
++  // The pass (`JairaNearPass`) at which its band was last near what shows, or took it.
++  uint64_t nearAt{0};
++};
++
++namespace {
++// How much the store makes before a band takes the surface of one away from what shows rather than a new
++// one (`JairaTakeBand`): what is near what shows (five windows' height) is some 50 to 120 MB at 4K, so
++// this keeps two or three times that drawn, and scrolling back mostly finds it drawn.
++constexpr size_t JairaSurfaceBudget = size_t{256} << 20;
++// Past the budget, the app hears of every further this much (`JairaReportSurfaces`).
++constexpr size_t JairaSurfaceReportStep = size_t{64} << 20;
++struct JairaSurfaceStore {
++  std::vector<std::unique_ptr<JairaSurface>> surfaces;
++  // The bytes of all of them.
++  size_t bytes{0};
++  // How many times a band took the surface of one away from what shows.
++  uint64_t taken{0};
++  // The bytes when the app last heard.
++  size_t reported{0};
++};
++// Kept for the life of the process, never destroyed: surfaces let go after their compositor has gone would
++// fault at exit.
++JairaSurfaceStore &JairaStore() noexcept {
++  static auto *store = new JairaSurfaceStore();
++  return *store;
++}
++size_t JairaBytes(SIZE size) noexcept {
++  return static_cast<size_t>(size.cx) * size.cy * 4;
++}
++bool JairaFits(const JairaSurface &surface, void *context, SIZE pixels) noexcept {
++  return surface.context == context && surface.size.cx >= pixels.cx && surface.size.cy >= pixels.cy;
++}
++// The app hears when the store has grown past its budget, and at every further step: only bands near what
++// shows grow it past, so it says how much the window shows at once.
++void JairaReportSurfaces() noexcept {
++  auto &store = JairaStore();
++  if (store.bytes <= JairaSurfaceBudget || store.bytes < store.reported + JairaSurfaceReportStep)
++    return;
++  store.reported = store.bytes;
++  if (auto report = g_jairaSurfaceReport.load())
++    report(store.bytes, static_cast<uint32_t>(store.surfaces.size()), store.taken, JairaSurfaceBudget);
++}
 +} // namespace
 +
 +void ParagraphComponentView::JairaViewsMoved() noexcept {
@@ -2114,7 +2212,17 @@ index aff556b..a80f1af 100644
 +void ParagraphComponentView::JairaNearPass() noexcept {
 +  g_jairaPassPending = false;
 +  auto &texts = JairaTexts();
++  struct Near {
++    winrt::com_ptr<ParagraphComponentView> text;
++    int32_t first;
++    int32_t last;
++  };
++  std::vector<Near> nearTexts;
 +  size_t kept = 0;
++  ++g_jairaPasses;
++  // First every band near what shows is marked near, then what came near is drawn: so what is drawn takes
++  // the surfaces of bands away from what shows, never one that shows (`JairaTakeBand`). A text far away
++  // keeps what it drew (what changes while far gives its surfaces back then, `DrawText`).
 +  for (size_t i = 0; i < texts.size(); ++i) {
 +    auto text = texts[i].get();
 +    if (!text)
@@ -2124,15 +2232,32 @@ index aff556b..a80f1af 100644
 +      continue;
 +    int32_t first = 0;
 +    int32_t last = -1;
-+    if (!text->JairaNearRows(first, last)) {
-+      text->JairaPark();
-+    } else if (text->m_bands.empty()) {
-+      text->DrawText();
-+    } else {
-+      text->JairaDrawRows(first, last);
++    if (!text->JairaNearRows(first, last))
++      continue;
++    for (int32_t row = first; row <= last && row < static_cast<int32_t>(text->m_bands.size()); ++row) {
++      if (auto *surface = text->m_bands[row].surface)
++        surface->nearAt = g_jairaPasses;
 +    }
++    nearTexts.push_back({std::move(text), first, last});
 +  }
 +  texts.resize(kept);
++  JairaReportSurfaces();
++  for (auto &[text, first, last] : nearTexts) {
++    // A text owed a whole draw (new, or one that failed) is drawn as DrawText does, which tries again
++    // after a failure; otherwise only the bands that came near are drawn. A failure is never let pass
++    // silently: the text would stay blank until something else redrew it. One whose draw failed is left
++    // to its own timer (`ScheduleRedraw`), or to its next update once given up: tried at every pass, each
++    // try a new surface, a failure that lasts would fill the card.
++    if (text->m_redrawTimer || (text->m_requireRedraw && text->m_redrawTries >= 40))
++      continue;
++    if (text->m_bands.empty() || text->m_requireRedraw) {
++      text->DrawText();
++    } else {
++      const HRESULT hr = text->JairaDrawRows(first, last);
++      if (FAILED(hr))
++        text->JairaDrawFailed(hr);
++    }
++  }
 +}
 +
 +bool ParagraphComponentView::JairaNearRows(int32_t &first, int32_t &last) noexcept {
@@ -2177,59 +2302,93 @@ index aff556b..a80f1af 100644
 +  return (std::clamp)((1 << 19) / JairaBandWidth() / 64 * 64, 64, 2048);
 +}
 +
++SIZE ParagraphComponentView::JairaBandSize(int32_t row) const noexcept {
++  const LONG height =
++      static_cast<LONG>(std::ceil(m_layoutMetrics.frame.size.height * m_layoutMetrics.pointScaleFactor));
++  const LONG rowHeight = m_bandPixels.cy;
++  const LONG rest = height - row * rowHeight;
++  if (rest >= rowHeight)
++    return m_bandPixels;
++  LONG tall = 64;
++  while (tall < rest)
++    tall *= 2;
++  return {m_bandPixels.cx, (std::min)(tall, rowHeight)};
++}
++
 +namespace {
-+// Band surfaces not in use, oldest first, for the next band of their size and context; at most
-+// JairaBandPoolBytes of them, the oldest let go past that. The UI thread's. Kept rather than let go because
-+// Windows loses memory with each drawn surface let go (https://github.com/microsoft/microsoft-ui-xaml/issues/13029).
-+struct JairaPooledBand {
-+  void *context;
-+  SIZE size;
-+  winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush brush;
-+};
-+constexpr size_t JairaBandPoolBytes = 64u << 20;
-+struct JairaBandPool {
-+  std::deque<JairaPooledBand> bands;
-+  size_t bytes{0};
-+};
-+// Kept for the life of the process, never destroyed: surfaces let go after their compositor has gone would
-+// fault at exit.
-+JairaBandPool &JairaBands() noexcept {
-+  static auto *pool = new JairaBandPool();
-+  return *pool;
++// A surface whose draw would not begin, out of the store: it is never offered again.
++void JairaForget(JairaSurface *surface) noexcept {
++  auto &store = JairaStore();
++  for (auto it = store.surfaces.begin(); it != store.surfaces.end(); ++it) {
++    if (it->get() == surface) {
++      store.bytes -= JairaBytes(surface->size);
++      store.surfaces.erase(it);
++      return;
++    }
++  }
 +}
 +} // namespace
 +
-+winrt::Microsoft::ReactNative::Composition::Experimental::IDrawingSurfaceBrush
-+ParagraphComponentView::JairaTakeBand() noexcept {
-+  auto &pool = JairaBands();
++void ParagraphComponentView::JairaTakeBand(JairaBand &band, SIZE pixels, int32_t row) noexcept {
++  band.pixels = pixels;
++  auto &store = JairaStore();
 +  void *context = winrt::get_abi(m_compContext);
-+  for (auto it = pool.bands.rbegin(); it != pool.bands.rend(); ++it) {
-+    if (it->context == context && it->size.cx == m_bandPixels.cx && it->size.cy == m_bandPixels.cy) {
-+      auto brush = std::move(it->brush);
-+      pool.bytes -= static_cast<size_t>(it->size.cx) * it->size.cy * 4;
-+      pool.bands.erase(std::next(it).base());
-+      return brush;
++  // The smallest free surface it fits in: made already, it costs nothing more.
++  JairaSurface *surface = nullptr;
++  for (auto &free : store.surfaces) {
++    if (!free->holder && JairaFits(*free, context, pixels) &&
++        (!surface || JairaBytes(free->size) < JairaBytes(surface->size)))
++      surface = free.get();
++  }
++  // Else, at the budget, the surface of the band away longest from what shows that it fits in; that band
++  // is drawn again when it comes near. A band near what shows at the last pass, or drawn since, keeps its.
++  if (!surface && store.bytes + JairaBytes(pixels) > JairaSurfaceBudget) {
++    for (auto &held : store.surfaces) {
++      if (held->holder && held->nearAt < g_jairaPasses && JairaFits(*held, context, pixels) &&
++          (!surface || held->nearAt < surface->nearAt ||
++           (held->nearAt == surface->nearAt && JairaBytes(held->size) < JairaBytes(surface->size))))
++        surface = held.get();
++    }
++    if (surface) {
++      auto *holder = surface->holder;
++      if (holder->m_bandsVisual)
++        holder->m_bandsVisual.Remove(surface->visual);
++      holder->m_bands[surface->row] = {};
++      ++store.taken;
 +    }
 +  }
-+  return m_compContext.CreateDrawingSurfaceBrush(
-+      {static_cast<float>(m_bandPixels.cx), static_cast<float>(m_bandPixels.cy)},
-+      winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-+      winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
++  // Else a new one, under the budget or past it: what is near what shows is drawn.
++  if (!surface) {
++    auto made = std::make_unique<JairaSurface>();
++    made->context = context;
++    made->size = pixels;
++    made->brush = m_compContext.CreateDrawingSurfaceBrush(
++        {static_cast<float>(pixels.cx), static_cast<float>(pixels.cy)},
++        winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
++        winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
++    // TODO (upstream) Using brush alignment to align the text makes it blurry...
++    // Its top left shows: a band smaller than the surface shows only its part (the visual's size).
++    made->brush.HorizontalAlignmentRatio(0.f);
++    made->brush.VerticalAlignmentRatio(0.f);
++    made->brush.Stretch(winrt::Microsoft::ReactNative::Composition::Experimental::CompositionStretch::None);
++    made->visual = m_compContext.CreateSpriteVisual();
++    made->visual.Brush(made->brush);
++    surface = made.get();
++    store.bytes += JairaBytes(pixels);
++    store.surfaces.push_back(std::move(made));
++  }
++  surface->holder = this;
++  surface->row = row;
++  surface->nearAt = g_jairaPasses;
++  band.surface = surface;
++  band.drawn = false;
 +}
 +
 +void ParagraphComponentView::JairaReleaseBand(JairaBand &band) noexcept {
-+  if (band.visual && m_bandsVisual) {
-+    band.visual.Brush(nullptr);
-+    m_bandsVisual.Remove(band.visual);
-+  }
-+  if (band.brush) {
-+    auto &pool = JairaBands();
-+    pool.bands.push_back({winrt::get_abi(m_compContext), m_bandPixels, std::move(band.brush)});
-+    pool.bytes += static_cast<size_t>(m_bandPixels.cx) * m_bandPixels.cy * 4;
-+    while (pool.bytes > JairaBandPoolBytes && !pool.bands.empty()) {
-+      pool.bytes -= static_cast<size_t>(pool.bands.front().size.cx) * pool.bands.front().size.cy * 4;
-+      pool.bands.pop_front();
-+    }
++  if (auto *surface = band.surface) {
++    if (m_bandsVisual)
++      m_bandsVisual.Remove(surface->visual);
++    surface->holder = nullptr;
 +  }
 +  band = {};
 +}
@@ -2252,7 +2411,8 @@ index aff556b..a80f1af 100644
 +  if (width <= 0 || height <= 0)
 +    return false;
 +  const SIZE bandPixels = {JairaBandWidth(), JairaRowHeight()};
-+  // Every band is one size, so a band drawn again is drawn into the surface it has.
++  // Bands of a new width or row height start over; a band whose surface is no longer its size gets
++  // another (`JairaDrawRows`).
 +  if (m_bandPixels.cx != bandPixels.cx || m_bandPixels.cy != bandPixels.cy) {
 +    JairaPark();
 +    m_bandPixels = bandPixels;
@@ -2281,30 +2441,38 @@ index aff556b..a80f1af 100644
 +  const auto &props = paragraphProps();
 +  const auto background = viewProps()->backgroundColor ? theme()->D2DColor(*viewProps()->backgroundColor)
 +                                                        : D2D1::ColorF(D2D1::ColorF::Black, 0.0f);
-+  for (int32_t row = first; row <= last && row < static_cast<int32_t>(m_bands.size()); ++row) {
++  const int32_t end = (std::min)(last, static_cast<int32_t>(m_bands.size()) - 1);
++  // These bands are near what shows: what the others draw does not take their surfaces (`JairaTakeBand`).
++  for (int32_t row = first; row <= end; ++row) {
++    if (auto *surface = m_bands[row].surface)
++      surface->nearAt = g_jairaPasses;
++  }
++  for (int32_t row = first; row <= end; ++row) {
 +    auto &band = m_bands[row];
++    const SIZE pixels = JairaBandSize(row);
++    // The text grew or shrank through its last band: that band keeps its surface if it still fits.
++    if (band.surface && (band.surface->size.cx < pixels.cx || band.surface->size.cy < pixels.cy))
++      JairaReleaseBand(band);
 +    if (band.drawn)
 +      continue;
-+    if (!band.brush) {
-+      band.brush = JairaTakeBand();
-+      // TODO (upstream) Using brush alignment to align the text makes it blurry...
-+      band.brush.HorizontalAlignmentRatio(0.f);
-+      band.brush.VerticalAlignmentRatio(0.f);
-+      band.brush.Stretch(winrt::Microsoft::ReactNative::Composition::Experimental::CompositionStretch::None);
-+      band.visual = m_compContext.CreateSpriteVisual();
-+      band.visual.Brush(band.brush);
-+      band.visual.Offset({0.f, static_cast<float>(row * rowHeight), 0.f});
-+      m_bandsVisual.InsertAt(band.visual, 0);
++    if (!band.surface) {
++      JairaTakeBand(band, pixels, row);
++      band.surface->visual.Offset({0.f, static_cast<float>(row * rowHeight), 0.f});
++      m_bandsVisual.InsertAt(band.surface->visual, 0);
 +    }
++    band.pixels = pixels;
++    auto *surface = band.surface;
 +    // A band shows the text's width, and the last only down to the text's end.
-+    band.visual.Size(
++    surface->visual.Size(
 +        {static_cast<float>(width), static_cast<float>((std::min<LONG>)(rowHeight, height - row * rowHeight))});
-+    auto drawing = band.brush.as<::Microsoft::ReactNative::Composition::Experimental::ICompositionDrawingSurfaceInterop>();
++    auto drawing = surface->brush.as<::Microsoft::ReactNative::Composition::Experimental::ICompositionDrawingSurfaceInterop>();
 +    winrt::com_ptr<ID2D1DeviceContext> context;
 +    POINT offset{};
 +    const HRESULT hr = drawing->BeginDraw(context.put(), scale * 96.0f, scale * 96.0f, &offset);
 +    if (FAILED(hr) || !context) {
-+      m_bandsVisual.Remove(band.visual);
++      // That surface is not offered again.
++      m_bandsVisual.Remove(surface->visual);
++      JairaForget(surface);
 +      band = {};
 +      return FAILED(hr) ? hr : E_POINTER;
 +    }
@@ -2316,7 +2484,7 @@ index aff556b..a80f1af 100644
 +    context->GetTransform(&transform);
 +    context->SetTransform(D2D1::Matrix3x2F::Translation(offset.x / scale, (offset.y - top) / scale));
 +    context->PushAxisAlignedClip(
-+        D2D1::RectF(0.f, top / scale, width / scale, (top + rowHeight) / scale), D2D1_ANTIALIAS_MODE_ALIASED);
++        D2D1::RectF(0.f, top / scale, width / scale, (top + band.pixels.cy) / scale), D2D1_ANTIALIAS_MODE_ALIASED);
 +    context->Clear(background);
 +    const float textX = m_layoutMetrics.contentInsets.left;
 +    const float textY = m_layoutMetrics.contentInsets.top;
@@ -2329,13 +2497,15 @@ index aff556b..a80f1af 100644
 +    drawing->EndDraw();
 +    band.drawn = true;
 +  }
-+  // What is no longer near is let go.
++  return S_OK;
++}
++
++void ParagraphComponentView::JairaLetGoOutside(int32_t first, int32_t last) noexcept {
 +  for (size_t row = 0; row < m_bands.size(); ++row) {
 +    auto &band = m_bands[row];
-+    if (band.visual && (static_cast<int32_t>(row) < first || static_cast<int32_t>(row) > last))
++    if (band.surface && (static_cast<int32_t>(row) < first || static_cast<int32_t>(row) > last))
 +      JairaReleaseBand(band);
 +  }
-+  return S_OK;
 +}
 +
  winrt::Microsoft::ReactNative::ComponentView ParagraphComponentView::Create(
