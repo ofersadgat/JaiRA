@@ -1,12 +1,13 @@
 import { Fragment, createContext, memo, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { Linking, PixelRatio, Platform, ScrollView } from "react-native";
+import { PixelRatio, Platform, ScrollView } from "react-native";
 import { View } from "@tamagui/core";
-import { HREF_SCHEMES, SRC_SCHEMES, attr, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
+import { HREF_SCHEMES, SRC_SCHEMES, attr, linkTargetOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
 import { InkContext, Press, Txt, edge, viewScrollbarProps, type FontSpec } from "../primitives";
 import { useTokens } from "../tokens";
 import { SELECTABLE } from "../desktop";
 import { LongText } from "./LongText";
+import { MarkdownLink } from "./links/links";
 import { Picture } from "./Picture";
 import { Virtual } from "./Virtual";
 
@@ -90,8 +91,11 @@ function treeOf(tokens: readonly Token[], softbreak: "\n" | " " = "\n", open?: T
       if (!TAGS.has(token.tag)) continue;
       const attrs: Record<string, string> = {};
       if (token.tag === "a") {
-        const href = safeUrl(attr(token, "href"), HREF_SCHEMES);
-        if (href !== undefined) attrs["href"] = href;
+        // Kept as written when it is somewhere a link may go (`linkTargetOf`): a path like `foo.ts:42`
+        // reads to `safeUrl` as a scheme, and is a file here (`MarkdownLink`).
+        const raw = attr(token, "href");
+        const href = linkTargetOf(raw) !== undefined ? raw : safeUrl(raw, HREF_SCHEMES);
+        if (href !== undefined && href !== null) attrs["href"] = href;
       }
       if (token.tag === "ol") attrs["start"] = attr(token, "start") ?? "1";
       const style = attr(token, "style");
@@ -499,17 +503,9 @@ function Inline({ ink, children, ...rest }: { ink: Ink; children: ReactNode } & 
 
 function Link({ href, ink, children }: { href: string | undefined; ink: Ink; children: ReactNode }): JSX.Element {
   return (
-    <Txt
-      spec={{ voice: "app", ...ink, color: "accent" }}
-      {...unitless(ink)}
-      textDecorationLine="underline"
-      // On web a real `<a target="_blank">`: reached by Tab, opened by Enter, named by the right-click menu
-      // ("Copy link"), under a pointing hand — and opened by the anchor itself, which the window hands to
-      // the browser, so no press handler opens it a second time. A phone opens it by the press.
-      {...(href === undefined ? {} : Platform.OS === "web" ? { render: "a", href, target: "_blank", rel: "noreferrer noopener" } : { onPress: () => void Linking.openURL(href) })}
-    >
+    <MarkdownLink href={href} spec={{ voice: "app", ...ink }} extra={unitless(ink)}>
       {children}
-    </Txt>
+    </MarkdownLink>
   );
 }
 

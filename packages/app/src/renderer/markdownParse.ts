@@ -25,6 +25,13 @@ import MarkdownIt from "markdown-it";
  * more trusted than the path it arrived on — and this renderer is inside a privileged process.
  */
 const MARKDOWN = new MarkdownIt({ html: false, linkify: true, breaks: false });
+/**
+ * `file:` is a link to a file here (`linkTargetOf`), opened by the app and never by the window, so it is
+ * let through the parser's own refusal of it; the rest of that refusal (`javascript:`, `vbscript:`, a
+ * `data:` that is not a picture) stands.
+ */
+const PARSER_VALIDATES = MARKDOWN.validateLink.bind(MARKDOWN);
+MARKDOWN.validateLink = (url: string): boolean => /^file:/i.test(url.trim()) || PARSER_VALIDATES(url);
 
 /**
  * The parser's own token type, derived from the parser.
@@ -92,6 +99,50 @@ export function safeUrl(raw: string | null, allowed: ReadonlySet<string>): strin
   const scheme = SCHEME.exec(url);
   if (scheme === null) return url;
   return allowed.has(scheme[1]!.toLowerCase()) ? url : undefined;
+}
+
+/**
+ * Where a markdown link goes, by what it opens in: a web page, a file, or a mail.
+ *
+ *   web    http(s): opened in context as the live page (`WebPageView`), or in the person's browser
+ *   file   a path, relative to the folder of what holds the link (a task's worktree, a project) or
+ *          absolute: `src/foo.ts`, `src/foo.ts:42`, `src/foo.ts:42:7`, `src/foo.ts#L42`, `C:/x/y.md`,
+ *          `/home/x/y.md`, `file:///C:/x/y.md`; opened in context as the file (`LinkedFileView`)
+ *   mail   mailto: handed to the system, as it always was
+ *
+ * A path's `:42` reads to {@link SCHEME} as a scheme (`foo.ts:` and `C:` both look like one), so a
+ * "scheme" with a dot in it or of one letter is a path, not a scheme; anything else not allowed by
+ * {@link safeUrl} is no target at all. markdown-it hands an href percent-encoded (`%20`, and `%5C` for a
+ * Windows path's backslash), so a path is decoded before it is read.
+ */
+export type LinkTarget = { kind: "web"; url: string } | { kind: "mail"; url: string } | { kind: "file"; path: string; line?: number; column?: number; href: string };
+
+const LINE_SUFFIX = /(?::(\d+)(?::(\d+))?|#L(\d+)(?:C(\d+))?)$/;
+
+export function linkTargetOf(raw: string | null): LinkTarget | undefined {
+  if (raw === null) return undefined;
+  const url = raw.replace(CONTROL_CHARS, "").trim();
+  if (url === "" || url.startsWith("#")) return undefined;
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "http" || scheme === "https") return { kind: "web", url };
+  if (scheme === "mailto") return { kind: "mail", url };
+  let path: string;
+  // `file:///C:/x` and `file:///home/x`: the host part (always empty here) goes, and a drive's leading `/`.
+  if (scheme === "file") path = url.replace(/^file:(\/\/)?/i, "").replace(/^\/([a-z]:)/i, "$1");
+  else if (scheme === undefined || scheme.length === 1 || scheme.includes(".")) path = url;
+  else return undefined;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A stray `%` is a character of the name, not an escape.
+  }
+  path = path.replace(/\\/g, "/").replace(/\?.*$/, "");
+  const suffix = LINE_SUFFIX.exec(path);
+  const line = suffix === null ? undefined : Number(suffix[1] ?? suffix[3]);
+  const column = suffix === null || (suffix[2] ?? suffix[4]) === undefined ? undefined : Number(suffix[2] ?? suffix[4]);
+  if (suffix !== null) path = path.slice(0, suffix.index);
+  if (path === "") return undefined;
+  return { kind: "file", path, href: url, ...(line !== undefined && line > 0 ? { line } : {}), ...(column !== undefined && column > 0 ? { column } : {}) };
 }
 
 // --- attributes --------------------------------------------------------------

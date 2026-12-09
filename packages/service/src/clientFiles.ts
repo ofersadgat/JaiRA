@@ -67,7 +67,9 @@ export function clientPolicy(html: string): string {
     "worker-src 'self' blob:",
     `font-src 'self' ${FONTS}`,
     "connect-src 'self'",
-    "frame-src jaira-artifact:",
+    // http(s): a web page a link opened in context (`WebPage.tsx`) — a `<webview>` in the desktop
+    // window, an `<iframe>` in a browser's — sandboxed, and of another origin than this page.
+    "frame-src jaira-artifact: http: https:",
   ].join("; ");
 }
 

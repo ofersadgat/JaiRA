@@ -899,7 +899,34 @@ async function createWindow(): Promise<BrowserWindow> {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: false,
+      // A web page a link opened in context (`WebPage.tsx`): hardened as it attaches, below.
+      webviewTag: true,
     },
+  });
+  /*
+   * A `<webview>` is someone else's page (`WebPage.tsx`), so whatever the renderer asked for, it gets
+   * none of the window's powers: no preload (the bridge), no Node, a sandbox, isolation, and only an
+   * http(s) address. Its new windows (`target="_blank"`, `window.open`) load in it, as a browser tab's
+   * would, rather than becoming frameless windows of this app; anything not http(s) is refused.
+   */
+  win.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+    if (!/^https?:\/\//i.test(params.src ?? "")) event.preventDefault();
+  });
+  win.webContents.on("did-attach-webview", (_event, guest) => {
+    guest.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void guest.loadURL(url).catch(() => undefined);
+      return { action: "deny" };
+    });
+    guest.on("will-navigate", (event, url) => {
+      if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    });
   });
   /*
    * A right-click the RENDERER could not have heard.

@@ -45,6 +45,8 @@ import { ConversationView } from "../chat/ConversationView";
 import { ConfigCard as WorkflowConfigCard } from "../workflow/ConfigPanel";
 import { StatePanel } from "../workflow/StatePanel";
 import { RevealContext } from "../chat/StartedTaskLine";
+import { LinkedFileView } from "../links/LinkedFileView";
+import { WebPageView } from "../links/WebPageView";
 
 type OnStack = (next: (stack: PanelStack) => PanelStack) => void;
 
@@ -665,6 +667,20 @@ export function faceOf(host: FaceHost, entry: PanelEntry, headOnly = false): Pan
         scroll: false,
       };
     }
+    case "web":
+      // A link opened in context: the live page, its own bar over it (`WebPageView`).
+      return { glyph: <Glyph name="web" />, title: crumbOf(entry), titleText: crumbOf(entry), sub: "web page", body: <WebPageView url={entry.url} />, full: true, scroll: false };
+    case "file":
+      // A link to a file, read in the folder of the task that holds the link (`LinkedFileView`).
+      return {
+        glyph: <Glyph name="files" />,
+        title: crumbOf(entry),
+        titleText: crumbOf(entry),
+        sub: entry.line !== undefined ? `${entry.path}:${entry.line}` : entry.path,
+        body: <LinkedFileView path={entry.path} root={entry.root} line={entry.line} column={entry.column} />,
+        full: true,
+        scroll: false,
+      };
   }
 }
 

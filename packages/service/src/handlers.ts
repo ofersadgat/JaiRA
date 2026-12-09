@@ -276,6 +276,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "schema:check": ((request: Parameters<typeof service.checkValues>[0]) => service.checkValues(request)) as Handler,
     "schema:detect": ((request: DetectSchemaRequest) => service.detectSchema(request.text, request.path, request.format)) as Handler,
     "file:read": ((request: Parameters<typeof service.readFile>[0]) => service.readFile(request)) as Handler,
+    "file:readLinked": ((request: Parameters<typeof service.readLinkedFile>[0]) => service.readLinkedFile(request)) as Handler,
     "file:check": ((request: Parameters<typeof service.checkFile>[0]) => service.checkFile(request)) as Handler,
     "file:definition": ((request: Parameters<typeof service.defineFile>[0]) => service.defineFile(request)) as Handler,
     "file:references": ((request: Parameters<typeof service.referencesInFile>[0]) =>

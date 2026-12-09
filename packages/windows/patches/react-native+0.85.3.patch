@@ -71,3 +71,23 @@ index e556d1e..14eb9a7 100644
    };
  
    mutable std::shared_ptr<LayoutEventState> layoutEventState_{std::make_shared<LayoutEventState>()};
+diff --git a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
+index 4dfd3a9..39e10ce 100644
+--- a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
++++ b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
+@@ -145,6 +145,15 @@ static bool shouldEmitPointerEvent(
+     const ShadowNode& targetNode,
+     const std::string& type,
+     const UIManager& uiManager) {
++  // JaiRA: a text inside a paragraph is no view: its props keep no record of
++  // the pointer events it hears, so a down or up on a nested
++  // <Text onPointerUp> (a link's right-click) was dropped unless a view above
++  // it listened too. JavaScript decides for those: one each per press.
++  if (!targetNode.getTraits().check(ShadowNodeTraits::Trait::ViewKind) &&
++      (type == "topPointerDown" || type == "topPointerUp" ||
++       type == "topPointerCancel" || type == "topClick")) {
++    return true;
++  }
+   if (type == "topPointerDown") {
+     return isAnyViewInPathToRootListeningToEvents(
+         uiManager,

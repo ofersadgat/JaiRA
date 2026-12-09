@@ -1090,7 +1090,7 @@ index 0da1c39..d1f52cf 100644
  
  winrt::Microsoft::ReactNative::Composition::Experimental::ICaretVisual
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp
-index ce67aab..d6c01d8 100644
+index dda0804..fead201 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp
 @@ -18,6 +18,7 @@
@@ -1198,9 +1198,21 @@ index ce67aab..d6c01d8 100644
    int pointerId = pointerPoint.PointerId();
  
    auto position = pointerPoint.Position();
-@@ -1229,7 +1255,12 @@ void CompositionEventHandler::onPointerMoved(
+@@ -1228,8 +1254,24 @@ void CompositionEventHandler::onPointerMoved(
+                 ->eventEmitterAtPoint(pointerEvent.offsetPoint)
            : (rootViewForEmitter ? rootViewForEmitter->eventEmitterAtPoint(pointerEvent.offsetPoint) : nullptr);
  
++      // JaiRA: a text inside a paragraph (a link) is under the pointer when the paragraph gives an emitter
++      // other than its own for this point: that text hears its enter and leave (`HoverText`).
++      HoverText(
++          pointerId,
++          eventEmitter != nullptr && targetView &&
++                  eventEmitter !=
++                      winrt::get_self<winrt::Microsoft::ReactNative::implementation::ComponentView>(targetView)
++                          ->eventEmitter()
++              ? eventEmitter
++              : nullptr,
++          pointerEvent);
        if (eventEmitter != nullptr) {
 -        eventEmitter->onPointerMove(pointerEvent);
 +        // JaiRA: as iOS does (RCTSurfacePointerHandler): only where a view in the path listens. Sent for
@@ -1212,7 +1224,48 @@ index ce67aab..d6c01d8 100644
        } else {
          ClearAllHoveredForPointer(pointerEvent);
        }
-@@ -1331,13 +1362,20 @@ void CompositionEventHandler::onPointerPressed(
+@@ -1245,6 +1287,32 @@ void CompositionEventHandler::onPointerMoved(
+   }
+ }
+ 
++// JaiRA: a text inside a paragraph has no component view, so the enter and leave of a view never reached it:
++// a link in a paragraph heard no onMouseEnter, and its hover bar never showed. The paragraph gives the
++// emitter of the text under a point (`eventEmitterAtPoint`); when that changes, the text left hears a leave
++// and the text come onto an enter, as a view does. Whether its props listen is not recorded for a text, so
++// each crossing is one event to JavaScript, which has the answer.
++void CompositionEventHandler::HoverText(
++    PointerId pointerId,
++    facebook::react::SharedViewEventEmitter text,
++    const facebook::react::PointerEvent &event) noexcept {
++  if (!IsMousePointerEvent(event))
++    return;
++  auto it = m_hoveredTextPerPointer.find(pointerId);
++  facebook::react::SharedViewEventEmitter was = it == m_hoveredTextPerPointer.end() ? nullptr : it->second;
++  if (was == text)
++    return;
++  if (text)
++    m_hoveredTextPerPointer[pointerId] = text;
++  else if (it != m_hoveredTextPerPointer.end())
++    m_hoveredTextPerPointer.erase(it);
++  facebook::react::PointerEvent copy(event);
++  if (was)
++    was->onMouseLeave(facebook::react::MouseEvent(copy));
++  if (text)
++    text->onMouseEnter(facebook::react::MouseEvent(copy));
++}
++
+ void CompositionEventHandler::ClearAllHoveredForPointer(const facebook::react::PointerEvent &pointerEvent) noexcept {
+   // special case if we have no target
+   // PointerEventsProcessor requires move events to keep track of the hovered components in core.
+@@ -1288,6 +1356,7 @@ void CompositionEventHandler::onPointerExited(
+     facebook::react::PointerEvent pointerEvent = CreatePointerEventFromIncompleteHoverData(ptScaled, ptLocal);
+ 
+     auto handler = [&](std::vector<winrt::Microsoft::ReactNative::ComponentView> &eventPathViews) {
++      HoverText(pointerId, nullptr, pointerEvent);
+       ClearAllHoveredForPointer(pointerEvent);
+     };
+ 
+@@ -1331,13 +1400,20 @@ void CompositionEventHandler::onPointerPressed(
      winrt::Windows::System::VirtualKeyModifiers keyModifiers) noexcept {
    namespace Composition = winrt::Microsoft::ReactNative::Composition;
  
@@ -1234,7 +1287,7 @@ index ce67aab..d6c01d8 100644
      rootView->ClearCurrentTextSelection();
    }
  
-@@ -1370,6 +1408,17 @@ void CompositionEventHandler::onPointerPressed(
+@@ -1370,6 +1446,17 @@ void CompositionEventHandler::onPointerPressed(
        return;
  
      auto targetComponentView = fabricuiManager->GetViewRegistry().componentViewDescriptorWithTag(tag).view;
@@ -1252,7 +1305,7 @@ index ce67aab..d6c01d8 100644
      auto args = winrt::make<winrt::Microsoft::ReactNative::Composition::Input::implementation::PointerRoutedEventArgs>(
          m_context, tag, pointerPoint, keyModifiers);
      winrt::get_self<winrt::Microsoft::ReactNative::implementation::ComponentView>(targetComponentView)
-@@ -1461,6 +1510,9 @@ void CompositionEventHandler::onPointerReleased(
+@@ -1461,6 +1548,9 @@ void CompositionEventHandler::onPointerReleased(
      winrt::Windows::System::VirtualKeyModifiers keyModifiers) noexcept {
    int pointerId = pointerPoint.PointerId();
  
@@ -3035,3 +3088,42 @@ diff --git a/Microsoft.ReactNative/Fabric/WindowsComponentDescriptorRegistry.cpp
    add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ParagraphComponentDescriptor>());
    add(facebook::react::concreteComponentDescriptorProvider<facebook::react::RawTextComponentDescriptor>());
    add(facebook::react::concreteComponentDescriptorProvider<facebook::react::ScrollViewComponentDescriptor>());
+diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.h b/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.h
+index e252ab5..caedaef 100644
+--- a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.h
++++ b/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.h
+@@ -103,6 +103,7 @@ class CompositionEventHandler : public std::enable_shared_from_this<CompositionE
+       winrt::Windows::System::VirtualKeyModifiers keyModifiers,
+       std::function<void(std::vector<winrt::Microsoft::ReactNative::ComponentView> &)> handler);
+   void ClearAllHoveredForPointer(const facebook::react::PointerEvent &pointerEvent) noexcept;
++  void HoverText(PointerId pointerId, facebook::react::SharedViewEventEmitter text, const facebook::react::PointerEvent &event) noexcept;
+ 
+   struct ActiveTouch {
+     facebook::react::Touch touch;
+@@ -181,6 +182,8 @@ class CompositionEventHandler : public std::enable_shared_from_this<CompositionE
+   int m_touchId = 0; // cycling base used by AllocateTouchIdentifier
+ 
+   std::map<PointerId, std::vector<ReactTaggedView>> m_currentlyHoveredViewsPerPointer;
++  // JaiRA: the text inside a paragraph under each pointer (`HoverText`): it has no component view of its own.
++  std::map<PointerId, facebook::react::SharedViewEventEmitter> m_hoveredTextPerPointer;
+   winrt::weak_ref<winrt::Microsoft::ReactNative::ReactNativeIsland> m_wkRootView;
+   winrt::Microsoft::ReactNative::ReactContext m_context;
+ 
+diff --git a/Microsoft.ReactNative/Fabric/platform/react/renderer/textlayoutmanager/WindowsTextLayoutManager.cpp b/Microsoft.ReactNative/Fabric/platform/react/renderer/textlayoutmanager/WindowsTextLayoutManager.cpp
+index a63e0e2..6dd511c 100644
+--- a/Microsoft.ReactNative/Fabric/platform/react/renderer/textlayoutmanager/WindowsTextLayoutManager.cpp
++++ b/Microsoft.ReactNative/Fabric/platform/react/renderer/textlayoutmanager/WindowsTextLayoutManager.cpp
+@@ -429,7 +429,12 @@ TextMeasurement TextLayoutManager::measure(
+ 
+       DWRITE_TEXT_METRICS dtm{};
+       winrt::check_hresult(spTextLayout->GetMetrics(&dtm));
+-      measurement.size = {dtm.width, std::min(dtm.height, maxHeight)};
++      // JaiRA: up to the pixel grid, as iOS's RCTTextLayoutManager and Android do. Rounded to the nearest
++      // pixel instead, a box could come out a hair narrower than its text, and the text drawn in it broke at
++      // its last chance and cut the rest: "https://example.com/" in JetBrains Mono drew as "https: ...".
++      const float scale = layoutContext.pointScaleFactor > 0 ? layoutContext.pointScaleFactor : 1.0f;
++      measurement.size = {
++          std::ceil(dtm.width * scale) / scale, std::ceil(std::min(dtm.height, maxHeight) * scale) / scale};
+       measurement.attachments = attachments;
+     }
+ 

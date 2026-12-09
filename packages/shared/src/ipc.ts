@@ -994,6 +994,35 @@ export interface ReadFileRequest {
 }
 
 /**
+ * A file a link in a conversation names (`[foo.ts](src/foo.ts:42)`), read where the link means it: in
+ * the worktree of the task whose conversation holds it, else in the project's checkout. An absolute
+ * path is read only inside one of those two; anything else is refused, so a link cannot read the
+ * machine.
+ */
+export interface ReadLinkedFileRequest {
+  project?: ProjectRef;
+  /** The task whose conversation holds the link: a relative path is read in its worktree, when it has one. */
+  taskId?: string;
+  /** As the link spells it, forward slashes: relative to that folder, or absolute inside it. */
+  path: string;
+}
+
+/** A linked file, read: `text` null when it is not text (or is too large to show). */
+export interface LinkedFile {
+  /** As asked for. */
+  path: string;
+  /** Where it was read: absolute, the platform's own spelling. */
+  file: string;
+  /** The folder a relative path was read in. */
+  root: string;
+  mime: string;
+  exists: boolean;
+  text: string | null;
+  /** Why `text` is null, when it is not because the file is missing. */
+  reason?: string;
+}
+
+/**
  * WHICH file, and which tree to read it in — the address half of a check.
  *
  * Its own type because two channels take exactly this and nothing more: the check, and the release
@@ -2610,6 +2639,8 @@ export interface IpcContract {
   "schema:detect": { request: DetectSchemaRequest; response: DetectSchemaResult };
   /** Read any file under a layer root as text. Refuses types that are not text. */
   "file:read": { request: ReadFileRequest; response: FileSource };
+  /** A file a link in a conversation names, in the task's folder — see {@link ReadLinkedFileRequest}. */
+  "file:readLinked": { request: ReadLinkedFileRequest; response: LinkedFile };
   /** Type-check one file against its real project — see {@link CheckFileRequest}. */
   "file:check": { request: CheckFileRequest; response: FileCheck };
   /** Where the symbol under the caret is defined — see {@link DefineFileRequest}. */
@@ -3153,6 +3184,7 @@ export const IPC_CHANNELS = [
   "schema:check",
   "schema:detect",
   "file:read",
+  "file:readLinked",
   "file:check",
   "file:definition",
   "file:references",

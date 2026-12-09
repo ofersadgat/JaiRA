@@ -83,7 +83,43 @@ export type PanelEntry =
   | { kind: "subagent"; key: string; taskId: string; project?: string; step: TrailStep; chain?: readonly SubagentWalkStep[] }
   | { kind: "rerun"; key: string; taskId: string; project?: string }
   /** A shell command's terminal (decision 0028): `terminalEntryOf` makes it, keyed by task and call. */
-  | { kind: "terminal"; key: string; taskId: string; project?: string; callId: string; command: string; dialect: CommandDialect };
+  | { kind: "terminal"; key: string; taskId: string; project?: string; callId: string; command: string; dialect: CommandDialect }
+  /** A web page a link opened in context (`webEntryOf`): the live page, its address the one it opened at. */
+  | { kind: "web"; key: string; url: string }
+  /**
+   * A file a link opened in context (`fileEntryOf`): `path` as the link spelled it, read in `root`'s
+   * folder (the task's worktree, else the project's) — `root` and not `taskId`, so it is not taken for
+   * a task's entry (`taskOfEntry`). `line`: where it opens.
+   */
+  | { kind: "file"; key: string; path: string; root: LinkRoot; line?: number; column?: number };
+
+/** What a link's relative path is relative to: the task whose conversation holds it, in its project. */
+export interface LinkRoot {
+  taskId?: string | undefined;
+  project?: string | undefined;
+}
+
+/** A web page's entry: one per address, so opening the same link again finds the page that stands. */
+export function webEntryOf(url: string): PanelEntry {
+  return { kind: "web", key: `web:${url}`, url };
+}
+
+/** A linked file's entry: one per file in its folder, whichever line the link named. */
+export function fileEntryOf(path: string, root: LinkRoot, line?: number, column?: number): PanelEntry {
+  return {
+    kind: "file",
+    key: `file:${root.project ?? ""}:${root.taskId ?? ""}:${path}`,
+    path,
+    root: { ...(root.taskId !== undefined ? { taskId: root.taskId } : {}), ...(root.project !== undefined ? { project: root.project } : {}) },
+    ...(line !== undefined ? { line } : {}),
+    ...(column !== undefined ? { column } : {}),
+  };
+}
+
+/** A web address as a crumb says it: its host and path, without the scheme or a trailing slash. */
+export function webTitleOf(url: string): string {
+  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+}
 
 export type PanelKind = PanelEntry["kind"];
 
@@ -284,6 +320,10 @@ export function crumbOf(entry: PanelEntry): string {
       return `⑂ ${entry.step.name ?? entry.step.sidechain ?? entry.step.stateId}`;
     case "terminal":
       return terminalTitleOf(entry.command, entry.dialect);
+    case "web":
+      return webTitleOf(entry.url);
+    case "file":
+      return entry.path.split("/").pop() || entry.path;
   }
 }
 
@@ -432,6 +472,10 @@ export function kindWordOf(entry: PanelEntry): string {
       return "a copy with changes";
     case "terminal":
       return "a terminal";
+    case "web":
+      return "a web page";
+    case "file":
+      return "a file";
   }
 }
 
@@ -447,6 +491,8 @@ export function widthKeyOf(kind: PanelKind): string {
       return "panel.config";
     case "preview":
     case "shown":
+    case "web":
+    case "file":
       return "panel.preview";
     case "state":
       return "panel.state";

@@ -865,6 +865,8 @@ import type {
   EventsNotice,
   MoveWorkflowRequest,
   ReadFileRequest,
+  ReadLinkedFileRequest,
+  LinkedFile,
   ReadUriRequest,
   ReviewChangesRequest,
   TaskChangesRequest,
@@ -1362,6 +1364,9 @@ function messageFor(error: ErrorObject): { message: string } {
 function docKey(layer: WorkflowLayer, path: string): string {
   return `${layer}:${path}`;
 }
+
+/** The largest file a link opens in context (`readLinkedFile`): past it, the panel says so. */
+const LINKED_FILE_LIMIT = 4 * 1024 * 1024;
 
 /** What a state file may be called on disk — the suffixes `existingStateFile` searches. */
 const STATE_FILE_SUFFIX = /\.(json|jsonc|ya?ml)$/i;
@@ -15868,6 +15873,32 @@ export class AppService {
         : (this.ajv ??= new Ajv(options)).compile(document);
     this.schemaValidators.set(id, compiled);
     return compiled;
+  }
+
+  /**
+   * A file a link in a conversation names ({@link ReadLinkedFileRequest}): relative to the task's
+   * worktree when it has one, else the project's checkout; absolute only inside one of the two. A
+   * file whose type is not known to be text is still shown when its first bytes have no NUL in them —
+   * a `Makefile` or a `.log` is what a link names as often as a `.ts` — and one past
+   * {@link LINKED_FILE_LIMIT} is not read at all.
+   */
+  readLinkedFile(request: ReadLinkedFileRequest): LinkedFile {
+    const session = request.project !== undefined ? this.sessionOf(request.project) : this.sessionOf();
+    if (session === undefined) throw this.refusal("file", "no project is open");
+    const worktree = request.taskId !== undefined ? session.project.runtime.get(request.taskId)?.worktreePath : undefined;
+    const roots = [...(worktree !== undefined ? [worktree] : []), session.project.paths.projectDir];
+    const root = roots[0]!;
+    const file = isAbsolute(request.path) ? roots.map((one) => withinWorkspace(one, request.path)).find((one) => one !== undefined) : withinWorkspace(root, request.path);
+    if (file === undefined) throw this.refusal("file", `'${request.path}' is not inside the task's folder or the project`);
+    const base = { path: request.path, file, root, mime: mimeOfPath(request.path) };
+    if (!existsSync(file)) return { ...base, exists: false, text: null };
+    const stat = statSync(file);
+    if (stat.isDirectory()) return { ...base, exists: true, text: null, reason: "it is a folder" };
+    if (stat.size > LINKED_FILE_LIMIT) return { ...base, exists: true, text: null, reason: `it is ${Math.round(stat.size / 1024 / 1024)} MB, too large to show here` };
+    const bytes = readFileSync(file);
+    // A NUL in its first bytes is not text, whatever its name says (`.bin` reads as text to `mimeOfPath`).
+    if (bytes.subarray(0, 8192).includes(0)) return { ...base, exists: true, text: null, reason: `it is ${isTextMime(base.mime) ? "binary" : base.mime}, not text` };
+    return { ...base, ...(isTextMime(base.mime) ? {} : { mime: "text/plain" }), exists: true, text: bytes.toString("utf8") };
   }
 
   /**

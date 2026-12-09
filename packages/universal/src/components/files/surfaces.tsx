@@ -13,6 +13,7 @@ import { Island } from "../../islands";
 import { Txt } from "../../primitives";
 import { useTokens } from "../../tokens";
 import { Markdown } from "../Markdown";
+import { LinkRootContext } from "../links/links";
 import { DataView } from "./DataView";
 import { LeafPanel } from "./LeafPanel";
 import { WorkflowSyncPanel } from "./SyncPanel";
@@ -49,7 +50,13 @@ function Empty({ children }: { children: ReactNode }): JSX.Element {
 /** `MarkdownView`: the file, rendered (`Markdown`) in the upper half. */
 function MarkdownView({ doc }: FileSurfaceProps): JSX.Element {
   if (doc.text.trim().length === 0) return <Empty>This file is empty.</Empty>;
-  return <Markdown text={doc.text} softbreak="space" />;
+  // Its links are relative to its own folder, as a project file's path is to the checkout (`MarkdownLink`).
+  const folder = doc.layer === "project" && doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
+  return (
+    <LinkRootContext.Provider value={{ project: doc.project, base: folder }}>
+      <Markdown text={doc.text} softbreak="space" />
+    </LinkRootContext.Provider>
+  );
 }
 
 /** A parse failure, said: --tint-bad ground, --bad, app 11/12.5, radius --control-radius, padding 7 9. */

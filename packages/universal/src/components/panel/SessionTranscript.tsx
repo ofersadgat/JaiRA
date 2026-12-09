@@ -27,6 +27,7 @@ import { WorkSummary } from "./WorkSummary";
 import { useLiveProcessCalls } from "../process/ProcessCard";
 import { useTokens } from "../../tokens";
 import { ValueView } from "./ValueView";
+import { LinkRootContext } from "../links/links";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
 import { FlatPageContext, SheetHeadContext, Slice, SliceTrunkContext } from "../chat/Paper";
@@ -71,7 +72,20 @@ import { baselineOf } from "./SessionBands";
  * thread above it, so every key typed drew the whole conversation again — a long one, a few hundred
  * milliseconds a key.
  */
-export const Transcript = memo(function Transcript({
+/** A conversation: {@link TranscriptOf}, its links relative to its task's folder (`LinkRootContext`). */
+export const Transcript = memo(function Transcript(props: Parameters<typeof TranscriptOf>[0]): JSX.Element {
+  const outer = useContext(LinkRootContext);
+  const taskId = props.artifacts?.taskId;
+  const project = props.artifacts?.project;
+  const root = useMemo(() => (props.artifacts === undefined ? outer : { taskId, project }), [props.artifacts === undefined, outer, taskId, project]);
+  return (
+    <LinkRootContext.Provider value={root}>
+      <TranscriptOf {...props} />
+    </LinkRootContext.Provider>
+  );
+});
+
+function TranscriptOf({
   session,
   entries,
   empty,
@@ -456,7 +470,7 @@ export const Transcript = memo(function Transcript({
   );
   // On a page's sheet drawn in slices, a column (the rail's) is one slice.
   return onPage ? <Slice inset={false}>{column}</Slice> : column;
-});
+}
 
 const NO_ENTRIES: TranscriptEntry[] = [];
 
