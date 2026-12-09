@@ -1,0 +1,37 @@
+{
+  "id": "t-fj1rv5yerq",
+  "title": "Review a conversation for lessons",
+  "workflow": "improve/conversation",
+  "createdAt": "2026-12-07T00:35:07.919Z",
+  "inputs": {
+    "context": {
+      "session": {
+        "id": "01a24cca-a441-718f-8bce-b6501787dd60@4"
+      },
+      "maybes": [
+        {
+          "lesson": "When fixing a pipeline failure, stay engaged and monitor through to confirmation that all passes, don't just apply the fix and hand back the report.",
+          "quote": "Continue monitoring and make sure the pipeline passes"
+        }
+      ]
+    }
+  },
+  "inputProvenance": {
+    "context": {
+      "via": "bound"
+    },
+    "approval": {
+      "via": "bound"
+    }
+  },
+  "origin": {
+    "kind": "started",
+    "taskId": "t-vrsqd7sj6w",
+    "key": "call_5",
+    "index": 0,
+    "state": {
+      "stateId": "session/call_5",
+      "path": "call_5"
+    }
+  }
+}
