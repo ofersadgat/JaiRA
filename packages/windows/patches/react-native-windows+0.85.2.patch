@@ -690,7 +690,7 @@ index a1c63cd..374e320 100644
    facebook::react::Size m_contentSize;
    winrt::Microsoft::ReactNative::Composition::Experimental::IScrollVisual m_scrollVisual{nullptr};
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
-index 7568961..7c9838b 100644
+index 0da1c39..0cdee01 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
 @@ -4,6 +4,7 @@
@@ -1015,29 +1015,43 @@ index 7568961..7c9838b 100644
    winrt::Windows::Foundation::Numerics::float2 m_contentSize{0};
    winrt::Windows::Foundation::Numerics::float2 m_visualSize{0};
    winrt::event<winrt::Windows::Foundation::EventHandler<
-@@ -2245,6 +2371,12 @@ CompContext<WindowsTypeRedirects>::CreateDrawingSurfaceBrush(
+@@ -2245,6 +2371,19 @@ CompContext<WindowsTypeRedirects>::CreateDrawingSurfaceBrush(
      winrt::Windows::Foundation::Size surfaceSize,
      winrt::Windows::Graphics::DirectX::DirectXPixelFormat pixelFormat,
      winrt::Windows::Graphics::DirectX::DirectXAlphaMode alphaMode) noexcept {
-+  // JaiRA: a surface is at most 16384 pixels a side (Direct3D's largest texture). Asked for more, making
-+  // it threw, and from here (noexcept) that ended the program: a dashed border round 20,000 pixels of
-+  // content did. No larger than that is made, and what draws into it draws what fits (a border scales
-+  // itself to it: BorderPrimitive.cpp, SetBorderLayerPropertiesCommon).
-+  surfaceSize.Width = (std::min)(surfaceSize.Width, 16384.0f);
-+  surfaceSize.Height = (std::min)(surfaceSize.Height, 16384.0f);
++  // JaiRA: a surface is at most 16382 pixels a side. Direct3D's largest texture is 16384, and asked for
++  // more, making it threw, and from here (noexcept) that ended the program: a dashed border round 20,000
++  // pixels of content did. 16384 itself is still too much: the composition keeps a large surface in a
++  // texture of its own with a pixel of gutter round it, so it first asks for 16386, that fails, and it
++  // makes it again without. The failed texture's cleanup closes surface handle 0, which it never had,
++  // and the process's handle table takes 0 back as free and gives it to a later surface, which the
++  // compositor then reads as no surface at all: that surface is never shown (text that did not appear
++  // on scrolling back up a long conversation, whose agent rail, an SVG, asks for more than 16384;
++  // microsoft/microsoft-ui-xaml#13059).
++  // What draws into it draws what fits (a border scales itself to it: BorderPrimitive.cpp,
++  // SetBorderLayerPropertiesCommon).
++  surfaceSize.Width = (std::min)(surfaceSize.Width, 16382.0f);
++  surfaceSize.Height = (std::min)(surfaceSize.Height, 16382.0f);
    return winrt::make<Composition::Experimental::WindowsCompDrawingSurfaceBrush>(
        m_compositor, CompositionGraphicsDevice().CreateDrawingSurface(surfaceSize, pixelFormat, alphaMode));
  }
-@@ -2315,6 +2447,12 @@ CompContext<MicrosoftTypeRedirects>::CreateDrawingSurfaceBrush(
+@@ -2315,6 +2454,19 @@ CompContext<MicrosoftTypeRedirects>::CreateDrawingSurfaceBrush(
      winrt::Windows::Foundation::Size surfaceSize,
      winrt::Windows::Graphics::DirectX::DirectXPixelFormat pixelFormat,
      winrt::Windows::Graphics::DirectX::DirectXAlphaMode alphaMode) noexcept {
-+  // JaiRA: a surface is at most 16384 pixels a side (Direct3D's largest texture). Asked for more, making
-+  // it threw, and from here (noexcept) that ended the program: a dashed border round 20,000 pixels of
-+  // content did. No larger than that is made, and what draws into it draws what fits (a border scales
-+  // itself to it: BorderPrimitive.cpp, SetBorderLayerPropertiesCommon).
-+  surfaceSize.Width = (std::min)(surfaceSize.Width, 16384.0f);
-+  surfaceSize.Height = (std::min)(surfaceSize.Height, 16384.0f);
++  // JaiRA: a surface is at most 16382 pixels a side. Direct3D's largest texture is 16384, and asked for
++  // more, making it threw, and from here (noexcept) that ended the program: a dashed border round 20,000
++  // pixels of content did. 16384 itself is still too much: the composition keeps a large surface in a
++  // texture of its own with a pixel of gutter round it, so it first asks for 16386, that fails, and it
++  // makes it again without. The failed texture's cleanup closes surface handle 0, which it never had,
++  // and the process's handle table takes 0 back as free and gives it to a later surface, which the
++  // compositor then reads as no surface at all: that surface is never shown (text that did not appear
++  // on scrolling back up a long conversation, whose agent rail, an SVG, asks for more than 16384;
++  // microsoft/microsoft-ui-xaml#13059).
++  // What draws into it draws what fits (a border scales itself to it: BorderPrimitive.cpp,
++  // SetBorderLayerPropertiesCommon).
++  surfaceSize.Width = (std::min)(surfaceSize.Width, 16382.0f);
++  surfaceSize.Height = (std::min)(surfaceSize.Height, 16382.0f);
    return winrt::make<Composition::Experimental::MicrosoftCompDrawingSurfaceBrush>(
        m_compositor,
        CompositionGraphicsDevice().CreateDrawingSurface(
@@ -2523,20 +2537,20 @@ index aff556b..67b80cb 100644
  
  } // namespace winrt::Microsoft::ReactNative::Composition::implementation
 diff --git a/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp b/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp
-index 81a1e69..857588b 100644
+index 8c0a7cf..7f1eef4 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/BorderPrimitive.cpp
 @@ -327,10 +327,20 @@ void SetBorderLayerPropertiesCommon(
    if ((textureRect.right - textureRect.left) <= 0 || (textureRect.bottom - textureRect.top) <= 0)
      return;
  
-+  // JaiRA: a border longer than the largest surface (16384 pixels: CreateDrawingSurfaceBrush makes none
++  // JaiRA: a border longer than the largest surface (16382 pixels: CreateDrawingSurfaceBrush makes none
 +  // larger) is drawn into that surface smaller, and the surface stretched over the border's length:
 +  // its dashes come out that much longer, which nobody sees, where the surface asked for whole threw.
 +  const float textureWidth = textureRect.right - textureRect.left;
 +  const float textureHeight = textureRect.bottom - textureRect.top;
-+  const float surfaceWidth = (std::min)(textureWidth, 16384.0f);
-+  const float surfaceHeight = (std::min)(textureHeight, 16384.0f);
++  const float surfaceWidth = (std::min)(textureWidth, 16382.0f);
++  const float surfaceHeight = (std::min)(textureHeight, 16382.0f);
    auto surface = compContext.CreateDrawingSurfaceBrush(
 -      {(textureRect.right - textureRect.left), (textureRect.bottom - textureRect.top)},
 +      {surfaceWidth, surfaceHeight},

@@ -193,10 +193,27 @@ async function main(): Promise<void> {
     throw new Error(`this checkout's engine did not start (exit ${served.status ?? served.signal}): ${(served.stderr ?? "").trim() || (served.stdout ?? "").trim()}. Run \`"${node}" "${cli}" serve\` to see why`);
   }
   const pid = answer.pid;
-  const now = await discoverEngine({ baseDir });
-  if (now.kind !== "found" || now.host.pid !== pid || resolve(now.host.exe).toLowerCase() !== node.toLowerCase()) {
-    const other = now.kind === "found" ? `${now.host.kind}: JaiRA ${now.host.version}, pid ${now.host.pid}, ${now.host.exe}` : "none answers now";
-    throw new Error(`another JaiRA took the engine as this one started (${other}) — an installed window, most likely: quit it, then run again`);
+  // It answered `serve --detach`, and then opens every project and resumes their runs, busy enough to
+  // miss one discovery's 1.5 s. 2026-12-08: it did, and this said another JaiRA had taken the engine
+  // while its log showed it serving. Ask again while it is the one that holds the engine and is quiet.
+  const answerBy = Date.now() + 60_000;
+  let now = await discoverEngine({ baseDir });
+  while (now.kind === "stuck" && now.pid === pid && now.denied !== true && Date.now() < answerBy) {
+    await sleep(500);
+    now = await discoverEngine({ baseDir, timeoutMs: 5000 });
+  }
+  if (now.kind === "stuck" && now.pid === pid) {
+    const why = now.denied === true ? stuckWords(now) : `it started and has not answered at ${now.address} for a minute`;
+    throw new Error(`this checkout's engine (pid ${pid}): ${why}. Its log is under ${join(baseDir, "system", "logs")}`);
+  }
+  if (now.kind === "none") {
+    throw new Error(`this checkout's engine (pid ${pid}) answered once and then went away${pidAlive(pid) ? "" : " (it has ended)"}: its log is under ${join(baseDir, "system", "logs")}`);
+  }
+  if (now.kind === "stuck") {
+    throw new Error(`another JaiRA took the engine as this one started: ${stuckWords(now)} — an installed window, most likely: quit it, then run again`);
+  }
+  if (now.host.pid !== pid || resolve(now.host.exe).toLowerCase() !== node.toLowerCase()) {
+    throw new Error(`another JaiRA took the engine as this one started (${now.host.kind}: JaiRA ${now.host.version}, pid ${now.host.pid}, ${now.host.exe}) — an installed window, most likely: quit it, then run again`);
   }
   writeFileSync(stampFile(engine), `${JSON.stringify({ pid, hash, startedAt: now.host.startedAt } satisfies Stamp)}\n`);
   // Started for the window this command opens: closing a window stops it (`ENGINE_FOR_WINDOW_FILE`),

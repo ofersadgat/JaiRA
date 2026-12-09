@@ -50,6 +50,8 @@ export function WindowsApp(): JSX.Element {
   if (test === "scrolltest") return <ScrollTest />;
   if (test === "scrolltest:fast") return <ScrollTest fast />;
   if (test === "scrolltest:local") return <ScrollTest local />;
+  if (test === "scrolltest:launch") return <ScrollTest launch />;
+  if (test === "scrolltest:wheel") return <ScrollTest launch wheel />;
   if (test === "svg") return <SvgTest />;
   if (test === "selftest") return <SelfTest />;
   if (test === "select") return <SelectTest />;
