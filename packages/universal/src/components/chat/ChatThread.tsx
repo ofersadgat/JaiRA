@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
 import { KEPT, armingText, replyPlaceholder, useChatThread } from "@jaira/ui/chatThreadModel";
@@ -15,7 +15,7 @@ import { askingCallIdOf, type ProgramCall } from "@jaira/ui/programCalls";
 import { GateSurface } from "../panel/Gate";
 import { Composer, RouteFixes } from "./Composer";
 import { useMentions } from "@jaira/ui/chatMentions";
-import { LiveStatusLine, LiveStatusPill, Paper } from "./Paper";
+import { FlatPageContext, LiveStatusLine, LiveStatusPill, Paper } from "./Paper";
 import { useShell, useShellOrNull } from "../../app/shell";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
 import { QuestionSurface } from "../floats/QuestionSurface";
@@ -242,10 +242,7 @@ export function ChatThread({
                     <QueuedMessage message={m.openingMessage ?? ""} since={m.queued.since} waiting={m.queued.phase === "waiting"} onEdit={m.takeBack} onDelete={() => surface.onDelete([m.taskId], m.project)} startNow={startNow} />
                   </View>
                 ) : placed !== null ? (
-                  // Over the transcript, in its column; the transcript's own 12 above is taken back.
-                  <View paddingTop={12} paddingHorizontal={16} marginBottom={-12} minWidth={0}>
-                    {placed}
-                  </View>
+                  <OverTranscript>{placed}</OverTranscript>
                 ) : null}
                 {m.queued !== undefined || m.reading ? null : (
                   <AgentTranscript
@@ -517,4 +514,20 @@ function lookProps(looked: (() => void) | undefined): Record<string, unknown> {
           return false;
         },
       };
+}
+
+/**
+ * What stands over a conversation's transcript (how it was placed), in its column. A transcript in a
+ * column of its own has 12 above its first row (`SessionTranscript`'s padding), which this takes back. One
+ * drawn flat on a page, each block a slice of the sheet (`FlatPageContext`), has none: taken back there, the
+ * slice under this one was drawn 12 over its foot, and covered the bottom of the placement's "Every step"
+ * (2026-12-08, on Windows and in Electron alike).
+ */
+function OverTranscript({ children }: { children: ReactNode }): JSX.Element {
+  const flat = useContext(FlatPageContext) !== null;
+  return (
+    <View paddingTop={12} paddingHorizontal={16} {...(flat ? {} : { marginBottom: -12 })} minWidth={0}>
+      {children}
+    </View>
+  );
 }

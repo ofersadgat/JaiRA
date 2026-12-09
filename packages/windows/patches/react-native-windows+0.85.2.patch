@@ -690,7 +690,7 @@ index a1c63cd..374e320 100644
    facebook::react::Size m_contentSize;
    winrt::Microsoft::ReactNative::Composition::Experimental::IScrollVisual m_scrollVisual{nullptr};
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
-index 0da1c39..0cdee01 100644
+index 0da1c39..d1f52cf 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
 +++ b/Microsoft.ReactNative/Fabric/Composition/CompositionContextHelper.cpp
 @@ -4,6 +4,7 @@
@@ -1015,10 +1015,11 @@ index 0da1c39..0cdee01 100644
    winrt::Windows::Foundation::Numerics::float2 m_contentSize{0};
    winrt::Windows::Foundation::Numerics::float2 m_visualSize{0};
    winrt::event<winrt::Windows::Foundation::EventHandler<
-@@ -2245,6 +2371,19 @@ CompContext<WindowsTypeRedirects>::CreateDrawingSurfaceBrush(
+@@ -2245,8 +2371,33 @@ CompContext<WindowsTypeRedirects>::CreateDrawingSurfaceBrush(
      winrt::Windows::Foundation::Size surfaceSize,
      winrt::Windows::Graphics::DirectX::DirectXPixelFormat pixelFormat,
      winrt::Windows::Graphics::DirectX::DirectXAlphaMode alphaMode) noexcept {
+-  return winrt::make<Composition::Experimental::WindowsCompDrawingSurfaceBrush>(
 +  // JaiRA: a surface is at most 16382 pixels a side. Direct3D's largest texture is 16384, and asked for
 +  // more, making it threw, and from here (noexcept) that ended the program: a dashed border round 20,000
 +  // pixels of content did. 16384 itself is still too much: the composition keeps a large surface in a
@@ -1030,15 +1031,30 @@ index 0da1c39..0cdee01 100644
 +  // microsoft/microsoft-ui-xaml#13059).
 +  // What draws into it draws what fits (a border scales itself to it: BorderPrimitive.cpp,
 +  // SetBorderLayerPropertiesCommon).
++  const bool clamped = surfaceSize.Width > 16382.0f || surfaceSize.Height > 16382.0f;
 +  surfaceSize.Width = (std::min)(surfaceSize.Width, 16382.0f);
 +  surfaceSize.Height = (std::min)(surfaceSize.Height, 16382.0f);
-   return winrt::make<Composition::Experimental::WindowsCompDrawingSurfaceBrush>(
++  auto brush = winrt::make<Composition::Experimental::WindowsCompDrawingSurfaceBrush>(
        m_compositor, CompositionGraphicsDevice().CreateDrawingSurface(surfaceSize, pixelFormat, alphaMode));
++  // JaiRA: and what is drawn into it stands where it was drawn, from the view's top left at its own size.
++  // Left to the brush, a surface cut short of its view was centred in it, so everything drawn into it
++  // stood half the cut lower than laid out: the agent rail of a long conversation (react-native-svg's
++  // SvgView, one drawing as tall as the transcript) showed its lanes some 2,000 points below the views
++  // that take the pointer over them, and hovering a lane did nothing.
++  if (clamped) {
++    brush.Stretch(winrt::Microsoft::ReactNative::Composition::Experimental::CompositionStretch::None);
++    brush.HorizontalAlignmentRatio(0.0f);
++    brush.VerticalAlignmentRatio(0.0f);
++  }
++  return brush;
  }
-@@ -2315,6 +2454,19 @@ CompContext<MicrosoftTypeRedirects>::CreateDrawingSurfaceBrush(
+ 
+ winrt::Microsoft::ReactNative::Composition::Experimental::ICaretVisual
+@@ -2315,12 +2466,37 @@ CompContext<MicrosoftTypeRedirects>::CreateDrawingSurfaceBrush(
      winrt::Windows::Foundation::Size surfaceSize,
      winrt::Windows::Graphics::DirectX::DirectXPixelFormat pixelFormat,
      winrt::Windows::Graphics::DirectX::DirectXAlphaMode alphaMode) noexcept {
+-  return winrt::make<Composition::Experimental::MicrosoftCompDrawingSurfaceBrush>(
 +  // JaiRA: a surface is at most 16382 pixels a side. Direct3D's largest texture is 16384, and asked for
 +  // more, making it threw, and from here (noexcept) that ended the program: a dashed border round 20,000
 +  // pixels of content did. 16384 itself is still too much: the composition keeps a large surface in a
@@ -1050,11 +1066,29 @@ index 0da1c39..0cdee01 100644
 +  // microsoft/microsoft-ui-xaml#13059).
 +  // What draws into it draws what fits (a border scales itself to it: BorderPrimitive.cpp,
 +  // SetBorderLayerPropertiesCommon).
++  const bool clamped = surfaceSize.Width > 16382.0f || surfaceSize.Height > 16382.0f;
 +  surfaceSize.Width = (std::min)(surfaceSize.Width, 16382.0f);
 +  surfaceSize.Height = (std::min)(surfaceSize.Height, 16382.0f);
-   return winrt::make<Composition::Experimental::MicrosoftCompDrawingSurfaceBrush>(
++  auto brush = winrt::make<Composition::Experimental::MicrosoftCompDrawingSurfaceBrush>(
        m_compositor,
        CompositionGraphicsDevice().CreateDrawingSurface(
+           surfaceSize,
+           static_cast<winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat>(pixelFormat),
+           static_cast<winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode>(alphaMode)));
++  // JaiRA: and what is drawn into it stands where it was drawn, from the view's top left at its own size.
++  // Left to the brush, a surface cut short of its view was centred in it, so everything drawn into it
++  // stood half the cut lower than laid out: the agent rail of a long conversation (react-native-svg's
++  // SvgView, one drawing as tall as the transcript) showed its lanes some 2,000 points below the views
++  // that take the pointer over them, and hovering a lane did nothing.
++  if (clamped) {
++    brush.Stretch(winrt::Microsoft::ReactNative::Composition::Experimental::CompositionStretch::None);
++    brush.HorizontalAlignmentRatio(0.0f);
++    brush.VerticalAlignmentRatio(0.0f);
++  }
++  return brush;
+ }
+ 
+ winrt::Microsoft::ReactNative::Composition::Experimental::ICaretVisual
 diff --git a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp b/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp
 index ce67aab..d6c01d8 100644
 --- a/Microsoft.ReactNative/Fabric/Composition/CompositionEventHandler.cpp

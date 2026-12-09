@@ -2,11 +2,13 @@ import type { JSX } from "react";
 import { steadyMemo } from "../../steady";
 import NativeSvg, { Circle, Path } from "react-native-svg";
 import { View } from "@tamagui/core";
+import { filtered } from "./cssFilter";
 
 /**
  * One shape of a drawing: a path, a circle or a line, with its own paint where it differs. `filter` is a
- * CSS filter on the shape (the rail's lane lit under the pointer, `Rail.tsx`) — web only: a phone has no
- * pointer to light a lane with.
+ * CSS filter on the shape (the rail's lane lit under the pointer, `AgentRail.tsx`): on web the shape's
+ * style; off it, where react-native-svg has no filters, worked into the shape's paint (`cssFilter.ts`) —
+ * JaiRA for Windows lights a lane under its pointer as a browser does.
  */
 export type Shape =
   | { kind: "path"; d: string; fill?: string; stroke?: string; strokeWidth?: number; opacity?: number; dash?: string; linecap?: "round" | "butt" | "square"; nonScaling?: boolean; filter?: string }
@@ -43,14 +45,18 @@ export const Svg = steadyMemo(function Svg({ width, height, viewBox = "0 0 24 24
   return (
     <View width={width} height={height} flexShrink={0} {...(box as object)}>
       <NativeSvg width={width} height={height} viewBox={viewBox} preserveAspectRatio="none" fill={paint(fill)} stroke={color} strokeWidth={strokeWidth} strokeLinecap={linecap} strokeLinejoin={linejoin}>
-        {shapes.map((s, i) =>
-          s.kind === "path" ? (
+        {shapes.map((s, i) => {
+          // The shape's own paint, or the drawing's, with its filter worked in.
+          const lit = (value: string | undefined): string | undefined => (value === undefined || s.filter === undefined ? value : filtered(value, s.filter));
+          const strokeOf = lit(paint(s.stroke ?? color));
+          const fillOf = lit(paint(s.fill ?? fill));
+          const painted = { ...(strokeOf !== undefined ? { stroke: strokeOf } : {}), ...(fillOf !== undefined ? { fill: fillOf } : {}) };
+          return s.kind === "path" ? (
             <Path
               key={i}
               {...inherited}
               d={s.d}
-              {...(s.fill !== undefined ? { fill: paint(s.fill) } : {})}
-              {...(s.stroke !== undefined ? { stroke: paint(s.stroke) } : {})}
+              {...painted}
               {...(s.strokeWidth !== undefined ? { strokeWidth: s.strokeWidth } : {})}
               {...(s.opacity !== undefined ? { opacity: s.opacity } : {})}
               {...(s.dash !== undefined ? { strokeDasharray: s.dash } : {})}
@@ -64,13 +70,12 @@ export const Svg = steadyMemo(function Svg({ width, height, viewBox = "0 0 24 24
               cx={s.cx}
               cy={s.cy}
               r={s.r}
-              {...(s.fill !== undefined ? { fill: paint(s.fill) } : {})}
-              {...(s.stroke !== undefined ? { stroke: paint(s.stroke) } : {})}
+              {...painted}
               {...(s.strokeWidth !== undefined ? { strokeWidth: s.strokeWidth } : {})}
               {...(s.opacity !== undefined ? { opacity: s.opacity } : {})}
             />
-          ),
-        )}
+          );
+        })}
       </NativeSvg>
     </View>
   );
