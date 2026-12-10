@@ -471,7 +471,8 @@ into the meta line's. Two things generalise:
 **Windows and One, found on the way** (each worked around; the starred ones are worth upstream fixes):
 
 - `fast-flow-transform` 0.0.3's win32 binary panics on every input and aborts the process;
-  `packages/fast-flow-transform` stands in for it on Babel and the Hermes parser.
+  `packages/fast-flow-transform` stands in for it on Babel and the Hermes parser. (2026-12-09: One 2.x no
+  longer uses fast-flow-transform at all, so the stand-in is gone; mist-weaver-framework R2.)
 - ★ One's client tree-shake parses `.json` as JavaScript (an unanchored extension regex); the client's
   `vite.config.ts` wraps it.
 - ★ One's Metro preset turns tsconfig `paths` into aliases against the project folder, ignoring
