@@ -7,7 +7,6 @@ import { nextNightly, releasedVersions, versionOf } from "@mist-weaver-framework
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error -- plain ESM module with no declarations
 import config from "../../../scripts/release/release.config.mjs";
-// @ts-expect-error -- plain ESM script with no declarations
 import { msixVersion } from "@mist-weaver-framework/windows/msix-version";
 import { channelOf, compareVersions } from "../../windows/src/updateVersions";
 

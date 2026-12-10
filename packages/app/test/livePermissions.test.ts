@@ -52,9 +52,16 @@ beforeEach(async () => {
   await service.open(dir);
 });
 
+/**
+ * Folders a test opened as more projects, removed only once the service has CLOSED them: a hook in a
+ * nested `describe` runs before this one, and Windows refuses to delete a project that is still open.
+ */
+const openedToo: string[] = [];
+
 afterEach(async () => {
   await service.close();
   rmSync(dir, { recursive: true, force: true });
+  for (const folder of openedToo.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 const finished = (taskId: string): boolean => pushes.some((m) => m.type === "run:finished" && m.taskId === taskId);
@@ -174,10 +181,10 @@ describe("a conversation started with a permission set while another project is 
   let other: string;
   beforeEach(async () => {
     other = mkdtempSync(join(tmpdir(), "jaira-live-permissions-other-"));
+    openedToo.push(other);
     initProject(other, testHome());
     await service.open(other);
   });
-  afterEach(() => rmSync(other, { recursive: true, force: true }));
 
   // Its later messages too: the program's conversation is looked up in the project that holds it
   // (`programConversationOf`, named since 2026-12-03), never as "the one open project".

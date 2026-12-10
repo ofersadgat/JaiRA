@@ -1,6 +1,6 @@
 {
   "declarative-ai": {
-    "commit": "43a40b375460189ace500020e23378bd883773dc",
+    "commit": "62f92140f7d8b25728f48855d471157c27f40e1f",
     "sources": [
       "https://gitlab.com/mistlabs/declarative-ai.git",
       "https://github.com/ofersadgat/declarative-ai.git"
