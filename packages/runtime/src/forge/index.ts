@@ -11,6 +11,7 @@ import {
   connectionForHost,
   githubAppInstallUrl,
   githubAppOf,
+  isJairaComment,
   type ForgeCheck,
   type ForgeGithubApp,
   type ForgeProvider,
@@ -20,15 +21,13 @@ import {
 } from "@jaira/shared";
 import type { SecretResolver } from "../secrets";
 import { ForgeCliUnavailable, cliForgeHttp, type ForgeCliOptions } from "./cli";
-import { GitHubProvider } from "./github";
-import { GitLabProvider } from "./gitlab";
+import { GitHubProvider, GitLabProvider } from "@mist-weaver-framework/git";
 import { ForgeError, NoForgeConnection, fetchForgeHttp, type ForgeHttp } from "./http";
 
 export * from "./http";
 export * from "./deviceFlow";
 export * from "./cli";
-export { GitLabProvider } from "./gitlab";
-export { GitHubProvider, GITHUB_READ_QUERY, GITHUB_REPLY_MUTATION, GITHUB_RESOLVE_MUTATION } from "./github";
+export { GitHubProvider, GitLabProvider, GITHUB_READ_QUERY, GITHUB_REPLY_MUTATION, GITHUB_RESOLVE_MUTATION } from "@mist-weaver-framework/git";
 
 export interface ForgeOptions {
   secrets: SecretResolver;
@@ -65,6 +64,9 @@ export function forgeProvider(connection: JairaForgeConnection, way: string | Fo
     http: "cli" in chosen ? cliForgeHttp(connection.provider, connection.host, chosen.cli) : (options.http ?? fetchForgeHttp),
     ...(connection.apiUrl !== undefined ? { apiUrl: connection.apiUrl } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
+    // JaiRA's own words are the ones carrying its marker — not the token's account, which is the person's.
+    isOwn: isJairaComment,
+    userAgent: "jaira",
   };
   return connection.provider === "gitlab" ? new GitLabProvider(built) : new GitHubProvider(built);
 }

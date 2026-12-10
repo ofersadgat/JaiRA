@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-26
+    # Xcode 27 is on its own image (actions/runner-images#15397), not on macos-26.
+    runs-on: xcode-27
     steps:
       - name: Checkout JaiRA
         uses: actions/checkout@v4
