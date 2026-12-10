@@ -32,10 +32,10 @@
  */
 import type { ExecServices, Tool } from "@declarative-ai/exec";
 import type { JsonValue } from "@declarative-ai/json";
+import { cliGitEnv, tokenGitEnv } from "@mist-weaver-framework/git";
 import {
   EVENT_NAMES,
   EVENT_SPECS,
-  FORGE_CLIS,
   FORGE_LABELS,
   handleOfSummary,
   isAccessRefusal,
@@ -617,14 +617,7 @@ function durationText(ms: number): string {
  */
 export function pushCredentials(access: Pick<ForgeAccess, "token" | "connection">, pushUrl: string, execEnv?: ExecEnv): Record<string, string> {
   if (access.token === undefined) return {};
-  const user = access.connection.provider === "github" ? "x-access-token" : "oauth2";
-  const url = new URL(pushUrl);
-  const header = `Authorization: Basic ${Buffer.from(`${user}:${access.token}`).toString("base64")}`;
-  const env: Record<string, string> = {
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `http.${url.protocol}//${url.host}/.extraHeader`,
-    GIT_CONFIG_VALUE_0: header,
-  };
+  const env = tokenGitEnv(access.connection.provider, access.token, pushUrl);
   if (execEnv !== undefined && isWslEnv(execEnv)) {
     env["WSLENV"] = [process.env["WSLENV"], "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TERMINAL_PROMPT"].filter((part) => part !== undefined && part.length > 0).join(":");
   }
@@ -639,15 +632,7 @@ export function pushCredentials(access: Pick<ForgeAccess, "token" | "connection"
  * that opens a window of its own. Environment only, as {@link pushCredentials}; nothing is configured.
  */
 export function cliGitCredentials(provider: ForgeAccess["connection"]["provider"], url: string): Record<string, string> {
-  const { protocol, host } = new URL(url);
-  const key = `credential.${protocol}//${host}.helper`;
-  return {
-    GIT_CONFIG_COUNT: "2",
-    GIT_CONFIG_KEY_0: key,
-    GIT_CONFIG_VALUE_0: "",
-    GIT_CONFIG_KEY_1: key,
-    GIT_CONFIG_VALUE_1: `!${FORGE_CLIS[provider]} auth git-credential`,
-  };
+  return cliGitEnv(provider, url);
 }
 
 /**
