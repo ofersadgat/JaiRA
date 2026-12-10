@@ -117,7 +117,7 @@ function simulatorTarget() {
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
   if (runtime === undefined) throw new Error("no iOS simulator runtime is installed: xcodebuild -downloadPlatform iOS");
   // One screen: a phone with two (an iPhone Duo or Fold) makes `simctl io screenshot` ask which to take.
-  const device = runtime.supportedDeviceTypes.filter((d) => d.productFamily === "iPhone" && !/(Duo|Fold)/i.test(d.name)).at(-1);
+  const device = runtime.supportedDeviceTypes.filter((d) => d.productFamily === "iPhone" && !/\b(Duo|Fold)\b/i.test(d.name)).at(-1);
   if (device === undefined) throw new Error(`${runtime.name} supports no iPhone`);
   return { runtime, device };
 }
@@ -150,9 +150,10 @@ function simulate(workspace, scheme) {
   const udid = execFileSync("xcrun", ["simctl", "create", `jaira-smoke-${process.pid}`, device.identifier, runtime.identifier], { encoding: "utf8" }).trim();
   const shot = join(OUT, "simulator.png");
   try {
-    // A simulator that never boots waits forever: give up, and say so, after five minutes.
-    run("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 5 * 60_000 });
-    run("xcrun", ["simctl", "install", udid, app], { timeout: 5 * 60_000 });
+    // A simulator that never boots waits forever: give up, and say so, after a quarter of an hour. A
+    // fresh one on CI takes minutes to migrate its data and minutes more to take the app.
+    run("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 15 * 60_000 });
+    run("xcrun", ["simctl", "install", udid, app], { timeout: 15 * 60_000 });
     const launched = execFileSync("xcrun", ["simctl", "launch", udid, BUNDLE_ID], { encoding: "utf8" }).trim();
     const pid = Number(launched.split(":").pop());
     console.log(`launched ${BUNDLE_ID} (pid ${pid}); waiting 25 seconds`);
