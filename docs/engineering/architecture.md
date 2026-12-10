@@ -23,15 +23,23 @@ workflows — state machines over agents, LLM calls, and human interaction — w
 durable tasks and humans in the loop.
 
 Engine semantics are **not ours**. They live in the sibling repo and are consumed
-as TypeScript source over cross-repo `file:` links. The two repos must sit side
-by side, and the sibling must be named `declarative-ai` — both CI configs assume
-it.
+over cross-repo `file:` links, as is the framework shared with topodiff and Inklings,
+[mist-weaver-framework](https://gitlab.com/mistlabs/mist-weaver-framework). The
+repositories sit side by side under these names:
 
 ```text
 <parent>/
-  declarative-ai/     @declarative-ai/hw, exec, promptop, llm, validate
-  JaiRA/              this repo
+  declarative-ai/          @declarative-ai/hw, exec, promptop, llm, validate
+  mist-weaver-framework/   @mist-weaver-framework/repo-tools, …
+  JaiRA/                   this repo
 ```
+
+`siblings.json` pins the commit of each that JaiRA was last tested with; CI fetches
+those (`siblings clone`). On a person's machine the siblings are whatever is checked
+out: `siblings ensure` (run by the app's build) builds one whose HEAD moved and says
+when one is off its pin, and `npm run siblings:pin` records the checkouts' commits
+for a commit of JaiRA that needs them. `test/boundaries.test.ts` holds the line:
+no import of another app, and none reaching into a sibling's sources by path.
 
 ## Layers
 

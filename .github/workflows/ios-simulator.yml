@@ -25,12 +25,6 @@ jobs:
         with:
           path: JaiRA
 
-      - name: Checkout declarative-ai
-        uses: actions/checkout@v4
-        with:
-          repository: ofersadgat/declarative-ai
-          path: declarative-ai
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -48,11 +42,18 @@ jobs:
           echo "Using $xcode"
           sudo xcode-select -s "$xcode"
 
-      - name: Install and build declarative-ai
-        working-directory: declarative-ai
+      # declarative-ai and mist-weaver-framework beside JaiRA, at the commits siblings.json pins, installed
+      # and built (repo-tools' `siblings clone`). The framework is private: it is fetched from GitLab with
+      # the mistlabs group's read-only deploy token (the GITLAB_CREDENTIALS secret, user:token).
+      - name: Siblings
+        working-directory: JaiRA
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
         run: |
-          npm install
-          npm run build
+          if [ -z "$GITLAB_CREDENTIALS" ]; then echo "::error::Set the GITLAB_CREDENTIALS secret (the mistlabs group's read-only deploy token, user:token)."; exit 1; fi
+          git clone --quiet --depth 1 "https://${GITLAB_CREDENTIALS}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+          node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
 
       # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA

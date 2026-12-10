@@ -7,7 +7,6 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { initProject, type Project } from "@jaira/persistence";
 import type { PushMessage } from "@jaira/shared";
@@ -15,9 +14,9 @@ import { eventually, testHome } from "@jaira/testing";
 import { AppService } from "@jaira/service";
 import { startScriptEndpoint, type ScriptEndpoint } from "../../service/src/scriptEndpoint";
 
-/** declarative-ai's script package, from its sources beside this checkout. */
-type ScriptPackage = typeof import("../../../../declarative-ai/packages/script/src/index");
-const scriptPackage = (): Promise<ScriptPackage> => import(pathToFileURL(join(__dirname, "..", "..", "..", "..", "declarative-ai", "packages", "script", "src", "index.ts")).href) as Promise<ScriptPackage>;
+/** declarative-ai's script package, as the service links it (`file:`, built by `siblings ensure`). */
+type ScriptPackage = typeof import("@declarative-ai/script");
+const scriptPackage = (): Promise<ScriptPackage> => import("@declarative-ai/script");
 
 let dir: string;
 let service: AppService;

@@ -177,25 +177,31 @@ jobs:
           ref: ${{ needs.plan.outputs.commit }}
           path: JaiRA
 
-      # Unpinned (0011 §3): main, as the plan saw it, so all six machines build the same commit.
-      - name: Checkout declarative-ai
-        if: steps.done.outputs.built != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: ofersadgat/declarative-ai
-          ref: ${{ needs.plan.outputs.upstream }}
-          path: declarative-ai
-
       - name: Install Linux build and display tools
         if: steps.done.outputs.built != 'true' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb fakeroot
 
-      - name: Install and build declarative-ai
+      # declarative-ai and mist-weaver-framework beside JaiRA, at the commits siblings.json pins, installed
+      # and built (repo-tools' `siblings clone`). The framework is private: it is fetched from GitLab with
+      # the mistlabs group's read-only deploy token (the GITLAB_CREDENTIALS secret, user:token).
+      - name: Siblings
         if: steps.done.outputs.built != 'true'
-        working-directory: declarative-ai
+        working-directory: JaiRA
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
         run: |
-          npm install
-          npm run build
+          if [ -z "$GITLAB_CREDENTIALS" ]; then echo "::error::Set the GITLAB_CREDENTIALS secret (the mistlabs group's read-only deploy token, user:token)."; exit 1; fi
+          if [ -f siblings.json ]; then
+            git clone --quiet --depth 1 "https://${GITLAB_CREDENTIALS}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+            node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
+          else
+            # A commit from before siblings.json (2026-12-09): declarative-ai alone, at the plan's commit.
+            git clone --quiet --filter=blob:none https://github.com/ofersadgat/declarative-ai.git ../declarative-ai
+            git -C ../declarative-ai checkout --quiet "$UPSTREAM"
+            cd ../declarative-ai && npm install && npm run build
+          fi
 
       # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA
@@ -333,14 +339,6 @@ jobs:
           ref: ${{ needs.plan.outputs.commit }}
           path: JaiRA
 
-      - name: Checkout declarative-ai
-        if: steps.done.outputs.built != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: ofersadgat/declarative-ai
-          ref: ${{ needs.plan.outputs.upstream }}
-          path: declarative-ai
-
       # Xcode 27, the iOS 27 SDK App Store Connect requires from April 2027: Expo 58's template has the
       # scene life cycle it needs (decision 0017). The highest 27.x the image has, betas left out.
       - name: Select Xcode 27
@@ -350,12 +348,27 @@ jobs:
           echo "Using $xcode"
           sudo xcode-select -s "$xcode"
 
-      - name: Install and build declarative-ai
+      # declarative-ai and mist-weaver-framework beside JaiRA, at the commits siblings.json pins, installed
+      # and built (repo-tools' `siblings clone`). The framework is private: it is fetched from GitLab with
+      # the mistlabs group's read-only deploy token (the GITLAB_CREDENTIALS secret, user:token).
+      - name: Siblings
         if: steps.done.outputs.built != 'true'
-        working-directory: declarative-ai
+        working-directory: JaiRA
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
         run: |
-          npm install
-          npm run build
+          if [ -z "$GITLAB_CREDENTIALS" ]; then echo "::error::Set the GITLAB_CREDENTIALS secret (the mistlabs group's read-only deploy token, user:token)."; exit 1; fi
+          if [ -f siblings.json ]; then
+            git clone --quiet --depth 1 "https://${GITLAB_CREDENTIALS}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+            node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
+          else
+            # A commit from before siblings.json (2026-12-09): declarative-ai alone, at the plan's commit.
+            git clone --quiet --filter=blob:none https://github.com/ofersadgat/declarative-ai.git ../declarative-ai
+            git -C ../declarative-ai checkout --quiet "$UPSTREAM"
+            cd ../declarative-ai && npm install && npm run build
+          fi
 
       # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA

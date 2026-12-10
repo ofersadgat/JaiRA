@@ -5,11 +5,10 @@ on:
     branches: [main]
   pull_request:
 
-# JaiRA's packages depend on the sibling declarative-ai repo via
-# `file:../../../declarative-ai/packages/*`. CI therefore checks out
-# declarative-ai next to JaiRA and installs its deps first: the file: links are
-# symlinks, so Node resolves the linked packages' own dependencies from
-# declarative-ai/node_modules.
+# JaiRA's packages depend on its siblings, declarative-ai and mist-weaver-framework, by path
+# (`file:` links), so CI puts them beside JaiRA, at the commits siblings.json pins, and installs and
+# builds them first: the file: links are symlinks, so Node resolves a linked package's own
+# dependencies from the sibling's node_modules.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,30 +18,22 @@ jobs:
         with:
           path: JaiRA
 
-      # declarative-ai is public, so the default token checks it out with no extra
-      # config. If it is ever made private, add a PAT with read access as an
-      # AI_EXEC_TOKEN secret and pass `token: ${{ secrets.AI_EXEC_TOKEN }}` here.
-      # NOTE the checkout `path` must match the directory name in the file: deps.
-      - name: Checkout declarative-ai sibling for file deps
-        uses: actions/checkout@v4
-        with:
-          repository: ofersadgat/declarative-ai
-          ref: main
-          path: declarative-ai
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install declarative-ai deps
-        run: npm install
-        working-directory: declarative-ai
-
-      # The linked packages' `exports` point at `dist`, which is not committed, so
-      # JaiRA's typecheck, tests and bundle all need declarative-ai built first.
-      - name: Build declarative-ai
-        run: npm run build
-        working-directory: declarative-ai
+      # declarative-ai and mist-weaver-framework beside JaiRA, at the commits siblings.json pins, installed
+      # and built (repo-tools' `siblings clone`). The framework is private: it is fetched from GitLab with
+      # the mistlabs group's read-only deploy token (the GITLAB_CREDENTIALS secret, user:token).
+      - name: Siblings
+        working-directory: JaiRA
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: |
+          if [ -z "$GITLAB_CREDENTIALS" ]; then echo "::error::Set the GITLAB_CREDENTIALS secret (the mistlabs group's read-only deploy token, user:token)."; exit 1; fi
+          git clone --quiet --depth 1 "https://${GITLAB_CREDENTIALS}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+          node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
 
       # codeview (gitlab.com/mistlabs/codeview) is private, and the lockfile names it
       # by SSH, which the runner has no key for: git reads it over HTTPS with a

@@ -7,12 +7,20 @@
   "workspaces": [
     "packages/*"
   ],
+  "mist-weaver-framework": {
+    "windows": [
+      "packages/windows"
+    ]
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p packages/persistence && tsc --noEmit -p packages/runtime && tsc --noEmit -p packages/service && tsc --noEmit -p packages/cli && tsc --noEmit -p packages/app && tsc --noEmit -p packages/client && tsc --noEmit -p packages/universal && tsc --noEmit -p packages/dc-runtime && node packages/universal/scripts/tokens.mjs --check && node packages/shared/scripts/scriptTypes.mjs --check && node packages/client/scripts/nativeGraph.mjs",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p packages/persistence && tsc --noEmit -p packages/runtime && tsc --noEmit -p packages/service && tsc --noEmit -p packages/cli && tsc --noEmit -p packages/app && tsc --noEmit -p packages/client && tsc --noEmit -p packages/universal && tsc --noEmit -p packages/dc-runtime && node packages/universal/scripts/tokens.mjs --check && node packages/shared/scripts/scriptTypes.mjs --check && node packages/client/scripts/nativeGraph.mjs && pins check",
     "pretest": "npm run cli:build",
     "test": "vitest run",
     "pretest:watch": "npm run cli:build",
     "test:watch": "vitest",
+    "siblings:ensure": "siblings ensure",
+    "siblings:pin": "siblings pin",
+    "siblings:status": "siblings status",
     "jaira": "tsx packages/cli/src/main.ts",
     "cli:build": "npm --workspace @jaira/cli run build",
     "start": "npm --workspace @jaira/app run start",
@@ -35,6 +43,7 @@
     "schemas:sync": "node packages/shared/scripts/vendorSchemas.mjs"
   },
   "devDependencies": {
+    "@mist-weaver-framework/repo-tools": "file:../mist-weaver-framework/packages/repo-tools",
     "@types/node": "^22.10.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

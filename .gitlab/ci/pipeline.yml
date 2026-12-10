@@ -9,17 +9,18 @@
 # job's commands run through `scripts/ci/in-node.sh`, in the node:22 image either way; the Windows job
 # removes what an earlier one left before it starts.
 #
-# JaiRA's packages depend on the sibling declarative-ai repo via
-# `file:../../../declarative-ai/packages/*`. CI clones declarative-ai next to the
-# JaiRA checkout (../declarative-ai == $CI_PROJECT_DIR/../declarative-ai) and
-# installs its deps first: the file: links are symlinks, so Node resolves the
-# linked packages' own dependencies from declarative-ai/node_modules. The clone
-# directory name must match the one in the file: deps. The linked packages'
-# `exports` point at `dist`, which is not committed, so declarative-ai is built
-# before anything here resolves it.
+# JaiRA's packages depend on its sibling repositories, declarative-ai and mist-weaver-framework, by
+# path (`file:../../../declarative-ai/packages/*`, `file:../mist-weaver-framework/packages/*`), at
+# the commits siblings.json pins. A job fetches the framework beside the checkout (any commit), and
+# its `siblings clone` (repo-tools) puts each sibling at its pin, installs it — the file: links are
+# symlinks, so Node resolves a linked package's own dependencies from the sibling's node_modules —
+# and builds it, since the linked packages' `exports` point at `dist`, which is not committed.
 #
-# The clone uses CI_JOB_TOKEN, which requires this project on declarative-ai's
-# Settings > CI/CD > Job token allowlist (granted).
+# The fetches use CI_JOB_TOKEN, which requires this project on declarative-ai's and
+# mist-weaver-framework's Settings > CI/CD > Job token allowlist (granted for both).
+#
+# A release builds a commit the plan chose, which may be from before siblings.json (2026-12-09); for
+# one of those a job clones declarative-ai alone at the plan's commit (PLAN_UPSTREAM), as before.
 #
 # RELEASES (decision 0011 §3). GitLab builds and publishes on its own runners, to
 # the same releases repository GitHub's `.github/workflows/release.yml` publishes
@@ -74,7 +75,7 @@ variables:
   IOS_CHECK: "false"
   RELEASES_REPO: ofersadgat/releases
   # Cloned beside the checkout, and removed after a Linux job on the group's machine (scripts/ci/in-node.sh).
-  CI_CLONES_BESIDE: declarative-ai
+  CI_CLONES_BESIDE: declarative-ai mist-weaver-framework
   # codeview (gitlab.com/mistlabs/codeview) is private, and the lockfile names it by SSH, which a runner
   # has no key for: git reads it over HTTPS with the job's token, which requires this project on
   # codeview's Settings > CI/CD > Job token allowlist. Set in the environment, not with
@@ -105,9 +106,9 @@ build:
   script:
     - |
       bash scripts/ci/in-node.sh <<'JOB'
-      rm -rf ../declarative-ai
-      git clone --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
-      cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+      rm -rf ../declarative-ai ../mist-weaver-framework
+      git clone --quiet --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+      node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
       npm install
       npm run typecheck
       npm test
@@ -133,7 +134,7 @@ release:plan:
         echo "Add a RELEASES_TOKEN variable: a GitHub token with Contents read/write on $RELEASES_REPO."
         exit 1
       fi
-      # declarative-ai's main as GitLab has it, resolved once so every build uses the same commit (unpinned).
+      # declarative-ai's main as GitLab has it, for a commit from before siblings.json (plan.mjs reads the pin there).
       export UPSTREAM_COMMIT="$(git ls-remote "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" refs/heads/main | cut -f1)"
       # What this pipeline builds: the plan is skipped when the release already has all of it. iOS only
       # where the App Store Connect key reaches (a protected variable: protected branches and tags).
@@ -173,10 +174,15 @@ release:plan:
       # xvfb for the smoke test, which launches the packaged app; the rest is what Electron needs to start.
       apt-get update -qq
       apt-get install -y -qq --no-install-recommends xvfb xauth fakeroot libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libnotify4 libsecret-1-0 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libcups2 > /dev/null
-      rm -rf ../declarative-ai
-      git clone --quiet --filter=blob:none "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
-      git -C ../declarative-ai checkout --quiet "$PLAN_UPSTREAM"
-      cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+      rm -rf ../declarative-ai ../mist-weaver-framework
+      if [ -f siblings.json ]; then
+        git clone --quiet --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+        node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
+      else
+        git clone --quiet --filter=blob:none "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
+        git -C ../declarative-ai checkout --quiet "$PLAN_UPSTREAM"
+        cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+      fi
       npm install
       JAIRA_BUILD_VERSION="$PLAN_VERSION" NODE_OPTIONS=--max-old-space-size=4096 xvfb-run -a npm run app:dist
       mkdir -p "builds/$BUILD_NAME"
@@ -216,7 +222,7 @@ release:build:win-x64:
   script:
     - if ($env:PLAN_SKIP -eq "true") { Write-Output "nothing to release"; exit 0 }
     # The group's Windows machine keeps what the last job left: its copies, its Node, its clone.
-    - foreach ($left in "$env:TEMP\release", "$env:TEMP\node", "..\declarative-ai") { if (Test-Path $left) { Remove-Item -Recurse -Force $left } }
+    - foreach ($left in "$env:TEMP\release", "$env:TEMP\node", "..\declarative-ai", "..\mist-weaver-framework") { if (Test-Path $left) { Remove-Item -Recurse -Force $left } }
     - Copy-Item -Recurse scripts\release "$env:TEMP\release"
     # Node 22, the latest 22.x release, from nodejs.org: the runner image is not guaranteed to have it.
     # The call is parenthesized so Windows PowerShell 5.1 passes the list item by item; unwrapped it
@@ -228,12 +234,25 @@ release:build:win-x64:
     - $env:GH_TOKEN = $env:RELEASES_TOKEN
     - if ((node "$env:TEMP\release\builds.mjs" check $env:BUILD_NAME) -eq "true") { exit 0 }
     - git checkout --quiet $env:PLAN_COMMIT
-    - git clone --quiet --filter=blob:none "https://gitlab-ci-token:$($env:CI_JOB_TOKEN)@gitlab.com/mistlabs/declarative-ai.git" ..\declarative-ai
-    - git -C ..\declarative-ai checkout --quiet $env:PLAN_UPSTREAM
-    - Push-Location ..\declarative-ai
-    - npm install
-    - npm run build
-    - Pop-Location
+    # A block is checked only as a whole, so each native command's exit code is checked in it.
+    - |
+      if (Test-Path siblings.json) {
+        git clone --quiet --depth 1 "https://gitlab-ci-token:$($env:CI_JOB_TOKEN)@gitlab.com/mistlabs/mist-weaver-framework.git" ..\mist-weaver-framework
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        node ..\mist-weaver-framework\packages\repo-tools\bin\siblings.mjs clone
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      } else {
+        git clone --quiet --filter=blob:none "https://gitlab-ci-token:$($env:CI_JOB_TOKEN)@gitlab.com/mistlabs/declarative-ai.git" ..\declarative-ai
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        git -C ..\declarative-ai checkout --quiet $env:PLAN_UPSTREAM
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Push-Location ..\declarative-ai
+        npm install
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        npm run build
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Pop-Location
+      }
     - npm install
     - $env:JAIRA_BUILD_VERSION = $env:PLAN_VERSION
     - $env:NODE_OPTIONS = "--max-old-space-size=4096"
@@ -249,8 +268,8 @@ release:build:win-x64:
     expire_in: 1 week
     paths: [builds/, smoke/]
 
-# The Mac keeps its state between jobs (a shell runner): the declarative-ai clone
-# beside the checkout is removed first, Node comes from mise (one version per job,
+# The Mac keeps its state between jobs (a shell runner): the sibling clones
+# beside the checkout are removed first, Node comes from mise (one version per job,
 # whatever else the machine has), and one iOS job runs at a time on its 8 GB.
 .ios:
   tags: [mac]
@@ -279,9 +298,9 @@ ios:check:
       when: never
     - if: $IOS_CHECK == "true"
   script:
-    - rm -rf ../declarative-ai
-    - git clone --quiet --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
-    - cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+    - rm -rf ../declarative-ai ../mist-weaver-framework
+    - git clone --quiet --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+    - node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
     - npm install
     - node scripts/release/ios.mjs check
 
@@ -303,10 +322,16 @@ release:build:ios:
     - export GH_TOKEN="$RELEASES_TOKEN"
     - if [ "$(node "$RELEASE_SCRIPTS/release/builds.mjs" check ios)" = "true" ]; then exit 0; fi
     - git checkout --quiet "$PLAN_COMMIT"
-    - rm -rf ../declarative-ai
-    - git clone --quiet --filter=blob:none "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
-    - git -C ../declarative-ai checkout --quiet "$PLAN_UPSTREAM"
-    - cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+    - rm -rf ../declarative-ai ../mist-weaver-framework
+    - |
+      if [ -f siblings.json ]; then
+        git clone --quiet --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/mist-weaver-framework.git" ../mist-weaver-framework
+        node ../mist-weaver-framework/packages/repo-tools/bin/siblings.mjs clone
+      else
+        git clone --quiet --filter=blob:none "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" ../declarative-ai
+        git -C ../declarative-ai checkout --quiet "$PLAN_UPSTREAM"
+        cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
+      fi
     - npm install
     - NOTES_FILE=plan/notes.md JAIRA_IOS_VERSION="$PLAN_IOS_VERSION" JAIRA_IOS_BUILD="$PLAN_IOS_BUILD" node "$RELEASE_SCRIPTS/release/ios.mjs" release
 

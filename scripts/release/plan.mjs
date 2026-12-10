@@ -18,7 +18,8 @@
  *   what GitLab cannot build. A new nightly is started on the schedule only at 2am there, and once the
  *   last is 20 hours old.
  * - A release is built against one declarative-ai commit: a release already there, or a nightly being
- *   promoted, gives the one its notes record (`declarative-ai-commit:`); otherwise main's.
+ *   promoted, gives the one its notes record (`declarative-ai-commit:`); otherwise the one the
+ *   commit's siblings.json pins, and for a commit from before siblings.json (2026-12-09), main's.
  * - A release is filled in, never refused (decision 0017 §8): the plan is skipped only when the release
  *   already holds every build this pipeline makes (`BUILDS`, recorded as `build-<name>.json`), and each
  *   build job checks its own again before building (`builds.mjs`).
@@ -48,6 +49,16 @@ const env = process.env;
 const UPSTREAM_REPO = "ofersadgat/declarative-ai";
 /** Never two nightlies in a day, whatever a schedule does. */
 const NIGHTLY_GAP_MS = 20 * 60 * 60 * 1000;
+
+/** The declarative-ai commit a JaiRA commit's siblings.json pins, or undefined before there was one. */
+export function pinnedUpstream(commit) {
+  try {
+    const siblings = JSON.parse(execFileSync("git", ["show", `${commit}:siblings.json`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    return siblings["declarative-ai"]?.commit;
+  } catch {
+    return undefined;
+  }
+}
 /**
  * A scheduled nightly is built at 2am in this zone, and at no other hour (the person, 2026-09-27: "once
  * a day at 2am (as they say...nothing good ever happens after 2am)"). A cron has no zone and daylight
@@ -170,6 +181,7 @@ async function plan() {
   const upstream =
     (release !== undefined ? upstreamOf(release) : undefined) ??
     (promoted !== undefined ? upstreamOf(promoted) : undefined) ??
+    pinnedUpstream(commit) ??
     (env.UPSTREAM_COMMIT || (await github(`/repos/${UPSTREAM_REPO}/commits/main`)).sha);
   const previous = (channel === "stable" ? stables : nightlies).find((r) => r.tag_name !== tag);
   const notes = [
