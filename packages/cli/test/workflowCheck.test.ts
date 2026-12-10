@@ -98,8 +98,9 @@ describe("jaira workflow check", () => {
     expect(res.out).toContain("conformance: gaps");
     expect(res.out).toMatch(/✗ R2 {2}a human approves the plan {2}— missing/);
     expect(res.out).toContain("no state renders a gate to a person");
-    // Unsatisfied findings come first — the reason the command was run is at the top.
-    expect(res.out.indexOf("R2")).toBeLessThan(res.out.indexOf("R1"));
+    // Unsatisfied findings come first — the reason the command was run is at the top. Found by their
+    // lines: the description's path above them is a temporary folder, whose name may hold "R1".
+    expect(res.out.indexOf("✗ R2")).toBeLessThan(res.out.indexOf("✓ R1"));
   });
 
   it("believes the findings over a verdict that contradicts them", async () => {
