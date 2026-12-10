@@ -109,28 +109,26 @@ function exportOptions(team) {
 `;
 }
 
-/** The newest iOS runtime installed and an iPhone it can run: what the simulator smoke test boots. */
+/**
+ * The newest iOS runtime installed that runs a one-screen iPhone, and that iPhone: what the simulator
+ * smoke test boots. A runtime runs only the device types it lists: an image can carry a runtime built
+ * for one new phone (`iOS-27-2-iPhone19-4`) beside the general one, and `simctl create` refuses any
+ * other type on it. One screen, since a phone with two (an iPhone Duo or Fold) makes `simctl io
+ * screenshot` ask which to take; an iPhone by family or, where the family is missing, by name.
+ */
 function simulatorTarget() {
   const json = (args) => JSON.parse(execFileSync("xcrun", ["simctl", "list", ...args, "-j"], { encoding: "utf8" }));
-  const runtime = json(["runtimes"])
+  const runtimes = json(["runtimes"])
     .runtimes.filter((r) => r.isAvailable && r.platform === "iOS")
-    .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
-  if (runtime === undefined) throw new Error("no iOS simulator runtime is installed: xcodebuild -downloadPlatform iOS");
-  // The runtime's own list first; where a runner image leaves it short, every device type simctl knows
-  // that is new enough for the runtime (simctl writes versions as major << 16 | minor << 8 | patch).
-  const [major = 0, minor = 0, patch = 0] = runtime.version.split(".").map(Number);
-  const version = (major << 16) | (minor << 8) | patch;
-  const supported = runtime.supportedDeviceTypes ?? [];
-  const known = json(["devicetypes"]).devicetypes.filter((d) => (d.minRuntimeVersion ?? 0) <= version && version <= (d.maxRuntimeVersion ?? Infinity));
-  // An iPhone by family or, where the family is missing, by name; with one screen, since a phone with
-  // two (an iPhone Duo or Fold) makes `simctl io screenshot` ask which to take.
+    .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+  if (runtimes.length === 0) throw new Error("no iOS simulator runtime is installed: xcodebuild -downloadPlatform iOS");
   const oneScreen = (d) => (d.productFamily ?? (/^iPhone\b/.test(d.name) ? "iPhone" : undefined)) === "iPhone" && !/\b(Duo|Fold)\b/i.test(d.name);
-  const device = supported.filter(oneScreen).at(-1) ?? known.filter(oneScreen).at(-1);
-  if (device === undefined) {
-    const names = [...new Set([...supported, ...known].map((d) => `${d.name} (${d.productFamily ?? "no family"})`))];
-    throw new Error(`${runtime.name} supports no one-screen iPhone; device types: ${names.join(", ") || "none"}`);
+  for (const runtime of runtimes) {
+    const device = (runtime.supportedDeviceTypes ?? []).filter(oneScreen).at(-1);
+    if (device !== undefined) return { runtime, device };
   }
-  return { runtime, device };
+  const seen = runtimes.map((r) => `${r.identifier}: ${(r.supportedDeviceTypes ?? []).map((d) => d.name).join(", ") || "none"}`);
+  throw new Error(`no installed iOS runtime runs a one-screen iPhone (${seen.join("; ")})`);
 }
 
 /**
