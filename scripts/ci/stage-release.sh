@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Stage the framework's `release` command in <dir> (`release stage`): the framework at the commit this
 # checkout's siblings.json pins, fetched beside it and removed again, with this app's
-# scripts/release/release.config.mjs. A release job then runs `node <dir>/bin/release.mjs …`, and may check
-# out an older commit to build (whose own pin may predate the command) and still run this one.
+# scripts/release folder (its release.config.mjs and own scripts) in <dir>/app. A release job then
+# runs `node <dir>/bin/release.mjs …`, and may check out an older commit to build (whose own pin may
+# predate the command) and still run this one.
 #
 #   bash scripts/ci/stage-release.sh <dir>     run in the app's checkout
 #
