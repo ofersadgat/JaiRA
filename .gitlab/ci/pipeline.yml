@@ -24,13 +24,14 @@
 #
 # RELEASES (decision 0011 §3). GitLab builds and publishes on its own runners, to
 # the same releases repository GitHub's `.github/workflows/release.yml` publishes
-# to, with the same two scripts (`scripts/release/plan.mjs` decides what to
-# build, `scripts/release/publish.mjs` publishes), so the two agree on versions
-# and on what is already released.
+# to, with the same command (the framework's `release`, configured by
+# `scripts/release/release.config.mjs` and staged by `scripts/ci/stage-release.sh`:
+# `release plan` decides what to build, `release publish` publishes), so the two
+# agree on versions and on what is already released.
 #
 # Either system may build any release, in any order, and again (decision 0017 §8):
 # a release is filled in. The plan reuses a commit's nightly if one exists; each
-# build job first asks the GitHub release for its own record (`builds.mjs check`)
+# build job first asks the GitHub release for its own record (`release builds check`)
 # and stops if it is there; publishing adds only what the release lacks. So a
 # release GitLab started gets its macOS and Windows arm64 installers from GitHub,
 # and running a pipeline twice builds nothing the second time.
@@ -62,6 +63,7 @@ stages:
   - plan
   - build
   - publish
+  - record
 
 variables:
   # Where the jobs run: the runners job writes these (scripts/ci/runners.mjs).
@@ -134,12 +136,13 @@ release:plan:
         echo "Add a RELEASES_TOKEN variable: a GitHub token with Contents read/write on $RELEASES_REPO."
         exit 1
       fi
-      # declarative-ai's main as GitLab has it, for a commit from before siblings.json (plan.mjs reads the pin there).
+      # declarative-ai's main as GitLab has it, for a commit from before siblings.json (`release plan` reads the pin there).
       export UPSTREAM_COMMIT="$(git ls-remote "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/mistlabs/declarative-ai.git" refs/heads/main | cut -f1)"
       # What this pipeline builds: the plan is skipped when the release already has all of it. iOS only
       # where the App Store Connect key reaches (a protected variable: protected branches and tags).
       export BUILDS="linux-x64 linux-arm64 win-x64${ASC_KEY_P8_BASE64:+ ios}"
-      EVENT="$RELEASE_EVENT" REF_NAME="$CI_COMMIT_TAG" GITHUB_SHA="$CI_COMMIT_SHA" INPUT_CHANNEL="$RELEASE_CHANNEL" INPUT_VERSION="$RELEASE_VERSION" GH_TOKEN="$RELEASES_TOKEN" PLAN_DIR=plan node scripts/release/plan.mjs
+      bash scripts/ci/stage-release.sh /tmp/release
+      EVENT="$RELEASE_EVENT" REF_NAME="$CI_COMMIT_TAG" GITHUB_SHA="$CI_COMMIT_SHA" INPUT_CHANNEL="$RELEASE_CHANNEL" INPUT_VERSION="$RELEASE_VERSION" GH_TOKEN="$RELEASES_TOKEN" PLAN_DIR=plan node /tmp/release/bin/release.mjs plan
       JOB
   artifacts:
     paths: [plan/]
@@ -147,10 +150,11 @@ release:plan:
       dotenv: plan/plan.env
 
 # Every build job: stop if the release already records this build (made here or on GitHub,
-# `builds.mjs check`); otherwise build the plan's commit and, only once it has succeeded, put
-# its installers, its update manifests and its record (`builds.mjs mark`) in builds/<name>/
-# for release:publish. The release scripts are this pipeline's, copied aside before checking
-# out the commit to build, which may be older than them.
+# `release builds check`); otherwise build the plan's commit and, only once it has succeeded, put
+# its installers, its update manifests and its record (`release builds mark`) in builds/<name>/
+# for release:publish. The release command is this pipeline's (the framework at this commit's
+# pin, with scripts/release), staged aside before checking out the commit to build, which may be
+# older than it.
 #
 # A build that fails, for any reason, is run once more (`retry: 1`): a nightly runs with no one
 # watching, on machines that download half the internet, and the check above means a second run
@@ -167,9 +171,9 @@ release:plan:
     - |
       bash scripts/ci/in-node.sh <<'JOB'
       if [ "$PLAN_SKIP" = "true" ]; then echo "nothing to release"; exit 0; fi
-      cp -r scripts/release /tmp/release
+      bash scripts/ci/stage-release.sh /tmp/release
       export GH_TOKEN="$RELEASES_TOKEN"
-      if [ "$(node /tmp/release/builds.mjs check "$BUILD_NAME")" = "true" ]; then exit 0; fi
+      if [ "$(node /tmp/release/bin/release.mjs builds check "$BUILD_NAME")" = "true" ]; then exit 0; fi
       git checkout --quiet "$PLAN_COMMIT"
       # xvfb for the smoke test, which launches the packaged app; the rest is what Electron needs to start.
       apt-get update -qq
@@ -187,7 +191,7 @@ release:plan:
       JAIRA_BUILD_VERSION="$PLAN_VERSION" NODE_OPTIONS=--max-old-space-size=4096 xvfb-run -a npm run app:dist
       mkdir -p "builds/$BUILD_NAME"
       find "packages/app/release/$PLAN_VERSION" -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.blockmap' -o -name '*.yml' \) ! -name builder-debug.yml -exec cp {} "builds/$BUILD_NAME/" \;
-      node /tmp/release/builds.mjs mark "$BUILD_NAME" "builds/$BUILD_NAME"
+      node /tmp/release/bin/release.mjs builds mark "$BUILD_NAME" "builds/$BUILD_NAME"
       JOB
   after_script:
     - mkdir -p smoke
@@ -223,7 +227,6 @@ release:build:win-x64:
     - if ($env:PLAN_SKIP -eq "true") { Write-Output "nothing to release"; exit 0 }
     # The group's Windows machine keeps what the last job left: its copies, its Node, its clone.
     - foreach ($left in "$env:TEMP\release", "$env:TEMP\node", "..\declarative-ai", "..\mist-weaver-framework") { if (Test-Path $left) { Remove-Item -Recurse -Force $left } }
-    - Copy-Item -Recurse scripts\release "$env:TEMP\release"
     # Node 22, the latest 22.x release, from nodejs.org: the runner image is not guaranteed to have it.
     # The call is parenthesized so Windows PowerShell 5.1 passes the list item by item; unwrapped it
     # passes the whole array as one object, and every version came back joined into the URL (a 400).
@@ -231,8 +234,14 @@ release:build:win-x64:
     - Invoke-WebRequest "https://nodejs.org/dist/$node/node-$node-win-x64.zip" -OutFile "$env:TEMP\node.zip"
     - Expand-Archive "$env:TEMP\node.zip" -DestinationPath "$env:TEMP\node" -Force
     - $env:PATH = "$env:TEMP\node\node-$node-win-x64;$env:PATH"
+    # The release command, staged aside as on Linux (scripts/ci/stage-release.sh): the framework at this
+    # commit's pin, then removed.
+    - git clone --quiet --depth 1 "https://gitlab-ci-token:$($env:CI_JOB_TOKEN)@gitlab.com/mistlabs/mist-weaver-framework.git" ..\mist-weaver-framework
+    - node ..\mist-weaver-framework\packages\repo-tools\bin\siblings.mjs clone --only mist-weaver-framework --no-install
+    - node ..\mist-weaver-framework\packages\release\bin\release.mjs stage "$env:TEMP\release"
+    - Remove-Item -Recurse -Force ..\mist-weaver-framework
     - $env:GH_TOKEN = $env:RELEASES_TOKEN
-    - if ((node "$env:TEMP\release\builds.mjs" check $env:BUILD_NAME) -eq "true") { exit 0 }
+    - if ((node "$env:TEMP\release\bin\release.mjs" builds check $env:BUILD_NAME) -eq "true") { exit 0 }
     - git checkout --quiet $env:PLAN_COMMIT
     # A block is checked only as a whole, so each native command's exit code is checked in it.
     - |
@@ -259,7 +268,7 @@ release:build:win-x64:
     - npm run app:dist
     - New-Item -ItemType Directory -Force "builds\$env:BUILD_NAME" | Out-Null
     - Get-ChildItem "packages\app\release\$env:PLAN_VERSION\*" -File -Include *.exe, *.blockmap, *.yml | Where-Object { $_.Name -ne "builder-debug.yml" } | Copy-Item -Destination "builds\$env:BUILD_NAME"
-    - node "$env:TEMP\release\builds.mjs" mark $env:BUILD_NAME "builds\$env:BUILD_NAME"
+    - node "$env:TEMP\release\bin\release.mjs" builds mark $env:BUILD_NAME "builds\$env:BUILD_NAME"
   after_script:
     - New-Item -ItemType Directory -Force smoke | Out-Null
     - Copy-Item "packages\app\release\$env:PLAN_VERSION\smoke.png" "smoke\$env:CI_JOB_NAME_SLUG.png" -ErrorAction SilentlyContinue
@@ -315,12 +324,15 @@ release:build:ios:
   # New: an iOS failure must not hold back the desktop release.
   allow_failure: true
   retry: 1
+  variables:
+    # The release command, staged aside (here, where after_script finds it too).
+    RELEASE_SCRIPTS: /tmp/jaira-release-$CI_JOB_ID
   script:
     - if [ "$PLAN_SKIP" = "true" ]; then echo "nothing to release"; exit 0; fi
     - if [ -z "$ASC_KEY_P8_BASE64" ]; then echo "no App Store Connect key here (a protected variable reaches only protected branches and tags)"; exit 0; fi
-    - RELEASE_SCRIPTS="$(mktemp -d)" && cp -r scripts/release "$RELEASE_SCRIPTS/"
+    - bash scripts/ci/stage-release.sh "$RELEASE_SCRIPTS"
     - export GH_TOKEN="$RELEASES_TOKEN"
-    - if [ "$(node "$RELEASE_SCRIPTS/release/builds.mjs" check ios)" = "true" ]; then exit 0; fi
+    - if [ "$(node "$RELEASE_SCRIPTS/bin/release.mjs" builds check ios)" = "true" ]; then exit 0; fi
     - git checkout --quiet "$PLAN_COMMIT"
     - rm -rf ../declarative-ai ../mist-weaver-framework
     - |
@@ -333,7 +345,12 @@ release:build:ios:
         cd ../declarative-ai && npm install && npm run build && cd "$CI_PROJECT_DIR"
       fi
     - npm install
-    - NOTES_FILE=plan/notes.md JAIRA_IOS_VERSION="$PLAN_IOS_VERSION" JAIRA_IOS_BUILD="$PLAN_IOS_BUILD" node "$RELEASE_SCRIPTS/release/ios.mjs" release
+    - NOTES_FILE=plan/notes.md JAIRA_IOS_VERSION="$PLAN_IOS_VERSION" JAIRA_IOS_BUILD="$PLAN_IOS_BUILD" node "$RELEASE_SCRIPTS/app/ios.mjs" release
+  # Its own failure, recorded as release:failed records the others' (nothing else waits for iOS).
+  after_script:
+    - export PATH="/opt/homebrew/bin:$PATH" && export PATH="$(mise where node@22)/bin:$PATH"
+    - if [ "$CI_JOB_STATUS" = failed ] && [ -f "$RELEASE_SCRIPTS/bin/release.mjs" ]; then GH_TOKEN="$RELEASES_TOKEN" NOTES_FILE=plan/notes.md node "$RELEASE_SCRIPTS/bin/release.mjs" builds fail ios; fi
+    - rm -rf "$RELEASE_SCRIPTS"
 
 # Publishes whatever builds finished, even when another failed: the release gets those now, and
 # a later run, here or on GitHub, adds the rest.
@@ -353,5 +370,31 @@ release:publish:
       bash scripts/ci/in-node.sh <<'JOB'
       if [ -z "$PLAN_SKIP" ]; then echo "the plan did not finish"; exit 1; fi
       if [ "$PLAN_SKIP" = "true" ]; then echo "nothing to release"; exit 0; fi
-      GH_TOKEN="$RELEASES_TOKEN" node scripts/release/publish.mjs builds plan/notes.md
+      bash scripts/ci/stage-release.sh /tmp/release
+      GH_TOKEN="$RELEASES_TOKEN" node /tmp/release/bin/release.mjs publish builds plan/notes.md
+      JOB
+
+# A release build that failed is recorded in the release (`failed-<build>.json`, in a draft made for it
+# if need be), so a schedule doesn't build the same broken commit again every night (`release plan`). Only the
+# builds the release still lacks are recorded; a new commit, a pushed tag, Run pipeline or Retry builds
+# them again, and their success removes the record. Runs only when a job it needs failed.
+release:failed:
+  stage: record
+  tags: [$RUNNER_LINUX]
+  needs:
+    - release:plan
+    - release:build:linux-x64
+    - release:build:linux-arm64
+    - release:build:win-x64
+    - release:publish
+  rules:
+    - if: $RELEASE_EVENT
+      when: on_failure
+  variables:
+    GIT_DEPTH: 1
+  script:
+    - |
+      bash scripts/ci/in-node.sh <<'JOB'
+      bash scripts/ci/stage-release.sh /tmp/release
+      GH_TOKEN="$RELEASES_TOKEN" NOTES_FILE=plan/notes.md node /tmp/release/bin/release.mjs builds fail linux-x64 linux-arm64 win-x64
       JOB

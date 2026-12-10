@@ -3,7 +3,7 @@
  * first and hands it here as `config`; a prebuild writes the result into the native projects.
  *
  * - The version Apple sees: `JAIRA_IOS_VERSION` (`X.Y.Z`) and `JAIRA_IOS_BUILD` (`YYYYMMDD.N`), which
- *   the release plan works out (`appleVersionOf` in `scripts/release/versions.mjs`). Without them, a
+ *   the release plan works out (`appleVersionOf` in the framework's `@mist-weaver-framework/release/versions`). Without them, a
  *   local prebuild keeps `app.json`'s version and build 1.
  * - The Apple team (`APPLE_TEAM_ID`), so Xcode's automatic signing knows whose certificates to use.
  * - Export compliance answered in the build, so App Store Connect does not stop every upload to ask. The

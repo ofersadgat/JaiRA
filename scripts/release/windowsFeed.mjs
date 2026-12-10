@@ -1,7 +1,7 @@
 /**
  * JaiRA for Windows' update feed (decision 0034 §4–§5), brought up to the release just published:
  *
- *   RELEASE_LINE=windows node scripts/release/windowsFeed.mjs
+ *   RELEASE_LINE=windows node scripts/release/windowsFeed.mjs      in JaiRA's checkout (CI: the staged copy)
  *
  * The feed is one release of its own, tagged `windows-feed`, whose files are replaced each time and
  * whose download addresses never change, so the app reads it with no API and no rate limit:
@@ -16,13 +16,18 @@
  * (`packages/windows/scripts/dist.mjs`), so architectures built by different runs are all named. The feed
  * moves only forward: a release older than the channel's feed (one being filled in later) leaves it.
  *
- * Environment: RELEASES_REPO, GH_TOKEN, PLAN_TAG, PLAN_VERSION, PLAN_PRERELEASE. Node 22, no dependencies.
+ * Environment: RELEASES_REPO, GH_TOKEN, PLAN_TAG, PLAN_VERSION, PLAN_PRERELEASE. Node 22; the framework's
+ * release package.
  */
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { NIGHTLY, RELEASES_REPO, STABLE } from "./versions.mjs";
-import { api, download, findRelease, reread, replace } from "./github.mjs";
+import { resolve } from "node:path";
+import { configure, releasesRepo } from "@mist-weaver-framework/release/config";
+import config from "./release.config.mjs";
+import { api, download, findRelease, reread, replace } from "@mist-weaver-framework/release/github";
+import { NIGHTLY, STABLE } from "@mist-weaver-framework/release/versions";
+
+configure(config);
+const RELEASES_REPO = releasesRepo();
 
 const env = process.env;
 for (const name of ["GH_TOKEN", "PLAN_TAG", "PLAN_VERSION", "PLAN_PRERELEASE"]) {
@@ -32,7 +37,6 @@ if (env.RELEASE_LINE !== "windows") throw new Error("windowsFeed.mjs is for RELE
 
 const FEED_TAG = "windows-feed";
 const channel = NIGHTLY.test(env.PLAN_VERSION) ? "nightly" : "stable";
-const here = dirname(fileURLToPath(import.meta.url));
 const downloadUrl = (tag, name) => `https://github.com/${RELEASES_REPO}/releases/download/${tag}/${encodeURIComponent(name)}`;
 
 /** Order two release versions: a stable `X.Y.Z` after its nightlies. */
@@ -130,5 +134,5 @@ for (const build of builds) {
 }
 
 feed = await reread(feed);
-await replace(feed, "JaiRA-for-Windows.cer", readFileSync(join(here, "..", "..", "packages", "windows", "msix", "JaiRA-for-Windows.cer")));
+await replace(feed, "JaiRA-for-Windows.cer", readFileSync(resolve("packages/windows/msix/JaiRA-for-Windows.cer")));
 console.log(`the ${FEED_TAG} release is current: https://github.com/${RELEASES_REPO}/releases/tag/${FEED_TAG}`);

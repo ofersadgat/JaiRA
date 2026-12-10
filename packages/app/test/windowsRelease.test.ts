@@ -2,14 +2,20 @@
  * JaiRA for Windows' release line beside Electron's (decision 0034 §4–§5): the tags each line sees, the
  * MSIX's numbers, and the order the app's updater puts versions in.
  */
+import { configure, line } from "@mist-weaver-framework/release/config";
+import { nextNightly, releasedVersions, versionOf } from "@mist-weaver-framework/release/versions";
 import { afterEach, describe, expect, it } from "vitest";
-// @ts-expect-error -- plain ESM scripts with no declarations
-import { nextNightly, productName, releasedVersions, tagPrefix, versionOf } from "../../../scripts/release/versions.mjs";
+// @ts-expect-error -- plain ESM module with no declarations
+import config from "../../../scripts/release/release.config.mjs";
 // @ts-expect-error -- plain ESM script with no declarations
 import { msixVersion } from "../../windows/scripts/msixVersion.mjs";
 import { channelOf, compareVersions } from "../../windows/src/updateVersions";
 
 const releases = ["v0.1.2", "v0.1.3-nightly.20261129.1", "windows-v0.1.2", "windows-v0.1.3-nightly.20261130.1", "windows-feed"].map((tag_name) => ({ tag_name }));
+
+configure(config);
+const tagPrefix = () => line().tagPrefix;
+const productName = () => line().appName;
 
 afterEach(() => {
   delete process.env.RELEASE_LINE;

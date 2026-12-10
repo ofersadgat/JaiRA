@@ -22,14 +22,19 @@
  * (`YYYYMMDD.N`), the plan's `ios_version` and `ios_build` (`app.config.cjs` reads them); for
  * `release`, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64 (the key's `.p8` file, base64) and
  * APPLE_TEAM_ID, and for the release's record PLAN_TAG, PLAN_VERSION, PLAN_COMMIT, PLAN_PRERELEASE,
- * NOTES_FILE, RELEASES_REPO and GH_TOKEN. Node 22, no dependencies.
+ * NOTES_FILE, RELEASES_REPO and GH_TOKEN. Node 22; the framework's release package (staged with this
+ * script in CI: `release stage`).
  */
 import { execFileSync } from "node:child_process";
 import { createPrivateKey, sign } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { ensureRelease, hasRecord, record, recordName, retrying, upload } from "./github.mjs";
+import { configure } from "@mist-weaver-framework/release/config";
+import config from "./release.config.mjs";
+import { ensureRelease, failureName, hasRecord, record, recordName, remove, retrying, upload } from "@mist-weaver-framework/release/github";
+
+configure(config);
 
 const env = process.env;
 const mode = process.argv[2];
@@ -78,6 +83,8 @@ async function markReleased() {
   });
   const body = record("ios", { iosVersion: env.JAIRA_IOS_VERSION, iosBuild: env.JAIRA_IOS_BUILD, bundleId: BUNDLE_ID, destination: "TestFlight" });
   await upload(release, recordName("ios"), Buffer.from(`${JSON.stringify(body, null, 2)}\n`));
+  // A failure recorded before (`release builds fail ios`) no longer holds.
+  await remove(release, failureName("ios"));
 }
 
 function run(command, args, options = {}) {

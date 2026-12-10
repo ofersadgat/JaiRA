@@ -382,6 +382,11 @@ process", choosing that GitLab builds and publishes itself).**
 
 - **Shared scripts.** The plan and publish steps are scripts both systems run, `scripts/release/plan.mjs`
   and `scripts/release/publish.mjs`, so the two agree on versions and on what is already released.
+  (2026-12-09: these scripts, with `builds`, `bump`, `github`, `manifests` and `versions`, are now the
+  `release` command of `@mist-weaver-framework/release`, shared with topodiff and tagandrestart. JaiRA's
+  own names are in `scripts/release/release.config.mjs`, and CI stages the command at the framework
+  commit siblings.json pins, by `scripts/ci/stage-release.sh`. The rules below are unchanged:
+  mist-weaver-framework R2.)
   - A nightly's last number counts that day's nightlies in the releases repository, not either
     system's run counter, so their builds order correctly.
   - Publishing creates a draft, uploads every file, then publishes, so a half-finished run never shows

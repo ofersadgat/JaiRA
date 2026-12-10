@@ -1,7 +1,7 @@
 name: Release JaiRA for Windows
 
 # JaiRA for Windows' own release line (decision 0034 §4), beside Electron's (release.yml) and never in its
-# way: the same scripts with RELEASE_LINE=windows, so its tags are `windows-vX.Y.Z` and
+# way: the same command (the framework's `release`, staged at the pin) with RELEASE_LINE=windows, so its tags are `windows-vX.Y.Z` and
 # `windows-vX.Y.Z-nightly.YYYYMMDD.N`, its releases are never latest, and its update feed is the
 # `windows-feed` release (scripts/release/windowsFeed.mjs).
 #
@@ -73,10 +73,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The framework's release command at this commit's pin, with scripts/release (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
       - id: plan
         run: |
           export BUILDS="$(node -p 'JSON.parse(process.env.MACHINES).map((m) => m.name).join(" ")')"
-          node scripts/release/plan.mjs
+          node ../release/bin/release.mjs plan
         env:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
@@ -107,18 +113,26 @@ jobs:
       PLAN_VERSION: ${{ needs.plan.outputs.version }}
       PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
     steps:
-      - name: Checkout the release scripts
+      # This commit's scripts and siblings.json, for the release command at its pin: the commit to build may be older.
+      - name: Checkout this commit's scripts
         uses: actions/checkout@v4
         with:
           path: ci
-          sparse-checkout: scripts/release
+          sparse-checkout: scripts
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The framework's release command at this commit's pin, with scripts/release (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        working-directory: ci
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
       - name: Check the release
         id: done
         shell: bash
-        run: echo "built=$(node ci/scripts/release/builds.mjs check ${{ matrix.name }})" >> "$GITHUB_OUTPUT"
+        run: echo "built=$(node release/bin/release.mjs builds check ${{ matrix.name }})" >> "$GITHUB_OUTPUT"
       - name: Checkout JaiRA
         if: steps.done.outputs.built != 'true'
         uses: actions/checkout@v4
@@ -185,7 +199,7 @@ jobs:
         run: |
           mkdir -p build
           cp JaiRA/packages/windows/release/$PLAN_VERSION/* build/
-          node ci/scripts/release/builds.mjs mark ${{ matrix.name }} build
+          node release/bin/release.mjs builds mark ${{ matrix.name }} build
       - uses: actions/upload-artifact@v4
         if: steps.done.outputs.built != 'true'
         with:
@@ -215,7 +229,13 @@ jobs:
         env:
           NOTES: ${{ needs.plan.outputs.notes }}
         run: printf '%s\n' "$NOTES" > notes.md
+      # The framework's release command at this commit's pin, with scripts/release (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
       - name: Publish
-        run: node scripts/release/publish.mjs builds notes.md
+        run: node ../release/bin/release.mjs publish builds notes.md
       - name: Bring the update feed up to it
-        run: node scripts/release/windowsFeed.mjs
+        run: node ../release/app/windowsFeed.mjs

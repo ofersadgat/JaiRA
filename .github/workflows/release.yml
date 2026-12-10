@@ -1,8 +1,9 @@
 name: Release
 
 # Builds installers on six machines and publishes them to the public releases repository
-# (decision 0011 §3). What to build is decided by `scripts/release/plan.mjs`,
-# and `scripts/release/publish.mjs` publishes; GitLab's `.gitlab-ci.yml` runs the same two scripts:
+# (decision 0011 §3). What to build is decided by `release plan` (the framework's `release` command,
+# configured by `scripts/release/release.config.mjs` and staged at the pin by `scripts/ci/stage-release.sh`),
+# and `release publish` publishes; GitLab's `.gitlab-ci.yml` runs the same command:
 #
 # - a pushed `vX.Y.Z` tag releases that commit as stable, and a `vX.Y.Z-nightly.YYYYMMDD.N` tag as that
 #   nightly (`npm run release-<major|minor|patch|nightly>-version` pushes them);
@@ -13,7 +14,7 @@ name: Release
 # in. The plan reuses a commit's nightly if one exists and is skipped when the release already has every
 # build this workflow makes; otherwise only the builds the release lacks get a machine (the plan's
 # `builds`: the build matrix and the iOS job), and each first asks the release for its own record again
-# (`scripts/release/builds.mjs check`), stopping if the other system made it meanwhile; publishing adds
+# (`release builds check`), stopping if the other system made it meanwhile; publishing adds
 # only what the release lacks, and publishes what finished even when another build failed.
 #
 # Needs one secret: RELEASES_TOKEN, a fine-grained token with Contents read/write on the releases
@@ -36,7 +37,7 @@ on:
     tags: ["v*.*.*"]
   schedule:
     # 2am in Los Angeles is 09:00 UTC in summer and 10:00 in winter: both fire, and the plan builds only
-    # on the one where it is 2am there (`NIGHTLY_ZONE`, `NIGHTLY_HOUR` in scripts/release/plan.mjs).
+    # on the one where it is 2am there (`NIGHTLY_ZONE`, `NIGHTLY_HOUR` of `release plan`).
     - cron: "7 9,10 * * *"
   workflow_dispatch:
     inputs:
@@ -110,12 +111,20 @@ jobs:
         with:
           node-version: 22
 
+      # The framework's release command at this commit's pin, with scripts/release, staged aside
+      # (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
+
       # What this workflow builds (BUILDS): every machine's installer, and the iOS app when its secrets are
       # set. The plan is skipped when the release already has all of it.
       - id: plan
         run: |
           export BUILDS="$(node -p 'JSON.parse(process.env.MACHINES).map((m) => m.name).join(" ")') $IOS"
-          node scripts/release/plan.mjs
+          node ../release/bin/release.mjs plan
         env:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
@@ -153,22 +162,32 @@ jobs:
       PLAN_VERSION: ${{ needs.plan.outputs.version }}
       PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
     steps:
-      # This workflow's release scripts, apart from the commit to build, which may be older than them.
-      - name: Checkout the release scripts
+      # This workflow's release command, apart from the commit to build, which may be older than it: this
+      # commit's scripts and siblings.json, for the framework at its pin.
+      - name: Checkout this commit's scripts
         uses: actions/checkout@v4
         with:
           path: ci
-          sparse-checkout: scripts/release
+          sparse-checkout: scripts
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      # The framework's release command at this commit's pin, with scripts/release, staged aside
+      # (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        working-directory: ci
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
+
       # Made here or on GitLab, this build may already be in the release.
       - name: Check the release
         id: done
         shell: bash
-        run: echo "built=$(node ci/scripts/release/builds.mjs check ${{ matrix.name }})" >> "$GITHUB_OUTPUT"
+        run: echo "built=$(node release/bin/release.mjs builds check ${{ matrix.name }})" >> "$GITHUB_OUTPUT"
 
       - name: Checkout JaiRA
         if: steps.done.outputs.built != 'true'
@@ -289,7 +308,7 @@ jobs:
               *.yml|*.exe|*.blockmap|*.dmg|*.zip|*.AppImage|*.deb) cp "$file" build/ ;;
             esac
           done
-          node ci/scripts/release/builds.mjs mark ${{ matrix.name }} build
+          node release/bin/release.mjs builds mark ${{ matrix.name }} build
 
       - uses: actions/upload-artifact@v4
         if: steps.done.outputs.built != 'true'
@@ -318,19 +337,30 @@ jobs:
       PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
       PLAN_PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
-      - name: Checkout the release scripts
+      # This workflow's release command, apart from the commit to build, which may be older than it: this
+      # commit's scripts and siblings.json, for the framework at its pin.
+      - name: Checkout this commit's scripts
         uses: actions/checkout@v4
         with:
           path: ci
-          sparse-checkout: scripts/release
+          sparse-checkout: scripts
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      # The framework's release command at this commit's pin, with scripts/release, staged aside
+      # (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        working-directory: ci
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
+
       - name: Check the release
         id: done
-        run: echo "built=$(node ci/scripts/release/builds.mjs check ios)" >> "$GITHUB_OUTPUT"
+        run: echo "built=$(node release/bin/release.mjs builds check ios)" >> "$GITHUB_OUTPUT"
 
       - name: Checkout JaiRA
         if: steps.done.outputs.built != 'true'
@@ -408,7 +438,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NOTES_FILE: ${{ github.workspace }}/notes.md
           NODE_OPTIONS: --max-old-space-size=4096
-        run: node ../ci/scripts/release/ios.mjs release
+        run: node ../release/app/ios.mjs release
 
   # Publishes whatever builds finished, even when another failed: the release gets those now, and a later
   # run, here or on GitLab, adds the rest.
@@ -417,8 +447,9 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.skip == 'false' }}
     runs-on: ubuntu-latest
     steps:
-      # For scripts/release/publish.mjs, which GitLab's pipeline runs too.
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
 
       - uses: actions/setup-node@v4
         with:
@@ -435,10 +466,61 @@ jobs:
           NOTES: ${{ needs.plan.outputs.notes }}
         run: printf '%s\n' "$NOTES" > notes.md
 
+      # The framework's release command at this commit's pin, with scripts/release, staged aside
+      # (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
+
       - name: Publish
-        run: node scripts/release/publish.mjs builds notes.md
+        run: node ../release/bin/release.mjs publish builds notes.md
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           PLAN_TAG: ${{ needs.plan.outputs.tag }}
           PLAN_VERSION: ${{ needs.plan.outputs.version }}
+          PLAN_PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+
+  # A desktop build that failed is recorded in the release (`failed-<build>.json`), so the schedule doesn't
+  # build the same broken commit again every night (`release plan`). Only the builds the release still
+  # lacks are recorded; a new commit, a pushed tag or a run by hand builds them again, and their success
+  # removes it. iOS is left to its own job, which nothing waits for.
+  failed:
+    needs: [plan, build, publish]
+    if: ${{ failure() && needs.plan.outputs.skip == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Write the notes
+        env:
+          NOTES: ${{ needs.plan.outputs.notes }}
+        run: printf '%s\n' "$NOTES" > notes.md
+
+      # The framework's release command at this commit's pin, with scripts/release, staged aside
+      # (scripts/ci/stage-release.sh).
+      - name: Stage the release command
+        shell: bash
+        env:
+          GITLAB_CREDENTIALS: ${{ secrets.GITLAB_CREDENTIALS }}
+        run: bash scripts/ci/stage-release.sh ../release
+
+      - name: Record the failures
+        run: |
+          desktop="$(printf '%s\n' $BUILDS | { grep -vx ios || true; } | tr '\n' ' ')"
+          if [ -n "${desktop// /}" ]; then node ../release/bin/release.mjs builds fail $desktop; fi
+        env:
+          BUILDS: ${{ needs.plan.outputs.builds }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          NOTES_FILE: notes.md
+          PLAN_TAG: ${{ needs.plan.outputs.tag }}
+          PLAN_VERSION: ${{ needs.plan.outputs.version }}
+          PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
           PLAN_PRERELEASE: ${{ needs.plan.outputs.prerelease }}
