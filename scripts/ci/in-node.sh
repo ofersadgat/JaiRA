@@ -2,12 +2,19 @@
 # Runs a job's commands (given on stdin) in the node:22 image, wherever the job landed
 # (.gitlab/ci/pipeline.yml). On GitLab's hosted runners the job is already in that image and they run
 # as they are. On the group's own Linux machine, a shell runner, they run in a container of it: the
-# checkout and what is cloned beside it mounted at the same paths, the job's variables passed in.
+# checkout mounted at the same path, the job's variables passed in.
+#
+# Only the checkout is mounted, not the folder it sits in: there every mistlabs project's checkout is
+# beside every other's, so the sibling repositories a job clones beside its own (CI_CLONES_BESIDE:
+# declarative-ai, mist-weaver-framework) would be one folder for all of them, and JaiRA's and topodiff's
+# jobs, running at once, removed and recloned each other's (2026-12-09: JaiRA's typecheck found no
+# @declarative-ai/* after topodiff's job ended and cleared them). Cloned in the container, each job's
+# are its own, and go with it.
 #
 # That machine keeps what a job leaves until the project's next job, on a disk every project shares,
 # so as the container ends it removes the bulk — every node_modules, and the clones beside the
-# checkout the project names in CI_CLONES_BESIDE (JaiRA's declarative-ai; only those: every project's
-# checkout is beside them, and another's job may be using its own) — and gives what is left back to
+# checkout the project names in CI_CLONES_BESIDE (in the container, where a hosted runner's job also
+# runs this) — and gives what is left back to
 # the runner's user: the container runs as root (apt-get), and the runner's next `git clean` could not
 # remove it otherwise. npm's cache goes with the container.
 #
@@ -47,7 +54,7 @@ main() {
 
   local image="${CI_NODE_IMAGE:-node:22}"
   docker pull --quiet "$image" > /dev/null
-  exec docker run --rm -v "$root:$root" -w "$CI_PROJECT_DIR" \
+  exec docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" \
     "${env[@]}" -e CI_JOB_COMMANDS="$job" -e CI_HOST_OWNER="$(id -u):$(id -g)" -e CI_MOUNT="$root" \
     "$image" bash -c "$IN_CONTAINER"
 }
