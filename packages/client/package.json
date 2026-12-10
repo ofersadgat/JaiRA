@@ -40,5 +40,14 @@
   "main": "one/metro-entry",
   "devDependencies": {
     "@react-native-community/cli": "^20.2.0"
+  },
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "buildFromSource": [
+          "ExpoModulesCore"
+        ]
+      }
+    }
   }
 }
