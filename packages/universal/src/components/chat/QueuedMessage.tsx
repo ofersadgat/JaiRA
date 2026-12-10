@@ -4,8 +4,8 @@ import type { MachineFace } from "@jaira/ui/environmentModel";
 import type { StartNow as StartNowOffer } from "@jaira/ui/placementSummary";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
-import { Press, Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { StartNow } from "./StartNow";
 

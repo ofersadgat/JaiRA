@@ -8,13 +8,13 @@ import { EMPTY_ANSWER, answerOf, answersOfValue, submitsOnClick, type Answer } f
 import { docKey, useDraftBox } from "@jaira/ui/drafts";
 import { artifactShapeOf, notesCount, recordedDraft, reviewAnswerOf, reviewVerdictOf } from "@jaira/ui/artifactReview";
 import { useAuthor } from "@jaira/ui/reviewSelection";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { EditorActions } from "../files/EditorActions";
 import { ChoiceList } from "../floats/Choices";
 import { Icon } from "../panel/Icon";
 import { ValueView } from "../panel/ValueView";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { ArtifactPane, ArtifactWell } from "./ArtifactPane";
 import { ChangesetReview } from "./ChangesetReview";
 

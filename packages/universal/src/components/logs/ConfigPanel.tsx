@@ -2,9 +2,9 @@ import { useState, type JSX, type ReactNode } from "react";
 import { View } from "@tamagui/core";
 import type { LogLevel, LogOverride, LogPolicy } from "@jaira/shared/browser";
 import { LEVELS, dropOverride, putOverride, sampledOverride } from "@jaira/ui/logsModel";
-import { Press, Txt, edge, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Press, Txt, edge, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { BarInput } from "./Field";
 import { Select, SourceSelect } from "./Select";
 

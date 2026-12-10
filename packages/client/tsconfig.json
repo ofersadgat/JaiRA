@@ -9,6 +9,10 @@
     // these paths into module-resolver aliases resolved against the project folder and ignores
     // `baseUrl` (1.27.1), so `./packages/universal/…` became packages/client/packages/…. TypeScript reads
     // both forms the same. `@jaira/ui` is today's renderer where it stands (0015, S1).
+    // The framework's packages are linked by path and ship source: seen through this repository's
+    // `node_modules` link, what they import resolves here (one React's types), as the bundlers dedupe it.
+    // TypeScript only — One's Babel preset reads `paths` from this file but not this.
+    "preserveSymlinks": true,
     "baseUrl": ".",
     "paths": {
       "@jaira/ui/*": ["../app/src/renderer/*"],

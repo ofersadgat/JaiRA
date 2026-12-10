@@ -7,10 +7,10 @@ import { isFilled, runBlocker, runHistoryOf, runInputsOf, runSchemaOf, runTitle,
 import type { RunSurface } from "@jaira/ui/runPanelTypes";
 import { useTouched } from "@jaira/ui/schemaForm/check";
 import type { ValueSources } from "@jaira/ui/schemaForm/types";
-import { Press, Txt, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * A state's Run tab — a box per declared input and the button (the one schema form,

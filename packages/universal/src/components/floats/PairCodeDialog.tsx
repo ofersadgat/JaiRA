@@ -2,10 +2,10 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import { askedWords, useMachines } from "@jaira/ui/machinesModel";
 import { invoke } from "@jaira/ui/store";
-import { Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { ModalBox } from "./Modal";
 
 /**

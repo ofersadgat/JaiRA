@@ -2,7 +2,7 @@
  * The benchmark's half that runs IN the window (`window.mjs` evaluates it over a debugger): the same
  * script in the desktop's page (Chromium, the DOM) and in JaiRA for Windows (Hermes, a native tree).
  * It opens conversations by pressing their rows in the Chat list, and reads the timing marks the app
- * leaves (`packages/universal/src/marks.ts`).
+ * leaves (`@mist-weaver-framework/ui`, `src/marks.ts`).
  *
  * Its answer is left on `globalThis.__jairaBench` ("running" until then), which the runner asks for:
  * Hermes's debugger does not wait for a promise.

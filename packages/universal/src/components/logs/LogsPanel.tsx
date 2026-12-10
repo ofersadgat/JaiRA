@@ -5,14 +5,14 @@ import type { JobOutputChunk, LogEntry, LogLevel, LogQuery } from "@jaira/shared
 import type { LogsPanelProps } from "@jaira/ui/logsModel";
 import { datedOf, detailParts, keyOf, logQueryOf, nearEnd, reasonOf, sourcesOf, stamp, streamsOf, LEVELS } from "@jaira/ui/logsModel";
 import { isUnseenLog, type LogUnseen } from "@jaira/ui/updatesModel";
-import { PLAIN_SCROLLER, Press, Txt, appCh, edge, scrollbarProps, useHover, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, appCh, edge, scrollbarProps, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Pills } from "../Pills";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { ConfigPanel } from "./ConfigPanel";
 import { BODY, BarInput } from "./Field";
 import { Select, SourceSelect } from "./Select";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The Logs room: the bar of filters, the column heads, the list of entries (newest first, one line each,

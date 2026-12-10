@@ -10,9 +10,15 @@ const local = (rel: string): string => fileURLToPath(new URL(rel, import.meta.ur
  */
 const EDITOR_PEERS = ["react", "react-dom", "monaco-editor", "shiki", "@shikijs/monaco", "@codemirror/commands", "@codemirror/language", "@codemirror/language-data", "@codemirror/lint", "@codemirror/merge", "@codemirror/state", "@codemirror/view", "@lezer/highlight"];
 
+/**
+ * The shared look (`@mist-weaver-framework/ui`, linked by path the same way) imports these: a second Tamagui
+ * would draw with no config, and a second React Native library registers its views twice. Always the app's.
+ */
+const UI_PEERS = ["@tamagui/core", "react-native-svg", "react-native-gesture-handler", "react-native-webview", "expo-clipboard"];
+
 export default defineConfig({
   resolve: {
-    dedupe: EDITOR_PEERS,
+    dedupe: [...EDITOR_PEERS, ...UI_PEERS],
     // `@jaira/*` must resolve to THIS checkout's sources, not through `node_modules`. The workspace
     // junctions live in the repository root's `node_modules` and point at the MAIN checkout's
     // packages — so inside a git worktree, a bare import crossed into another checkout's code and a
@@ -36,9 +42,9 @@ export default defineConfig({
     environment: "node",
     // Redirects the shared base root away from the developer's real `~/.jaira` — see test/setup.ts.
     setupFiles: ["./test/setup.ts"],
-    // The document editor, shared with topodiff, ships TypeScript source, so it is compiled here
+    // The document editor and the shared look, shared with topodiff, ship TypeScript source, so they are compiled here
     // rather than handed to Node as it is.
-    server: { deps: { inline: ["@mist-weaver-framework/documenteditor", "@mist-weaver-framework/git"] } },
+    server: { deps: { inline: ["@mist-weaver-framework/documenteditor", "@mist-weaver-framework/git", "@mist-weaver-framework/ui"] } },
     // Vitest's 5 s default is a unit-test budget, and most of this suite is not unit tests: a service
     // test opens a real project, runs whole tasks through the engine and closes it again — 1-2 s
     // alone, and 4 s or more for 139 passing tests when all 345 files share the machine. The default

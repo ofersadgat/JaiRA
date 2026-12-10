@@ -1,9 +1,9 @@
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { Pressable, TextInput } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
-import { Pulse } from "../components/chat/Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../components/MachineIcon";
-import { useTokens } from "../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { nearbySearchWords, nearbyStepWords, phoneTailnetWords, sentence, tailnetChoiceWords, tailnetSearchWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetSearch } from "./connectWords";
 
 export { GONE_FROM_TAILNET, elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, tailnetChoiceWords, tailnetSearchWords, unreachedWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetChoice, type TailnetSearch } from "./connectWords";

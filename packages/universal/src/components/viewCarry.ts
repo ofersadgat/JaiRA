@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { RendererId, ViewId } from "@jaira/shared/browser";
-import type { PictureChoice } from "./pictureSize";
+import type { PictureChoice } from "@mist-weaver-framework/ui";
 
 /**
  * How the person last chose to look at an item of a shown set, carried to the next one they step to (the

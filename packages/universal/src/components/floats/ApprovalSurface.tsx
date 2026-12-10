@@ -25,16 +25,16 @@ import {
   type RowAnswers,
   type RowChoice,
 } from "@jaira/ui/approvalModel";
-import { Press, Txt, edge, lengthToken, padToken } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, padToken } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { Icon } from "../panel/Icon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { anchorRectOf } from "./anchor";
 import { AnswerMenuCard } from "./AnswerMenu";
 import { GateTitle } from "./GateTitle";
 import { RowAnswerPanel } from "./RowAnswerPanel";
-import { tip, hoverProps } from "../../desktop";
+import { tip, hoverProps } from "@mist-weaver-framework/ui";
 
 /**
  * A command awaiting approval, as the requests its line is made of — the line in its parts' colours, a

@@ -5,14 +5,14 @@ import { SET_VIEWS, SET_VIEW_MODE, type SetView, type ShownSet } from "@jaira/ui
 import { shownKindOf, shownMimeOf, type PublishedRef } from "@jaira/ui/transcriptRows";
 import type { PinnedValue } from "@jaira/ui/valuePanel";
 import { modeOf } from "@jaira/ui/uiState";
-import { Press, Txt, edge, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { surfaceOf } from "../../app/places";
 import { useShellOrNull } from "../../app/shell";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { anchorRectOf } from "../floats/anchor";
 import { ViewCarryContext, carryOf } from "../viewCarry";
-import { Picture } from "../Picture";
+import { Picture } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { PreviewCard } from "./PreviewCard";
 import { ShownFilesView, isPicture, useShownSrc } from "./ShownFiles";

@@ -3,7 +3,7 @@ import type { LayoutChangeEvent } from "react-native";
 import { View } from "@tamagui/core";
 import { PALETTE_SURFACE, type BucketStyle, type JairaTheme, type Palette } from "@jaira/shared/browser";
 import { COLUMNS, PALETTE_CARDS, type MiniColors } from "@jaira/ui/paletteCardsModel";
-import { useTokens } from "../../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * A palette's task board in miniature, in one theme or split light | dark for `system` — every colour

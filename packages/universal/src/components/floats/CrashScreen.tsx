@@ -2,11 +2,11 @@ import { Component, useEffect, useState, type ErrorInfo, type JSX, type ReactNod
 import { ScrollView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { onLooseError, reportLooseError, textOf, type LooseError } from "@jaira/ui/crashReport";
-import { copyText } from "../../clipboard";
-import { Txt, scrollbarProps, viewScrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
-import { tip } from "../../desktop";
+import { copyText } from "@mist-weaver-framework/ui";
+import { Txt, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The two nets under an interface that stops working, which would otherwise be a blank window with no

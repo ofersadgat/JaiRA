@@ -60,7 +60,7 @@ import {
 } from "@jaira/ui/composerPermissionSet";
 import { holdsMcpServer, mappedMcpToolsOf, mcpAddLabel, mcpGroupHint, mcpGroupModeOf, mcpGroupsOf, mcpLineCount, mcpToolHint, unnamedMcpTools, withMcpServerMode, withMcpTool, withoutMcpServer, type McpGroup } from "@jaira/ui/mcpBucketModel";
 import { addPlaceLabel, placeNoun } from "@jaira/ui/permissionSetWords";
-import { Txt } from "../../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import type { IconName } from "../../panel/Icon";
 import {
   AddButton,
@@ -86,8 +86,8 @@ import {
   type AreaSideLine,
   type LinePlaces,
 } from "./rows";
-import { Press } from "../../../primitives";
-import { useTokens } from "../../../tokens";
+import { Press } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * A permission set on the page — its sections, a line per subject with its implementation and its mode,

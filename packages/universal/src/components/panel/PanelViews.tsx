@@ -4,8 +4,8 @@ import type { ArtifactSummary, SessionRef, TaskDetail } from "@jaira/shared/brow
 import { sizeOf } from "@jaira/ui/liveStatusModel";
 import { countOf, durationWords, previewOf, runMetricsOf, valueRowsOf } from "@jaira/ui/panelViewsModel";
 import { invoke } from "@jaira/ui/store";
-import { Press, Txt, edge, lengthToken, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { PublishedList } from "./PublishedList";
 
 /**

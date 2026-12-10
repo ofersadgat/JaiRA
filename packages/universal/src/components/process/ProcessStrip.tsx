@@ -2,8 +2,8 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { BoardCard } from "@jaira/shared/browser";
 import { processHeadlineOf, processStripOf, type ProcessScope, type ProcessStripStep } from "@jaira/ui/processTaskModel";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The `Process` workflow, opened (decision 0032, "The view", ruling 4; round 2's board 7): over its lanes,

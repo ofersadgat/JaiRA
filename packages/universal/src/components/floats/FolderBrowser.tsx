@@ -4,9 +4,9 @@ import type { FolderListing, MachinesView } from "@jaira/shared/browser";
 import type { BrowseMachine } from "@jaira/ui/folderBrowserTypes";
 import { folderChip, machinePlacesOf, workspaceDirsOn, type MachinePlace } from "@jaira/ui/openProjectModel";
 import type { ProjectGroup } from "@jaira/ui/workspaceGroups";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { Column, ColumnBrowser, FolderDetail, MachinePlaces, Pane, PlaceRow, Split, lastOf, useNarrowWindow } from "./FolderColumns";
 import { ModalBox } from "./Modal";
 

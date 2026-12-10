@@ -2,8 +2,8 @@ import { useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import type { PathWrite } from "@jaira/shared/browser";
 import { mappingWriteOf, pickerGroupsOf, toggledResources, toolMappingGroupsOf, type MappedResource, type ToolMappingRow } from "@jaira/ui/toolMappingModel";
-import { Press, Txt } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../panel/Icon";
 import { InheritButton, SettingsSection } from "./SettingsPage";
 

@@ -8,12 +8,12 @@ import { flatRows, nestProcessRows, originLabelOf, processBadgeOf, processWordOf
 import { ProcessGlyph } from "../process/ProcessBits";
 import { RING_INK } from "../StatusRing";
 import { ProcessPlaces } from "../process/ProcessCardFace";
-import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ListHead, type SortHead } from "../ListHead";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { pressWasDrag } from "../../app/placeDrag";
-import { contextMenuProps, tip } from "../../desktop";
+import { contextMenuProps, tip } from "@mist-weaver-framework/ui";
 
 /** No task read yet: what a list given no marks reads them from. */
 const NO_SEEN: Readonly<Record<string, number>> = {};

@@ -1,8 +1,8 @@
 import type { JSX, ReactNode } from "react";
 import { View as RNView, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 
 /**
  * A dialog over everything, on the scrim, centred — in the one layer the menus use (`MenuLayer`:

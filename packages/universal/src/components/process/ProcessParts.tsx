@@ -5,10 +5,10 @@ import type { ProcessSummary } from "@jaira/shared/browser";
 import { factsLineOf } from "@jaira/ui/processTaskModel";
 import { portLinksOf, tellOf, type CardTone } from "@jaira/ui/processCardModel";
 import { processes } from "@jaira/ui/processStore";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The process card's own parts (decision 0032, "The view", ruling 1; round 1, board 7), shared by the

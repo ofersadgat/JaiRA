@@ -2,11 +2,11 @@ import { useState, type JSX } from "react";
 import { TextInput, View as RNView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { AskSpec } from "@jaira/ui/menuTypes";
-import { ENTER_KEEPS_FOCUS, Press, Txt, font, lengthToken, padToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { FocusRing } from "../floats/FocusRing";
-import { MenuLayer } from "../MenuLayer";
-import { Button } from "../settings/Button";
+import { ENTER_KEEPS_FOCUS, Press, Txt, font, lengthToken, padToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { FocusRing } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * Ask before something irreversible, and ask for a name when one is needed — the tree's rename,

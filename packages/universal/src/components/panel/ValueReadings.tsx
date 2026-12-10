@@ -4,12 +4,12 @@ import { View, isWeb } from "@tamagui/core";
 import type { Change, MediaKind, PatchFile } from "@jaira/shared/browser";
 import { changeStats, mimeOfPath, patchStats, totalStats } from "@jaira/shared/browser";
 import { Island } from "../../islands";
-import { Press, Txt, edge, font, scrollbarProps, viewScrollbarProps } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt, edge, font, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { SizedPicture } from "../SizedPicture";
-import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
+import { ScrollWindowProvider, useScrollWindow } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The value view's readings that are more than a run of text: `Stats`, `ChangesView`, `PatchView`,

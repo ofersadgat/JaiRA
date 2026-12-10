@@ -1,8 +1,8 @@
 import { useMemo, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { CLIP_CHARS, clipText } from "@jaira/ui/textRuns";
-import { Txt } from "../../primitives";
-import { Button } from "../settings/Button";
+import { Txt } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * A long text's reading, cut (`clipText`): what it draws, how much it left out, and a step to draw more

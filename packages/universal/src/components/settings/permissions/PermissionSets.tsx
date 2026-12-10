@@ -37,12 +37,12 @@ import {
 import { defaultBaseOf } from "@jaira/ui/stackPreviewModel";
 import { setIconGlyph } from "@jaira/ui/permissionSetWords";
 import type { Schema } from "@jaira/ui/schemaForm/types";
-import { Press, Txt, edge } from "../../../primitives";
-import { useTokens } from "../../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../../form/SchemaForm";
 import { RailDetail, TabRail, type RailItem } from "../../form/LlmConfigForm";
 import { Hint, PaneActions, SourceTag, Status } from "../bits";
-import { Button } from "../Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { SettingsSection } from "../SettingsPage";
 import { ChipIcon } from "./rows";
 import { PermissionSetCard } from "./PermissionSetCard";

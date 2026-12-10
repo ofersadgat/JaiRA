@@ -1,9 +1,9 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { UsageFigure } from "@jaira/ui/usageFigure";
-import { Txt } from "../../primitives";
-import type { Tokens } from "../../tokens";
-import { Svg, type Shape } from "../panel/Svg";
+import { Txt } from "@mist-weaver-framework/ui";
+import type { Tokens } from "@mist-weaver-framework/ui";
+import { Svg, type Shape } from "@mist-weaver-framework/ui";
 
 /**
  * The usage ring (`Ring`) and its money form (`MoneyRing`) — the one ring the composer's figure, a

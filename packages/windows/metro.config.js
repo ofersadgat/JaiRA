@@ -20,12 +20,14 @@ const here = __dirname;
 const root = path.resolve(here, "../..");
 const client = path.join(root, "packages/client");
 const monacoStub = path.join(client, "native-stubs/externalLinesDiffComputer.js");
+const UI_PEERS = ["@tamagui/core", "react-native-svg", "react-native-gesture-handler", "react-native-webview", "expo-clipboard"];
+const frameworkFile = /[\\/]mist-weaver-framework[\\/]packages[\\/]/;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\\/g, "[\\\\/]");
 
 module.exports = windowsMetroConfig({
   here,
   appRoot: root,
-  watchFolders: [path.resolve(root, "../declarative-ai")],
+  watchFolders: [path.resolve(root, "../declarative-ai"), path.resolve(root, "../mist-weaver-framework")],
   nodeModulesPaths: [path.join(client, "node_modules")],
   aliases: [
     ["@jaira/shared/browser", path.join(root, "packages/shared/src/browser.ts")],
@@ -40,7 +42,12 @@ module.exports = windowsMetroConfig({
   },
   entries: { "jsonc-parser": "lib/esm/main.js", mdurl: "build/index.cjs.js" },
   empty: ["react-native-reanimated"],
-  resolve: (context, name) => {
+  resolve: (context, name, platform) => {
+    // The shared look (`@mist-weaver-framework/ui`) is linked by path: what it imports is the app's, not
+    // the framework's own copies (`react` and `react-native` are pinned by the framework's config).
+    if (UI_PEERS.some((p) => name === p || name.startsWith(`${p}/`)) && frameworkFile.test(context.originModulePath)) {
+      return context.resolveRequest({ ...context, originModulePath: path.join(client, "package.json") }, name, platform);
+    }
     if (name.endsWith("externalLinesDiffComputer.js") && /[\\/]monaco-editor[\\/]/.test(context.originModulePath)) {
       return { type: "sourceFile", filePath: monacoStub };
     }

@@ -16,13 +16,13 @@ import { CallGateContext, CallInterruptContext, programCallInstance } from "@jai
 import { askedOf, pictureOf, producedArtifact, publishedOf, shownInChain, shownOf, toolLineOf, type CallSurface, type RowMark, type RowTone } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { useFilled } from "@jaira/ui/useView";
-import { Press, Txt, edge, lengthToken } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { ChoiceList, ChoiceSteps, FieldFrame } from "../floats/Choices";
-import { Pulse } from "../chat/Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { ChildRunLine } from "../chat/ChildRun";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 import { OutcomeHostContext, StartedTaskHostContext } from "./outcomeHost";
 import { SubagentHostContext } from "./subagentHost";

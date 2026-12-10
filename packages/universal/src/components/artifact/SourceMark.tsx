@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "react-native";
 import { forgeName } from "@jaira/ui/remoteStrip";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { BrandIcon } from "../settings/bits";
 
 /**

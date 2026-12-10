@@ -12,7 +12,7 @@
  * conversation opens on all drawn), `settled` (the last thing drawn, with the pages its "Load earlier"
  * mark in view asked for), `painted` (the frame after that), and the process's memory and CPU
  * over the run. `page.js` is the half that runs in the window; the marks it reads are the app's own
- * (`packages/universal/src/marks.ts`).
+ * (`@mist-weaver-framework/ui`, `src/marks.ts`).
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

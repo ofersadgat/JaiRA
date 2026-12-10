@@ -10,8 +10,8 @@ import { DEFAULT_ENVIRONMENT, defaultOverlayOf, layerWordOf, mergedDefaultsOf, m
 import { PRESET_RULES, candidateLookupOf, candidatesSchema, candidatesViewOf, presetModelLine, presetModelProblem, presetRuleWords, type CandidateLookup, type CandidateStatus } from "@jaira/ui/presetCandidates";
 import { choiceAfterRemove, isDirty, presetNameProblem, presetSummary, presetTabsOf, resolveChoice, type PresetChoice, type PresetTab } from "@jaira/ui/presetTabsModel";
 import { useShell } from "../../app/shell";
-import { Press, Txt, edge, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Pill } from "../Pill";
 import { Icon } from "../panel/Icon";
 import { Disclosure, Field, FieldGrid } from "../form/Field";
@@ -19,8 +19,8 @@ import { FormInput } from "../form/inputs";
 import { LlmConfigForm, RailDetail, RailFrame, TabRail, type LeadSection, type RailItem } from "../form/LlmConfigForm";
 import { SchemaForm } from "../form/SchemaForm";
 import { Hint, Mark, PaneActions, SourceTag, Stack, Status } from "./bits";
-import { Button } from "./Button";
-import { Segmented } from "./controls";
+import { Button } from "@mist-weaver-framework/ui";
+import { Segmented } from "@mist-weaver-framework/ui";
 import { ExecutorRoutes, ExecutorTree } from "./ExecutorTree";
 import { SettingsSection, useDrawnRow } from "./SettingsPage";
 

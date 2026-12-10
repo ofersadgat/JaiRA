@@ -831,7 +831,7 @@ const RENDERER_CONSOLE_LIMIT = 50;
  * One number, and the page must not disagree with it: the OS draws the minimise/maximise/close
  * buttons into a band of exactly this height. The page's top row is the same 34, and keeps clear of
  * the buttons by the `titlebar-area-*` CSS environment variables — see `WINDOW_GUTTER`
- * (`packages/universal/src/primitives.tsx`).
+ * (`@mist-weaver-framework/ui`, `src/primitives.tsx`).
  */
 const TITLE_BAR_HEIGHT = 34;
 

@@ -2,8 +2,8 @@ import { useEffect, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { agentShellProblem } from "@jaira/shared/browser";
 import { FormInput } from "../../form/inputs";
-import { Txt } from "../../../primitives";
-import { Segmented } from "../controls";
+import { Txt } from "@mist-weaver-framework/ui";
+import { Segmented } from "@mist-weaver-framework/ui";
 
 /**
  * The shell an agent's commands run in (decision 0030), on its opened row: `Emulated` (the default) or

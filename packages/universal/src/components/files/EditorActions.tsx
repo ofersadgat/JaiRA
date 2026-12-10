@@ -1,8 +1,8 @@
 import { createContext, useContext, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * Save and Revert, pinned under the editor. How it looks:

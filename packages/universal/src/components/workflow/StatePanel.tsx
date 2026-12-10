@@ -4,9 +4,9 @@ import { View } from "@tamagui/core";
 import type { ExecutorInfo, FileTree, StateSlots, ValidateSchemaResult, WorkflowLayer, WorkflowSource, WritableLayer } from "@jaira/shared/browser";
 import { useStateSource } from "@jaira/ui/configPanelModel";
 import type { UiSurface } from "@jaira/ui/fileTypes";
-import { PLAIN_SCROLLER, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { Empty } from "./controls";
 import { WorkflowEditor } from "./WorkflowEditor";
 

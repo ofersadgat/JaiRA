@@ -3,13 +3,13 @@ import { View, isWeb } from "@tamagui/core";
 import { processEnded, type ProcessSummary } from "@jaira/shared/browser";
 import { fromLabelOf, nextStatesOf, processStepsOf } from "@jaira/ui/processTaskModel";
 import { processes } from "@jaira/ui/processStore";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { MachineChip } from "../MachineChip";
 import { ProcessCard } from "./ProcessCard";
 import { ProcessPlaces } from "./ProcessCardFace";
 import { FromLine, OriginChip, ProcessBadge, ProcessGlyph, useProcess, useProcessIndex } from "./ProcessBits";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A process task, opened (decision 0032, "The view", ruling 5; round 2's board 8): its task view, which

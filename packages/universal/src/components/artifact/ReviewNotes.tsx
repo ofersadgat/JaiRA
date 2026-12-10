@@ -4,17 +4,17 @@ import { View, isWeb } from "@tamagui/core";
 import { anchorNotes, decisionWordOf, shortQuote, type ReviewNote } from "@jaira/shared/browser";
 import { forgeName, repliesOnForge } from "@jaira/ui/remoteStrip";
 import { notesCount } from "@jaira/ui/artifactReview";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, faceOf, font, lengthToken, placeholderColor, useHover } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, faceOf, font, lengthToken, placeholderColor, useHover } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
-import { InlineGlyph } from "../floats/InlineGlyph";
-import { TipLayer } from "../floats/TipLayer";
-import { MenuLayer } from "../MenuLayer";
+import { InlineGlyph } from "@mist-weaver-framework/ui";
+import { TipLayer } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { KEEPS_SELECTION, type PendingSelection } from "./noteSelection";
 import { SourceMark } from "./SourceMark";
-import { hoverProps } from "../../desktop";
+import { hoverProps } from "@mist-weaver-framework/ui";
 
 /**
  * A review's notes: the composer that floats at a selected passage, and the notes on an artifact as

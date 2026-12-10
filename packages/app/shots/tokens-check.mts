@@ -13,8 +13,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PALETTES } from "../../universal/src/cssTokens.generated";
-import { parseColor, resolveAt } from "../../universal/src/cssTokens";
+import { PALETTES } from "@mist-weaver-framework/ui/tokens";
+import { parseColor, resolveAt } from "@mist-weaver-framework/ui/tokens";
 import { App } from "./driver.mjs";
 import { buildWorld } from "./world.mjs";
 

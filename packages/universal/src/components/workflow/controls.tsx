@@ -3,15 +3,15 @@ import { PixelRatio, TextInput as RNTextInput, View as RNView } from "react-nati
 import { View, isWeb } from "@tamagui/core";
 import type { MenuItem } from "@jaira/ui/menuTypes";
 import { ReadOnlyContext, useReadOnly } from "@jaira/ui/reading";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, padToken, placeholderColor, useHover, type FontSpec } from "../../primitives";
-import { useLook, useTokens } from "../../tokens";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, padToken, placeholderColor, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
-import { ringWidth } from "../artifact/ring";
+import { ringWidth } from "@mist-weaver-framework/ui";
 import { Checkbox } from "../form/inputs";
-import { selectKeyProps } from "../form/selectKeys";
-import { AUTOFILLED, ListIndicator, SuggestLayer, laidOut, useSuggest, type Suggestion } from "../form/Suggest";
-import { Svg } from "../panel/Svg";
-import { hoverProps, tip } from "../../desktop";
+import { selectKeyProps } from "@mist-weaver-framework/ui";
+import { AUTOFILLED, ListIndicator, SuggestLayer, laidOut, useSuggest, type Suggestion } from "@mist-weaver-framework/ui";
+import { Svg } from "@mist-weaver-framework/ui";
+import { hoverProps, tip } from "@mist-weaver-framework/ui";
 
 /**
  * The plain controls the workflow editor is made of — a box, a text area, a select, the small and the

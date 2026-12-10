@@ -3,11 +3,11 @@ import { View } from "@tamagui/core";
 import { CUT, fitPills, secondLine, type PillLevel, type RunWait } from "@jaira/ui/childRunModel";
 import { thoughtTime } from "@jaira/ui/liveStatusModel";
 import { useElapsed } from "@jaira/ui/runActivityModel";
-import { Press, Txt, edge, lengthToken, padToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, padToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { InNoteContext } from "../panel/noteContext";
-import { Pulse } from "./Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 
 /**
  * A run its conversation started (`start_task`, decision 0005), as the Chat view draws it — the words

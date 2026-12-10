@@ -3,7 +3,7 @@ import { View } from "@tamagui/core";
 import { ARTIFACT_DESTINATIONS, ARTIFACT_VARIABLES, CONFIG_SECTIONS } from "@jaira/shared/browser";
 import { containerLine, execDistroOf, type Writer } from "@jaira/ui/configWriter";
 import type { Schema } from "@jaira/ui/schemaForm/types";
-import { Txt } from "../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import { Field, FieldGrid } from "../form/Field";
 import { Chip, FormInput, NumInput } from "../form/inputs";
 import { SchemaForm } from "../form/SchemaForm";

@@ -6,13 +6,13 @@ import { BADGE } from "@jaira/ui/panelFaceModel";
 import { debugFileStatus, debugViewOf, readinessOf, verdictWord } from "@jaira/ui/debugModel";
 import { SELF_TEST_ROOT } from "@jaira/ui/debugWorkflow";
 import type { DebugFile, DebugState } from "@jaira/ui/store";
-import { PLAIN_SCROLLER, Press, Txt, appCh, edge, lengthToken, scrollbarProps, useHover, type FontSpec } from "../../primitives";
+import { PLAIN_SCROLLER, Press, Txt, appCh, edge, lengthToken, scrollbarProps, useHover, type FontSpec } from "@mist-weaver-framework/ui";
 import { ArtifactInMain } from "../../app/ArtifactInMain";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { Conversation } from "./Conversation";
 import { SessionPanel } from "./SessionPanel";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The Debug room's page: the self-test — what it runs, where its state files come from, the buttons that

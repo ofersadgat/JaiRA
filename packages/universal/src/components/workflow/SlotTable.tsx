@@ -31,8 +31,8 @@ import {
   slotTypeWords,
   summarizeSchema,
 } from "@jaira/ui/slotTableModel";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Box, Details, FieldName, Live, Pick, ROW, SlotOpt, SlotOptWords, SlotsHead, SmallButton, Sub, markOf, useLists, useReadOnly, useReading, type Mark } from "./controls";
 import { LinkInput, LinkPreview, LinkToggle, ReadValue } from "./Links";
 

@@ -4,8 +4,8 @@ import type { ProcessCount, ProcessOrigin, ProcessSummary, ProcessTaskFacts } fr
 import { countChipOf, originLabelOf, originLookOf, processBadgeOf, processCountsByParent, type ProcessTone } from "@jaira/ui/processTaskModel";
 import { processes } from "@jaira/ui/processStore";
 import { syncCache } from "@jaira/ui/store";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The small parts a process task is drawn with wherever it is (decision 0032, "The view", round 2's

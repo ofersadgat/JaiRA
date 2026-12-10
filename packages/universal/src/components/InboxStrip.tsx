@@ -1,14 +1,14 @@
 import { useMemo, type JSX } from "react";
-import { tip } from "../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 import { View, isWeb } from "@tamagui/core";
 import type { PendingApproval, PendingInteraction, PendingQuestion, ProjectSummary, ProjectTask } from "@jaira/shared/browser";
 import { SHARED_SESSION } from "@jaira/shared/browser";
 import { LANE_METRICS, entryTitle, fitLanes, inboxLanesOf, type Lane, type LaneEntry, type LaneMode, type Measure } from "@jaira/ui/inboxLanesModel";
 import { awaitingCount, moreTitle, noticeMeta, noticeTitle, type ShownNotice } from "@jaira/ui/noticesModel";
 import { projectName } from "@jaira/ui/projects";
-import { Press, Txt, edge, landmark } from "../primitives";
-import { useTokens } from "../tokens";
-import { useDrawnWidth } from "./drawnWidth";
+import { Press, Txt, edge, landmark } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { useDrawnWidth } from "@mist-weaver-framework/ui";
 import { Pill } from "./Pill";
 import { colorOf } from "./Sidebar";
 import { RowRing } from "./StatusRing";

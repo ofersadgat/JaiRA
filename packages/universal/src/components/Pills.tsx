@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
-import { Press, Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Pill } from "./Pill";
 
 /**

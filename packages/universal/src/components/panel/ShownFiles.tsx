@@ -10,10 +10,10 @@ import { useValuePanel } from "@jaira/ui/valuePanel";
 import { PLACES } from "@jaira/ui/splitModel";
 import { usePhone } from "../../app/phone";
 import { pressPlace, pressSetPlace, surfaceOf, useLitPlaces, usePlacesHere, useSetPlaces } from "../../app/places";
-import { useCanHover } from "../../canHover";
-import { Press, Txt, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Picture } from "../Picture";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { Press, Txt, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Picture } from "@mist-weaver-framework/ui";
 import { PlaceButtons } from "./PlaceButtons";
 import { PublishedView } from "./PublishedView";
 

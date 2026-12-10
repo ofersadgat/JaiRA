@@ -11,7 +11,8 @@
  *   shared package imports as TypeScript source over `file:` links, and `../mist-weaver-framework`,
  *   whose packages (the document editor's themes, the settings layers) are linked the same way.
  * - The aliases `vite.config.ts` carries (`@jaira/ui` is the renderer where it stands).
- * - One React: `react`, `react-dom` and `react-native` always resolve from the root (One issue #752).
+ * - One React: `react`, `react-dom` and `react-native` always resolve from the root (One issue #752), and so
+ *   does each library the framework's `ui` imports, which would otherwise find the framework's own copy.
  * - Monaco's external diff computer is stubbed (`native-stubs/`): see the stub for why.
  */
 const { join, resolve } = require("node:path");
@@ -25,7 +26,8 @@ const aliases = [
   ["@jaira/universal", join(root, "packages/universal/src/index.ts")],
   ["@jaira/ui", join(root, "packages/app/src/renderer")],
 ];
-const single = new Set(["react", "react-dom", "react-native"]);
+/** One copy each, the app's: these, and what the shared look (`@mist-weaver-framework/ui`) imports. */
+const single = new Set(["react", "react-dom", "react-native", "@tamagui/core", "react-native-svg", "react-native-gesture-handler", "react-native-webview", "expo-clipboard"]);
 /**
  * Packages whose entry Metro would pick cannot run on a phone, sent to one that can.
  * - jsonc-parser's `main` is a UMD build whose requires sit inside a factory Metro does not see, so on a

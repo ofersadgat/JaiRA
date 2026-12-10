@@ -9,7 +9,7 @@ import { RunModeToggle } from "../components/RunModeToggle";
 import { SidebarToggle } from "../components/Sidebar";
 import { TaskAddressBar } from "../components/TaskAddressBar";
 import { FilesAddress } from "./FilesView";
-import { DRAG_REGION, WINDOW_GUTTER } from "../primitives";
+import { DRAG_REGION, WINDOW_GUTTER } from "@mist-weaver-framework/ui";
 import { useShell } from "./shell";
 import { useColumnsFit } from "./columnsFit";
 import { usePhone } from "./phone";

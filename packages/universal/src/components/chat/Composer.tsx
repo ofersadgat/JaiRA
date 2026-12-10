@@ -42,24 +42,24 @@ import { accountFor, useLimits, useNow, useUsageFigures } from "@jaira/ui/limits
 import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { figureOf } from "@jaira/ui/usageFigure";
-import { NO_STACK, PLAIN_SCROLLER, Press, Txt, edge, font } from "../../primitives";
-import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone } from "../../desktop";
-import { useTokens, type Tokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { NO_STACK, PLAIN_SCROLLER, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
+import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { Icon, type IconName } from "../panel/Icon";
-import { Svg } from "../panel/Svg";
+import { Svg } from "@mist-weaver-framework/ui";
 import { INK, Ring } from "../usage/Ring";
 import { ChipCard, RouteCascade, ThinkingBody } from "./ComposerCards";
 import { SaveStack, StackBar, StackPanel, ToolsSwitch, useOpenSettingsTools, type LayerActions, type StackCardHost, type StackDoor } from "./ComposerStack";
 import { ToolsBody } from "./ComposerTools";
-import { Pulse } from "./Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
 import { FigureFace } from "../usage/Figures";
 import { BrandIcon } from "../settings/bits";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
-import { useKeyboardShown } from "../floats/keyboard";
+import { useKeyboardShown } from "@mist-weaver-framework/ui";
 
 /** The box's height from a text measured beside it, not from the box (JaiRA for Windows: see the box's `onLayout`). */
 const MEASURED = Platform.OS === "windows";

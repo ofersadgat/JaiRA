@@ -22,7 +22,7 @@ import {
 import type { ProviderSpec } from "@jaira/ui/providerSpecs";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
 import { Hint, Stack } from "../bits";
-import { Switch } from "../controls";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "../layers";
 import { SettingsGroup } from "../SettingsPage";
 import { ActionSlot, CheckAgain, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Closed";

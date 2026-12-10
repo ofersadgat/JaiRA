@@ -1,4 +1,4 @@
-import type { Tokens } from "../tokens";
+import type { Tokens } from "@mist-weaver-framework/ui";
 
 /**
  * The native half of `windowPage.web.ts`: a phone has no window to name, no keyboard focus ring and no

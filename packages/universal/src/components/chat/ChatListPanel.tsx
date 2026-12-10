@@ -4,19 +4,19 @@ import { View, isWeb } from "@tamagui/core";
 import { CHAT_GROUP_LABELS, CHAT_WHENS, CHAT_WHEN_LABELS, CHAT_WHEN_SHORT, arrangeConversations, whenOf, type ChatGroup, type ChatSort, type ChatWhen, agoOf, chatRowMenu, controlsOf, deleteAskOf, emptyListText, forkTitleOf, isUnread, renamedTitle, shownConversations, type ChatRow } from "@jaira/ui/chatListModel";
 import type { AskSpec } from "@jaira/ui/menuTypes";
 import { projectName } from "@jaira/ui/projects";
-import { copyText } from "../../clipboard";
-import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { copyText } from "@mist-weaver-framework/ui";
+import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ProjectChip } from "../InboxStrip";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { pressWasDrag } from "../../app/placeDrag";
 import { Icon } from "../panel/Icon";
 import { AskDialog } from "../files/AskDialog";
 import { ListHead, type SortHead } from "../ListHead";
-import { Spinner } from "./Spinner";
+import { Spinner } from "@mist-weaver-framework/ui";
 import { RowRing, RowRingClock } from "../StatusRing";
 import { chatRingItems } from "@jaira/ui/ringModel";
-import { contextMenuProps, tip } from "../../desktop";
+import { contextMenuProps, tip } from "@mist-weaver-framework/ui";
 
 /** What the list needs from the shell — `ChatSurface`'s list half (`chatSurface.ts`). */
 export interface ChatListSurface {

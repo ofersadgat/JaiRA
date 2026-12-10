@@ -3,12 +3,12 @@ import { View, isWeb } from "@tamagui/core";
 import type { QuitChoice, RunningWork } from "@jaira/shared/browser";
 import { quitWaitingWords, quitWordsOf } from "@jaira/ui/quitModel";
 import { answerQuit, quitShown, useQuit } from "@jaira/ui/quitStore";
-import { Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { FocusRing } from "./FocusRing";
-import { Button } from "../settings/Button";
+import { Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { FocusRing } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { ModalBox } from "./Modal";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * Quitting with work going (the person, 2026-11-12): the dialog while main holds the quit, then the strip

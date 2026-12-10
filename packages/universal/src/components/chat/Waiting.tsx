@@ -3,10 +3,10 @@ import { Pressable } from "react-native";
 import { View } from "@tamagui/core";
 import { formatResetAt, type WaitingItem } from "@jaira/shared/browser";
 import { actOnWaiting, useLimits, useNow } from "@jaira/ui/limitsStore";
-import { Press, Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * A message waiting for the allowance (`WaitingLine`, `WaitingMessage`), drawn as the bubble it will

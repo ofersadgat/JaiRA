@@ -1,7 +1,7 @@
 /**
  * `styles.css`'s custom properties, as data the universal tree resolves them from (decision 0015).
  *
- *   npm --workspace @jaira/universal run tokens          write src/cssTokens.generated.ts
+ *   npm --workspace @jaira/universal run tokens          write the framework ui's src/cssTokens.generated.ts
  *   npm --workspace @jaira/universal run tokens -- --check   fail if it is stale (typecheck runs this)
  *
  * No page the universal tree draws carries the stylesheet: React Native has no cascade, and the app's
@@ -20,10 +20,14 @@
  * skipped, and listed by `--verbose`, because a universal component that needs one must say so by hand.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CSS = fileURLToPath(new URL("../../app/src/renderer/styles.css", import.meta.url));
-const OUT = fileURLToPath(new URL("../src/cssTokens.generated.ts", import.meta.url));
+// The tokens are the framework's (`@mist-weaver-framework/ui`, the shared look); their source is still this
+// app's stylesheet, so this script writes into the linked package, and `--check` keeps the two in step.
+const OUT = join(dirname(createRequire(import.meta.url).resolve("@mist-weaver-framework/ui/package.json")), "src/cssTokens.generated.ts");
 
 /** Top-level rules only; `@media`/`@supports` bodies are skipped whole (their braces nest). */
 function* rules(css) {
@@ -131,7 +135,7 @@ if (process.argv.includes("--check")) {
     current = readFileSync(OUT, "utf8");
   } catch {}
   if (current !== source) {
-    console.error("packages/universal/src/cssTokens.generated.ts is stale: run `npm --workspace @jaira/universal run tokens`");
+    console.error("@mist-weaver-framework/ui's src/cssTokens.generated.ts is stale: run `npm --workspace @jaira/universal run tokens`");
     process.exit(1);
   }
 } else {

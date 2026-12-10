@@ -1,9 +1,9 @@
 import type { JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { MachineChipState } from "@jaira/ui/machinesModel";
-import { faceOf } from "../primitives";
-import { useTokens } from "../tokens";
-import { tip } from "../desktop";
+import { faceOf } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * Where something runs (decision 0013): a machine's name after a dot that says its state. How it looks:

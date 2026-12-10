@@ -5,11 +5,11 @@ import { PILL_GLYPH } from "@jaira/ui/pillModel";
 import { healthDismissWords, healthFixLabel, healthGroups, healthTally, sinceWords } from "@jaira/ui/updatesModel";
 import { dismissAllHealth, dismissHealth } from "@jaira/ui/updatesStore";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { Press, Txt, edge, lengthToken, padToken, useHover } from "../../primitives";
-import { TokenScope, useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { Press, Txt, edge, lengthToken, padToken, useHover } from "@mist-weaver-framework/ui";
+import { TokenScope, useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "./Float";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * Everything that needs attention, grouped by page — the card the sidebar's Settings and Logs pills

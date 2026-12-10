@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { NativeModules, TurboModuleRegistry } from "react-native";
-import type { Tokens } from "../tokens";
+import type { Tokens } from "@mist-weaver-framework/ui";
 
 /**
  * `windowPage` in JaiRA for Windows (react-native-windows, `packages/windows`): a desktop window with a

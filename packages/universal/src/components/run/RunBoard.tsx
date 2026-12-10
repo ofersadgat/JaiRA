@@ -4,11 +4,11 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { InstanceNode, InstanceStatus, StateChild, TaskStatus } from "@jaira/shared/browser";
 import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import { NO_RUN_OFFERS, restingOf, runColumnsOf, runTileWordsOf, runsByChild } from "@jaira/ui/runBoardModel";
-import { PLAIN_SCROLLER, faceOf, hostRef, scrollbarProps } from "../../primitives";
-import { useLook, useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, faceOf, hostRef, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { Column, GraphPaper, graphPaperWeb } from "../Board";
-import { Lift } from "../Lift";
-import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "../liftTargets";
+import { Lift } from "@mist-weaver-framework/ui";
+import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "@mist-weaver-framework/ui";
 import { Pill } from "../Pill";
 import { claimed, tileChromeOf } from "../TaskCard";
 

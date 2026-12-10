@@ -3,9 +3,9 @@ import { View } from "@tamagui/core";
 import type { TaskDetail } from "@jaira/shared/browser";
 import { activityOf, durationOf, startedAtOf, useElapsed } from "@jaira/ui/runActivityModel";
 import { listed, type ArmedRewind } from "@jaira/ui/runConversationModel";
-import { Press, Txt } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { lengthOf } from "./SidePanel";
 
 /**

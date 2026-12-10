@@ -6,14 +6,14 @@ import { ApprovalAskContext, type ApprovalAsk } from "@jaira/ui/workSummaryConte
 import { CallGateContext, CallInterruptContext } from "@jaira/ui/programCalls";
 import type { LiveTail, TranscriptEntry } from "@jaira/ui/transcript";
 import type { ArtifactSurface, EditMessage } from "@jaira/ui/transcriptViewTypes";
-import { PLAIN_SCROLLER, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Transcript } from "../panel/SessionTranscript";
 import { DayChip } from "../panel/TranscriptMarks";
 import { OutcomeHostContext, StartedTaskHostContext } from "../panel/outcomeHost";
 import { SubagentHostContext } from "../panel/subagentHost";
 import { AgentHostContext } from "../panel/AgentRail";
-import { ScrollWindowProvider, useScrollWindow } from "../Virtual";
+import { ScrollWindowProvider, useScrollWindow } from "@mist-weaver-framework/ui";
 import { EDGE_START, UP_KEYS, dragging, pressed, readerUp, repin, resized, scrolled, settled, type EdgeState } from "./liveEdge";
 import { useStepBookmarks } from "./stepBookmarks";
 import { AskSpotsContext, type AskSpots } from "./askSpot";

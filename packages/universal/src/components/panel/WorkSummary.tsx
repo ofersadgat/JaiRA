@@ -30,14 +30,14 @@ import {
 } from "@jaira/ui/workSummary";
 import { outOfView, pageTo, wheelOver, type Edges, type Spot } from "@jaira/ui/sidewaysRow";
 import type { WorkEntry } from "@jaira/ui/transcript";
-import { Press, Txt, edge, faceOf, useHover } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { Pulse } from "../chat/Pulse";
+import { Press, Txt, edge, faceOf, useHover } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { AskSpot } from "../chat/askSpot";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
 import { Float } from "../floats/Float";
 import { HoverFloatLayer, Tap, useHoverFloat, type HoverFloat } from "../floats/hoverFloat";
-import { useDrawnWidth } from "../drawnWidth";
+import { useDrawnWidth } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { ShellLine } from "./WorkRows";
 

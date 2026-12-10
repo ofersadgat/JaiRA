@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { CommandDialect } from "@jaira/shared/browser";
 import { installLogHeadOf, installLogPlain, type InstallLog } from "@jaira/ui/installLog";
-import { Txt } from "../../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import { TermLog, plainOf } from "../../terminal/TermLog";
 import { CopyButton } from "../../terminal/TermParts";
 import { SmallButton, Spin } from "./Row";

@@ -3,10 +3,10 @@ import { View } from "@tamagui/core";
 import type { JsonValue } from "@declarative-ai/json";
 import { useRerunForm, type RerunFormSurface } from "@jaira/ui/newTaskModel";
 import { runInputsOf, type RunValues } from "@jaira/ui/runForm";
-import { Txt, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { useEnterSubmits } from "../form/useEnterSubmits";
-import { Button } from "../settings/Button";
+import { Txt, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { useEnterSubmits } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput } from "../settings/fields";
 import { RunInputs } from "./RunPanel";
 

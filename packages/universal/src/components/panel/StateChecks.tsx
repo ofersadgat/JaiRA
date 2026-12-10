@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { StateView } from "@jaira/shared/browser";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Chip, NoneRow, PanelRow, PanelSection, RowWords, SectionCount } from "./PanelViews";
 
 /**

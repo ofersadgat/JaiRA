@@ -48,22 +48,22 @@ import { accountFor, useLimits } from "@jaira/ui/limitsStore";
 import { providerBlockPath, type FieldSpec, type ProviderSpec } from "@jaira/ui/providerSpecs";
 import { layerRowOf } from "@jaira/ui/settingsRows";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
-import { Txt } from "../../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import { Field, FieldGrid, Level } from "../../form/Field";
 import { FormInput, TextArea } from "../../form/inputs";
 import { AccountAllowance, KeyUsage } from "../../usage/Figures";
 import { Code, Hint, PaneActions, Stack } from "../bits";
-import { Button } from "../Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput, TextField } from "../fields";
 import { SettingsLayerContext } from "../layers";
-import { Switch } from "../controls";
+import { Switch } from "@mist-weaver-framework/ui";
 import { ActionSlot, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Closed";
 import { CardActions, Chevron, ConnRow, ConnRows, EntryBox, KeyBox, LoginCardBox, LoginMark, LogoutButton, Problem, RowHead, Say, SmallButton, SplitAddBox, Spin, Tag, WaitingBox, Who, Wide, AddBox } from "./Row";
 import { ProbeHead, ProbeList, ProbeRow, RowButton, useColumn } from "./Probe";
 import { Shelf, ShelfCard, Tile, WaysMenu, waysOfMenu } from "./Shelf";
 import { SettingsGroup } from "../SettingsPage";
 import { Icon } from "../../panel/Icon";
-import { useTokens } from "../../../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /** A row button's face, as `Probe.tsx`'s `RowButton` draws it. */
 const ROW_FONT = { voice: "app", scale: 11.5 / 12.5 } as const;

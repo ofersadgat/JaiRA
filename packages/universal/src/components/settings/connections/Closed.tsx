@@ -1,11 +1,11 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import type { AgentChip, ProviderState } from "@jaira/ui/connectionsModel";
-import { Txt, edge } from "../../../primitives";
-import { useTokens } from "../../../tokens";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Disclosure } from "../../form/Field";
 import { Icon } from "../../panel/Icon";
-import { Button } from "../Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "../layers";
 import { SmallButton, Spin, Wide } from "./Row";
 

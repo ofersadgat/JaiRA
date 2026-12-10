@@ -1,15 +1,15 @@
 import { createContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { steadyMemo, useSteadyHandlers } from "../../steady";
+import { steadyMemo, useSteadyHandlers } from "@mist-weaver-framework/ui";
 import { View, isWeb } from "@tamagui/core";
 import { ScrollView, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import type { PanelTabSpec, PanelVerb } from "@jaira/ui/panelFaceModel";
 import { acceptOffer, close, crumbOf, forward, historyButton, historyKey, kindWordOf, pin, pop, popTo, setKey, setPlaceOf, setTab, topOf, type PanelEntry, type PanelStack } from "@jaira/ui/panelStack";
 import { labelPlan } from "@jaira/ui/panelTabs";
-import { DRAG_REGION, DragStrip, PLAIN_SCROLLER, Press, Txt, WINDOW_GUTTER, edge, scrollbarProps } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { DRAG_REGION, DragStrip, PLAIN_SCROLLER, Press, Txt, WINDOW_GUTTER, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 import { bodyMotion } from "./panelMotion";
-import { isDesktop, tip, onWindowButton, onWindowKey } from "../../desktop";
+import { isDesktop, tip, onWindowButton, onWindowKey } from "@mist-weaver-framework/ui";
 
 /**
  * The frame every panel entry is drawn in — the head, the offer bar, the tabs, the body, and the folded

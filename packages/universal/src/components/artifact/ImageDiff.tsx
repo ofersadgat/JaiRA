@@ -1,12 +1,12 @@
 import { useEffect, useState, type JSX } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { Txt } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { Range } from "../form/Range";
-import { Img, naturalSizeOf } from "../Img";
-import { ringWidth } from "./ring";
-import { Toggle } from "./Toggle";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { Range } from "@mist-weaver-framework/ui";
+import { Img, naturalSizeOf } from "@mist-weaver-framework/ui";
+import { ringWidth } from "@mist-weaver-framework/ui";
+import { Toggle } from "@mist-weaver-framework/ui";
 
 /**
  * Two versions of a picture, compared — side by side (what each IS) or stacked with the new one fading

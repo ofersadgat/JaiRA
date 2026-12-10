@@ -1,5 +1,5 @@
-export { config } from "./tamagui.config";
-export { Replayed, TokenRoot, TokenScope, useLook, useTokens, type Look, type Tokens } from "./tokens";
+export { config } from "@mist-weaver-framework/ui";
+export { Replayed, TokenRoot, TokenScope, useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
 export { Island, type IslandProps } from "./islands";
 export { Connect, type PairedMachine, type KeptOnDevice, KEPT_LIMITS, sizeWords, elapsedWords, nearbySearchWords, nearbyStepWords, type ConnectProps, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetChoice, type TailnetSearch, type TailnetPanel, GONE_FROM_TAILNET } from "./screens/Connect";
 export { Markdown, registerFenceRenderer } from "./components/Markdown";
@@ -35,17 +35,17 @@ export { RailedRows } from "./components/panel/Rail";
 export { connectionLost, connectionRestored, useConnectionLost } from "./app/connection";
 export { installNativeErrorReporting } from "./components/floats/CrashScreen";
 // What a phone's test holds still so it can read the screen (`&still=1` on the deep link).
-export { isStill, setStill } from "./motion";
+export { isStill, setStill } from "@mist-weaver-framework/ui";
 // The window's own reports, a settled gate and a conversation's foot, for their specimens (`shellSpecimens.tsx`).
 export { CrashScreen, LooseErrorBanner } from "./components/floats/CrashScreen";
 export { DisconnectedLine } from "./components/floats/Disconnected";
-export { Toast } from "./components/floats/Toast";
+export { Toast } from "@mist-weaver-framework/ui";
 export { GateSurface } from "./components/panel/Gate";
 export { OfflineBanner } from "./components/panel/OfflineBanner";
 export { ChangesPanel } from "./components/panel/ChangesPanel";
 export { NoteList } from "./components/artifact/ReviewNotes";
 export { ImageDiff, type ImageLayout } from "./components/artifact/ImageDiff";
-export { Range } from "./components/form/Range";
+export { Range } from "@mist-weaver-framework/ui";
 // A task card, the Debug room's journal and three of the Files room's surfaces, for their specimens (`roomSpecimens.tsx`).
 export { TaskCard } from "./components/TaskCard";
 export { Conversation } from "./components/debug/Conversation";
@@ -64,3 +64,11 @@ export { Composer } from "./components/chat/Composer";
 export { EnvironmentBar, EnvironmentRows } from "./components/chat/EnvironmentBar";
 export { PlacementSummary } from "./components/chat/PlacementSummary";
 export { QueuedMessage } from "./components/chat/QueuedMessage";
+
+// What an overlay (the framework's `Overlay`, drawn away from where it is declared, on Windows) carries
+// across besides the token cascade: the shell's hub and whether it is a phone's. Registered as the
+// universal tree loads, before anything is drawn.
+import { carryAcrossOverlays } from "@mist-weaver-framework/ui";
+import { AppContext } from "./app/shell";
+import { PhoneContext as PhoneLayout } from "./app/phone";
+carryAcrossOverlays(AppContext, PhoneLayout);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { Animated, Easing, Text } from "react-native";
-import { useMoves } from "../../useMoves";
+import { useMoves } from "@mist-weaver-framework/ui";
 
 /**
  * What moves in the Debug session panel, on a phone (`SessionPanel.tsx`): a running call's dot breathing

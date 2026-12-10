@@ -6,8 +6,8 @@ import { RAIL_OPEN, RAIL_WIDTH, ancestorsOf, railAt, railPull, scrubRow } from "
 import { nameOf } from "@jaira/ui/rail";
 import type { IndexRow } from "@jaira/ui/runIndexModel";
 import { metaOf } from "@jaira/ui/sessionRows";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { rightEdgeTouch } from "../../app/viewState";
 import { RunIndex } from "./RunIndex";
 

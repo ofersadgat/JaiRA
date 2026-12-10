@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { PillSlotProps } from "@jaira/ui/pillModel";
-import { faceOf } from "../primitives";
-import { useTokens } from "../tokens";
+import { faceOf } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * A status pill (SHELL.md §4): a glyph, then a count or a word. An ACTIVE pill (running, waiting) states

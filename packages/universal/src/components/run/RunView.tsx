@@ -4,8 +4,8 @@ import type { InstanceNode, PendingInteraction, StateView } from "@jaira/shared/
 import type { FileSurfaceContext, FileSurfaceProps } from "@jaira/ui/fileTypes";
 import { runColumnsOf, runDragOffersOf, runsByChild, standingOn } from "@jaira/ui/runBoardModel";
 import { nodeAt } from "@jaira/ui/trail";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Board } from "../Board";
 import type { TranscriptSource } from "../panel/RunTranscript";
 import { RunBoard } from "./RunBoard";

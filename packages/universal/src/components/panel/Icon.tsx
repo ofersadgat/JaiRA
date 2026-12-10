@@ -1,8 +1,8 @@
 import type { JSX } from "react";
-import { steadyMemo } from "../../steady";
-import type { Shape } from "./Svg";
+import { steadyMemo } from "@mist-weaver-framework/ui";
+import type { Shape } from "@mist-weaver-framework/ui";
 import { PATHS } from "@jaira/ui/iconPaths";
-import { Svg } from "./Svg";
+import { Svg } from "@mist-weaver-framework/ui";
 
 export type IconName = keyof typeof PATHS;
 

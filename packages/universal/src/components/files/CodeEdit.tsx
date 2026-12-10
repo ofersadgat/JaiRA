@@ -10,8 +10,8 @@ import { isReading, type FileSurfaceProps } from "@jaira/ui/fileTypes";
 import { invoke } from "@jaira/ui/store";
 import { useShell } from "../../app/shell";
 import { Island } from "../../islands";
-import { Txt, font } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, font } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { EditorActions, EditorActionsRow, FileEdit, ReadingNote, Sub } from "./EditorActions";
 
 /**

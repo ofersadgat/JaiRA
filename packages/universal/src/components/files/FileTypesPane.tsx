@@ -6,10 +6,10 @@ import { EDITOR_THEMES, EDITOR_THEME_APP, editorThemeSpec } from "@jaira/ui/edit
 import { EMPTY_CONTEXT } from "@jaira/ui/emptySurfaceContext";
 import { KINDS, KNOB_SWITCHES, KNOB_WORDS, VIEWS, fileTypesModel, sampleFor, typeIsSet, type Subject } from "@jaira/ui/fileTypesModel";
 import { RENDER_KINDS, type FileRenderer, type RenderKind } from "@jaira/ui/fileTypes";
-import { Press, Txt, edge, lengthToken, useHover, viewScrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, useHover, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Chip } from "../form/inputs";
-import { Switch } from "../settings/controls";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput, SizeStep } from "../settings/fields";
 import { HideEditorActions } from "./EditorActions";
 import { SURFACES } from "./surfaces";

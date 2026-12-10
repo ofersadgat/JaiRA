@@ -2,12 +2,12 @@ import { Children, createContext, isValidElement, useCallback, useContext, useLa
 import { View, isWeb } from "@tamagui/core";
 import type { LayoutChangeEvent } from "react-native";
 import type { LiveStatus } from "@jaira/ui/transcript";
-import { useLook, useTokens } from "../../tokens";
-import { Press, Txt, edge } from "../../primitives";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { statusFigureOf, statusToneOf, statusVerbOf, statusWhatOf } from "@jaira/ui/liveStatusModel";
 import { useElapsed } from "@jaira/ui/runActivityModel";
 import { Icon } from "../panel/Icon";
-import { Pulse } from "./Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 
 /**
  * The sheet a conversation is printed on, on the grey it floats over. How it looks:

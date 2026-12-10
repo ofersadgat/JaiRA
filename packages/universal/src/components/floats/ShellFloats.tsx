@@ -2,11 +2,11 @@ import type { JSX } from "react";
 import { initPromptSpec, orphanApprovalOf } from "@jaira/ui/appDialogs";
 import { useShell } from "../../app/shell";
 import { AskDialog } from "../files/AskDialog";
-import { SuggestHost } from "../form/SuggestLayer";
+import { SuggestHost } from "@mist-weaver-framework/ui";
 import { ApprovalDialog, ModuleApprovalDialog } from "./Dialogs";
 import { PairCodeDialog } from "./PairCodeDialog";
 import { QuitDialog } from "./QuitDialog";
-import { Toast } from "./Toast";
+import { Toast } from "@mist-weaver-framework/ui";
 
 /**
  * The dialogs the shell raises on its own, over whatever room is showing: a workflow's modules to trust

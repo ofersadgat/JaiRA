@@ -3,11 +3,11 @@ import { View } from "@tamagui/core";
 import { EVENT_SPECS, statesPath, type EventsStatusView, type JairaEventsConfig, type PathWrite } from "@jaira/shared/browser";
 import { MISSED_WHILE_CLOSED, branchesHint, eventBranchesPath, eventGroupsOf, eventStatusLine, eventSwitchWrites, type ConnectionBadge, type EventRowView } from "@jaira/ui/eventsModel";
 import type { Schema } from "@jaira/ui/schemaForm/types";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { BrandIcon, Hint } from "./bits";
-import { Switch } from "./controls";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SettingsRow, SettingsSection } from "./SettingsPage";
 
 /**

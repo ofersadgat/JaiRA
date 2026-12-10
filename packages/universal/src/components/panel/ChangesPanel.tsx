@@ -6,10 +6,10 @@ import { GROUPS, LETTER, STATE_WORDS, STEP_WORDS, baseOf, fromOf, groupFactsOf, 
 import { clockOf } from "@jaira/ui/runActivityModel";
 import { invoke } from "@jaira/ui/store";
 import { useValuePanel } from "@jaira/ui/valuePanel";
-import { Press, Txt, font, scrollbarProps, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { Button } from "../settings/Button";
-import { Switch } from "../settings/controls";
+import { Press, Txt, font, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
+import { Switch } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { ShellLine } from "./WorkRows";
 

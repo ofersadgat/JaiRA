@@ -1,5 +1,5 @@
 import { Children, useRef, useState, type JSX, type ReactNode } from "react";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 import { ScrollView, Text as RNText, View as RNView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import {
@@ -48,8 +48,8 @@ import {
 import { emptyBindingRow, emptyChildRow, type BindingRow, type ChildRow, type TransitionRow } from "@jaira/ui/stateForm";
 import { Island } from "../../islands";
 import { ContextMenu, type MenuAt } from "../Menu";
-import { PLAIN_SCROLLER, Press, Txt, edge, font, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, font, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { CodeArea, IslandBand, useEditorAppearance } from "../files/CodeEdit";
 import { EditorActions, Sub as ActionsSub } from "../files/EditorActions";
 import { SchemaJsonEditor } from "../files/SchemaEdit";

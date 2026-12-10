@@ -6,13 +6,13 @@ import { pressUpdateRow, showsUpdateTip, updateRowTone } from "@jaira/ui/updateR
 import { publishedWords, sidebarUpdateOf, updateMenu, type UpdateMenu } from "@jaira/ui/updatesModel";
 import { applyUpdate, dismissUpdate, refreshBusy, useUpdate } from "@jaira/ui/updatesStore";
 import type { UpdateRestartChoice } from "@jaira/shared/browser";
-import { Glyph, Press, Txt, edge, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { Glyph, Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { anchorRectOf } from "./anchor";
 import { Float } from "./Float";
-import { TipLayer } from "./TipLayer";
+import { TipLayer } from "@mist-weaver-framework/ui";
 
 /**
  * The sidebar's Update row above Settings, drawn only while there is something to do

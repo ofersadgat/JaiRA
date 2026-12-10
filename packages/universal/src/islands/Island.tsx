@@ -3,7 +3,7 @@ import type { RenderView, SchemaFormat } from "@jaira/shared/browser";
 import { Markdown } from "@jaira/ui/markdown";
 import { readCanvasIndex } from "@jaira/ui/canvasIndex";
 import type { CodeIntel, DiffActions, MonacoDiffProps } from "@jaira/ui/monacoDiffTypes";
-import { useLook } from "../tokens";
+import { useLook } from "@mist-weaver-framework/ui";
 import { dress, islandStyles, islandStylesIn } from "./islandStyles";
 import type { IslandHandle, IslandProps } from "./types";
 

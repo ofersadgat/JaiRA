@@ -4,12 +4,12 @@ import { View } from "@tamagui/core";
 import type { WorkspaceChanges } from "@jaira/shared/browser";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { invoke } from "@jaira/ui/store";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { ChangedFiles } from "../panel/ChangesPanel";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { TextField } from "../settings/fields";
 
 /**

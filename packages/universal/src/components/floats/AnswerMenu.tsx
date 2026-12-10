@@ -2,10 +2,10 @@ import { Fragment, type JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import { hueOf, type AnswerMenu, type HintPiece, type Reach, type WhatChoice } from "@jaira/ui/approvalModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { Press, Txt, edge, font, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, font, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
-import { MenuLayer } from "../MenuLayer";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "./Float";
 
 /**

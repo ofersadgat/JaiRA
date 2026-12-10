@@ -19,10 +19,10 @@ import {
   type CardState,
   type Editor,
 } from "@jaira/ui/galleryModel";
-import { PLAIN_SCROLLER, Press, Txt, appCh, edge, lengthToken, scrollbarProps, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, appCh, edge, lengthToken, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { SchemaJsonEditor } from "../files/SchemaEdit";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { GateSurface } from "../panel/Gate";
 import { Outputs } from "../debug/DebugPane";
 import { SchemaForm } from "../form/SchemaForm";

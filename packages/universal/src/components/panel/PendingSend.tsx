@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
-import { Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * A gate answered here for a machine that is offline — the answer waits in the outbox, said under the

@@ -1,9 +1,9 @@
 import type { JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
-import { Press, Txt, edge } from "../primitives";
-import { useTokens } from "../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import type { MenuAt } from "./Menu";
-import { contextMenuProps } from "../desktop";
+import { contextMenuProps } from "@mist-weaver-framework/ui";
 
 /** One of a list's sorts: what it is called on the head, and which way it runs when first pressed. */
 export interface SortHead {

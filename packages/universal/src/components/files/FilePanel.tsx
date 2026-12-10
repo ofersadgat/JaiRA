@@ -5,12 +5,12 @@ import type { FileSource } from "@jaira/shared/browser";
 import { HALF_GLYPHS, HALF_WORDS, filePanelOf, nextHalf, type FileSelection } from "@jaira/ui/filesModel";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
 import { PANE, paneDefault, type HalfMode } from "@jaira/ui/uiState";
-import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { DirectoryPanel } from "./DirectoryPanel";
 import { Splitter } from "./Splitter";
 import { SURFACES } from "./surfaces";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /** How tall the viewer opens, and what a double-press on the divider restores. */
 const VIEWER_HEIGHT = paneDefault(PANE.filesViewer);

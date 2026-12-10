@@ -2,15 +2,15 @@ import { useState, type JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { middleOut, shortFile, type LayerOption, type RowChoice, type RowPanel, type RowReachItem, type WhereOption } from "@jaira/ui/approvalModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { Press, Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { anchorRectOf } from "./anchor";
 import { HINT, Hint, Rule, Segments, widthSegments } from "./AnswerMenu";
 import { Float } from "./Float";
-import { tip, hoverProps } from "../../desktop";
+import { tip, hoverProps } from "@mist-weaver-framework/ui";
 
 /**
  * One row's own answer (decision 0023 ruling 7, design 4D), opened by the row's `asks ⌄`: choices that

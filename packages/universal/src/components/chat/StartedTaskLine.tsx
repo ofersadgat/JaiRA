@@ -14,13 +14,13 @@ import { useNow } from "@jaira/ui/workSummaryContext";
 import { useShell } from "../../app/shell";
 import { placeTask, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
-import { Press, Txt, edge, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../panel/Icon";
 import { InNoteContext } from "../panel/noteContext";
 import { RunTranscript, type TranscriptSource } from "../panel/RunTranscript";
 import { useRunContext } from "../run/runContext";
-import { Pulse } from "./Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 
 /**
  * Inside a nest opened down to its question (a press on a wait, or a new question): every started task

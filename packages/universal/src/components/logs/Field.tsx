@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { TextInput } from "react-native";
-import { ENTER_KEEPS_FOCUS, font, lengthToken, placeholderColor, useHover, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { ENTER_KEEPS_FOCUS, font, lengthToken, placeholderColor, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /** The body's face (app at 13/12.5, line 1.5): what a plain field and a plain paragraph are written in. */
 export const BODY: FontSpec = { voice: "app", scale: 13 / 12.5 };

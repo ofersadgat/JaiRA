@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
-import { Press, Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 type RunMode = "board" | "conversation";
 

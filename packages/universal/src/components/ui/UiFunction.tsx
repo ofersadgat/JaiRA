@@ -4,7 +4,7 @@ import type { UiFunctionInfo } from "@jaira/shared/browser";
 import { drawnBy } from "@declarative-ai/hw-ui";
 import { UiFunctionView as HostedView } from "@declarative-ai/hw-ui/react";
 import { invoke } from "@jaira/ui/store";
-import { Txt } from "../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import { loadUiModule } from "./uiModules";
 
 /**

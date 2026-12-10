@@ -19,11 +19,11 @@ import {
 } from "@jaira/ui/schemaEditorModel";
 import { FOLD, PANE } from "@jaira/ui/uiState";
 import { Island } from "../../islands";
-import { Press, Txt, edge, lengthToken, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Checkbox } from "../form/inputs";
 import { Select } from "../logs/Select";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { useEditorAppearance } from "./CodeEdit";
 import { EditorActions, Sub } from "./EditorActions";
 import { Splitter } from "./Splitter";

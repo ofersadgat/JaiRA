@@ -4,11 +4,11 @@ import { SECRET_SOURCE_LABELS, SECRET_TARGET_LABELS, type ForgeCheck, type Jaira
 import { layerWriter } from "@jaira/ui/configWriter";
 import { BUILTIN_FORGE_SCHEMA, CUSTOM_FORGE_SCHEMA, NEW_FORGE_SCHEMA, forgeActionOf, forgeAppFactOf,forgeChipOf, forgeLineOf, forgePlaceOf, forgeRefusalsOf, forgeRowOf, forgeSshOf, forgesOf, gitToolsSentence, newForgeOf, schemaGistOf, secretTargetsOf, stateWord, type ForgeSshView } from "@jaira/ui/connectionsModel";
 import type { IntegrationsPaneProps } from "@jaira/ui/integrationsPaneTypes";
-import { Txt } from "../../../primitives";
+import { Txt } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../../form/SchemaForm";
 import { Code, Hint, PaneActions, Stack } from "../bits";
-import { Button } from "../Button";
-import { Switch } from "../controls";
+import { Button } from "@mist-weaver-framework/ui";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput, TextField } from "../fields";
 import { SettingsLayerContext } from "../layers";
 import { SettingsGroup } from "../SettingsPage";

@@ -5,12 +5,12 @@ import type { Change, SyncDirection, WorkflowSyncEdit, WorkflowSyncResult } from
 import { docKey } from "@jaira/ui/drafts";
 import type { FileSurfaceProps } from "@jaira/ui/fileTypes";
 import { SYNC_HINT, SYNC_LABEL, agoOf, driftOf, plural, syncSentence } from "@jaira/ui/syncState";
-import { PLAIN_SCROLLER, Txt, edge, lengthToken, scrollbarProps, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Txt, edge, lengthToken, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ChangesView, type ChangeOutcome } from "../panel/ValueReadings";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { LinkButton } from "../workflow/controls";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A workflow description's viewer — whether the description and the workflows still agree, the two

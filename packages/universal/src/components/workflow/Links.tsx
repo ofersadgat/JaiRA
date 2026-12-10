@@ -3,8 +3,8 @@ import type { JsonValue } from "@declarative-ai/json";
 import { View } from "@tamagui/core";
 import { mimeOfPath } from "@jaira/shared/browser";
 import { LINK_PLACEHOLDER, UNRESOLVED_NOTE, isUnresolvedLink, linkPreviewTitle, linkToggleTitle, linkToggleWords, useLinkPreview, valueTextOf } from "@jaira/ui/linkModel";
-import { Press, Txt, edge, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ValueView } from "../panel/ValueView";
 import { Box, FieldName, Sub, useLists, useReadOnly, type ControlSize, type Mark } from "./controls";
 

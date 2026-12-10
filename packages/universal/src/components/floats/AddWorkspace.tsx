@@ -16,12 +16,12 @@ import {
   type WorkspaceJob,
 } from "@jaira/ui/openProjectModel";
 import { invoke } from "@jaira/ui/store";
-import { Press, Txt, edge } from "../../primitives";
-import { TokenScope, useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { TokenScope, useTokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
-import { MenuLayer } from "../MenuLayer";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { BrandIcon } from "../settings/bits";
 import { Float } from "./Float";
 

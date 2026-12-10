@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "
 import { PanResponder, Pressable, ScrollView, View as RNView, type LayoutChangeEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { useValuePanel } from "@jaira/ui/valuePanel";
-import { useCanHover } from "../canHover";
-import { Press, Txt, scrollbarProps, useHover } from "../primitives";
-import { onTouchElsewhere } from "../touchElsewhere";
-import { useTokens } from "../tokens";
-import { Range } from "./form/Range";
-import { Img, naturalSizeOf } from "./Img";
-import { SCALE_MAX, SCALE_MIN, choiceOf, dragScale, fitScale, openingScale, percentOf, stepScale, usePictureSize, type Natural } from "./pictureSize";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { Press, Txt, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
+import { onTouchElsewhere } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Range } from "@mist-weaver-framework/ui";
+import { Img, naturalSizeOf } from "@mist-weaver-framework/ui";
+import { SCALE_MAX, SCALE_MIN, choiceOf, dragScale, fitScale, openingScale, percentOf, stepScale, usePictureSize, type Natural } from "@mist-weaver-framework/ui";
 import { useViewCarry } from "./viewCarry";
-import { isDesktop } from "../desktop";
+import { isDesktop } from "@mist-weaver-framework/ui";
 
 /**
  * A picture the person can size (the person's pick, 2026-11-14: round 2's board 4). At rest it is the

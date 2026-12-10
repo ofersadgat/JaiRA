@@ -5,8 +5,8 @@ import type { ProjectSummary } from "@jaira/shared/browser";
 import { SHARED_SESSION } from "@jaira/shared/browser";
 import type { InboxItem } from "@jaira/ui/inboxModel";
 import { projectName } from "@jaira/ui/projects";
-import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps } from "../primitives";
-import { useTokens } from "../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ProjectChip } from "./InboxStrip";
 
 /**

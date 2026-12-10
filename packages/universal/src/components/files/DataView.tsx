@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
-import { Txt, edge, font } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, edge, font } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The value a structured document denotes, as a tree — a container's size (`{29}`, `[3]`) and its

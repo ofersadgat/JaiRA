@@ -6,14 +6,14 @@ import { nameOf } from "@jaira/ui/rail";
 import { keyOfNode, stepsIn, toneOf, useRunIndexModel, type IndexRow, type RunIndexFit } from "@jaira/ui/runIndexModel";
 import { metaOf } from "@jaira/ui/sessionRows";
 import type { DisplayItem } from "@jaira/ui/stepCompaction";
-import { Press, Txt, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { useSteadyHandlers } from "../../steady";
+import { Press, Txt, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { useSteadyHandlers } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Icon } from "./Icon";
 import { RailedRows, cssColour } from "./Rail";
 import { PanelEmpty } from "./PanelViews";
-import { contextMenuProps } from "../../desktop";
+import { contextMenuProps } from "@mist-weaver-framework/ui";
 
 /**
  * The run's instances on the conversation's own rail, one row per state — the letterheads stacked. Its

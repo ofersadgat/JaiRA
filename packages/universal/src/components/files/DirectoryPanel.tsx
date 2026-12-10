@@ -3,9 +3,9 @@ import { ScrollView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { KIND_GLYPH, LAYER_LABEL, entriesUnder } from "@jaira/ui/filesModel";
-import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, viewScrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Chip } from "./Chip";
+import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Chip } from "@mist-weaver-framework/ui";
 
 /**
  * A folder, one level, as a file explorer shows one — `..` first, then the folders, then the files

@@ -1,9 +1,9 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import { brandHex, brandMark, brandOf } from "@jaira/ui/brands";
-import { Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Svg } from "../panel/Svg";
+import { Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Svg } from "@mist-weaver-framework/ui";
 
 /**
  * Small pieces the settings pages share, and how each looks:

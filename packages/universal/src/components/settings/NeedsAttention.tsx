@@ -4,10 +4,10 @@ import type { HealthItem, HealthPage } from "@jaira/shared/browser";
 import type { ForgeOAuth } from "@jaira/ui/settingsShell";
 import { healthDismissWords, healthFixLabel, sinceWords } from "@jaira/ui/updatesModel";
 import { dismissHealth } from "@jaira/ui/updatesStore";
-import { Press, Txt, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Pill } from "../Pill";
-import { Button } from "./Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "./layers";
 import { SettingsRow, SettingsSection } from "./SettingsPage";
 

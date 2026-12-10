@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { Platform, View, type HostInstance } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Paths } from "expo-file-system";
-import { useLook } from "../tokens";
+import { useLook } from "@mist-weaver-framework/ui";
 import type { IslandProps } from "./types";
 
 /**

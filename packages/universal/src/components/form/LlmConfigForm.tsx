@@ -23,9 +23,9 @@ import {
   type LlmConfigDoc,
 } from "@jaira/ui/llmConfigModel";
 import type { WidgetProps } from "@jaira/ui/schemaForm/types";
-import { Press, Txt, edge, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Button } from "../settings/Button";
+import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { Deeper, Field, FieldGrid } from "./Field";
 import { FormInput, NumInput, TextArea } from "./inputs";
 import { SchemaForm } from "./SchemaForm";

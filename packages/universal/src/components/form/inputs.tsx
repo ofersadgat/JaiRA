@@ -1,11 +1,11 @@
 import { useState, type JSX, type ReactNode } from "react";
 import { TextInput as RNTextInput } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "../../primitives";
-import { useLook, useTokens } from "../../tokens";
-import { Svg } from "../panel/Svg";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "@mist-weaver-framework/ui";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
+import { Svg } from "@mist-weaver-framework/ui";
 import { useReadingForm } from "./Field";
-import { AUTOFILLED, ListIndicator, SuggestLayer, laidOut, useSuggest, type Suggestion } from "./Suggest";
+import { AUTOFILLED, ListIndicator, SuggestLayer, laidOut, useSuggest, type Suggestion } from "@mist-weaver-framework/ui";
 
 /**
  * The form's controls: `FormInput`, `NumInput`, `NumberText`, `TextArea` and `Chip`, the schema form's

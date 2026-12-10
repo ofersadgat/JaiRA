@@ -3,13 +3,13 @@ import { PixelRatio, Platform, ScrollView } from "react-native";
 import { View } from "@tamagui/core";
 import { HREF_SCHEMES, SRC_SCHEMES, attr, linkTargetOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
-import { InkContext, Press, Txt, edge, viewScrollbarProps, type FontSpec } from "../primitives";
-import { useTokens } from "../tokens";
-import { SELECTABLE } from "../desktop";
+import { InkContext, Press, Txt, edge, viewScrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { SELECTABLE } from "@mist-weaver-framework/ui";
 import { LongText } from "./LongText";
 import { MarkdownLink } from "./links/links";
-import { Picture } from "./Picture";
-import { Virtual } from "./Virtual";
+import { Picture } from "@mist-weaver-framework/ui";
+import { Virtual } from "@mist-weaver-framework/ui";
 
 /**
  * Markdown in the page's own views: the same parse (`parseMarkdown`, markdown-it with `html: false`), the

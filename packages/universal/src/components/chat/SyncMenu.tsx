@@ -4,13 +4,13 @@ import { View } from "@tamagui/core";
 import type { WorkspaceCommit, WorkspaceSync, WorkspaceSyncAction } from "@jaira/shared/browser";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { invoke } from "@jaira/ui/store";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { MenuLayer } from "../MenuLayer";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { ago } from "./BranchMenu";
-import { Spinner } from "./Spinner";
+import { Spinner } from "@mist-weaver-framework/ui";
 
 /**
  * The sync menu the bar's `↑n ↓m` opens (the person, 2026-11-25: "the section for commits ahead/behind

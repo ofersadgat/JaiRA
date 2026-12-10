@@ -1,9 +1,9 @@
 import { useMemo, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { textRuns } from "@jaira/ui/textRuns";
-import { Txt } from "../primitives";
-import { SELECTABLE } from "../desktop";
-import { Virtual } from "./Virtual";
+import { Txt } from "@mist-weaver-framework/ui";
+import { SELECTABLE } from "@mist-weaver-framework/ui";
+import { Virtual } from "@mist-weaver-framework/ui";
 
 /**
  * A text of any length, as a `Txt` with these props would draw it — on a phone cut into runs

@@ -5,9 +5,9 @@ import type { CommandDialect } from "@jaira/shared/browser";
 import { hueOf, lineSegments } from "@jaira/ui/approvalModel";
 import { TERM_INK, type TermLine, type TermSpan } from "@jaira/ui/terminalModel";
 import { takenApartOf } from "@jaira/ui/transcript";
-import { copyText } from "../../clipboard";
-import { Press, Txt, font } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { copyText } from "@mist-weaver-framework/ui";
+import { Press, Txt, font } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { Icon } from "../panel/Icon";
 

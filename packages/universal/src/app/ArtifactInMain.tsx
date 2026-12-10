@@ -1,7 +1,7 @@
 import { useEffect, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { PublishedView } from "../components/panel/PublishedView";
-import { useTokens } from "../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { useSheetInset } from "./columnsFit";
 import { artifactInMain } from "./viewState";
 

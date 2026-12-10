@@ -2,9 +2,9 @@ import { useRef, useState, type JSX, type ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { FLOAT_GAP, holdFloat, holdOf, placeFloat, type FloatAlign, type FloatHold, type FloatRect, type FloatSide } from "@jaira/ui/floatPlace";
-import { useKeyboardInset } from "./keyboard";
-import { useFloatHole } from "./overlay";
-import { TITLE_BAND } from "../../desktop";
+import { useKeyboardInset } from "@mist-weaver-framework/ui";
+import { useFloatHole } from "@mist-weaver-framework/ui";
+import { TITLE_BAND } from "@mist-weaver-framework/ui";
 
 /**
  * A box placed against an anchor by `floatPlace.ts`'s arithmetic — on the side asked for, flipped when

@@ -3,10 +3,10 @@ import { ScrollView } from "react-native";
 import { View } from "@tamagui/core";
 import { SECTIONS, SETTINGS_ICONS } from "@jaira/ui/settingsSections";
 import type { SettingsSection } from "@jaira/ui/store";
-import { Press, Txt, edge, lengthToken, PLAIN_SCROLLER, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Pills } from "../Pills";
-import { Svg } from "../panel/Svg";
+import { Svg } from "@mist-weaver-framework/ui";
 import { useSettingsParts } from "./parts";
 
 /**

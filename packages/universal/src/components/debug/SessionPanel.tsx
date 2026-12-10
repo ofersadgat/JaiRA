@@ -3,10 +3,10 @@ import { ScrollView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { SessionRef, SessionTurn, SessionView } from "@jaira/shared/browser";
 import type { JsonValue } from "@declarative-ai/json";
-import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Breathing, Caret } from "./motion";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The conversation a state actually ran, as the Debug room's "What was actually said" draws it — the

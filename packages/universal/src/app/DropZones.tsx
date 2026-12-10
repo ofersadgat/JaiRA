@@ -1,11 +1,11 @@
 import { useEffect, type JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { isSplit, openHereLine, openInPane, paneOfPlace, taskPaneEntryOf, zoneAt, type DropZone, type Place } from "@jaira/ui/splitModel";
-import { TipLayer } from "../components/floats/TipLayer";
+import { TipLayer } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../components/panel/Icon";
 import { colourOr } from "../components/panel/SidePanel";
-import { Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { placeEntry } from "./places";
 import { dragFrom, setDropper, usePlaceDrag } from "./placeDrag";
 import { usePhone } from "./phone";

@@ -20,13 +20,13 @@ import {
 import { groupModeOf, groupSentence, groupSummary, runnerFallbackOf, runnerRowsOf, type CommandGroup, type GroupHead, type PlaceRow } from "@jaira/ui/composerPermissionSet";
 import { FUNCTION_ICON, MODE_META, RUNNERS_HINT, SCRIPT_HINT, SHELL_HINT, TOOL_ICONS, UNAVAILABLE_META, modeMeta, placeGlyphOf, placeWordsOf } from "@jaira/ui/permissionSetWords";
 import type { Schema } from "@jaira/ui/schemaForm/types";
-import { NO_STACK, Press, Txt, edge, lengthToken, padToken, useHover } from "../../../primitives";
-import { useTokens } from "../../../tokens";
-import { MenuLayer } from "../../MenuLayer";
-import { useFloatHole } from "../../floats/overlay";
+import { NO_STACK, Press, Txt, edge, lengthToken, padToken, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
+import { useFloatHole } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../../panel/Icon";
 import { SchemaForm } from "../../form/SchemaForm";
-import { Button } from "../Button";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * The lines a permission set is drawn as — a tool, a command, a program's fold, the command runners,

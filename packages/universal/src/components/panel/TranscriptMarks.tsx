@@ -2,8 +2,8 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import { formatTokens } from "@jaira/shared/browser";
 import type { Gap } from "@jaira/ui/transcript";
-import { Txt, edge } from "../../primitives";
-import { useLook, useTokens } from "../../tokens";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 
 /**

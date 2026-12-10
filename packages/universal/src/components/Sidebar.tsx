@@ -1,23 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { ScrollView, type HostInstance, type ScrollViewInstance } from "react-native";
-import { Lift } from "./Lift";
-import { LiftScroller } from "./LiftScroller";
-import type { LiftProps } from "./liftProps";
-import { useEdgeScroll, useLiftTargets, type EdgeScroller } from "./liftTargets";
+import { Lift } from "@mist-weaver-framework/ui";
+import { LiftScroller } from "@mist-weaver-framework/ui";
+import type { LiftProps } from "@mist-weaver-framework/ui";
+import { useEdgeScroll, useLiftTargets, type EdgeScroller } from "@mist-weaver-framework/ui";
 import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
 import type { SidebarAct, SidebarProject, SidebarView } from "@jaira/ui/sidebarTypes";
 import { SIDEBAR_RAIL } from "@jaira/ui/uiState";
 import { addTargetsOf, addWorkspaceQuestion, crumbFit, machinesWithout, type Scope, type ScopeMachine } from "@jaira/ui/scopeModel";
-import { DRAG_REGION, DragStrip, Glyph, NO_DRAG, Press, Txt, edge, landmark, useHover, viewScrollbarProps } from "../primitives";
-import { TokenScope, useLook, useTokens, type Tokens } from "../tokens";
+import { DRAG_REGION, DragStrip, Glyph, NO_DRAG, Press, Txt, edge, landmark, useHover, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { TokenScope, useLook, useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "./Menu";
 import type { MenuItem } from "@jaira/ui/crumbModel";
 import { usePhone } from "../app/phone";
 import { Pills } from "./Pills";
 import { Icon } from "./panel/Icon";
 import { TileRing } from "./StatusRing";
-import { contextMenuProps, pressWasLift, tip } from "../desktop";
+import { contextMenuProps, pressWasLift, tip } from "@mist-weaver-framework/ui";
 
 /**
  * The one left column (SHELL.md §5.1), a RAIL beside a PANEL (the sidebar mockups, 2026-11-11: the

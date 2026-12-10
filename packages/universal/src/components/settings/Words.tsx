@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Linking } from "react-native";
 import type { WordPart } from "@jaira/ui/machinesModel";
-import { Txt, type FontSpec } from "../../primitives";
+import { Txt, type FontSpec } from "@mist-weaver-framework/ui";
 
 /**
  * A settings sentence made of parts (`machinesModel.ts`'s `WordPart`), as a row's sentence is drawn:

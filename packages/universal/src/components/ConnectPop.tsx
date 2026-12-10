@@ -1,8 +1,8 @@
 import { Fragment, type JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ConnectPreview, Words } from "@jaira/ui/connectDrag";
-import { Txt, faceOf, type FontSpec } from "../primitives";
-import { useTokens, type Tokens } from "../tokens";
+import { Txt, faceOf, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 
 /**
  * The DROP PREVIEW of a board drag — what a drop on the column under the pointer will do, drawn in that

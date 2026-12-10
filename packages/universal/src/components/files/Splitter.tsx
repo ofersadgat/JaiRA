@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { PanResponder, View as RNView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { clampSplit, splitKey } from "@jaira/ui/splitterModel";
-import { NO_STACK, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { NO_STACK, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * While a divider is dragged on web: no frame takes the pointer, and the cursor stays the divider's

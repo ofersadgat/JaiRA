@@ -5,8 +5,8 @@ import { withOther, withoutSubject, withSubjectMode, withToolImplementation } fr
 import { TYPED_LINE, lineOptionsOf, withLinePicked, withLineTyped, withoutOther } from "@jaira/ui/permissionSetLinesModel";
 import { linesOfPermissionSet, permissionSetOfLines, type ToolsFieldForm } from "@jaira/ui/toolsFieldForm";
 import { unreadNoteOf, useToolsField } from "@jaira/ui/toolsFieldModel";
-import { edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { AddMenu, SubjectRow, ToolRow, type AddOption } from "../settings/permissions/rows";
 import { Sub } from "./controls";

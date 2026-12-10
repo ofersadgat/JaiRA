@@ -1,6 +1,6 @@
 import type { JSX } from "react";
-import { Press, Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The "+ New task" button: a plain button, which opens the New-task form in the side panel. Open or not

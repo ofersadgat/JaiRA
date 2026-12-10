@@ -5,8 +5,8 @@ import { copyWordsOf, readingTitleOf, useEffectiveState } from "@jaira/ui/config
 import type { ConfigPanelServices } from "@jaira/ui/configPanelModel";
 import { useEventsTaskAutomations, type EventsTaskAutomationsProps } from "@jaira/ui/eventsTaskModel";
 import { ReadOnlyContext, RunReadingContext } from "@jaira/ui/reading";
-import { Press, Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { AutomationsSection } from "../settings/AutomationsSection";
 import { Empty, LinkButton } from "./controls";

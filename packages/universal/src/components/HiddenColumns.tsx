@@ -1,8 +1,8 @@
 import { useRef, useState, type JSX } from "react";
 import { View as RNView, type HostInstance } from "react-native";
 import { ContextMenu, type MenuAt } from "./Menu";
-import { PLAIN_SCROLLER, Press, Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { PLAIN_SCROLLER, Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The board's hidden columns (decision 0021): "N hidden" in the Tasks title bar, beside New task, while

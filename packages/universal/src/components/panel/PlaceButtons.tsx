@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { Place } from "@jaira/ui/splitModel";
-import { Press, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { colourOr, lengthOf } from "./SidePanel";
 

@@ -4,8 +4,8 @@ import type { PublishedArtifact } from "@jaira/shared/browser";
 import { invoke } from "@jaira/ui/store";
 import { shownKindOf, shownMimeOf, type PublishedRef } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
-import { Press, Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { surfaceOf } from "../../app/places";
 import { PublishedView } from "./PublishedView";
 

@@ -1,10 +1,10 @@
 import { useRef, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
-import { Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SpIcon } from "../panel/SidePanel";
 import { openExternal } from "./links";
-import { WebPage, type WebPageHandle, type WebPageState } from "./WebPage";
+import { WebPage, type WebPageHandle, type WebPageState } from "@mist-weaver-framework/ui";
 
 /**
  * A web page a link opened in context (`web` entry), wherever it is placed: a bar over the live page.

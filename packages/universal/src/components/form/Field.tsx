@@ -4,8 +4,8 @@ import { View, isWeb } from "@tamagui/core";
 import type { ConfigPath } from "@jaira/shared/browser";
 import type { LayerState } from "@jaira/ui/configWriter";
 import { partIdOf, splitHint } from "@jaira/ui/settingsRows";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext, useInheritLabel, useLayerRow } from "../settings/layers";
 import { InfoIcon, InheritButton, SettingsSection, chOf, useDrawnRow } from "../settings/SettingsPage";
 

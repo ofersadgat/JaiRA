@@ -4,12 +4,12 @@ import { View, isWeb } from "@tamagui/core";
 import type { JsonValue } from "@declarative-ai/json";
 import { SYSTEM_DIR_NAME, type ConfigLayer, type ConfigView, type HiddenRuleReport } from "@jaira/shared/browser";
 import { filesTreeOf, groupSummary, previewSentence, useFilesTree, whyParts, type HidPart, type RuleGroup } from "@jaira/ui/filesTreeModel";
-import { Press, Txt, edge, lengthToken, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, lengthToken, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Field, FieldGrid } from "../form/Field";
 import { FormInput } from "../form/inputs";
-import { Button } from "./Button";
-import { Switch } from "./controls";
+import { Button } from "@mist-weaver-framework/ui";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SettingsSection } from "./SettingsPage";
 
 /**

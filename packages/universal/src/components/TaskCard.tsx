@@ -6,16 +6,16 @@ import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import type { CardProps } from "@jaira/ui/boardModel";
 import { taskNameNote, taskNameOf, taskNamePending } from "@jaira/ui/taskNameModel";
 import type { InstanceStatus, TaskStatus } from "@jaira/shared/browser";
-import { Press, Txt, edge, faceOf } from "../primitives";
-import { useLook, useTokens } from "../tokens";
+import { Press, Txt, edge, faceOf } from "@mist-weaver-framework/ui";
+import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { MachineChip } from "./MachineChip";
 import { NextChips } from "./NextChips";
 import { Pill } from "./Pill";
-import { Svg } from "./panel/Svg";
+import { Svg } from "@mist-weaver-framework/ui";
 import { RING_INK } from "./StatusRing";
 import { CountChip, useProcessIndexHere } from "./process/ProcessBits";
 import { ProcessCardFace } from "./process/ProcessCardFace";
-import { contextMenuProps, pressWasLift, tip as tipProps, useMenuPress } from "../desktop";
+import { contextMenuProps, pressWasLift, tip as tipProps, useMenuPress } from "@mist-weaver-framework/ui";
 
 /**
  * A task's card on a board: its name and its status pill, the moves out of where it stands (`NextChips`),

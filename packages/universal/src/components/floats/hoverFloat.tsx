@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type JSX, type MutableRefObject, type Reac
 import { Pressable } from "react-native";
 import { isWeb } from "@tamagui/core";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { useCanHover } from "../../canHover";
-import { MenuLayer } from "../MenuLayer";
-import { HoverLayer } from "../panel/HoverLayer";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
+import { HoverLayer } from "@mist-weaver-framework/ui";
 
 /**
  * Something that shows more of itself in a float — a hover card, a tip with a breakdown in it — and how

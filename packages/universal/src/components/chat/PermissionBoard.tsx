@@ -18,14 +18,14 @@ import { layerActsOf } from "@jaira/ui/permissionBoard";
 import type { LayerHost, SetChoice } from "@jaira/ui/permissionBoardHost";
 import type { WritableSetLayer } from "@jaira/shared/browser";
 import { TextInput } from "react-native";
-import { font } from "../../primitives";
+import { font } from "@mist-weaver-framework/ui";
 import { SubMenu, useAnchorRect } from "./ComposerCards";
-import { Press, Txt } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../panel/Icon";
-import { Lift } from "../Lift";
-import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "../liftTargets";
-import { pressWasLift } from "../../desktop";
+import { Lift } from "@mist-weaver-framework/ui";
+import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "@mist-weaver-framework/ui";
+import { pressWasLift } from "@mist-weaver-framework/ui";
 
 /**
  * The permission board (decision 0034): a conversation's permissions as a grid of places, a row per

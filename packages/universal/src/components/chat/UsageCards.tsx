@@ -8,19 +8,19 @@ import { accountFor, refreshAccount, useLimits, useLimitsWatch, useNow } from "@
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { capital, modelWindowOf, readingAgeOf, routeLeftOf, spentNoticeOf, windowRowsOf } from "@jaira/ui/usageCards";
 import { creditPercent, isSpent, toneOfPercent, usedPercentFor } from "@jaira/shared/browser";
-import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { useCanHover } from "../../canHover";
+import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { useCanHover } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { Float } from "../floats/Float";
-import { MenuLayer } from "../MenuLayer";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { HoverLayer } from "../panel/HoverLayer";
+import { HoverLayer } from "@mist-weaver-framework/ui";
 import { BrandIcon } from "../settings/bits";
-import { Button } from "../settings/Button";
-import { Segmented } from "../settings/controls";
+import { Button } from "@mist-weaver-framework/ui";
+import { Segmented } from "@mist-weaver-framework/ui";
 import { ChipCard } from "./ComposerCards";
-import { Turn } from "../Turn";
+import { Turn } from "@mist-weaver-framework/ui";
 
 /**
  * The composer's usage pieces: the line over the box when the account has nothing left (`SpentLine`),

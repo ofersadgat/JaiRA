@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from "react";
 import { setOnLayoutStrategy } from "@tamagui/core";
-import type { Tokens } from "../tokens";
+import type { Tokens } from "@mist-weaver-framework/ui";
 
 /**
  * What the shell does for the WINDOW rather than for any component in it, on web: the window's name, and

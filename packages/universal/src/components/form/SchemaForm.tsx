@@ -26,14 +26,14 @@ import {
 } from "@jaira/ui/schemaForm/model";
 import { presentationFor } from "@jaira/ui/schemaForm/presentation";
 import type { Schema, SchemaFormContext, WidgetProps } from "@jaira/ui/schemaForm/types";
-import { Press, Txt, edge, lengthToken, padToken } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Switch } from "../settings/controls";
+import { Press, Txt, edge, lengthToken, padToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput } from "../settings/fields";
 import { Deeper, ErrorLine, Field, FieldGrid, Span, useFormSlot } from "./Field";
 import { BoolField, Chip, FormInput, NumberText, PickWell, TextArea } from "./inputs";
 import { LlmConfigWidget } from "./LlmConfigForm";
-import { suggestionsFrom } from "./suggestModel";
+import { suggestionsFrom } from "@mist-weaver-framework/ui";
 
 /**
  * The one recursive form every typed value is filled in through — Settings' config blocks, a run's

@@ -2,9 +2,9 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { MachineFace } from "@jaira/ui/environmentModel";
 import { MACHINE_ANCHORS, MACHINE_MARKS, MACHINE_SHAPES, WORK_RING, machineIconAt, machineIconSizes } from "@jaira/ui/machineIcons";
-import { Txt } from "../primitives";
-import { useTokens } from "../tokens";
-import { Svg } from "./panel/Svg";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Svg } from "@mist-weaver-framework/ui";
 
 /**
  * A machine, wherever one is named (decision 0013 §5): the bar under the composer, the chip beside the

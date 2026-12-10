@@ -7,13 +7,13 @@ import { BADGE } from "@jaira/ui/panelFaceModel";
 import { taskNameNote, taskNameOf, taskNamePending } from "@jaira/ui/taskNameModel";
 import { nodeAt } from "@jaira/ui/trail";
 import { entriesOf, journalFor, markAnsweredQuestions } from "@jaira/ui/transcript";
-import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Paper } from "../chat/Paper";
 import { Transcript } from "../panel/SessionTranscript";
 import { SidechainConversation } from "../run/SidechainConversation";
-import { Button } from "../settings/Button";
-import { tip } from "../../desktop";
+import { Button } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A leaf state opened in the Files room — the tasks in it down the side, and what the selected one

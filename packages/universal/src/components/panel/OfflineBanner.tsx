@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import { ago, offlinePeerOf, useMachines } from "@jaira/ui/machinesModel";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { lengthOf } from "./SidePanel";
 
 /**

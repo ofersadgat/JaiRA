@@ -1,4 +1,4 @@
-import { copyText } from "../../clipboard";
+import { copyText } from "@mist-weaver-framework/ui";
 import { useRef, useState, type JSX } from "react";
 import { ScrollView, TextInput, View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
@@ -16,14 +16,14 @@ import {
   type FileSelection,
   type TreeDraft,
 } from "@jaira/ui/filesModel";
-import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import type { AskSpec } from "@jaira/ui/menuTypes";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { AskDialog } from "./AskDialog";
-import { Chip } from "./Chip";
+import { Chip } from "@mist-weaver-framework/ui";
 import { disabledChipTitle } from "@jaira/ui/workflowSwitch";
-import { contextMenuProps, tip } from "../../desktop";
+import { contextMenuProps, tip } from "@mist-weaver-framework/ui";
 
 /**
  * The Files drawer under the sidebar's Files row — every root's tree, folded as the person left it,

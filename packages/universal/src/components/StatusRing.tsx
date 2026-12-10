@@ -3,11 +3,11 @@ import { useClock } from "@jaira/ui/clock";
 import { View, isWeb } from "@tamagui/core";
 import type { PillKind } from "@jaira/ui/pillModel";
 import { ringLabel, ringOf, type Ring, type RingItem } from "@jaira/ui/ringModel";
-import { Txt } from "../primitives";
-import { useTokens } from "../tokens";
-import { Breathe } from "./Breathe";
-import { Svg, type Shape } from "./panel/Svg";
-import { tip } from "../desktop";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Breathe } from "@mist-weaver-framework/ui";
+import { Svg, type Shape } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 
 /** Each kind's colour, as the pills and the rail's badge colour it. */
 export const RING_INK: Record<PillKind, string> = { running: "accent", waiting: "warn", error: "bad", warning: "warn", success: "ok" };

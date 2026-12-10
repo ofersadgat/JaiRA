@@ -33,8 +33,8 @@ import {
 } from "@jaira/ui/operationFieldsModel";
 import { useRunReading } from "@jaira/ui/reading";
 import { useToolsFieldData } from "@jaira/ui/toolsFieldModel";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { Area, Box, FieldName, Pick, SlotOpt, Sub, markOf, useLists, useReadOnly } from "./controls";
 import { LinkInput, LinkPreview, LinkToggle, ReadValue } from "./Links";

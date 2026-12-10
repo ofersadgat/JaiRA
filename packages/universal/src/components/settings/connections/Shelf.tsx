@@ -4,16 +4,16 @@ import { View, isWeb } from "@tamagui/core";
 import type { AgentInstall, InstallWay } from "@jaira/shared/browser";
 import { shelfTileOf, type InstallMenuRow } from "@jaira/ui/connectionsModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { Press, Txt, edge, lengthToken } from "../../../primitives";
-import { useTokens } from "../../../tokens";
-import { MenuLayer } from "../../MenuLayer";
+import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../../floats/Float";
 import { Icon } from "../../panel/Icon";
 import { BrandIcon } from "../bits";
-import { Button } from "../Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { useDrawnRow } from "../SettingsPage";
 import { SmallButton, Spin, Tag } from "./Row";
-import { isDesktop } from "../../../desktop";
+import { isDesktop } from "@mist-weaver-framework/ui";
 
 /**
  * The shelf under a Connections card: what is not set up yet — an agent or a forge CLI not installed,

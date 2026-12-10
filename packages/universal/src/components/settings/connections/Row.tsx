@@ -1,13 +1,13 @@
 import type { JSX, ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { stateWord, type ProviderState } from "@jaira/ui/connectionsModel";
-import { Press, Txt, edge, lengthToken, useHover, type FontSpec } from "../../../primitives";
-import { useTokens } from "../../../tokens";
-import { Spinner } from "../../chat/Spinner";
+import { Press, Txt, edge, lengthToken, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Spinner } from "@mist-weaver-framework/ui";
 import { Icon } from "../../panel/Icon";
 import { BrandIcon } from "../bits";
-import { Button } from "../Button";
-import { Switch } from "../controls";
+import { Button } from "@mist-weaver-framework/ui";
+import { Switch } from "@mist-weaver-framework/ui";
 import { useDrawnRow } from "../SettingsPage";
 import { usePhone } from "../../../app/phone";
 

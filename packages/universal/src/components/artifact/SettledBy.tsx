@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import { settledByLines } from "@jaira/ui/remoteStrip";
-import { Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 
 /**

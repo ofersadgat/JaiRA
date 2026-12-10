@@ -4,9 +4,9 @@ import { useMachines } from "@jaira/ui/machinesModel";
 import { addOptionsOf, crumbsOf, trimmedTo, withoutPart, withPart, type SettingsPart, type SettingsPathContext } from "@jaira/ui/settingsScope";
 import type { MenuItem } from "@jaira/ui/menuTypes";
 import { useShell } from "../../app/shell";
-import { useCanHover } from "../../canHover";
-import { NO_DRAG, Press, Txt, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { NO_DRAG, Press, Txt, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Icon } from "../panel/Icon";
 

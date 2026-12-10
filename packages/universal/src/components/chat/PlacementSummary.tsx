@@ -4,12 +4,12 @@ import type { MachineFace } from "@jaira/ui/environmentModel";
 import type { PlaceChip, PlaceHue, PlacePhase, PlaceRow, PlaceSummary, StartNow as StartNowOffer } from "@jaira/ui/placementSummary";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
 import { Icon } from "../panel/Icon";
 import { SaidText, normalLineOf } from "../panel/WorkSummary";
-import { Pulse } from "./Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { StartNow } from "./StartNow";
 
 /**

@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState, type JSX, type ReactNode } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { View } from "@tamagui/core";
-import { Txt, edge } from "../../../primitives";
-import { useTokens } from "../../../tokens";
-import { Button } from "../Button";
+import { Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { SmallButton } from "./Row";
 
 /**

@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
-import { Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { useConnectionLost } from "../../app/connection";
 
 /**

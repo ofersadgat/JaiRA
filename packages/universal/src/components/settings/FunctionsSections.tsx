@@ -37,14 +37,14 @@ import {
   type SetColumn,
 } from "@jaira/ui/functionsModel";
 import { permissionSetLayersOf } from "@jaira/ui/permissionSetsHost";
-import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { Disclosure } from "../form/Field";
 import { FormInput } from "../form/inputs";
 import { SchemaForm } from "../form/SchemaForm";
 import { Hint } from "./bits";
-import { Button } from "./Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput } from "./fields";
 import { SettingsSection } from "./SettingsPage";
 

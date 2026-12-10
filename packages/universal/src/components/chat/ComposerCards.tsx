@@ -5,15 +5,15 @@ import type { SettingOrigin } from "@jaira/shared/browser";
 import { EFFORT_HINTS, VENDOR_NAMES, cascadeOf, modalitiesOf, modalityIcon, originWordsOf, repoint, tierOf, type PickModel } from "@jaira/ui/composerCards";
 import { ROUTE_BORROWS } from "@jaira/ui/composerModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { NO_STACK, Press, Txt, edge, scrollbarProps, viewScrollbarProps } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { Svg } from "../panel/Svg";
-import { MenuLayer } from "../MenuLayer";
+import { NO_STACK, Press, Txt, edge, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { Svg } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { Icon, type IconName } from "../panel/Icon";
 import { BrandIcon } from "../settings/bits";
 import { ModelWindow, RouteLeft } from "./UsageCards";
-import { isDesktop } from "../../desktop";
+import { isDesktop } from "@mist-weaver-framework/ui";
 
 /**
  * The composer's cards: what each chip opens — the route → model cascade, the thinking levels, the

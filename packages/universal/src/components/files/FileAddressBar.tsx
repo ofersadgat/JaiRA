@@ -4,15 +4,15 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { FileSource, FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { LAYER_LABEL, ROOT_WORD, crumbInputOf, crumbsOf, folderFactsOf, issueCountsOf, runToggleableOf, stateIdsOf, type CrumbInput, type FileSelection } from "@jaira/ui/filesModel";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
-import { NO_STACK, PLAIN_SCROLLER, Press, Txt, font, scrollbarProps, useNoDrag, viewScrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { NO_STACK, PLAIN_SCROLLER, Press, Txt, font, scrollbarProps, useNoDrag, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { CrumbBar } from "../Crumbs";
-import { MenuLayer } from "../MenuLayer";
-import { useFloatHole } from "../floats/overlay";
+import { MenuLayer } from "@mist-weaver-framework/ui";
+import { useFloatHole } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { RunModeToggle } from "../RunModeToggle";
-import { Chip } from "./Chip";
-import { tip } from "../../desktop";
+import { Chip } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * The address of whatever the Files room has open, as the top row of the window — the folders, the

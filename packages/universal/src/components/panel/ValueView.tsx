@@ -35,15 +35,15 @@ import { RENDERER_META, VIEW_META, base64Of, fileNameOf, hintText, schemaDescrib
 import { invoke } from "@jaira/ui/store";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, viewScrollbarProps } from "../../primitives";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
-import { useTokens, type Tokens } from "../../tokens";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { DataView } from "../files/DataView";
 import { ReadingForm } from "../form/Field";
 import { SchemaForm } from "../form/SchemaForm";
 import { FenceLineContext, Markdown, registerFenceRenderer } from "../Markdown";
 import { LongText } from "../LongText";
-import { Virtual } from "../Virtual";
+import { Virtual } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 import { ClipMore, useClip } from "./ClipMore";
 import { ChangesView, EmptyNote, Media, PatchView, Scroll, TableView, type ChangeOutcome } from "./ValueReadings";

@@ -1,14 +1,14 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { steadyMemo } from "../../steady";
+import { steadyMemo } from "@mist-weaver-framework/ui";
 import { Pressable, type GestureResponderEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { CAP, MID, bumpPath, centresFor, forkPath, gutterWidth, insideOf, joinPath, lanesOf, lobePath, needsFan, paletteOf, railOf, stackPaint, stacksOf, type RailLane, type RailRow, type RailStep } from "@jaira/ui/rail";
 import { hiddenExits, type DisplayItem, type VisibleRow } from "@jaira/ui/stepCompaction";
-import { evaluate } from "../../cssTokens";
-import { Txt } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
-import { TipLayer } from "../floats/TipLayer";
-import { Svg, type Shape } from "./Svg";
+import { evaluate } from "@mist-weaver-framework/ui";
+import { Txt } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { TipLayer } from "@mist-weaver-framework/ui";
+import { Svg, type Shape } from "@mist-weaver-framework/ui";
 
 /**
  * The conversation with its hierarchy drawn beside it: the rows (`railOf`), their spacing

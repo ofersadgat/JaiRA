@@ -3,9 +3,9 @@ import type { LayoutChangeEvent, HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import type { LeadPart } from "@jaira/ui/settingsSections";
 import type { RowLayer } from "@jaira/ui/settingsRows";
-import { Press, Txt, edge } from "../../primitives";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { usePhone } from "../../app/phone";
-import { useTokens } from "../../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext, useInheritLabel, useLayerRow } from "./layers";
 import { dropPart, partsMoved, placePart } from "./parts";
 

@@ -4,13 +4,13 @@ import { View, isWeb } from "@tamagui/core";
 import type { Choice } from "@jaira/shared/browser";
 import { EMPTY_ANSWER, answerOf, settled, submitsOnClick, useTypedStep, type Answer } from "@jaira/ui/choicesModel";
 import { PATHS } from "@jaira/ui/iconPaths";
-import { ENTER_KEEPS_FOCUS, Press, Txt, appCh, font, lengthToken, placeholderColor, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { Chip } from "../files/Chip";
+import { ENTER_KEEPS_FOCUS, Press, Txt, appCh, font, lengthToken, placeholderColor, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { Chip } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { Svg } from "../panel/Svg";
-import { InlineGlyph } from "./InlineGlyph";
-import { Button } from "../settings/Button";
+import { Svg } from "@mist-weaver-framework/ui";
+import { InlineGlyph } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 
 /**
  * `ChoiceList` and `ChoiceSteps`: the ONE control behind an authored gate (`choose_option`) and an

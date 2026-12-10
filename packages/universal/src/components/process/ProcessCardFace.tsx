@@ -4,14 +4,14 @@ import type { BoardCard, ProcessTaskFacts } from "@jaira/shared/browser";
 import { PLACES } from "@jaira/ui/splitModel";
 import { taskPaneEntryOf } from "@jaira/ui/splitModel";
 import { fromLabelOf, shortAge } from "@jaira/ui/processTaskModel";
-import { Txt, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
 import { MachineChip } from "../MachineChip";
 import { PlaceButtons } from "../panel/PlaceButtons";
 import { ExitChip, FromLine, OriginChip, PortChip, ProcessBadge, ProcessGlyph, useProcessIndexHere } from "./ProcessBits";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A process task's card on a board (decision 0032, "The view", round 2's boards 6 and 7): an ordinary

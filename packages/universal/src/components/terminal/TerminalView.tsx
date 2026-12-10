@@ -24,9 +24,9 @@ import {
   type TerminalTone,
 } from "@jaira/ui/terminalModel";
 import { base64Of } from "@jaira/ui/valueViewMeta";
-import { copyText } from "../../clipboard";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { copyText } from "@mist-weaver-framework/ui";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
 import type { MenuItem } from "@jaira/ui/menuTypes";
@@ -37,7 +37,7 @@ import { PlaceButtons } from "../panel/PlaceButtons";
 import { PortChip, StatsLine, StatusText, TellClaude, useSampling } from "../process/ProcessParts";
 import { CommandLine, CopyButton, Following, ScreenLine, ScreenLines, WRAP_WEB } from "./TermParts";
 import { useTerminal } from "./useTerminal";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A shell command as a terminal (decision 0028), drawn like an artifact: in the conversation a card

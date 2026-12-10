@@ -10,9 +10,9 @@ import { invoke } from "@jaira/ui/store";
 import { PLACES, taskPaneEntryOf, type Place } from "@jaira/ui/splitModel";
 import { terminals } from "@jaira/ui/terminalStore";
 import { TERM_INK, TermScreen } from "@jaira/ui/terminalModel";
-import { copyText } from "../../clipboard";
-import { Press, Txt, edge } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { copyText } from "@mist-weaver-framework/ui";
+import { Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
@@ -21,7 +21,7 @@ import { PlaceButtons } from "../panel/PlaceButtons";
 import { CopyButton, Following, ScreenLine, ScreenLines, WRAP_WEB } from "../terminal/TermParts";
 import { MoreButton, StopButton, TerminalView, pressedAt } from "../terminal/TerminalView";
 import { PortChip, StatsLine, StatusText, TellClaude, useSampling } from "./ProcessParts";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * THE SEAM (decision 0032, "The view", ruling 1; round 1, board 7): the card a process is drawn as,

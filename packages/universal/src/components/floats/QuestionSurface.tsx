@@ -3,8 +3,8 @@ import { View } from "@tamagui/core";
 import { choicesOfQuestions } from "@jaira/shared/browser";
 import type { QuestionSurfaceProps } from "@jaira/ui/questionSurfaceTypes";
 import { EMPTY_ANSWER, answerOf, submitsOnClick, type Answer } from "@jaira/ui/choicesModel";
-import { Txt } from "../../primitives";
-import { Button } from "../settings/Button";
+import { Txt } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { ChoiceList, ChoiceSteps } from "./Choices";
 import { GateTitle } from "./GateTitle";
 

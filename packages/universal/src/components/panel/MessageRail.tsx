@@ -6,16 +6,16 @@ import { READING, copyTextOf, cutTitleOf, fullClockOf, readingMenuOf, stampOf, t
 import type { MessageEntry } from "@jaira/ui/transcript";
 import type { EditMessage } from "@jaira/ui/transcriptViewTypes";
 import { View, isWeb } from "@tamagui/core";
-import { copyText } from "../../clipboard";
-import { Press, Txt, lengthToken } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { copyText } from "@mist-weaver-framework/ui";
+import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { anchorRectOf } from "../floats/anchor";
 import { Icon, type IconName } from "./Icon";
 import { TurnContext } from "./TurnContext";
 import { InNoteContext } from "./noteContext";
 import { useValuePanel } from "@jaira/ui/valuePanel";
-import { tip } from "../../desktop";
+import { tip } from "@mist-weaver-framework/ui";
 
 /**
  * A message's rail: what can be done to a message, what it is, and when it was said — invisible at

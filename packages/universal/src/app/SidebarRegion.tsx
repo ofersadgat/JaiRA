@@ -19,7 +19,7 @@ import { TaskListPanel } from "../components/tasks/TaskListPanel";
 import { PROCESS_NESTS, PROCESS_NEST_MODE } from "@jaira/ui/processTaskModel";
 import { useProcessIndex } from "../components/process/ProcessBits";
 import { AskDialog } from "../components/files/AskDialog";
-import { copyText } from "../clipboard";
+import { copyText } from "@mist-weaver-framework/ui";
 import { keepDraft } from "@jaira/ui/composerDrafts";
 import { addTargetsOf, addWorkspaceQuestion, homeOf, inScope, machineOf, machinesOf, placesOf, runTargetOf, scopeModes, scopeOf, type Scope, type ScopeMachine } from "@jaira/ui/scopeModel";
 import { projectMenuItems, removeAsk } from "@jaira/ui/projectMenuModel";
@@ -55,8 +55,8 @@ import { usePhone } from "./phone";
 import { routeOpen, taskPaneEntryOf } from "@jaira/ui/splitModel";
 import { phoneMachines, useOpenPhoneMachines } from "./remoteStatus";
 import { View } from "@tamagui/core";
-import { Press, Txt } from "../primitives";
-import { useTokens } from "../tokens";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * The sidebar as a phone's drawer (`PhoneFrame`): its width, the Inbox room it opens from an INBOX row at

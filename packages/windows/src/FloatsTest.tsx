@@ -3,8 +3,8 @@ import { Text, View } from "react-native";
 import type { PermissionStackView } from "@jaira/shared/browser";
 import { boardOf, withLinesEdited, type LineEdit } from "@jaira/ui/permissionBoard";
 import { ContextMenu } from "../../universal/src/components/Menu";
-import { TipLayer } from "../../universal/src/components/floats/TipLayer";
-import { OverlayHost, useFloatHole } from "../../universal/src/components/floats/overlay";
+import { TipLayer } from "@mist-weaver-framework/ui";
+import { OverlayHost, useFloatHole } from "@mist-weaver-framework/ui";
 import { PermissionBoard } from "../../universal/src/components/chat/PermissionBoard";
 import { WebView } from "../shims/react-native-webview";
 

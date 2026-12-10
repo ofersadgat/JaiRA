@@ -4,10 +4,10 @@ import type { JsonValue } from "@declarative-ai/json";
 import type { InputSourcesResponse, WorkflowEntry } from "@jaira/shared/browser";
 import { useNewTaskForm } from "@jaira/ui/newTaskModel";
 import { runInputsOf, type RunField, type RunSources, type RunValues } from "@jaira/ui/runForm";
-import { Txt, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
-import { useEnterSubmits } from "../form/useEnterSubmits";
-import { Button } from "../settings/Button";
+import { Txt, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
+import { useEnterSubmits } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput } from "../settings/fields";
 import { RunInputs } from "./RunPanel";
 

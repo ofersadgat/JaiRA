@@ -9,18 +9,18 @@ import { shownInChain } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
-import { useCanHover } from "../../canHover";
-import { Press, Txt } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { Press, Txt } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ChildRunLine } from "../chat/ChildRun";
 import type { SliceTrunk } from "../chat/Paper";
-import { Pulse } from "../chat/Pulse";
+import { Pulse } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { HoverFloatLayer } from "../floats/hoverFloat";
-import { MenuLayer } from "../MenuLayer";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { ShownFilesView } from "./ShownFiles";
-import { Svg, type Shape } from "./Svg";
+import { Svg, type Shape } from "@mist-weaver-framework/ui";
 import { cssColour } from "./Rail";
 
 /**

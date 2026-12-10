@@ -46,14 +46,14 @@ import {
   type LegendKey,
   type Tier,
 } from "@jaira/ui/stateGraphViewModel";
-import { NO_STACK, Press, Txt, edge, lengthToken, type FontSpec } from "../../primitives";
-import { TokenScope, useLook, useTokens, type Tokens } from "../../tokens";
+import { NO_STACK, Press, Txt, edge, lengthToken, type FontSpec } from "@mist-weaver-framework/ui";
+import { TokenScope, useLook, useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { panelOnStack } from "../panel/panelBridge";
-import { Svg, type Shape } from "../panel/Svg";
+import { Svg, type Shape } from "@mist-weaver-framework/ui";
 import { Reason, Sub, hairline } from "./controls";
 import { StatePanel } from "./StatePanel";
 import { Chip, SegTabs } from "./WorkflowEditor";
-import { hoverProps } from "../../desktop";
+import { hoverProps } from "@mist-weaver-framework/ui";
 
 /**
  * The workflow editor's graph tab — the state's children as boxes, the values between them as wires and

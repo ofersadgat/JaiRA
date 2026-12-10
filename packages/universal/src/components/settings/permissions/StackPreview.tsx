@@ -3,8 +3,8 @@ import { View as RNView } from "react-native";
 import { View } from "@tamagui/core";
 import { stackPreviewOf, type PreviewAnswer, type PreviewRow, type PreviewSet } from "@jaira/ui/stackPreviewModel";
 import { setIconGlyph } from "@jaira/ui/permissionSetWords";
-import { NO_STACK, Press, Txt, edge } from "../../../primitives";
-import { useTokens } from "../../../tokens";
+import { NO_STACK, Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { Checkbox } from "../../form/inputs";
 import { ChipIcon, MenuRow, ModeChip, SubMenu, useAnchor } from "./rows";
 

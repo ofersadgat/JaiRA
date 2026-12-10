@@ -5,8 +5,8 @@ import { pathFrom, placeOf, type BandNote, type SessionBand, type SessionPiece, 
 import { addedOf, cutNameOf, keyOfPiece, markedRowsOf, metaOf, pageRowsOf, sideName, sideOf, spanOf, summaryOf } from "@jaira/ui/sessionRows";
 import { KIND_ICON, KIND_WORD, headerToneOf, surfaceKindOf, type HeaderTone, type SurfaceKind } from "@jaira/ui/stateSurfaceModel";
 import { signatureOf } from "@jaira/ui/transcript";
-import { InkContext, Press, Txt, appCh, edge, lengthToken, padToken, useHover } from "../../primitives";
-import { useLook, useTokens, type Look, type Tokens } from "../../tokens";
+import { InkContext, Press, Txt, appCh, edge, lengthToken, padToken, useHover } from "@mist-weaver-framework/ui";
+import { useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { anchorRectOf } from "../floats/anchor";
 import { Icon } from "./Icon";
@@ -14,8 +14,8 @@ import { RailedRows } from "./Rail";
 import { InNoteContext } from "./noteContext";
 import { useSpyLit, useSpyRow } from "./rowSpy";
 import { OutcomeNote } from "./WorkRows";
-import { Svg } from "./Svg";
-import { OneLine } from "./OneLine";
+import { Svg } from "@mist-weaver-framework/ui";
+import { OneLine } from "@mist-weaver-framework/ui";
 
 /**
  * The conversation drawn as one panel per session — bands down the page, the notes on the grey between

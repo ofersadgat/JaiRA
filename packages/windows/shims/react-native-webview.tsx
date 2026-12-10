@@ -1,7 +1,7 @@
 import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, type JSX } from "react";
 import { TextInput, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from "react-native";
-import { usePageCovered, usePageHoles } from "../../universal/src/components/floats/overlay";
-import { PagePress } from "../../universal/src/components/pagePress";
+import { usePageCovered, usePageHoles } from "@mist-weaver-framework/ui";
+import { PagePress } from "@mist-weaver-framework/ui";
 import JairaWebView, { Commands } from "../src/native/JairaWebViewNativeComponent";
 import { log } from "../src/host";
 

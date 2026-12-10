@@ -41,14 +41,14 @@ import { KEEP_WHERE } from "@jaira/ui/composerCards";
 import { setIconGlyph } from "@jaira/ui/permissionSetWords";
 import type { Schema } from "@jaira/ui/schemaForm/types";
 import { useView } from "@jaira/ui/useView";
-import { NO_STACK, Press, Txt, edge, font, placeholderColor } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { NO_STACK, Press, Txt, edge, font, placeholderColor } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { useShellOrNull, type AppModel } from "../../app/shell";
 import { usePhone } from "../../app/phone";
-import { useCanHover } from "../../canHover";
-import { MenuLayer } from "../MenuLayer";
-import { useFloatHole } from "../floats/overlay";
-import { useKeyboardInset } from "../floats/keyboard";
+import { useCanHover } from "@mist-weaver-framework/ui";
+import { MenuLayer } from "@mist-weaver-framework/ui";
+import { useFloatHole } from "@mist-weaver-framework/ui";
+import { useKeyboardInset } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { Icon, type IconName } from "../panel/Icon";
 import { PermissionSetCard } from "../settings/permissions/PermissionSetCard";
@@ -56,7 +56,7 @@ import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { arriveMotion, columnMotion, morphMotion, turnMotion } from "./stackMotion";
 import { PermissionBoard } from "./PermissionBoard";
 import type { PermissionBoardHost } from "@jaira/ui/permissionBoardHost";
-import { TITLE_BAND, onWindowKey } from "../../desktop";
+import { TITLE_BAND, onWindowKey } from "@mist-weaver-framework/ui";
 
 /**
  * The composer's permission STACK (decision 0023 §4.1, design 6 of round 8): the Permissions chip as one

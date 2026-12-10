@@ -1,4 +1,4 @@
-import type { Look } from "../tokens";
+import type { Look } from "@mist-weaver-framework/ui";
 
 /**
  * The desktop's stylesheet, for islands alone (decision 0015) — web only, imported by `Island.tsx`.

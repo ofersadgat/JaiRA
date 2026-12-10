@@ -39,20 +39,20 @@ import {
 } from "@jaira/ui/changesetReviewModel";
 import { repliesOnForge, stripWords } from "@jaira/ui/remoteStrip";
 import { Island, type IslandHandle } from "../../islands";
-import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken, scrollbarProps, useHover, viewScrollbarProps } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken, scrollbarProps, useHover, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { FieldFrame } from "../floats/Choices";
-import { InlineGlyph } from "../floats/InlineGlyph";
+import { InlineGlyph } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { OneLine } from "../panel/OneLine";
+import { OneLine } from "@mist-weaver-framework/ui";
 import { BrandIcon } from "../settings/bits";
-import { Button } from "../settings/Button";
+import { Button } from "@mist-weaver-framework/ui";
 import { ImageDiff, type ImageLayout } from "./ImageDiff";
 import type { PendingSelection } from "./noteSelection";
 import { NoteComposer, NoteList, PlainBox } from "./ReviewNotes";
 import { SettledBy } from "./SettledBy";
 import { SourceMark } from "./SourceMark";
-import { Toggle } from "./Toggle";
+import { Toggle } from "@mist-weaver-framework/ui";
 
 /**
  * The changeset reviewer: a chooser of the set's changes and the one under review — its diff, its

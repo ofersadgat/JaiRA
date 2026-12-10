@@ -4,17 +4,17 @@ import { View } from "@tamagui/core";
 import type { EnvironmentView, RunTarget } from "@jaira/shared/browser";
 import { AUTO_FACE, barFactsOf, gitAtDrop, gitDropOf, listRowsOf, type EnvironmentStage, type GitDrop, type GitFacts, type ListRow, type ListScope, type Meter } from "@jaira/ui/environmentModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { NO_STACK, Press, Txt, edge } from "../../primitives";
-import { useTokens, type Tokens } from "../../tokens";
+import { NO_STACK, Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { MachineIcon, WorkRing } from "../MachineIcon";
-import { MenuLayer } from "../MenuLayer";
+import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { Icon } from "../panel/Icon";
 import { BrandIcon } from "../settings/bits";
 import { BranchMenu } from "./BranchMenu";
 import { ChangesMenu } from "./ChangesMenu";
 import { useAnchorRect } from "./ComposerCards";
-import { Spinner } from "./Spinner";
+import { Spinner } from "@mist-weaver-framework/ui";
 import { SyncMenu } from "./SyncMenu";
 
 /**

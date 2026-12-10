@@ -13,9 +13,9 @@ import { pressPlace, surfaceOf, usePlacesHere, useLitPlaces } from "../../app/pl
 import { useConversationPublishes, useFollowPublishes } from "../../app/conversationPublishes";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Markdown } from "../Markdown";
-import { Press, Txt, viewScrollbarProps } from "../../primitives";
+import { Press, Txt, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
-import { useTokens } from "../../tokens";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { PlaceButtons } from "./PlaceButtons";
 import { SpIcon } from "./SidePanel";
 import { ValueView } from "./ValueView";

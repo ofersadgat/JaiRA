@@ -10,15 +10,15 @@ import { unseenKindOf } from "@jaira/ui/taskListModel";
 import { shownOf, stackedParts, swipeColumn, type BoardShown, type StripColumn } from "@jaira/ui/phoneModel";
 import { usePhone } from "../app/phone";
 import { ContextMenu, type MenuAt } from "./Menu";
-import { Press, Txt, edge, hostRef, useHover } from "../primitives";
-import { useLook, useTokens, type Look, type Tokens } from "../tokens";
+import { Press, Txt, edge, hostRef, useHover } from "@mist-weaver-framework/ui";
+import { useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
 import { ConnectPop, Kind } from "./ConnectPop";
-import { Chip } from "./files/Chip";
-import { Button } from "./settings/Button";
-import { Lift } from "./Lift";
-import { ghostAt, ghostOf, ghostScrolled, useEdgeScroll, useLiftTargets, type EdgeScroller, type Ghost } from "./liftTargets";
+import { Chip } from "@mist-weaver-framework/ui";
+import { Button } from "@mist-weaver-framework/ui";
+import { Lift } from "@mist-weaver-framework/ui";
+import { ghostAt, ghostOf, ghostScrolled, useEdgeScroll, useLiftTargets, type EdgeScroller, type Ghost } from "@mist-weaver-framework/ui";
 import { claimed, TaskCard } from "./TaskCard";
-import { contextMenuProps, tip as desktopTip, useMenuPress } from "../desktop";
+import { contextMenuProps, tip as desktopTip, useMenuPress } from "@mist-weaver-framework/ui";
 
 /**
  * A board level (DESIGN §11.1): child states as columns, the tasks in them as cards (`TaskCard`), split

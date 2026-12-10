@@ -5,8 +5,8 @@ import type { FolderEntry, FolderListing, MachinesView } from "@jaira/shared/bro
 import { faceOf } from "@jaira/ui/environmentModel";
 import { placeGroupsOf, type MachinePlace } from "@jaira/ui/openProjectModel";
 import { invoke } from "@jaira/ui/store";
-import { Press, Txt, edge, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
 import { Icon, type IconName } from "../panel/Icon";
 import { BrandIcon } from "../settings/bits";

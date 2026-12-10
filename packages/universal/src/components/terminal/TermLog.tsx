@@ -3,8 +3,8 @@ import { ScrollView } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { CommandDialect } from "@jaira/shared/browser";
 import { TERM_INK, TermScreen } from "@jaira/ui/terminalModel";
-import { Txt, font, scrollbarProps } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Txt, font, scrollbarProps } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { useLiveEdge } from "../panel/RunTranscript";
 import { CommandLine, ScreenLine } from "./TermParts";
 

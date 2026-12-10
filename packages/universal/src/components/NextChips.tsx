@@ -1,8 +1,8 @@
 import type { JSX, MouseEvent as ReactMouseEvent } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { NextMove } from "@jaira/shared/browser";
-import { faceOf } from "../primitives";
-import { useTokens } from "../tokens";
+import { faceOf } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * A card's NEXT TRANSITIONS (decision 0005): one chip per move the task's workflow defines out of where

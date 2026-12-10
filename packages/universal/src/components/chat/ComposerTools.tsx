@@ -34,8 +34,8 @@ import {
 } from "@jaira/ui/composerPermissionSet";
 import { runtimeWordsOf, type RuntimeAnswer, type RuntimeRows } from "@jaira/ui/composerStack";
 import { SCRIPT_HINT, SHELL_HINT, TOOL_ICONS, modeMeta } from "@jaira/ui/permissionSetWords";
-import { Press, Txt, edge, useHover } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import type { IconName } from "../panel/Icon";
 import { AddLine, ChipIcon, CommandGroupRow, Count, FoldBody, ImplPicker, ModeChip, ModePicker, OptText } from "../settings/permissions/rows";
 import { CardHint } from "./ComposerCards";

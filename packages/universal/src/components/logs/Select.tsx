@@ -3,12 +3,12 @@ import { View as RNView, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { MenuItem } from "@jaira/ui/menuTypes";
 import { sourceGroups } from "@jaira/ui/logsModel";
-import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken, type FontSpec } from "../../primitives";
-import { useTokens } from "../../tokens";
+import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken, type FontSpec } from "@mist-weaver-framework/ui";
+import { useTokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
-import { ringWidth } from "../artifact/ring";
-import { MenulistArrow } from "../form/MenulistArrow";
-import { selectKeyProps } from "../form/selectKeys";
+import { ringWidth } from "@mist-weaver-framework/ui";
+import { MenulistArrow } from "@mist-weaver-framework/ui";
+import { selectKeyProps } from "@mist-weaver-framework/ui";
 
 /**
  * A plain select, its closed box drawn as Chromium draws a `<select>`'s (a menulist) — the one the
