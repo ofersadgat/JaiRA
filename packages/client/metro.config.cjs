@@ -63,13 +63,16 @@ const ignored = [
 const stubs = { "externalLinesDiffComputer.js": join(__dirname, "native-stubs/externalLinesDiffComputer.js") };
 /**
  * react-native-gesture-handler (the frame's pinch, `DesktopFrame`) tries `require("react-native-reanimated")`
- * and drives its gestures through it when it is there. It is there — One installs Reanimated 4 and its
- * worklets, and autolinking links them — but not set up (no worklets Babel plugin), and the moment its
- * JavaScript loads, the worklets runtime aborts the app natively (`installUnpacker`: `assertion
- * "isObject()" failed`). Gesture handler is handed an empty module and uses its own JavaScript
- * callbacks, as it does in an app without Reanimated.
+ * and `require("react-native-worklets")`, each in a try, and drives its gestures through them when they
+ * load. They are not set up here (no worklets Babel plugin), and once the worklets runtime's JavaScript
+ * loads it aborts the app natively (`installUnpacker`: `assertion "isObject()" failed`). Worklets is
+ * installed for its iOS pod, which One's native code needs. So gesture handler gets a module that
+ * throws, as a missing package does, and uses its own JavaScript callbacks, as in an app without
+ * either. An empty module will not do: gesture handler 3 reads `Reanimated?.default.createAnimatedComponent`
+ * from whatever loaded, and `{}` stopped the iOS app at launch (2026-12-10).
  */
 const withoutReanimated = /[\\/]react-native-gesture-handler[\\/]/;
+const absent = join(__dirname, "native-stubs/absent.js");
 
 module.exports = (one) => {
   const upstream = one.resolver.resolveRequest;
@@ -84,7 +87,7 @@ module.exports = (one) => {
       resolveRequest: (context, name, platform) => {
         const stub = stubs[name.split("/").pop()];
         if (stub !== undefined && /[\\/]monaco-editor[\\/]/.test(context.originModulePath)) return { type: "sourceFile", filePath: stub };
-        if (name === "react-native-reanimated" && withoutReanimated.test(context.originModulePath)) return { type: "empty" };
+        if (/^react-native-(reanimated|worklets)(\/|$)/.test(name) && withoutReanimated.test(context.originModulePath)) return { type: "sourceFile", filePath: absent };
         for (const [alias, target] of aliases) {
           if (name === alias) return next(context, target, platform);
           if (name.startsWith(`${alias}/`) && !/\.tsx?$/.test(target)) return next(context, join(target, name.slice(alias.length + 1)), platform);
