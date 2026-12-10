@@ -55,6 +55,7 @@
     "file:find",
     "file:hover",
     "file:read",
+    "file:readLinked",
     "file:references",
     "file:release",
     "file:rename",
