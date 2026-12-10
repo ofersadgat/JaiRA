@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as JsxRuntime from "react/jsx-runtime";
 import * as ReactNative from "react-native";
+import { asRequired, evaluateUiModule as evaluateWith } from "@declarative-ai/hw-ui/react";
 
 /**
  * The modules a UI function may import (decision 0035, "Chosen, not ruled": `react`,
@@ -9,9 +10,9 @@ import * as ReactNative from "react-native";
  * refused any other import before the run began; asking for one here is still an error, said plainly.
  */
 const MODULES: Record<string, unknown> = {
-  react: { ...React, default: React, __esModule: true },
-  "react/jsx-runtime": { ...JsxRuntime, default: JsxRuntime, __esModule: true },
-  "react-native": { ...ReactNative, default: ReactNative, __esModule: true },
+  react: asRequired(React),
+  "react/jsx-runtime": asRequired(JsxRuntime),
+  "react-native": asRequired(ReactNative),
 };
 
 export function uiRequire(name: string): unknown {
@@ -20,12 +21,9 @@ export function uiRequire(name: string): unknown {
   return found;
 }
 
-/** Run a UI function's frozen CommonJS code and hand back what it exports. */
+/** Run a UI function's frozen CommonJS code and hand back what it exports (hw-ui's, with the window's modules). */
 export function evaluateUiModule(code: string): Record<string, unknown> {
-  const module = { exports: {} as Record<string, unknown> };
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  new Function("require", "module", "exports", code)(uiRequire, module, module.exports);
-  return module.exports;
+  return evaluateWith(code, MODULES);
 }
 
 export interface UiModuleAddress {

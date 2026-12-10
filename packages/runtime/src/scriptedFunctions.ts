@@ -21,18 +21,17 @@ import {
   type CapabilityRegistry,
   type FunctionInputs,
   type FunctionResult,
-  type HostCapabilities,
   type JsonValue,
   type ResolvedValue,
 } from "@declarative-ai/exec";
-import type { WorkflowMetrics } from "@declarative-ai/hw";
+import { INTERACTIVE, type WorkflowMetrics } from "@declarative-ai/hw";
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
 const log = createLogger("jaira.runtime.scriptedFunctions");
 
-/** A human gate: interactive, side-effect-free, and never memoized (the answer
+/** A human gate (hw's): interactive, side-effect-free, and never memoized (the answer
  *  is a fresh human decision, not a cacheable computation). */
-export const INTERACTIVE: HostCapabilities = { interactive: true, readOnly: true, memoizable: false };
+export { INTERACTIVE };
 
 /** Wildcard key: answers any function with no queue of its own. */
 export const ANY_FUNCTION = "*";

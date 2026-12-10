@@ -1,18 +1,20 @@
-import { Component, createContext, createElement, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type JSX, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type JSX, type ReactNode } from "react";
 import type { JsonValue } from "@declarative-ai/json";
-import { GET_UI_SUBMIT_VALUE, uiComponentNameOf, type UiFunctionInfo } from "@jaira/shared/browser";
+import type { UiFunctionInfo } from "@jaira/shared/browser";
+import { drawnBy } from "@declarative-ai/hw-ui";
+import { UiFunctionView as HostedView } from "@declarative-ai/hw-ui/react";
 import { invoke } from "@jaira/ui/store";
 import { Txt } from "../../primitives";
 import { loadUiModule } from "./uiModules";
-import type { UiModuleAddress } from "./uiRequire";
 
 /**
  * A workflow's own React component, drawn in the conversation (decision 0035).
  *
  * The component is the task's — frozen into its snapshot when the run began, approved as code that
- * runs with the app's privileges — and this is the host around it: it loads the code once per task and
- * name, mounts it with the props the workflow passed, and keeps a component that throws from taking
- * the page with it.
+ * runs with the app's privileges — and `@declarative-ai/hw-ui/react` is the host around it: it loads
+ * the code once per task and name, mounts it with the props the workflow passed, and keeps a component
+ * that throws from taking the page with it. What is JaiRA's here is where the code comes from and how
+ * a problem or a wait reads.
  *
  *  - Drawn by NAME (a plain render), it gets its props alone.
  *  - Asked through `get_ui_submit_value`, it also gets `onSubmit`; the FIRST call is the answer, and
@@ -36,62 +38,18 @@ export function UiFunctionView({
   /** The answer, once there is one — `{ value }` so a null answer is still an answer. */
   submitted?: { value: unknown } | undefined;
 }): JSX.Element {
-  const loaded = useUiComponent({ taskId, name, project });
-  const answered = useRef(false);
-  const submit = useMemo(
-    () =>
-      onSubmit === undefined
-        ? undefined
-        : (value?: unknown): void => {
-            if (answered.current) return;
-            answered.current = true;
-            onSubmit(value === undefined ? null : value);
-          },
-    [onSubmit],
-  );
-  if ("error" in loaded) return <Problem>{`${name} could not be drawn: ${loaded.error}`}</Problem>;
-  if (loaded.component === undefined) return <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }}>Loading {name}…</Txt>;
-  const given: Record<string, unknown> = { ...props };
-  if (submitted !== undefined) given["submitted"] = submitted.value;
-  else if (submit !== undefined) given["onSubmit"] = submit;
   return (
-    <UiBoundary name={name}>
-      {createElement(loaded.component, given)}
-    </UiBoundary>
+    <HostedView
+      name={name}
+      cacheKey={`${project ?? ""}\u0000${taskId}\u0000${name}`}
+      load={() => loadUiModule({ taskId, name, project })}
+      props={props}
+      onSubmit={onSubmit}
+      submitted={submitted}
+      renderProblem={(message) => <Problem>{message}</Problem>}
+      renderLoading={(drawn) => <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }}>Loading {drawn}…</Txt>}
+    />
   );
-}
-
-type Loaded = { component: ComponentType<Record<string, unknown>> | undefined } | { error: string };
-
-/** Loaded components by task and name: a conversation draws one component many times. */
-const components = new Map<string, Promise<ComponentType<Record<string, unknown>>>>();
-
-function useUiComponent(address: UiModuleAddress): Loaded {
-  const key = `${address.project ?? ""}\u0000${address.taskId}\u0000${address.name}`;
-  const [loaded, setLoaded] = useState<Loaded>({ component: undefined });
-  useEffect(() => {
-    let live = true;
-    let pending = components.get(key);
-    if (pending === undefined) {
-      pending = loadUiModule(address).then((exports) => {
-        const found = exports[address.name] ?? exports["default"];
-        if (typeof found !== "function") throw new Error(`its module exports no component named '${address.name}'`);
-        return found as ComponentType<Record<string, unknown>>;
-      });
-      // A failed load is not kept: the next draw asks again (the engine may simply not have been there).
-      pending.catch(() => components.delete(key));
-      components.set(key, pending);
-    }
-    pending.then(
-      (component) => live && setLoaded({ component }),
-      (e: unknown) => live && setLoaded({ error: e instanceof Error ? e.message : String(e) }),
-    );
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return loaded;
 }
 
 /**
@@ -150,15 +108,6 @@ function useUiTask(host: UiHost): { taskId: string | undefined; project: string 
 
 const argsOf = (call: UiCall): Record<string, JsonValue> => (call.args !== null && typeof call.args === "object" && !Array.isArray(call.args) ? (call.args as Record<string, JsonValue>) : {});
 
-/** Which UI function a call drew, if it drew one: its own name, or the component it asked through the helper. */
-function drawnBy(call: UiCall, names: ReadonlySet<string>): string | undefined {
-  if (call.ok === false) return undefined;
-  const fn = call.fn ?? call.name;
-  if (names.has(fn)) return fn;
-  const component = uiComponentNameOf(argsOf(call)["component"]);
-  return fn === GET_UI_SUBMIT_VALUE && component !== undefined && names.has(component) ? component : undefined;
-}
-
 /** Whether a call drew a UI function — kept out of a summary's fold, as a question is, so it is seen. */
 export function useDrawsUi(host: UiHost): (call: UiCall) => boolean {
   const { names } = useUiTask(host);
@@ -187,20 +136,4 @@ export function useUiFunctionCall(call: UiCall, host: UiHost): ReactNode | undef
 
 function Problem({ children }: { children: string }): JSX.Element {
   return <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "bad" }}>{children}</Txt>;
-}
-
-/** A component that throws says so in its place; the conversation around it carries on. */
-class UiBoundary extends Component<{ children: ReactNode; name: string }, { error: string | undefined }> {
-  override state: { error: string | undefined } = { error: undefined };
-
-  static getDerivedStateFromError(error: unknown): { error: string } {
-    return { error: error instanceof Error ? error.message : String(error) };
-  }
-
-  override componentDidCatch(_error: Error, _info: ErrorInfo): void {}
-
-  override render(): ReactNode {
-    if (this.state.error !== undefined) return <Problem>{`${this.props.name} failed while drawing: ${this.state.error}`}</Problem>;
-    return this.props.children;
-  }
 }

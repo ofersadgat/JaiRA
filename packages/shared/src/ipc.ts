@@ -457,20 +457,8 @@ export interface SubmitInteractionRequest {
   value: JsonValue;
 }
 
-/** What `get_ui_submit_value` is named (decision 0035), and what a workflow calls it by. */
-export const GET_UI_SUBMIT_VALUE = "get_ui_submit_value";
-
-/**
- * The UI function a `get_ui_submit_value` call names in its `component` argument: the operation passed
- * as a value (`get_ui_submit_value(show_counter, …)`), read by the function it names, or a name
- * written as a string. `undefined` for anything else.
- */
-export function uiComponentNameOf(component: unknown): string | undefined {
-  if (typeof component === "string") return component;
-  if (component === null || typeof component !== "object" || Array.isArray(component)) return undefined;
-  const op = component as { kind?: unknown; functionRef?: unknown };
-  return op.kind === "function" && typeof op.functionRef === "string" ? op.functionRef : undefined;
-}
+// The built-in that asks a UI function for an answer, and the component one names (decision 0035): hw-ui's.
+export { GET_UI_SUBMIT_VALUE, uiComponentNameOf } from "@declarative-ai/hw-ui";
 
 /** What a task's snapshot says of one UI function (decision 0035): `ui:functions`. */
 export interface UiFunctionInfo {
