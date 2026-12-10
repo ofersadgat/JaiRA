@@ -4,8 +4,15 @@ import { defineConfig } from "vitest/config";
 /** This checkout's own packages, by name. */
 const local = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 
+/**
+ * The document editor (the framework's, linked by path) imports these, and would find the framework's
+ * own copies beside it: a second React, Monaco or `@codemirror/state` breaks the editors. Always the app's.
+ */
+const EDITOR_PEERS = ["react", "react-dom", "monaco-editor", "shiki", "@shikijs/monaco", "@codemirror/commands", "@codemirror/language", "@codemirror/language-data", "@codemirror/lint", "@codemirror/merge", "@codemirror/state", "@codemirror/view", "@lezer/highlight"];
+
 export default defineConfig({
   resolve: {
+    dedupe: EDITOR_PEERS,
     // `@jaira/*` must resolve to THIS checkout's sources, not through `node_modules`. The workspace
     // junctions live in the repository root's `node_modules` and point at the MAIN checkout's
     // packages — so inside a git worktree, a bare import crossed into another checkout's code and a
@@ -29,9 +36,9 @@ export default defineConfig({
     environment: "node",
     // Redirects the shared base root away from the developer's real `~/.jaira` — see test/setup.ts.
     setupFiles: ["./test/setup.ts"],
-    // codeview, the editors shared with topodiff, ships TypeScript source, so it is compiled here
+    // The document editor, shared with topodiff, ships TypeScript source, so it is compiled here
     // rather than handed to Node as it is.
-    server: { deps: { inline: ["codeview"] } },
+    server: { deps: { inline: ["@mist-weaver-framework/documenteditor"] } },
     // Vitest's 5 s default is a unit-test budget, and most of this suite is not unit tests: a service
     // test opens a real project, runs whole tasks through the engine and closes it again — 1-2 s
     // alone, and 4 s or more for 139 passing tests when all 345 files share the machine. The default

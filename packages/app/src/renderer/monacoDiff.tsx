@@ -1,14 +1,14 @@
 /**
  * Monaco's diff, code pane and coloured reading, as this app hosts them.
  *
- * The editors themselves live in `codeview`, which JaiRA shares with topodiff: worker wiring, the
+ * The editors themselves live in the framework's `documenteditor`, which JaiRA shares with topodiff: worker wiring, the
  * TextMate layer, the one Monaco theme, the providers that answer from a {@link CodeIntel}, and the
  * panes. What stays here is what only this app knows, handed to `codeview` once (`configureCodeview`):
  *
  *  - **Which palette.** A palette is chosen per type and per view (`fileTypes.ts`), and Monaco has one
  *    theme, so the editor in front decides (`editorFront.ts`). Each pane names its key as `palette`;
- *    `codeview` hands it back when the pane comes to the front, and asks for the theme of whatever is
- *    in front now, which may be an editor `codeview` does not draw, such as the markdown editor.
+ *    `documenteditor` hands it back when the pane comes to the front, and asks for the theme of whatever is
+ *    in front now, which may be an editor `documenteditor` does not draw, such as the markdown editor.
  *  - **The look and the face.** `editorLook.ts` per surface; the font from the root's tokens.
  *  - **When to repaint.** A palette choice, a new editor in front, a look, or the root's theme, size
  *    and palette attributes moving.
@@ -17,8 +17,8 @@
  */
 import type { JSX } from "react";
 import { monacoGrammarOf, type RenderView } from "@jaira/shared/browser";
-import { codeviewChanged, configureCodeview } from "codeview/host";
-import { CodeText as CodeviewText, MonacoCodePane as CodeviewCodePane, MonacoDiffPane as CodeviewDiffPane, monaco } from "codeview/monaco";
+import { codeviewChanged, configureCodeview } from "@mist-weaver-framework/documenteditor/host";
+import { CodeText as CodeviewText, MonacoCodePane as CodeviewCodePane, MonacoDiffPane as CodeviewDiffPane, monaco } from "@mist-weaver-framework/documenteditor/monaco";
 import { editorLook, onEditorLook } from "./editorLook";
 import { EDITOR_THEME_APP } from "./editorThemes";
 import { onRenderChoice, renderChoicesNow, useRenderChoice } from "./renderChoice";

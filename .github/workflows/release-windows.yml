@@ -9,7 +9,7 @@ name: Release JaiRA for Windows
 # - a manual `stable` run promotes the latest JaiRA for Windows nightly's commit;
 # - a nightly builds `main`, from the schedule (2am Pacific, as Electron's) or by hand.
 #
-# Secrets: RELEASES_TOKEN (as release.yml), CODEVIEW_TOKEN, and the MSIX's signing certificate,
+# Secrets: RELEASES_TOKEN (as release.yml), and the MSIX's signing certificate,
 # WINDOWS_MSIX_PFX (base64 .pfx) and WINDOWS_MSIX_PASSWORD. Without the certificate the MSIX is left out
 # and only the installer is published.
 
@@ -160,17 +160,11 @@ jobs:
             git -C ../declarative-ai checkout --quiet "$UPSTREAM"
             cd ../declarative-ai && npm install && npm run build
           fi
-      # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA
         if: steps.done.outputs.built != 'true'
         working-directory: JaiRA
         shell: bash
-        env:
-          CODEVIEW_TOKEN: ${{ secrets.CODEVIEW_TOKEN }}
         run: |
-          codeview="https://jaira-ci:${CODEVIEW_TOKEN}@gitlab.com/mistlabs/codeview.git"
-          git config --global url."$codeview".insteadOf ssh://git@gitlab.com/mistlabs/codeview.git
-          git config --global --add url."$codeview".insteadOf https://gitlab.com/mistlabs/codeview.git
           npm install
       # Room for react-native-windows' precompiled headers (C3859 on windows-11-arm's image of 2026-11-27).
       - name: Grow the paging file

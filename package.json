@@ -57,6 +57,6 @@
     "react-native-webview": "14.0.1"
   },
   "dependencies": {
-    "codeview": "git+https://gitlab.com/mistlabs/codeview.git#main"
+    "@mist-weaver-framework/documenteditor": "file:../mist-weaver-framework/packages/documenteditor"
   }
 }

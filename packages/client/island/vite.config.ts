@@ -16,8 +16,8 @@ function inlineWorkers(): Plugin {
     name: "jaira-island-inline-workers",
     enforce: "pre",
     transform(code, id) {
-      // Monaco's workers are started from codeview's setup, which JaiRA shares with topodiff.
-      if (process.env["ISLAND_WORKERS"] === "file" || !id.replaceAll("\\", "/").endsWith("/codeview/src/monaco/setup.ts")) return null;
+      // Monaco's workers are started from the document editor's setup, which JaiRA shares with topodiff.
+      if (process.env["ISLAND_WORKERS"] === "file" || !id.replaceAll("\\", "/").endsWith("/documenteditor/src/monaco/setup.ts")) return null;
       return code.replace(/\?worker"/g, '?worker&inline"');
     },
   };
@@ -62,6 +62,12 @@ function whichIsland(): Plugin {
 }
 
 /**
+ * The document editor (the framework's, linked by path) imports these, and would find the framework's
+ * own copies beside it: a second React, Monaco or `@codemirror/state` breaks the editors. Always the app's.
+ */
+const EDITOR_PEERS = ["react", "react-dom", "monaco-editor", "shiki", "@shikijs/monaco", "@codemirror/commands", "@codemirror/language", "@codemirror/language-data", "@codemirror/lint", "@codemirror/merge", "@codemirror/state", "@codemirror/view", "@lezer/highlight"];
+
+/**
  * An island page (decision 0015, S5), built on its own: `base: "./"` so every asset resolves beside
  * `index.html`, which is how a WebView loads it from the app bundle's asset folder. One page per
  * component, in `dist-island/<component>/`.
@@ -70,11 +76,13 @@ export default defineConfig({
   root: local("."),
   base: "./",
   plugins: [whichIsland(), inlineWorkers(), react(), classicPage()],
-  // codeview, the editors shared with topodiff, ships its source, and its Monaco workers are `?worker`
+  // The document editor, shared with topodiff, ships its source, and its Monaco workers are `?worker`
   // imports, which only Vite's own pipeline understands: it is compiled with the page rather than
   // pre-bundled. What it imports is then not scanned, so react-dom, which is CommonJS, is named here.
-  optimizeDeps: { exclude: ["codeview"], include: ["react-dom"] },
+  // One also scans for packages to pre-bundle and matches an exclusion as a path: "**/documenteditor/**".
+  optimizeDeps: { exclude: ["@mist-weaver-framework/documenteditor", "**/documenteditor/**"], include: ["react-dom"] },
   resolve: {
+    dedupe: EDITOR_PEERS,
     alias: [
       { find: "@jaira/ui", replacement: local("../../app/src/renderer") },
       { find: "@jaira/shared/browser", replacement: local("../../shared/src/browser.ts") },

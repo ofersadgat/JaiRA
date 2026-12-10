@@ -24,7 +24,6 @@
     "build:client": "npm --workspace @jaira/client run build && node -e \"const fs=require('fs');fs.rmSync('dist/client',{recursive:true,force:true});fs.cpSync('../client/dist/client','dist/client',{recursive:true})\""
   },
   "dependencies": {
-    "codeview": "git+https://gitlab.com/mistlabs/codeview.git#main",
     "@codemirror/commands": "^6.11.0",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.2",
@@ -44,6 +43,7 @@
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "^1.7.2",
     "@mist-weaver-framework/desktop": "file:../../../mist-weaver-framework/packages/desktop",
+    "@mist-weaver-framework/documenteditor": "file:../../../mist-weaver-framework/packages/documenteditor",
     "@shikijs/monaco": "^4.4.3",
     "ajv": "^8.20.0",
     "electron-updater": "^6.8.9",

@@ -155,11 +155,11 @@ const NOTICE_TEXT_EXTENSIONS = new Set([
   ".unlicense",
 ]);
 /**
- * JaiRA's own packages, declarative-ai's and mist-weaver-framework's, which it is built on, and codeview, the editors it shares with
- * topodiff: walked through, never listed.
+ * JaiRA's own packages, and declarative-ai's and mist-weaver-framework's, which it is built on (the editors it shares with
+ * topodiff among them): walked through, never listed.
  */
 const FIRST_PARTY_PACKAGE_PREFIXES = ["@jaira/", "@declarative-ai/", "@mist-weaver-framework/"];
-const FIRST_PARTY_PACKAGES = new Set(["jaira", "codeview"]);
+const FIRST_PARTY_PACKAGES = new Set(["jaira"]);
 
 function isFirstParty(name: string): boolean {
   return FIRST_PARTY_PACKAGES.has(name) || FIRST_PARTY_PACKAGE_PREFIXES.some((prefix) => name.startsWith(prefix));

@@ -222,17 +222,11 @@ jobs:
             cd ../declarative-ai && npm install && npm run build
           fi
 
-      # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA
         if: steps.done.outputs.built != 'true'
         working-directory: JaiRA
         shell: bash
-        env:
-          CODEVIEW_TOKEN: ${{ secrets.CODEVIEW_TOKEN }}
         run: |
-          codeview="https://jaira-ci:${CODEVIEW_TOKEN}@gitlab.com/mistlabs/codeview.git"
-          git config --global url."$codeview".insteadOf ssh://git@gitlab.com/mistlabs/codeview.git
-          git config --global --add url."$codeview".insteadOf https://gitlab.com/mistlabs/codeview.git
           npm install
 
       # The Developer ID and the notary key for a mac build, as files in this job's temporary folder, and
@@ -400,17 +394,11 @@ jobs:
             cd ../declarative-ai && npm install && npm run build
           fi
 
-      # codeview is private and named by SSH in the lockfile; see ci.yml.
       - name: Install JaiRA
         if: steps.done.outputs.built != 'true'
         working-directory: JaiRA
         shell: bash
-        env:
-          CODEVIEW_TOKEN: ${{ secrets.CODEVIEW_TOKEN }}
         run: |
-          codeview="https://jaira-ci:${CODEVIEW_TOKEN}@gitlab.com/mistlabs/codeview.git"
-          git config --global url."$codeview".insteadOf ssh://git@gitlab.com/mistlabs/codeview.git
-          git config --global --add url."$codeview".insteadOf https://gitlab.com/mistlabs/codeview.git
           npm install
 
       # Tailscale built into the app is Go, bound with gomobile (packages/client/modules/jaira-net/build.mjs).

@@ -117,7 +117,7 @@ const buildDir = join(pkg, "windows", platform, debug ? "Debug" : production ? "
     join(repo, "packages", "shared", "src"),
     join(repo, "packages", "dc-runtime", "src"),
     // The editors, shared with topodiff and compiled with the page (`island/vite.config.ts`).
-    join(repo, "node_modules", "codeview", "src"),
+    join(repo, "node_modules", "@mist-weaver-framework", "documenteditor", "src"),
   ];
   const last = existsSync(stamp) ? statSync(stamp).mtimeMs : 0;
   if (Math.max(...sources.map(newest)) > last) {
