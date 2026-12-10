@@ -9,7 +9,8 @@
 # declarative-ai, mist-weaver-framework) would be one folder for all of them, and JaiRA's and topodiff's
 # jobs, running at once, removed and recloned each other's (2026-12-09: JaiRA's typecheck found no
 # @declarative-ai/* after topodiff's job ended and cleared them). Cloned in the container, each job's
-# are its own, and go with it.
+# are its own, and go with it. The runner's folder for the job's files (<checkout>.tmp: the GitLab
+# server's CA, which the checkout's git config names) is mounted too.
 #
 # That machine keeps what a job leaves until the project's next job, on a disk every project shares,
 # so as the container ends it removes the bulk — every node_modules, and the clones beside the
@@ -52,9 +53,12 @@ main() {
     esac
   done < <(compgen -e)
 
+  local mounts=(-v "$CI_PROJECT_DIR:$CI_PROJECT_DIR")
+  if [ -d "$CI_PROJECT_DIR.tmp" ]; then mounts+=(-v "$CI_PROJECT_DIR.tmp:$CI_PROJECT_DIR.tmp:ro"); fi
+
   local image="${CI_NODE_IMAGE:-node:22}"
   docker pull --quiet "$image" > /dev/null
-  exec docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" \
+  exec docker run --rm "${mounts[@]}" -w "$CI_PROJECT_DIR" \
     "${env[@]}" -e CI_JOB_COMMANDS="$job" -e CI_HOST_OWNER="$(id -u):$(id -g)" -e CI_MOUNT="$root" \
     "$image" bash -c "$IN_CONTAINER"
 }
