@@ -5,30 +5,14 @@
  * (`engineNet.ts`, decision 0013 amended 2026-09-30) — so the path rules and the content policy are
  * here once.
  *
- * Read-only, and files only: a path that leaves the root is refused, a folder is never listed, and a
- * path that is no file is the SPA's page, as a static host serves one.
+ * Which file a path means is the framework's (`@mist-weaver-framework/desktop` client files, which
+ * topodiff's window serves its client with too): read-only, files only, a path that leaves the root
+ * refused, a folder never listed, and a path that is no file the SPA's page, as a static host serves
+ * one. The content policy is JaiRA's own.
  */
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
-import { extname, join, normalize, sep } from "node:path";
+import { clientFile as frameworkClientFile, clientHeaders as frameworkClientHeaders, type ClientFile as FrameworkClientFile } from "@mist-weaver-framework/desktop/client-files";
 import { FONTS, FONTS_CSS } from "@jaira/shared";
-
-const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".map": "application/json; charset=utf-8",
-  ".wasm": "application/wasm",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".ttf": "font/ttf",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-  ".txt": "text/plain; charset=utf-8",
-};
 
 /**
  * The page's content policy, as a header.
@@ -74,15 +58,7 @@ export function clientPolicy(html: string): string {
 }
 
 /** The file a path means, or why there is none: `400` a path that cannot be read, `403` one that leaves the root, `404` no client built. */
-export type ClientFile = { file: string; type: string; html: boolean } | { status: 400 | 403 | 404; reason: string };
-
-const isFile = (file: string): boolean => {
-  try {
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-};
+export type ClientFile = Exclude<FrameworkClientFile, { stub: string }>;
 
 /**
  * Which file under `root` (One's `dist/client`) a URL's path means. `path` is the URL's pathname, still
@@ -100,30 +76,11 @@ const isFile = (file: string): boolean => {
  *   separator, a NUL.
  */
 export function clientFile(root: string, path: string): ClientFile {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(path);
-  } catch {
-    return { status: 400, reason: "that path cannot be read" };
-  }
-  if (decoded.includes("\0")) return { status: 400, reason: "that path cannot be read" };
-  const base = normalize(root);
-  const file = normalize(join(base, decoded));
-  const inside = file === base || file.startsWith(base.endsWith(sep) ? base : base + sep);
-  if (!inside) return { status: 403, reason: "that path is outside the client" };
-  const index = join(base, "index.html");
-  if (!isFile(file) && file.startsWith(join(base, "assets") + sep)) return { status: 404, reason: "no such file in this build of the client" };
-  const target = isFile(file) ? file : file !== base && isFile(`${file}.html`) ? `${file}.html` : index;
-  if (target === index && !isFile(index)) return { status: 404, reason: "the One client is not built (npm --workspace @jaira/app run build:client)" };
-  const extension = extname(target).toLowerCase();
-  return { file: target, type: TYPES[extension] ?? "application/octet-stream", html: extension === ".html" };
+  // No route assets are asked for, so there is never a stub.
+  return frameworkClientFile(root, path, { notBuilt: "the One client is not built (npm --workspace @jaira/app run build:client)" }) as ClientFile;
 }
 
 /** The headers a client file goes out with: its type, no sniffing, and the content policy on a page. */
 export function clientHeaders(found: { type: string; html: boolean }, body: Buffer): Record<string, string> {
-  return {
-    "Content-Type": found.type,
-    "X-Content-Type-Options": "nosniff",
-    ...(found.html ? { "Content-Security-Policy": clientPolicy(body.toString("utf8")) } : {}),
-  };
+  return frameworkClientHeaders(found, body, clientPolicy);
 }

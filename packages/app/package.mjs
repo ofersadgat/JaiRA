@@ -6,6 +6,9 @@
  *   node package.mjs --dir           # the unpacked app only, no installer: quicker, and what the smoke test needs
  *   node package.mjs --skip-smoke    # do not launch the packaged app afterwards
  *
+ * The stage, electron-builder's shared configuration and the packaged app's checks are the framework's
+ * (`@mist-weaver-framework/desktop`, as topodiff's); what is JaiRA's is below.
+ *
  * electron-builder never sees this package. It runs over a STAGED directory holding the bundle and a
  * generated `package.json` whose dependencies are only what the bundle loads by name at run time, so
  * nothing the workspace happens to have installed rides along — the two plugins least of all
@@ -15,18 +18,18 @@
  * Each architecture is built on its own machine, because an installed native package holds only its
  * own platform's binary; nothing here cross-builds.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appRequire, builderConfig as sharedBuilderConfig, ciArguments, electronBuild, macGatekeeper, NIGHTLY_VERSION, packagedExecutable as sharedExecutable, stageApp as sharedStage } from "@mist-weaver-framework/desktop/package";
 import { commandFiles, stageCli } from "./packageCli.mjs";
-import { installedVersion, prune, RUNTIME_MODULES } from "./runtimeModules.mjs";
+import { prune, RUNTIME_MODULES } from "./runtimeModules.mjs";
 import { buildTailnet, TAILNET_ADDON, TAILNET_OUT } from "./buildTailnet.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(join(here, "package.json"));
+const require = appRequire(here);
 const args = new Set(process.argv.slice(2));
 
 const appPackage = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
@@ -34,11 +37,10 @@ const version = process.env.JAIRA_BUILD_VERSION ?? appPackage.version;
 const electronVersion = require("electron/package.json").version;
 
 /**
- * The feed and the nightly spelling, as `@jaira/shared` `updates.ts` has them (`UPDATE_FEED_REPOSITORY`,
- * `channelOfVersion`) — repeated because this script runs on plain Node, which cannot load that source.
+ * The feed, as `@jaira/shared` `updates.ts` has it (`UPDATE_FEED_REPOSITORY`) — repeated because this
+ * script runs on plain Node, which cannot load that source. The nightly spelling is the framework's.
  */
 const UPDATE_FEED = { owner: "ofersadgat", repo: "releases" };
-const NIGHTLY_VERSION = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 
 /**
  * A mac build signed with a Developer ID (decision 0011, amended 2026-11-20): one given its certificate
@@ -54,155 +56,86 @@ function stageApp() {
   for (const file of ["main.cjs", "preload.cjs", "tsProjectWorker.cjs", "mcpBridgeWorker.cjs", "client/index.html", "client/third-party-licenses.json", "builtin"]) {
     if (!existsSync(join(dist, file))) throw new Error(`dist/${file} is missing — run the build first (npm run build)`);
   }
-
-  const stage = mkdtempSync(join(tmpdir(), "jaira-stage-"));
-  cpSync(join(here, "entry.cjs"), join(stage, "entry.cjs"));
-  cpSync(dist, join(stage, "dist"), {
-    recursive: true,
-    // `builtin/` ships as a resource instead (see `extraResources`); the snapshot harness's output and
-    // the license build's hand-over file are not part of the app.
-    filter: (src) => {
-      const rel = src.slice(dist.length).replace(/\\/g, "/");
-      return !/^\/(builtin|snapshot)(\/|$)/.test(rel) && rel !== "/main-modules.json";
+  const stage = sharedStage({
+    appDir: here,
+    prefix: "jaira",
+    runtimeModules: RUNTIME_MODULES,
+    copy: (dir) => {
+      cpSync(join(here, "entry.cjs"), join(dir, "entry.cjs"));
+      cpSync(dist, join(dir, "dist"), {
+        recursive: true,
+        // `builtin/` ships as a resource instead (see `extraResources`); the snapshot harness's output and
+        // the license build's hand-over file are not part of the app.
+        filter: (src) => {
+          const rel = src.slice(dist.length).replace(/\\/g, "/");
+          return !/^\/(builtin|snapshot)(\/|$)/.test(rel) && rel !== "/main-modules.json";
+        },
+      });
+    },
+    manifest: {
+      name: "jaira",
+      productName: "JaiRA",
+      version,
+      description: appPackage.description ?? "JaiRA",
+      author: "JaiRA",
+      license: "UNLICENSED",
+      private: true,
+      main: "entry.cjs",
+      // Read by the updater (`index.ts` `buildInfo`): a mac build installs updates only once it is
+      // signed with a Developer ID, and says so here rather than finding out from Squirrel.Mac.
+      jairaBuild: { macSigned },
     },
   });
-
-  const dependencies = Object.fromEntries(Object.keys(RUNTIME_MODULES).map((name) => [name, installedVersion(name)]));
-  writeFileSync(
-    join(stage, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "jaira",
-        productName: "JaiRA",
-        version,
-        description: appPackage.description ?? "JaiRA",
-        author: "JaiRA",
-        license: "UNLICENSED",
-        private: true,
-        main: "entry.cjs",
-        dependencies,
-        // Read by the updater (`index.ts` `buildInfo`): a mac build installs updates only once it is
-        // signed with a Developer ID, and says so here rather than finding out from Squirrel.Mac.
-        jairaBuild: { macSigned },
-      },
-      null,
-      2,
-    )}\n`,
-  );
-
-  console.log(`staging ${Object.entries(dependencies).map(([n, v]) => `${n}@${v}`).join(", ")} in ${stage}`);
-  // `npm` is a `.cmd` on Windows, which `execFileSync` cannot start without a shell.
-  execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"], {
-    cwd: stage,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
-  for (const name of Object.keys(RUNTIME_MODULES)) {
-    if (!existsSync(join(stage, "node_modules", name, "package.json"))) throw new Error(`the stage did not install ${name}`);
-  }
   prune(stage);
   return stage;
 }
 
-/** The electron-builder configuration: same app id and layout on every platform. */
+/** The electron-builder configuration: the framework's, with JaiRA's own. */
 function builderConfig(stage, output, command) {
-  return {
+  return sharedBuilderConfig({
     appId: "com.mistlabs.jaira",
     productName: "JaiRA",
     electronVersion,
-    directories: { app: stage, output },
-    files: ["entry.cjs", "dist/**", "cli/**", "node_modules/**", "package.json"],
-    // electron-builder leaves every `*.d.ts` under `node_modules` out by default, which for
-    // `typescript` is its `lib.*.d.ts`: the silent, wrong-not-absent signature failure build.mjs
-    // describes. A `files` pattern does not bring them back (the node_modules copier applies its
-    // exclusions first); this hook is what it consults before excluding. Checked by the probe.
-    onNodeModuleFile: (file) => /[\\/]typescript[\\/]lib[\\/][^\\/]+\.d\.ts$/.test(file),
-    // Read with plain `node:fs` from worker threads and by the TypeScript compiler host, so a real
-    // directory: `defaultBuiltInDir` looks in `<resources>/builtin` first.
-    // `bin/` holds the `jaira` command's wrapper (packageCli.mjs, decision 0011 §7).
-    // `tailnet/` holds JaiRA's Tailscale, the addon the engine loads, found beside `builtin/` (`helperBinary`):
-    // only it, not a copy a running engine still held when it was built again (`replaceLoaded`).
-    extraResources: [
-      { from: join(here, "dist", "builtin"), to: "builtin" },
-      { from: command.bin, to: "bin" },
-      { from: TAILNET_OUT, to: "tailnet", filter: [TAILNET_ADDON] },
-    ],
-    asar: true,
-    // The addon must be a real file to be loaded; the compiler reads its lib files off the real disk
-    // (from a worker thread too).
-    asarUnpack: ["**/*.node", "node_modules/typescript/**"],
-    // Nothing to rebuild: the one native module is Node-API and prebuilt.
-    npmRebuild: false,
-    nodeGypRebuild: false,
+    stage,
+    output,
+    version,
+    macSigned,
     // The update feed (0011 §4): electron-builder writes it into `resources/app-update.yml` and writes
     // the channel's `latest*.yml` or `nightly*.yml` beside the installers; the release pipeline
-    // publishes those, never electron-builder itself (`publish: "never"` below).
-    publish: {
-      provider: "github",
-      owner: UPDATE_FEED.owner,
-      repo: UPDATE_FEED.repo,
-      channel: NIGHTLY_VERSION.test(version) ? "nightly" : "latest",
-      releaseType: NIGHTLY_VERSION.test(version) ? "prerelease" : "release",
-    },
-    // The architecture in every name: the release collects all six builds into one directory, and
-    // electron-builder's defaults name an x64 and an arm64 installer the same.
-    artifactName: "${productName}-${version}-${os}-${arch}.${ext}",
-    // The app's icon (scripts/appIcon.ps1 draws all three): the installer, the exe and the window
-    // take Windows' from `win`; the Dock and Finder take the margined one from `mac`.
-    win: { target: [{ target: "nsis", arch: [process.arch] }], icon: join(here, "icons", "icon.ico") },
-    nsis: { differentialPackage: true, ...(command.nsisInclude !== undefined ? { include: command.nsisInclude } : {}) },
-    mac: {
-      target: [{ target: "dmg", arch: [process.arch] }, { target: "zip", arch: [process.arch] }],
-      category: "public.app-category.developer-tools",
-      icon: join(here, "icons", "icon-mac.png"),
-      // The Developer ID when there is one (`macSigned`), found in the keychain electron-builder makes for
-      // `CSC_LINK`. Otherwise ad hoc: Apple Silicon refuses to run an arm64 binary with no signature at
-      // all, and packaging invalidates Electron's own. Either way under the hardened runtime, with
-      // electron-builder's own entitlements (JIT, unsigned executable memory, no library validation).
-      ...(macSigned ? {} : { identity: "-" }),
-    },
-    linux: {
-      target: [{ target: "AppImage", arch: [process.arch] }, { target: "deb", arch: [process.arch] }],
-      category: "Development",
-      icon: join(here, "icons", "icon.png"),
-      maintainer: "JaiRA",
+    // publishes those, never electron-builder itself.
+    publish: { provider: "github", owner: UPDATE_FEED.owner, repo: UPDATE_FEED.repo, releaseType: NIGHTLY_VERSION.test(version) ? "prerelease" : "release" },
+    maintainer: "JaiRA",
+    files: ["entry.cjs", "dist/**", "cli/**", "node_modules/**", "package.json"],
+    config: {
+      // Read with plain `node:fs` from worker threads and by the TypeScript compiler host, so a real
+      // directory: `defaultBuiltInDir` looks in `<resources>/builtin` first.
+      // `bin/` holds the `jaira` command's wrapper (packageCli.mjs, decision 0011 §7).
+      // `tailnet/` holds JaiRA's Tailscale, the addon the engine loads, found beside `builtin/` (`helperBinary`):
+      // only it, not a copy a running engine still held when it was built again (`replaceLoaded`).
+      extraResources: [
+        { from: join(here, "dist", "builtin"), to: "builtin" },
+        { from: command.bin, to: "bin" },
+        { from: TAILNET_OUT, to: "tailnet", filter: [TAILNET_ADDON] },
+      ],
+      // The addon must be a real file to be loaded; the compiler reads its lib files off the real disk
+      // (from a worker thread too).
+      asarUnpack: ["**/*.node", "node_modules/typescript/**"],
+      // The app's icon (scripts/appIcon.ps1 draws all three): the installer, the exe and the window
+      // take Windows' from `win`; the Dock and Finder take the margined one from `mac`.
+      win: { icon: join(here, "icons", "icon.ico") },
+      nsis: command.nsisInclude !== undefined ? { include: command.nsisInclude } : {},
+      // Under the hardened runtime, with electron-builder's own entitlements (JIT, unsigned executable
+      // memory, no library validation), Developer ID or ad hoc alike.
+      mac: { icon: join(here, "icons", "icon-mac.png") },
       // The app is `jaira-app`, so `jaira` on the PATH is the command line and not the window.
-      executableName: "jaira-app",
+      linux: { icon: join(here, "icons", "icon.png"), executableName: "jaira-app" },
+      deb: command.afterInstall !== undefined ? { afterInstall: command.afterInstall, afterRemove: command.afterRemove } : {},
     },
-    deb: command.afterInstall !== undefined ? { afterInstall: command.afterInstall, afterRemove: command.afterRemove } : {},
-  };
+  });
 }
 
 /** Where electron-builder put the unpacked app's executable. */
-function packagedExecutable(output) {
-  const dir = readdirSync(output).map((d) => join(output, d)).find((d) => statSync(d).isDirectory() && /unpacked|\.app$|^mac/.test(d.split(/[\\/]/).pop()));
-  if (dir === undefined) throw new Error(`no unpacked app under ${output}`);
-  if (process.platform === "win32") return join(dir, "JaiRA.exe");
-  if (process.platform === "darwin") return join(dir, "JaiRA.app", "Contents", "MacOS", "JaiRA");
-  return join(dir, "jaira-app");
-}
-
-/**
- * A Developer ID build must pass the check a downloaded copy meets on a person's Mac: Gatekeeper
- * (`spctl`) accepts it as notarized, with the ticket stapled so that holds offline. A build given the
- * certificate but no notary key (`APPLE_API_KEY`), as a local one may be, has only its signature checked.
- */
-function macGatekeeper(output) {
-  const app = dirname(dirname(dirname(packagedExecutable(output))));
-  const run = (command, argv) => {
-    const done = spawnSync(command, argv, { encoding: "utf8" });
-    const said = `${done.stdout ?? ""}${done.stderr ?? ""}`.trim();
-    if (done.status !== 0) throw new Error(`${command} ${argv.join(" ")} failed: exit ${done.status ?? done.signal}\n${said}`);
-    return said;
-  };
-  run("codesign", ["--verify", "--deep", "--strict", app]);
-  if ((process.env.APPLE_API_KEY ?? "") === "") {
-    console.log(`signed with a Developer ID, not notarized (no APPLE_API_KEY): ${app}`);
-    return;
-  }
-  run("xcrun", ["stapler", "validate", app]);
-  console.log(`gatekeeper: ${run("spctl", ["--assess", "--type", "execute", "-vv", app]).replace(/\n/g, ", ")}`);
-}
+const packagedExecutable = (output) => sharedExecutable(output, { win: "JaiRA.exe", mac: "JaiRA.app/Contents/MacOS/JaiRA", linux: "jaira-app" });
 
 /** Run `packageProbe.cjs` with the packaged executable in Node mode; it says what it checks. */
 function probe(exe) {
@@ -309,14 +242,10 @@ function smoke(output) {
   const shot = join(output, "smoke.png");
   rmSync(shot, { force: true });
   console.log(`smoke test: ${exe}`);
-  // A CI Linux runner cannot give Chromium's sandbox helper the setuid root it needs.
-  // And no GPU: under xvfb on GitHub's x64 machine Chromium's display compositor failed
-  // (`UnknownVizError`) and nothing was captured (2026-10-04); the window draws the same in software.
-  // GitHub's Intel Mac (macos-15-intel) is a VM with no GPU either: every mac-x64 nightly from
-  // 2026-11-21 failed the same way, its EGL display never initialising.
-  const ci = process.env.CI !== undefined && process.env.CI !== "";
-  const argv = !ci ? [] : process.platform === "linux" ? ["--no-sandbox", "--disable-gpu"] : process.platform === "darwin" ? ["--disable-gpu"] : [];
-  const run = spawnSync(exe, argv, {
+  // On a CI machine, no sandbox on Linux and no GPU (`ciArguments`): under xvfb on GitHub's x64 machine
+  // Chromium's display compositor failed (`UnknownVizError`, 2026-10-04), and GitHub's Intel Mac
+  // (macos-15-intel) is a VM whose EGL display never initialised (every mac-x64 nightly from 2026-11-21).
+  const run = spawnSync(exe, ciArguments(), {
     env: { ...process.env, JAIRA_HOME: home, JAIRA_CAPTURE: shot, JAIRA_CAPTURE_DELAY_MS: "4000", ELECTRON_ENABLE_LOGGING: "1" },
     encoding: "utf8",
     timeout: 120_000,
@@ -346,15 +275,9 @@ await stageCli(stage, Object.keys(RUNTIME_MODULES));
 await buildTailnet();
 const command = commandFiles(stage);
 try {
-  const { build, Platform } = require("electron-builder");
-  const platform = { win32: Platform.WINDOWS, darwin: Platform.MAC, linux: Platform.LINUX }[process.platform];
-  await build({
-    targets: args.has("--dir") ? platform.createTarget("dir") : platform.createTarget(),
-    config: builderConfig(stage, output, command),
-    publish: "never",
-  });
+  await electronBuild(here, builderConfig(stage, output, command), { dir: args.has("--dir") });
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
-if (macSigned) macGatekeeper(output);
+if (macSigned) macGatekeeper(packagedExecutable(output));
 if (!args.has("--skip-smoke")) smoke(output);

@@ -1,15 +1,16 @@
 /**
- * Bundles the Electron main process and preload script with esbuild.
+ * Bundles the Electron main process and preload script with esbuild, through the framework's
+ * `bundle` (`@mist-weaver-framework/desktop`, as topodiff's): CommonJS, Node 22, source maps.
  *
  * Both are emitted as CJS: a sandboxed-ish preload must be CJS, and keeping main
  * on the same format avoids ESM/CJS interop surprises with `electron`. Workspace
  * and declarative-ai packages are bundled in (they ship as TypeScript source);
  * `electron` and native modules stay external.
  */
-import { build } from "esbuild";
+import { bundle } from "@mist-weaver-framework/desktop/build";
 import { existsSync } from "node:fs";
 import { cp, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const outdir = "dist";
@@ -32,14 +33,12 @@ await Promise.all(
 // output, nothing writes it now, and the packager copies whatever `dist/` holds.
 await rm(`${outdir}/renderer`, { recursive: true, force: true }).catch(() => {});
 
-/** @type {import("esbuild").BuildOptions} */
+/** What every bundle below shares, beyond the framework's defaults. */
 const common = {
-  bundle: true,
-  platform: "node",
-  target: "node22",
-  format: "cjs",
-  sourcemap: true,
-  logLevel: "info",
+  appDir: dirname(fileURLToPath(import.meta.url)),
+  outdir,
+  // No `import.meta.url` but main's (below).
+  importMetaUrl: /** @type {const} */ (false),
   // better-sqlite3 is a native addon and electron is provided by the runtime.
   //
   // `typescript` MUST stay external, and not because it is big. Signature extraction (SPEC §7.5.2)
@@ -58,7 +57,6 @@ const common = {
   // bundling and throw at load ("Cannot find module './impl/format'"). Its `module` entry is real
   // ESM, which esbuild folds into a CJS bundle cleanly. Same alias the CLI's build.mjs carries.
   alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
-  define: { "process.env.NODE_ENV": '"production"' },
   // What each bundle read, for the third-party notice manifest — see `bundled` below.
   metafile: true,
 };
@@ -89,24 +87,15 @@ function record(result) {
  * URL, which is what an ES module in its place would have seen. Main only: a sandboxed preload has no
  * `node:url` to require, and nothing it bundles reads `import.meta`.
  */
-const importMetaUrl = {
-  define: { ...common.define, "import.meta.url": "__jairaImportMetaUrl" },
-  banner: { js: 'const __jairaImportMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
-};
-
-record(await build({
+record(await bundle({
   ...common,
-  ...importMetaUrl,
+  importMetaUrl: "__jairaImportMetaUrl",
   entryPoints: { main: "src/main/index.ts" },
-  outdir,
-  outExtension: { ".js": ".cjs" },
 }));
 
-record(await build({
+record(await bundle({
   ...common,
   entryPoints: { preload: "src/main/preload.ts" },
-  outdir,
-  outExtension: { ".js": ".cjs" },
   // The preload imports two constants from `@jaira/shared`, whose index also re-exports `paths.ts`
   // — and `defaultBuiltInDir` there reads `import.meta.url` on its ESM branch. esbuild warns while
   // PARSING the module and then tree-shakes all of it away (the bundle holds no `node:` require at
@@ -118,11 +107,9 @@ record(await build({
 // The type-check worker: its own bundle because `new Worker(file)` needs a file. It lands beside
 // main.cjs, which is what `tsCheck.ts` resolves it against, and it keeps `typescript` external for
 // exactly the reason the note above gives — a bundled compiler cannot find its own `lib.*.d.ts`.
-record(await build({
+record(await bundle({
   ...common,
   entryPoints: { tsProjectWorker: "../service/src/tsProjectWorker.ts" },
-  outdir,
-  outExtension: { ".js": ".cjs" },
   // As for the preload: `paths.ts` is parsed on the way to a constant and shaken out entirely.
   logOverride: { "empty-import-meta": "silent" },
 }));
@@ -131,11 +118,9 @@ record(await build({
 // (see `mcpBridgeWorker.ts` upstream). Loaded by path, so it is its own entry, resolved through the
 // package's export rather than a hand-written path into `node_modules` — beside main.cjs, which is
 // where `service.ts` looks for it.
-record(await build({
+record(await bundle({
   ...common,
   entryPoints: { mcpBridgeWorker: fileURLToPath(import.meta.resolve("@declarative-ai/agents-cli/mcpBridgeWorker")) },
-  outdir,
-  outExtension: { ".js": ".cjs" },
 }));
 
 // The built-in layer (`$SYSTEM`, decision 0006) — see the same step in `packages/cli/build.mjs`. It

@@ -6,7 +6,7 @@
  *
  *  - **The dependency walk.** From `packages/app/package.json`, every `dependencies` and
  *    `optionalDependencies` entry, recursively, through `node_modules` — including THROUGH the
- *    first-party packages (`@jaira/*`, `@declarative-ai/*`), whose own dependencies ship too, though
+ *    first-party packages (`@jaira/*`, `@declarative-ai/*`, `@mist-weaver-framework/*`), whose own dependencies ship too, though
  *    they themselves are not listed. The walk is what finds a package nothing bundles: Electron's
  *    natives, the TypeScript compiler, SQLite, which the main build keeps external.
  *  - **The bundles.** Every module id the window's build — the One client, `packages/client` — put
@@ -155,10 +155,10 @@ const NOTICE_TEXT_EXTENSIONS = new Set([
   ".unlicense",
 ]);
 /**
- * JaiRA's own packages, declarative-ai's, which it is built on, and codeview, the editors it shares with
+ * JaiRA's own packages, declarative-ai's and mist-weaver-framework's, which it is built on, and codeview, the editors it shares with
  * topodiff: walked through, never listed.
  */
-const FIRST_PARTY_PACKAGE_PREFIXES = ["@jaira/", "@declarative-ai/"];
+const FIRST_PARTY_PACKAGE_PREFIXES = ["@jaira/", "@declarative-ai/", "@mist-weaver-framework/"];
 const FIRST_PARTY_PACKAGES = new Set(["jaira", "codeview"]);
 
 function isFirstParty(name: string): boolean {

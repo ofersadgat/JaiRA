@@ -2,13 +2,13 @@
  * What an installer ships beside the bundles it loads modules by name from: Electron's (`package.mjs`)
  * and JaiRA for Windows' engine (`packages/windows/scripts/dist.mjs`, decision 0034 §2) alike.
  */
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appRequire, installedVersion as frameworkInstalledVersion } from "@mist-weaver-framework/desktop/package";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(join(here, "package.json"));
+const require = appRequire(here);
 /**
  * What the bundle loads BY NAME at run time, and so must be installed beside it. Anything bundled is
  * not here. Found by reading the bundles for `require("…")`, `import(<constant>)` and
@@ -28,22 +28,10 @@ export const RUNTIME_MODULES = {
 };
 
 /**
- * The version the workspace resolved, so the stage installs exactly what the tests ran against.
- *
- * Found by walking the resolution paths rather than `require("<name>/package.json")`: a package whose
- * `exports` map does not list its `package.json` (`@modelcontextprotocol/sdk` maps `./*` into
- * `dist/cjs/`, where a stub `package.json` holds only `type`) answers that request with the wrong
- * file, and a missing `version` then drops the package from the stage without a word.
+ * The version the workspace resolved, so the stage installs exactly what the tests ran against (the
+ * framework's `installedVersion`, which reads past a package whose `exports` hide its package.json).
  */
-export function installedVersion(name) {
-  for (const base of require.resolve.paths(name) ?? []) {
-    const file = join(base, name, "package.json");
-    if (!existsSync(file)) continue;
-    const { version: found } = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof found === "string") return found;
-  }
-  throw new Error(`${name} is not installed in the workspace — the stage needs it (${RUNTIME_MODULES[name]})`);
-}
+export const installedVersion = (name) => frameworkInstalledVersion(require, name, RUNTIME_MODULES[name]);
 
 /** Remove what is safe to remove from the stage, leaving the rest of the tree alone. */
 export function prune(stage, platform = process.platform, arch = process.arch) {

@@ -27,6 +27,7 @@
     "@jaira/persistence": "*",
     "@jaira/runtime": "*",
     "@jaira/shared": "*",
+    "@mist-weaver-framework/desktop": "file:../../../mist-weaver-framework/packages/desktop",
     "ajv": "^8.20.0",
     "bonjour-service": "^1.4.4",
     "typescript": "^5.7.2"
