@@ -7,8 +7,9 @@
  * worker that inlines the router's root into `one/metro-entry`) and One's resolver with Expo's — the
  * bundle then fails on `require.context(process.env.ONE_ROUTER_APP_ROOT_RELATIVE_TO_ENTRY)`.
  *
- * - `watchFolders`: the repository root (the workspace packages) and `../declarative-ai`, which the
- *   shared package imports as TypeScript source over `file:` links.
+ * - `watchFolders`: the repository root (the workspace packages), `../declarative-ai`, which the
+ *   shared package imports as TypeScript source over `file:` links, and `../mist-weaver-framework`,
+ *   whose packages (the document editor's themes, the settings layers) are linked the same way.
  * - The aliases `vite.config.ts` carries (`@jaira/ui` is the renderer where it stands).
  * - One React: `react`, `react-dom` and `react-native` always resolve from the root (One issue #752).
  * - Monaco's external diff computer is stubbed (`native-stubs/`): see the stub for why.
@@ -73,7 +74,7 @@ module.exports = (one) => {
   const next = (context, name, platform) => (upstream ?? context.resolveRequest)(context, name, platform);
   return {
     ...one,
-    watchFolders: [...(one.watchFolders ?? []), root, resolve(root, "../declarative-ai")],
+    watchFolders: [...(one.watchFolders ?? []), root, resolve(root, "../declarative-ai"), resolve(root, "../mist-weaver-framework")],
     resolver: {
       ...one.resolver,
       blockList: [...[one.resolver.blockList ?? []].flat(), ...ignored],

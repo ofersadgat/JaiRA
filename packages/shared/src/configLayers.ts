@@ -12,14 +12,19 @@
  * question here walks it in a line.
  *
  * Pure, and browser-safe: the renderer asks these to draw a row's "instead of … from …" line, and main
- * uses the merge to read and validate what it writes.
+ * uses the merge to read and validate what it writes. The walking is the framework's
+ * (`@mist-weaver-framework/settings`); the layers, the built-in document and the merge rules are JaiRA's.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import { defaultConfig, mergeConfigLayers } from "./config";
+import { BUILT_IN_SOURCE, createLayers, pathKeys, statedChanges, statesPath, valueAtPath, withPaths, type PathWrite, type SettingsPath } from "@mist-weaver-framework/settings";
+import { CONFIG_MERGE_RULES, defaultConfig } from "./config";
 import { CONFIG_LAYERS, type ConfigLayer, type ConfigView } from "./ipc";
 
-/** Where a key's value comes from when no layer states it: the defaults JaiRA ships. */
-export const BUILT_IN_SOURCE = "built in";
+export { BUILT_IN_SOURCE, pathKeys, statedChanges, statesPath, valueAtPath, withPaths, type PathWrite };
+
+/** JaiRA's layers over the framework's walk: the built-in document is the view's `system`. */
+const LAYERS = createLayers<ConfigLayer>({ order: CONFIG_LAYERS, builtIn: "system", rules: CONFIG_MERGE_RULES, defaults: defaultConfig });
+const asView = (view: ConfigView): Readonly<Record<string, unknown>> => view as unknown as Readonly<Record<string, unknown>>;
 
 /** A layer that states a key, or the built-in defaults when none does. */
 export type ConfigSource = ConfigLayer | typeof BUILT_IN_SOURCE;
@@ -71,7 +76,7 @@ export function isMachineLayer(layer: ConfigLayer): boolean {
 
 /** The layers weaker than `layer`, weakest first. */
 export function layersBelow(layer: ConfigLayer): ConfigLayer[] {
-  return CONFIG_LAYERS.slice(0, CONFIG_LAYERS.indexOf(layer));
+  return LAYERS.below(layer);
 }
 
 /**
@@ -80,35 +85,14 @@ export function layersBelow(layer: ConfigLayer): ConfigLayer[] {
  * one nothing below states).
  */
 export function inheritedDoc(view: ConfigView, layer: ConfigLayer): Record<string, unknown> {
-  const merged = mergeConfigLayers([view.system, ...layersBelow(layer).map((below) => layerDocument(view, below))]);
-  return merged !== null && typeof merged === "object" && !Array.isArray(merged) ? (merged as Record<string, unknown>) : {};
+  return LAYERS.inheritedDoc(asView(view), layer);
 }
 
 /**
  * A place in a settings document: a dotted path (`appearance.palette`), or its keys as a list, for a
  * key that has dots of its own — an event name (`events`, `git.pushed`, `enabled`), a remote, a host.
  */
-export type ConfigPath = string | readonly string[];
-
-/** The keys of a {@link ConfigPath}, in order. */
-export function pathKeys(path: ConfigPath): readonly string[] {
-  return typeof path === "string" ? path.split(".") : path;
-}
-
-/** The value at a path of a document, or `undefined` where any step is missing. */
-export function valueAtPath(doc: unknown, path: ConfigPath): unknown {
-  let cursor: unknown = doc;
-  for (const part of pathKeys(path)) {
-    if (cursor === null || typeof cursor !== "object" || Array.isArray(cursor)) return undefined;
-    cursor = (cursor as Record<string, unknown>)[part];
-  }
-  return cursor;
-}
-
-/** Whether a document says anything at a dotted path — `null` counts, since `null` is a statement. */
-export function statesPath(doc: unknown, path: ConfigPath): boolean {
-  return valueAtPath(doc, path) !== undefined;
-}
+export type ConfigPath = SettingsPath;
 
 /**
  * The strongest layer that states `path` — among the layers weaker than `below` when it is given —
@@ -116,69 +100,12 @@ export function statesPath(doc: unknown, path: ConfigPath): boolean {
  * the parser's default.
  */
 export function statingLayer(view: ConfigView, path: ConfigPath, below?: ConfigLayer): ConfigSource {
-  const candidates = below === undefined ? [...CONFIG_LAYERS] : layersBelow(below);
-  for (const layer of candidates.reverse()) {
-    if (statesPath(layerDocument(view, layer), path)) return layer;
-  }
-  return BUILT_IN_SOURCE;
+  return LAYERS.statingLayer(asView(view), path, below);
 }
 
 /** The layers stronger than `layer`, weakest first. */
 export function layersAbove(layer: ConfigLayer): ConfigLayer[] {
-  return CONFIG_LAYERS.slice(CONFIG_LAYERS.indexOf(layer) + 1);
-}
-
-/** One path of a layer's document and its new value — `undefined` removes it, and it inherits again. */
-export type PathWrite = readonly [path: ConfigPath, value: unknown];
-
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-
-/**
- * A layer's document with some paths written. A container a removal empties goes with it, so an
- * untouched section leaves no trace in a file people read.
- */
-export function withPaths(doc: unknown, writes: readonly PathWrite[]): Record<string, unknown> {
-  const next = structuredClone(isPlainRecord(doc) ? doc : {});
-  for (const [path, value] of writes) {
-    const parts = pathKeys(path);
-    const chain: Array<{ parent: Record<string, unknown>; key: string }> = [];
-    let cursor = next;
-    for (const part of parts.slice(0, -1)) {
-      const held = cursor[part];
-      cursor[part] = isPlainRecord(held) ? { ...held } : {};
-      chain.push({ parent: cursor, key: part });
-      cursor = cursor[part] as Record<string, unknown>;
-    }
-    const leaf = parts[parts.length - 1]!;
-    if (value === undefined) delete cursor[leaf];
-    else cursor[leaf] = value;
-    for (const { parent, key } of chain.reverse()) {
-      const block = parent[key];
-      if (isPlainRecord(block) && Object.keys(block).length === 0) delete parent[key];
-    }
-  }
-  return next;
-}
-
-/**
- * Keys a stronger layer ADDS to rather than replaces (`mergeConfigDocuments`): `files.hidden` appends
- * layer by layer and `agents.genericCli` merges by name, so a weaker layer's change to them is not
- * shadowed by a stronger one and nothing there is taken out.
- */
-const ADDITIVE_PATHS = ["files.hidden", "agents.genericCli"];
-
-/**
- * Every leaf path `after` states differently from `before`, as its keys — objects are walked, anything
- * else (a list, a scalar, `null`) is one value. A path `after` no longer states is not a change here:
- * taking a statement out is how a layer inherits, and it never reaches past its own document.
- */
-export function statedChanges(before: unknown, after: unknown, prefix: readonly string[] = []): string[][] {
-  if (isPlainRecord(after)) {
-    const under = isPlainRecord(before) ? before : {};
-    return Object.entries(after).flatMap(([key, value]) => statedChanges(under[key], value, [...prefix, key]));
-  }
-  if (after === undefined || prefix.length === 0) return [];
-  return JSON.stringify(before) === JSON.stringify(after) ? [] : [[...prefix]];
+  return LAYERS.above(layer);
 }
 
 /**
@@ -189,7 +116,8 @@ export function statedChanges(before: unknown, after: unknown, prefix: readonly 
  * `next` is `layer`'s whole new document; only what it newly states is carried up. A stronger layer
  * that holds something that is not an object at a parent of a changed path (a `null` where a block
  * would be) loses that parent, since it would cover the change as surely as the path itself. Only the
- * layers whose documents change are returned, weakest first.
+ * layers whose documents change are returned, weakest first. The additive lists (`CONFIG_MERGE_RULES`)
+ * are never taken out: a stronger layer adds to them rather than shadowing them.
  *
  * `written` names the paths the edit stated, when the caller knows them: those are taken out of the
  * stronger layers even where `layer` already said the same thing. Picking on Shared the palette Shared
@@ -204,39 +132,7 @@ export function clearedAbove(
   next: unknown,
   written: ReadonlyArray<ConfigPath> = [],
 ): Array<{ layer: ConfigLayer; doc: Record<string, unknown> }> {
-  // Walked to its leaves like the document's own changes, so a block written whole takes out only what it states.
-  const stated = written.flatMap((path) => {
-    const value = valueAtPath(next, path);
-    return value === undefined ? [] : statedChanges(undefined, value, pathKeys(path));
-  });
-  const seen = new Set<string>();
-  const changed = [...statedChanges(layerDocument(view, layer), next), ...stated].filter((keys) => {
-    const key = JSON.stringify(keys);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return !ADDITIVE_PATHS.some((additive) => pathKeys(additive).every((part, i) => keys[i] === part));
-  });
-  if (changed.length === 0) return [];
-  const out: Array<{ layer: ConfigLayer; doc: Record<string, unknown> }> = [];
-  for (const above of layersAbove(layer)) {
-    const doc = layerDocument(view, above);
-    if (!isPlainRecord(doc)) continue;
-    // Keyed by the JSON of the keys: a key may hold dots of its own.
-    const removals = new Map<string, readonly string[]>();
-    for (const parts of changed) {
-      for (let depth = 1; depth <= parts.length; depth++) {
-        const at = parts.slice(0, depth);
-        const value = valueAtPath(doc, at);
-        if (value === undefined) break;
-        if (depth === parts.length || !isPlainRecord(value)) {
-          removals.set(JSON.stringify(at), at);
-          break;
-        }
-      }
-    }
-    if (removals.size > 0) out.push({ layer: above, doc: withPaths(doc, [...removals.values()].map((path) => [path, undefined] as const)) });
-  }
-  return out;
+  return LAYERS.clearedAbove(asView(view), layer, next, written);
 }
 
 /**
@@ -244,12 +140,5 @@ export function clearedAbove(
  * or the shipped default (`undefined` for a key with none, such as a model left to the state).
  */
 export function inheritedValue(view: ConfigView, path: ConfigPath, layer: ConfigLayer): { value: unknown; from: ConfigSource } {
-  const from = statingLayer(view, path, layer);
-  return {
-    value:
-      from === BUILT_IN_SOURCE
-        ? (valueAtPath(view.system, path) ?? valueAtPath(defaultConfig(), path))
-        : valueAtPath(inheritedDoc(view, layer), path),
-    from,
-  };
+  return LAYERS.inheritedValue(asView(view), path, layer);
 }

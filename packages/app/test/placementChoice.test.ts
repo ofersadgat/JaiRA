@@ -26,7 +26,8 @@ const services: AppService[] = [];
 
 afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  // Windows: a process the run started can still hold a folder for a moment after close (EPERM).
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const FAKE = [{ output: { said: "hi" } }];

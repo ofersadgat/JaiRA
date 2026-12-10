@@ -33,6 +33,7 @@
     "@declarative-ai/validate": "file:../../../declarative-ai/packages/validate",
     "@declarative-ai/workspace-setup": "file:../../../declarative-ai/packages/workspace-setup",
     "@jaira/shared": "*",
+    "@mist-weaver-framework/connections": "file:../../../mist-weaver-framework/packages/connections",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "picomatch": "^4.0.7",
     "tar": "^7.5.22",

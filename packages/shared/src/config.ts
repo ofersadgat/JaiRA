@@ -26,7 +26,8 @@ import { EXECUTOR_STEPS, type JairaExecutorSteps } from "./executorStack";
 import { parseFunctionRule, type JairaOperationNode, type JairaPromptNode } from "./executorTree";
 import { defaultMcp, parseMcp, type JairaMcpConfig } from "./mcp";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
-import { candidatesOf, parsePresetModel, presetNameRefusal } from "./presetModels";
+import { mergeDocuments, mergeLayers, type MergeRules } from "@mist-weaver-framework/settings";
+import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
 import { EVENT_NAMES, EVENT_SPECS, isEventName, type EventName } from "./events";
@@ -74,63 +75,14 @@ export interface JairaModelConfig {
 }
 
 /**
- * One serving route's settings — declarative-ai's `ModelRouterOptions`, as config.
- *
- * Deliberately one shape rather than four: which fields apply follows from the KEY,
- * the parser says so when they disagree, and a flat block is what a settings form can
- * render without first learning the taxonomy.
+ * One serving route's settings, as every app on declarative-ai reads them (`@declarative-ai/llm/models-config`).
+ * One shape rather than four: which fields apply follows from the KEY, and the parser says so when
+ * they disagree. A route's `credential` is resolved through the same chain every executor credential
+ * uses (OS keychain, `.env.local`/`.env`, the base root, the process environment).
  */
-export interface JairaModelRoute {
-  /** Off without deleting it, so a route can be parked rather than retyped later. */
-  enabled?: boolean;
-  /**
-   * The SECRET this route's key is looked up under — a name, never a key.
-   *
-   * Resolved through the same chain every executor credential uses (OS keychain,
-   * `.env.local`/`.env` beside the project, then the base root, then the process
-   * environment), because `settings.json` is committed source and a key written into it
-   * is a key in everyone's checkout.
-   */
-  credential?: string;
-  /** `local` only: the OpenAI-compatible server's base URL, version path included. */
-  baseURL?: string;
-  /** `local` only: extra request headers. */
-  headers?: Record<string, string>;
-  /**
-   * `local` only: can this server honour a full `response_format: json_schema`?
-   *
-   * A CEILING on the per-call decision, not a switch — `llama-server` and vLLM can, a
-   * bare completion shim in front of llama.cpp cannot. Default true.
-   */
-  supportsStructuredOutputs?: boolean;
-  /**
-   * `local` only: how to START the server when nothing answers `baseURL`.
-   *
-   * Absent ⇒ attached; the server is expected to be running already. Present ⇒ the
-   * router probes first and starts the process only if nothing answers, so someone who
-   * already has one running keeps theirs.
-   */
-  serve?: JairaLocalServerSpec;
-  /** `embedded` only: provider-native model id → the weights to load for it. */
-  weights?: Record<string, JairaEmbeddedWeights>;
-}
-
-export interface JairaLocalServerSpec {
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-  /** Polled until it answers. Defaults to `${baseURL}/models`. */
-  readyUrl?: string;
-  readyTimeoutMs?: number;
-}
-
-export interface JairaEmbeddedWeights {
-  /** Filesystem path to the GGUF. For a split model, the FIRST part. */
-  modelPath: string;
-  contextSize?: number;
-  gpuLayers?: number | "auto" | "max";
-  sequences?: number;
-}
+export type JairaModelRoute = RouteSettings;
+export type JairaLocalServerSpec = LocalServerSpec;
+export type JairaEmbeddedWeights = EmbeddedWeights;
 
 /**
  * Where this project's commands run (DESIGN §9.1). `"windows"` spawns natively;
@@ -1411,227 +1363,46 @@ function genericCliName(entry: unknown): string {
  *    a project that forgot one showed a database. A layer takes a rule back with `!pattern`.
  */
 export function mergeConfigDocuments(base: unknown, project: unknown): unknown {
-  const merged = mergeLayer(base, project);
-  const under = hiddenListOf(base);
-  const over = hiddenListOf(project);
-  // Only when BOTH layers state a list is there anything to append: with one, the plain merge has
-  // already carried it, and a list that is not an array is left for the parser to refuse by name.
-  if (under === undefined || over === undefined || !isPlainObject(merged)) return merged;
-  return { ...merged, files: { ...(merged["files"] as Record<string, unknown>), hidden: [...under, ...over] } };
+  return mergeDocuments(base, project, CONFIG_MERGE_RULES);
 }
 
-/** `files.hidden` as a layer's document holds it, when it is a list — what {@link mergeConfigDocuments} appends. */
-function hiddenListOf(doc: unknown): unknown[] | undefined {
-  if (!isPlainObject(doc) || !isPlainObject(doc["files"])) return undefined;
-  const hidden = doc["files"]["hidden"];
-  return Array.isArray(hidden) ? hidden : undefined;
-}
-
-/** One level of {@link mergeConfigDocuments}: objects by key, arrays replace, `agents.genericCli` by name. */
-function mergeLayer(base: unknown, project: unknown): unknown {
-  if (!isPlainObject(base)) return project;
-  if (!isPlainObject(project)) return base;
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(project)) {
-    const under = base[key];
-    if (isPlainObject(under) && isPlainObject(value)) {
-      merged[key] = mergeAgentBlock(key, under, value);
-      continue;
-    }
-    merged[key] = value;
-  }
-  return merged;
-}
+/**
+ * The lists a stronger layer ADDS to rather than replaces: `files.hidden` appends, `agents.genericCli`
+ * merges by name. Declared once, for the merge and for Settings' `clearedAbove`, which must not take
+ * them out of a stronger layer.
+ */
+export const CONFIG_MERGE_RULES: MergeRules = {
+  append: ["files.hidden"],
+  byName: [{ path: "agents.genericCli", name: genericCliName }],
+};
 
 /**
  * Lay any number of layers' documents over each other, WEAKEST FIRST — the built-in layer, then the
- * shared root, then the project, then whatever sits above those.
- *
- * {@link mergeConfigDocuments} folded, so every pair of adjacent layers obeys its three rules and a
- * layer added to the stack is one more element rather than one more nested call. An absent layer
- * (`undefined`, `null`) is an empty one. `undefined` only when every layer is absent.
+ * shared root, then the project, then whatever sits above those. An absent layer (`undefined`, `null`)
+ * is an empty one. `undefined` only when every layer is absent.
  */
 export function mergeConfigLayers(docs: readonly unknown[]): unknown {
-  let merged: unknown = undefined;
-  for (const doc of docs) if (doc !== undefined && doc !== null) merged = merged === undefined ? doc : mergeConfigDocuments(merged, doc);
-  return merged;
-}
-
-/** `agents` is a plain object merge except for its one keyed array. */
-function mergeAgentBlock(
-  key: string,
-  base: Record<string, unknown>,
-  project: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged = mergeLayer(base, project) as Record<string, unknown>;
-  if (key !== "agents") return merged;
-  const baseList = base["genericCli"];
-  const projectList = project["genericCli"];
-  if (!Array.isArray(baseList) || !Array.isArray(projectList)) return merged;
-  const byName = new Map<string, unknown>(baseList.map((entry) => [genericCliName(entry), entry]));
-  for (const entry of projectList) {
-    const name = genericCliName(entry);
-    const under = byName.get(name);
-    byName.set(name, isPlainObject(under) && isPlainObject(entry) ? mergeLayer(under, entry) : entry);
-  }
-  return { ...merged, genericCli: [...byName.values()] };
+  return mergeLayers(docs, CONFIG_MERGE_RULES);
 }
 
 /**
- * The route prefixes JaiRA knows how to REACH.
- *
- * Two families in one list, because a model id does not distinguish them and should not: the first
- * four are declarative-ai's serving routes (a provider fleet, a local server, in-process weights), the
- * rest are EXECUTORS — a coding agent answering the prompt itself. What a prefix selects is "who
- * answers", and the honest surface for that is one namespace (DESIGN §8.3).
+ * The route prefixes JaiRA knows how to REACH: declarative-ai's serving routes (a provider fleet, a
+ * local server, in-process weights). The rest of a model id's namespace is EXECUTORS, a coding agent
+ * answering the prompt itself (DESIGN §8.3).
  */
-export const MODEL_ROUTE_KEYS = ["anthropic", "openai", "openrouter", "local", "embedded"] as const;
-
-/** Which of a route's fields belong to it, so a misplaced one is refused rather than ignored. */
-const ROUTE_FIELDS: Record<string, readonly string[]> = {
-  anthropic: ["enabled", "credential"],
-  openrouter: ["enabled", "credential"],
-  local: ["enabled", "credential", "baseURL", "headers", "supportsStructuredOutputs", "serve"],
-  embedded: ["enabled", "weights"],
-};
+export { MODEL_ROUTE_KEYS };
 
 function plainObject(value: unknown, where: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`${where} must be an object`);
   return value as Record<string, unknown>;
 }
 
-function stringMap(value: unknown, where: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(plainObject(value, where))) {
-    if (typeof entry !== "string") throw new Error(`${where}.${key} must be a string`);
-    out[key] = entry;
-  }
-  return out;
-}
-
 /**
- * Parse one route block.
- *
- * Unknown-for-this-route fields are an ERROR rather than being dropped, which is the opposite of how
- * the executor blocks are read — and deliberately so. A `baseURL` under `anthropic` is not a harmless
- * extra key: it is somebody configuring an endpoint that will never be consulted, and the failure it
- * produces later ("why is it still calling the public API?") is far harder to trace than a refused save
- * that names the field.
+ * Parse the `models` block: how each route is reached, and the named presets. declarative-ai's reading,
+ * which topodiff shares: a field a route does not have is refused by name.
  */
-function parseModelRoute(value: unknown, key: string): JairaModelRoute {
-  const where = `config.models.routes.${key}`;
-  const raw = plainObject(value, where);
-  const allowed = ROUTE_FIELDS[key];
-  if (allowed === undefined) {
-    throw new Error(`${where} names an unknown route — expected one of ${MODEL_ROUTE_KEYS.join(", ")}`);
-  }
-  for (const field of Object.keys(raw)) {
-    if (!allowed.includes(field)) {
-      throw new Error(`${where}.${field} is not a setting the '${key}' route has — it takes ${allowed.join(", ")}`);
-    }
-  }
-  const route: JairaModelRoute = {};
-  if (raw["enabled"] !== undefined) {
-    if (typeof raw["enabled"] !== "boolean") throw new Error(`${where}.enabled must be a boolean`);
-    route.enabled = raw["enabled"];
-  }
-  if (raw["credential"] !== undefined) {
-    const name = raw["credential"];
-    if (typeof name !== "string" || name.length === 0) throw new Error(`${where}.credential must be a non-empty string`);
-    if (/\s/.test(name)) {
-      throw new Error(
-        `${where}.credential '${name}' looks like a secret VALUE — it must NAME a secret (like ANTHROPIC_API_KEY), which is then resolved from the keychain, a .env file, or the environment`,
-      );
-    }
-    route.credential = name;
-  }
-  if (raw["baseURL"] !== undefined) {
-    if (typeof raw["baseURL"] !== "string" || raw["baseURL"].length === 0) throw new Error(`${where}.baseURL must be a non-empty string`);
-    route.baseURL = raw["baseURL"];
-  }
-  if (raw["headers"] !== undefined) route.headers = stringMap(raw["headers"], `${where}.headers`);
-  if (raw["supportsStructuredOutputs"] !== undefined) {
-    if (typeof raw["supportsStructuredOutputs"] !== "boolean") throw new Error(`${where}.supportsStructuredOutputs must be a boolean`);
-    route.supportsStructuredOutputs = raw["supportsStructuredOutputs"];
-  }
-  if (raw["serve"] !== undefined) {
-    const serve = plainObject(raw["serve"], `${where}.serve`);
-    if (typeof serve["command"] !== "string" || serve["command"].length === 0) {
-      throw new Error(`${where}.serve.command must be a non-empty string`);
-    }
-    const spec: JairaLocalServerSpec = { command: serve["command"] };
-    if (serve["args"] !== undefined) {
-      if (!Array.isArray(serve["args"]) || serve["args"].some((a) => typeof a !== "string")) {
-        throw new Error(`${where}.serve.args must be an array of strings`);
-      }
-      spec.args = serve["args"] as string[];
-    }
-    if (serve["env"] !== undefined) spec.env = stringMap(serve["env"], `${where}.serve.env`);
-    if (serve["readyUrl"] !== undefined) {
-      if (typeof serve["readyUrl"] !== "string") throw new Error(`${where}.serve.readyUrl must be a string`);
-      spec.readyUrl = serve["readyUrl"];
-    }
-    if (serve["readyTimeoutMs"] !== undefined) {
-      if (typeof serve["readyTimeoutMs"] !== "number") throw new Error(`${where}.serve.readyTimeoutMs must be a number`);
-      spec.readyTimeoutMs = serve["readyTimeoutMs"];
-    }
-    route.serve = spec;
-  }
-  if (raw["weights"] !== undefined) {
-    const weights: Record<string, JairaEmbeddedWeights> = {};
-    for (const [id, entry] of Object.entries(plainObject(raw["weights"], `${where}.weights`))) {
-      const w = plainObject(entry, `${where}.weights.${id}`);
-      if (typeof w["modelPath"] !== "string" || w["modelPath"].length === 0) {
-        throw new Error(`${where}.weights.${id}.modelPath must be a non-empty string`);
-      }
-      weights[id] = {
-        modelPath: w["modelPath"],
-        ...(typeof w["contextSize"] === "number" ? { contextSize: w["contextSize"] } : {}),
-        ...(w["gpuLayers"] !== undefined ? { gpuLayers: w["gpuLayers"] as number | "auto" | "max" } : {}),
-        ...(typeof w["sequences"] === "number" ? { sequences: w["sequences"] } : {}),
-      };
-    }
-    route.weights = weights;
-  }
-  return route;
-}
-
-/** Parse the `models` block: the default id, how each route is reached, and the named presets. */
 function parseModels(value: unknown): JairaModelConfig {
-  if (value === undefined) return {};
-  const raw = plainObject(value, "config.models");
-  const models: JairaModelConfig = {};
-
-  if (raw["routes"] !== undefined) {
-    const routes: Record<string, JairaModelRoute> = {};
-    for (const [key, entry] of Object.entries(plainObject(raw["routes"], "config.models.routes"))) {
-      routes[key] = parseModelRoute(entry, key);
-    }
-    models.routes = routes;
-  }
-
-  if (raw["presets"] !== undefined) {
-    const presets: Record<string, Record<string, JsonValue>> = {};
-    const block = plainObject(raw["presets"], "config.models.presets");
-    for (const [name, entry] of Object.entries(block)) {
-      const at = `config.models.presets.${name}`;
-      // The name first: a preset spelled like a model id would make every model field that names it
-      // ambiguous (`presetModels.ts`), and that is a property of the name, not of what it holds.
-      const badName = presetNameRefusal(name);
-      if (badName !== undefined) throw new Error(`${at}: ${badName}`);
-      presets[name] = plainObject(entry, at) as Record<string, JsonValue>;
-      if (presets[name]["model"] === undefined) continue;
-      // A candidate is a MODEL. One naming another preset would be a preset of presets, which nothing
-      // resolves — refused here, where the whole block is in view, rather than at the call.
-      for (const id of candidatesOf(parsePresetModel(presets[name]["model"], `${at}.model`))) {
-        if (Object.prototype.hasOwnProperty.call(block, id)) {
-          throw new Error(`${at}.model names the preset '${id}' — a preset's model is a model id, not another preset`);
-        }
-      }
-    }
-    models.presets = presets;
-  }
-  return models;
+  return parseModelsConfig(value) as JairaModelConfig;
 }
 
 export function parseConfig(raw: unknown): JairaConfig {

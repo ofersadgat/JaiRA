@@ -26,7 +26,7 @@
 import { existsSync, statSync } from "node:fs";
 import { keyForModel, ModelInfo } from "@declarative-ai/llm";
 import { levelsSummary } from "./modelLevels";
-import type { EmbeddedModelConfig, LocalServerConfig, ModelRouterOptions } from "@declarative-ai/llm";
+import type { ModelRouterOptions } from "@declarative-ai/llm";
 import { AGENT_DEFAULT_MODEL, AgentApiExecutor, type AgentQuery } from "@declarative-ai/agents-api";
 import { AgentCliExecutor, AgentCodexExecutor, type ConnectMcpServer, type SpawnProcess, type StartMcpBridge } from "@declarative-ai/agents-cli";
 import {
@@ -39,6 +39,7 @@ import {
   type ResolvedValue,
 } from "@declarative-ai/exec";
 import type { LlmMetrics } from "@declarative-ai/llm";
+import { ROUTE_ENV_VAR, isRouteEnabled, modelRouterOptions as routerOptionsOf } from "@declarative-ai/llm/models-config";
 import type { WorkflowMetrics } from "@declarative-ai/hw";
 import {
   MODEL_ROUTE_KEYS,
@@ -70,110 +71,18 @@ import type { SecretResolver } from "./secrets";
 export type PromptRoute = Executor<ExecServices, WorkflowMetrics>;
 
 /** Enabled unless config says otherwise — a project that configures nothing gets everything. */
-function isEnabled(route: JairaModelRoute | undefined): boolean {
-  return route?.enabled !== false;
-}
+const isEnabled = isRouteEnabled;
 
 /**
  * `config.models.routes` → `ModelRouterOptions`, with credentials resolved.
  *
  * The value never leaves this process: `SecretResolver.lookup` is called here, in the main process,
- * and what crosses IPC to any UI is only the ORIGIN (`describe`). A route naming no credential falls
- * back on the CONVENTIONAL variable, resolved through the same chain — see {@link remoteKeyFor} for
- * why asking the chain rather than leaving it to the SDK is the whole point.
+ * and what crosses IPC to any UI is only the ORIGIN (`describe`). The mapping is declarative-ai's
+ * (`@declarative-ai/llm/models-config`), shared with topodiff: a route naming no credential falls back on
+ * the CONVENTIONAL variable, resolved through the same chain rather than left to the SDK.
  */
 export function modelRouterOptions(models: JairaModelConfig = {}, secrets?: SecretResolver): ModelRouterOptions {
-  const routes = models.routes ?? {};
-  const options: ModelRouterOptions = {};
-  /**
-   * This route's key, resolved — from the credential it NAMES, or from the conventional variable.
-   *
-   * The second half was missing, and the gap it left is the one that took the longest to see. A
-   * route naming no credential was "left alone rather than defaulted, so the SDK's own `process.env`
-   * fallback still applies" — but {@link routeUsable} does NOT ask `process.env`. It asks the secret
-   * CHAIN for the same conventional variable, and the chain reads a keychain and four `.env` files
-   * the SDK has never heard of.
-   *
-   * So the two halves disagreed exactly where it hurt: a key in `.env.local` made the route count as
-   * usable, the route was derived, a call dispatched to it — and the provider, handed no key and
-   * looking only at `process.env`, failed with `AI_LoadAPIKeyError` in four milliseconds. Judging a
-   * route by one source and serving it from another is the bug; asking the chain in both places is
-   * the fix, and it leaves the `process.env` case working because the chain's last link IS the
-   * environment.
-   */
-  const keyFor = (route: JairaModelRoute | undefined): string | undefined =>
-    route?.credential === undefined ? undefined : secrets?.lookup(route.credential)?.value;
-
-  /**
-   * One REMOTE route's key, by its route name — which is what carries the conventional variable.
-   *
-   * Read off `routes[key]` rather than a pre-filtered local, because `isEnabled(x) ? x : undefined`
-   * spells "turned off" and "never configured" the same way, and here they are opposites: a route
-   * nobody configured should still find `ANTHROPIC_API_KEY`, and one somebody turned OFF must not.
-   * Collapsing them handed a disabled route its key — caught by the test that says so.
-   */
-  const remoteKeyFor = (key: string): string | undefined => {
-    const route = routes[key];
-    if (!isEnabled(route)) return undefined;
-    const name = route?.credential ?? ROUTE_ENV_VAR[key];
-    return name === undefined ? undefined : secrets?.lookup(name)?.value;
-  };
-
-  const anthropicKey = remoteKeyFor("anthropic");
-  if (anthropicKey !== undefined) options.anthropicApiKey = anthropicKey;
-
-  const openai = isEnabled(routes["openai"]) ? routes["openai"] : undefined;
-  const openAiKey = remoteKeyFor("openai");
-  if (openAiKey !== undefined) options.openAiApiKey = openAiKey;
-  // A base URL is a legitimate thing to set on this route rather than a local-only idea: Azure
-  // OpenAI and every gateway in front of it speak the same protocol, so pointing the route at one
-  // is configuration rather than a route of its own.
-  if (openai?.baseURL !== undefined) options.openAiBaseURL = openai.baseURL;
-
-  const openRouterKey = remoteKeyFor("openrouter");
-  if (openRouterKey !== undefined) options.openRouterApiKey = openRouterKey;
-
-  const local = isEnabled(routes["local"]) ? routes["local"] : undefined;
-  if (local?.baseURL !== undefined) {
-    const server: LocalServerConfig = {
-      baseURL: local.baseURL,
-      ...(keyFor(local) !== undefined ? { apiKey: keyFor(local)! } : {}),
-      ...(local.headers !== undefined ? { headers: local.headers } : {}),
-      ...(local.supportsStructuredOutputs !== undefined ? { supportsStructuredOutputs: local.supportsStructuredOutputs } : {}),
-      ...(local.serve !== undefined
-        ? {
-            serve: {
-              command: local.serve.command,
-              ...(local.serve.args !== undefined ? { args: local.serve.args } : {}),
-              ...(local.serve.env !== undefined ? { env: local.serve.env } : {}),
-              ...(local.serve.readyUrl !== undefined ? { readyUrl: local.serve.readyUrl } : {}),
-              ...(local.serve.readyTimeoutMs !== undefined ? { readyTimeoutMs: local.serve.readyTimeoutMs } : {}),
-            },
-          }
-        : {}),
-    };
-    options.local = server;
-  }
-
-  const embedded = isEnabled(routes["embedded"]) ? routes["embedded"] : undefined;
-  if (embedded?.weights !== undefined) {
-    const weights = embedded.weights;
-    // A RESOLVER rather than one config, so a project can name several sets of weights and each model
-    // id gets its own. Returning `undefined` refuses an unconfigured id BY NAME, which is what the
-    // router turns into a legible error instead of loading whichever GGUF happened to be first.
-    options.embedded = (providerId: string): EmbeddedModelConfig | undefined => {
-      const w = weights[providerId];
-      return w === undefined
-        ? undefined
-        : {
-            modelPath: w.modelPath,
-            ...(w.contextSize !== undefined ? { contextSize: w.contextSize } : {}),
-            ...(w.gpuLayers !== undefined ? { gpuLayers: w.gpuLayers } : {}),
-            ...(w.sequences !== undefined ? { sequences: w.sequences } : {}),
-          };
-    };
-  }
-  return options;
+  return routerOptionsOf(models, (name) => secrets?.lookup(name)?.value);
 }
 
 export interface AgentRouteOptions {
@@ -408,18 +317,6 @@ function isPlainObject(value: unknown): value is Record<string, JsonValue> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * The environment variable a remote route's key is read from when config names no credential.
- *
- * These are the provider SDKs' OWN variables, which is what makes checking them honest: with no
- * `credential` configured the SDK reads exactly this, so its presence is the difference between a
- * route that works and one that fails on its first call.
- */
-const ROUTE_ENV_VAR: Record<string, string> = {
-  anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
-  openrouter: "OPENROUTER_API_KEY",
-};
 
 /**
  * A remote route's key, as an ORIGIN — resolved through the chain, or from the conventional variable.
