@@ -116,7 +116,8 @@ function simulatorTarget() {
     .runtimes.filter((r) => r.isAvailable && r.platform === "iOS")
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
   if (runtime === undefined) throw new Error("no iOS simulator runtime is installed: xcodebuild -downloadPlatform iOS");
-  const device = runtime.supportedDeviceTypes.filter((d) => d.productFamily === "iPhone").at(-1);
+  // One screen: a phone with two (an iPhone Duo or Fold) makes `simctl io screenshot` ask which to take.
+  const device = runtime.supportedDeviceTypes.filter((d) => d.productFamily === "iPhone" && !/(Duo|Fold)/i.test(d.name)).at(-1);
   if (device === undefined) throw new Error(`${runtime.name} supports no iPhone`);
   return { runtime, device };
 }
