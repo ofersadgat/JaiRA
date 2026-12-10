@@ -138,6 +138,10 @@ function simulate(workspace, scheme) {
     "-destination", "generic/platform=iOS Simulator",
     "-derivedDataPath", derived,
     "CODE_SIGNING_ALLOWED=NO",
+    // The simulator runs the machine's own architecture: building x86_64 too doubled a build that is
+    // mostly One's native sources, past an hour.
+    `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
+    "ONLY_ACTIVE_ARCH=YES",
   ]);
   const app = join(derived, "Build", "Products", "Release-iphonesimulator", `${scheme}.app`);
   const { runtime, device } = simulatorTarget();
@@ -145,8 +149,9 @@ function simulate(workspace, scheme) {
   const udid = execFileSync("xcrun", ["simctl", "create", `jaira-smoke-${process.pid}`, device.identifier, runtime.identifier], { encoding: "utf8" }).trim();
   const shot = join(OUT, "simulator.png");
   try {
-    run("xcrun", ["simctl", "bootstatus", udid, "-b"]);
-    run("xcrun", ["simctl", "install", udid, app]);
+    // A simulator that never boots waits forever: give up, and say so, after five minutes.
+    run("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 5 * 60_000 });
+    run("xcrun", ["simctl", "install", udid, app], { timeout: 5 * 60_000 });
     const launched = execFileSync("xcrun", ["simctl", "launch", udid, BUNDLE_ID], { encoding: "utf8" }).trim();
     const pid = Number(launched.split(":").pop());
     console.log(`launched ${BUNDLE_ID} (pid ${pid}); waiting 25 seconds`);

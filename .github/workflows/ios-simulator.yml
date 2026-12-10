@@ -20,6 +20,8 @@ jobs:
   simulator:
     # Xcode 27 is on its own image (actions/runner-images#15397), not on macos-26.
     runs-on: xcode-27
+    # A cold Release build of the app and its pods is most of it; a hang ends here, with a log.
+    timeout-minutes: 120
     steps:
       - name: Checkout JaiRA
         uses: actions/checkout@v4
