@@ -138,6 +138,8 @@ function simulatorTarget() {
  */
 function simulate(workspace, scheme) {
   const derived = join(OUT, "simulator");
+  // The JavaScript's source map, so that a JavaScript error's stack can be read back to its sources.
+  const sourceMap = join(OUT, "main.jsbundle.map");
   run("xcodebuild", [
     "build",
     "-quiet",
@@ -152,6 +154,8 @@ function simulate(workspace, scheme) {
     // mostly One's native sources, past an hour.
     `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
     "ONLY_ACTIVE_ARCH=YES",
+    // React Native's bundle phase writes it (composed with Hermes's) where this says.
+    `SOURCEMAP_FILE=${sourceMap}`,
   ]);
   const app = join(derived, "Build", "Products", "Release-iphonesimulator", `${scheme}.app`);
   const { runtime, device } = simulatorTarget();
@@ -163,7 +167,9 @@ function simulate(workspace, scheme) {
     // fresh one on CI takes minutes to migrate its data and minutes more to take the app.
     run("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 15 * 60_000 });
     run("xcrun", ["simctl", "install", udid, app], { timeout: 15 * 60_000 });
-    const launched = execFileSync("xcrun", ["simctl", "launch", udid, BUNDLE_ID], { encoding: "utf8" }).trim();
+    // The app's standard error: where an uncaught exception's reason goes, a JavaScript error's stack in it.
+    const stderr = join(OUT, "simulator-stderr.log");
+    const launched = execFileSync("xcrun", ["simctl", "launch", `--stderr=${stderr}`, udid, BUNDLE_ID], { encoding: "utf8" }).trim();
     const pid = Number(launched.split(":").pop());
     console.log(`launched ${BUNDLE_ID} (pid ${pid}); waiting 25 seconds`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25_000);
@@ -174,10 +180,25 @@ function simulate(workspace, scheme) {
       alive = false;
     }
     run("xcrun", ["simctl", "io", udid, "screenshot", shot]);
-    // What the app said: React Native logs through os_log, a JavaScript error included.
+    // What the app said: React Native logs through os_log, a JavaScript error included. An entry runs
+    // from its timestamp to the next one, so an error keeps the stack lines under it.
     const said = execFileSync("xcrun", ["simctl", "spawn", udid, "log", "show", "--last", "2m", "--style", "compact", "--predicate", `process == "${scheme}"`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    console.log(said.split("\n").filter((line) => /error|exception|fatal|warn|\[javascript\]|ReactNative/i.test(line)).slice(-60).join("\n") || "(the app logged no error or warning)");
+    const entries = said.split(/\n(?=\d{4}-\d\d-\d\d )/);
+    console.log(entries.filter((entry) => /error|exception|fatal|warn|\[javascript\]|ReactNative/i.test(entry)).slice(-30).join("\n") || "(the app logged no error or warning)");
+    const told = existsSync(stderr) ? readFileSync(stderr, "utf8") : "";
+    if (told.trim() !== "") console.log(`--- standard error\n${told.slice(-12_000)}`);
     if (!alive) {
+      // A JavaScript error's stack, `name@line:column` per frame, read back through the source map.
+      const stack = (told.match(/stack:\s*\n([\s\S]+?)(?:\n\s*\n|'|$)/) ?? said.match(/stack:\s*\n([\s\S]+?)(?:\n\d{4}-\d\d-\d\d |$)/))?.[1];
+      if (stack !== undefined && existsSync(sourceMap)) {
+        try {
+          const symbolicate = join(resolve("node_modules"), "metro-symbolicate", "src", "index.js");
+          const read = execFileSync(process.execPath, [symbolicate, sourceMap], { input: stack, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+          console.log(`--- the JavaScript stack, in its sources\n${read}`);
+        } catch (error) {
+          console.log(`(the JavaScript stack could not be read back: ${error.message})`);
+        }
+      }
       const reports = join(process.env.HOME ?? "", "Library", "Logs", "DiagnosticReports");
       let crash;
       try {
