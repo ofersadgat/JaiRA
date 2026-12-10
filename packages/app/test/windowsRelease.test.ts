@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error -- plain ESM module with no declarations
 import config from "../../../scripts/release/release.config.mjs";
 // @ts-expect-error -- plain ESM script with no declarations
-import { msixVersion } from "../../windows/scripts/msixVersion.mjs";
+import { msixVersion } from "@mist-weaver-framework/windows/msix-version";
 import { channelOf, compareVersions } from "../../windows/src/updateVersions";
 
 const releases = ["v0.1.2", "v0.1.3-nightly.20261129.1", "windows-v0.1.2", "windows-v0.1.3-nightly.20261130.1", "windows-feed"].map((tag_name) => ({ tag_name }));

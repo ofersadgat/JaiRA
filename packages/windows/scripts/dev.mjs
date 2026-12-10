@@ -1,6 +1,6 @@
 /**
  * Run JaiRA for Windows from this checkout, built against the newest Windows SDK and the platform
- * toolset of the Visual Studio installed (the same choice as the release build, `toolchain.mjs`).
+ * toolset of the Visual Studio installed (the same choice as the release build, the framework's `toolchain`).
  *
  * `npm run app:native` (this package's `app`) — a production build, as `npm run app` is of the desktop's:
  *
@@ -10,7 +10,7 @@
  * from Metro, which keeps running until Ctrl+C:
  *
  *   node scripts/dev.mjs                  # development JavaScript: fast refresh, React's warnings, the debugger
- *   node scripts/dev.mjs --prod-js        # production JavaScript from Metro, as bytecode (`bytecode.js`), debugger off: a production build's speed, and a change seen on reload
+ *   node scripts/dev.mjs --prod-js        # production JavaScript from Metro, as bytecode (the framework's `bytecode`), debugger off: a production build's speed, and a change seen on reload
  *   node scripts/dev.mjs --prod-js --debugger   # the same with Hermes's debugger on (Metro's debugger can look into the window)
  *   node scripts/dev.mjs --debug          # the Debug build, as an MSIX (`react-native run-windows`): for the native code's debugger
  *   node scripts/dev.mjs --no-metro       # build and open only; Metro is someone else's
@@ -49,8 +49,8 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
-import { patchRnw } from "./patchRnw.mjs";
+import { buildEnv, msbuildPath, windowsSdkFor } from "@mist-weaver-framework/windows/toolchain";
+import { applyPatches } from "@mist-weaver-framework/repo-tools/patches";
 import { stageEngine } from "./engine.mjs";
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -156,10 +156,11 @@ if (!production && !own.includes("--no-metro")) {
   }
 }
 
-const { msbuild, toolset } = msbuildPath();
-const sdk = windowsSdkFor(arch);
-// react-native-windows is built from source with this package's patches (`patchRnw.mjs`).
-patchRnw();
+const { msbuild, toolset } = msbuildPath({ toolset: process.env.JAIRA_PLATFORM_TOOLSET });
+const sdk = windowsSdkFor(arch, { sdk: process.env.JAIRA_WINDOWS_SDK });
+// react-native-windows is built from source with the framework's Windows patches
+// (mist-weaver-framework patches/windows, which `patches apply` puts in at install too).
+applyPatches(join(pkg, "..", ".."));
 const fail = (status) => {
   metro?.kill();
   process.exit(status ?? 1);

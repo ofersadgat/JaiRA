@@ -4,7 +4,6 @@
   "description": "JaiRA for Windows: the universal tree in a native window (react-native-windows), a client of this machine's engine as Electron's window is.",
   "private": true,
   "scripts": {
-    "postinstall": "node scripts/patchRnw.mjs",
     "app": "node scripts/dev.mjs --production",
     "dev": "node scripts/dev.mjs",
     "start": "react-native start",
@@ -16,6 +15,7 @@
   },
   "dependencies": {
     "@jaira/universal": "*",
+    "@mist-weaver-framework/windows": "file:../../../mist-weaver-framework/packages/windows",
     "react": "19.2.3",
     "react-native": "0.85.3",
     "react-native-svg": "15.16.0",

@@ -13,6 +13,7 @@
     ]
   },
   "scripts": {
+    "postinstall": "patches apply",
     "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p packages/persistence && tsc --noEmit -p packages/runtime && tsc --noEmit -p packages/service && tsc --noEmit -p packages/cli && tsc --noEmit -p packages/app && tsc --noEmit -p packages/client && tsc --noEmit -p packages/universal && tsc --noEmit -p packages/dc-runtime && node packages/universal/scripts/tokens.mjs --check && node packages/shared/scripts/scriptTypes.mjs --check && node packages/client/scripts/nativeGraph.mjs && pins check",
     "pretest": "npm run cli:build",
     "test": "vitest run",

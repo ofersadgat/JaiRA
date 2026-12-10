@@ -21,7 +21,7 @@
     -->
     <!--
       JaiRA builds react-native-windows from source (node_modules), with the patches in
-      packages/windows/patches applied first (scripts/patchRnw.mjs): its scroll view's
+      mist-weaver-framework's patches/windows applied first (`patches apply`): its scroll view's
       maintainVisibleContentPosition, which the prebuilt packages do not have (2026-12-01).
     -->
     <UseExperimentalNuget>false</UseExperimentalNuget>

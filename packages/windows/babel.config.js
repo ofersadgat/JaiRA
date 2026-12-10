@@ -1,8 +1,6 @@
 /**
- * React Native's preset, plus what the universal tree's dependencies use that the preset does not lower
- * for Hermes: Monaco's static class blocks. (The client's native build lowers with esbuild instead.)
+ * The framework's Babel for a Windows bundle (`@mist-weaver-framework/windows` babel): React Native's
+ * preset, plus Monaco's static class blocks lowered for Hermes. (The client's native build lowers with
+ * esbuild instead.)
  */
-module.exports = {
-  presets: ["module:@react-native/babel-preset"],
-  plugins: ["@babel/plugin-transform-class-static-block"],
-};
+module.exports = require("@mist-weaver-framework/windows/babel");

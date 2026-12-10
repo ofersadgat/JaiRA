@@ -26,16 +26,15 @@
  *    feed (`scripts/release/windowsFeed.mjs`).
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { envLocal as readEnvLocal, makensis as frameworkMakensis, run as runTool, sdkTool, sha512Of } from "@mist-weaver-framework/windows/dist";
+import { msixVersion } from "@mist-weaver-framework/windows/msix-version";
+import { buildEnv, msbuildPath, windowsSdkFor } from "@mist-weaver-framework/windows/toolchain";
 import { stageEngine } from "./engine.mjs";
-import { msixVersion } from "./msixVersion.mjs";
-import { buildEnv, msbuildPath, windowsSdkFor } from "./toolchain.mjs";
-import { patchRnw } from "./patchRnw.mjs";
+import { applyPatches } from "@mist-weaver-framework/repo-tools/patches";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, "..");
@@ -49,53 +48,18 @@ const platform = arch === "arm64" ? "ARM64" : "x64";
 const version = process.env.JAIRA_BUILD_VERSION ?? JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).version;
 const say = (line) => console.log(`windows:dist: ${line}`);
 
-function run(command, argv, options = {}) {
-  // A password (signtool's `/p`) is never written to the log.
-  const shown = argv.map((a, i) => (argv[i - 1] === "/p" && /signtool/i.test(command) ? "***" : a));
-  say(`$ ${basename(command)} ${shown.join(" ")}`);
-  const done = spawnSync(command, argv, { stdio: "inherit", shell: /\.(cmd|bat)$/i.test(command), ...options });
-  if (done.status !== 0) throw new Error(`${basename(command)} failed: exit ${done.status ?? done.signal}`);
-}
+/** A tool run to the end (the framework's `run`: a signtool password is never written to the log). */
+const run = (command, argv, options = {}) => runTool(command, argv, options, say);
 
 /** What `.env.local` says, for the signing secrets a local build reads from there. */
-function envLocal() {
-  const file = join(repo, ".env.local");
-  if (!existsSync(file)) return {};
-  const values = {};
-  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
-    if (m !== null) values[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
-  }
-  return values;
-}
-
-function sha512Of(file) {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha512");
-    createReadStream(file).on("data", (chunk) => hash.update(chunk)).on("end", () => resolve(hash.digest("base64"))).on("error", reject);
-  });
-}
+const envLocal = () => readEnvLocal(join(repo, ".env.local"));
 
 // --- the tools -------------------------------------------------------------------------------------
 
-const windowsSdk = () => windowsSdkFor(arch);
+const windowsSdk = () => windowsSdkFor(arch, { sdk: process.env.JAIRA_WINDOWS_SDK });
 
-/** A Windows SDK tool (makeappx, signtool), from the newest SDK that has it. */
-function sdkTool(name) {
-  const root = join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Windows Kits", "10", "bin");
-  const versions = readdirSync(root).filter((d) => /^10\./.test(d)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-  for (const v of versions) {
-    const file = join(root, v, "x64", name);
-    if (existsSync(file)) return file;
-  }
-  throw new Error(`no ${name} in the Windows SDK`);
-}
-
-async function makensis() {
-  const require = createRequire(join(appDir, "package.json"));
-  const { getMakeNsisPath } = require("app-builder-lib/out/toolsets/windows");
-  return (await getMakeNsisPath("1.2.1")).path;
-}
+/** NSIS's makensis, from the app's electron-builder. */
+const makensis = () => frameworkMakensis(appDir);
 
 // --- the builds ------------------------------------------------------------------------------------
 
@@ -111,7 +75,7 @@ const parallel = Number.isInteger(compilers) && compilers > 0 ? ["/m:1", `/p:CL_
 
 /** Release, for this architecture, as `run-windows` builds it but with the given packaging properties. */
 function msbuild(target, extra) {
-  const { msbuild: exe, toolset, toolArchitecture } = msbuildPath();
+  const { msbuild: exe, toolset, toolArchitecture } = msbuildPath({ toolset: process.env.JAIRA_PLATFORM_TOOLSET });
   run(
     exe,
     [
@@ -128,7 +92,7 @@ function msbuild(target, extra) {
       // and platform only when they are passed on to it.
       "/p:ShouldUnsetParentConfigurationAndPlatform=false",
       `/p:PlatformToolset=${toolset}`,
-      // The 64-bit compilers native to the machine, not the 32-bit ones (toolchain.mjs).
+      // The 64-bit compilers native to the machine, not the 32-bit ones (the framework's toolchain).
       ...(toolArchitecture ? [`/p:PreferredToolArchitecture=${toolArchitecture}`] : []),
       `/p:WindowsTargetPlatformVersion=${windowsSdk()}`,
       "/p:WindowsAppSDKSelfContained=true",
@@ -315,8 +279,9 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 say(`JaiRA for Windows ${version}, ${arch}`);
 
-// react-native-windows is built from source with this package's patches (`patchRnw.mjs`).
-patchRnw();
+// react-native-windows is built from source with the framework's Windows patches
+// (mist-weaver-framework patches/windows, which `patches apply` puts in at install too).
+applyPatches(repo);
 if (!args.has("--skip-builds")) {
   // The engine's parts (plugins.json, builtin/, the workers) from the app's main build; this package's
   // release bundle and its licences.

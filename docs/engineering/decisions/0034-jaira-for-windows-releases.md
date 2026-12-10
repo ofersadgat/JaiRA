@@ -229,7 +229,7 @@ person's clicks; restart drains work as a quit does; `updates.channel` picks sta
     `build.json` added, packed again and signed. 156 MB.
   - `windows-build-<arch>.json`: each file's name, size and SHA-512 for the feed.
 - **The MSIX's numbers:** a stable `X.Y.Z` is `X.Y.Z.65535`; a nightly is `X.Y.Z.<days since 2026-01-01 ×
-  16 + N>` (`scripts/msixVersion.mjs`), so Windows orders nightlies by day and a stable after them.
+  16 + N>` (mist-weaver-framework `packages/windows/src/msixVersion.mjs`), so Windows orders nightlies by day and a stable after them.
 - **Found on the way:**
   - With the Windows App SDK self-contained, the packaging project lays the app out at the package's root,
     not under `JaiRA\`, so the release manifest names the faces `Fonts\…`.

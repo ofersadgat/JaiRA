@@ -419,7 +419,7 @@ export function AgentPage({
       contentContainerStyle={{ flexDirection: "column", flexGrow: 1, paddingHorizontal: 16, backgroundColor: t.v("bg"), ...PLAIN_SCROLLER, ...(isWeb ? { position: "relative" } : {}) } as never}
       // What shows stays where it stands as blocks are drawn above it (`chat/earlier.ts`): the first child
       // of the content showing, kept in place by the scroll view itself in the same frame — iOS, Android,
-      // and Windows as this app builds it (`packages/windows/patches`). A browser does the same by itself
+      // and Windows as this app builds it (mist-weaver-framework `patches/windows`). A browser does the same by itself
       // (CSS scroll anchoring).
       {...(isWeb ? {} : { maintainVisibleContentPosition: keepVisible })}
       showsVerticalScrollIndicator={isWeb || overflows}

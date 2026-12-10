@@ -155,7 +155,7 @@ const bubbling = new Set<(key: WindowKey) => void>();
 
 /**
  * Whether focus is moving by the keyboard (web's `:focus-visible`): a Tab says so, a press says not.
- * React Native for Windows' own focus ring is off (`packages/windows/shims/View.tsx`: drawing it aborted
+ * React Native for Windows' own focus ring is off (mist-weaver-framework `packages/windows/shims/View.tsx`: drawing it aborted
  * the app), so `Press` draws one where this says.
  */
 let byKeyboard = false;

@@ -32,7 +32,7 @@ export function Paper({ children, minHeight }: { children: ReactNode; minHeight?
  * `maintainVisibleContentPosition`): the sheet drawn in slices, each a child of the page's content itself.
  *
  * A scroll view keeps its place by its content's own children — the first one showing, where it moved to
- * — on iOS, on Android, and on Windows as this app builds it (`packages/windows/patches`). A sheet around
+ * — on iOS, on Android, and on Windows as this app builds it (mist-weaver-framework `patches/windows`). A sheet around
  * the whole thread was the content's only child, and it never moved as blocks were drawn inside it, so the
  * page jumped by each one (2026-12-01). So the sheet is its parts: its top edge, each of what it holds in
  * a slice of it (`Slice`; a thread draws each block as one), and its bottom edge, which grows to fill the
