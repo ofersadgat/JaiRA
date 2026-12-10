@@ -116,9 +116,20 @@ function simulatorTarget() {
     .runtimes.filter((r) => r.isAvailable && r.platform === "iOS")
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
   if (runtime === undefined) throw new Error("no iOS simulator runtime is installed: xcodebuild -downloadPlatform iOS");
-  // One screen: a phone with two (an iPhone Duo or Fold) makes `simctl io screenshot` ask which to take.
-  const device = runtime.supportedDeviceTypes.filter((d) => d.productFamily === "iPhone" && !/\b(Duo|Fold)\b/i.test(d.name)).at(-1);
-  if (device === undefined) throw new Error(`${runtime.name} supports no iPhone`);
+  // The runtime's own list first; where a runner image leaves it short, every device type simctl knows
+  // that is new enough for the runtime (simctl writes versions as major << 16 | minor << 8 | patch).
+  const [major = 0, minor = 0, patch = 0] = runtime.version.split(".").map(Number);
+  const version = (major << 16) | (minor << 8) | patch;
+  const supported = runtime.supportedDeviceTypes ?? [];
+  const known = json(["devicetypes"]).devicetypes.filter((d) => (d.minRuntimeVersion ?? 0) <= version && version <= (d.maxRuntimeVersion ?? Infinity));
+  // An iPhone by family or, where the family is missing, by name; with one screen, since a phone with
+  // two (an iPhone Duo or Fold) makes `simctl io screenshot` ask which to take.
+  const oneScreen = (d) => (d.productFamily ?? (/^iPhone\b/.test(d.name) ? "iPhone" : undefined)) === "iPhone" && !/\b(Duo|Fold)\b/i.test(d.name);
+  const device = supported.filter(oneScreen).at(-1) ?? known.filter(oneScreen).at(-1);
+  if (device === undefined) {
+    const names = [...new Set([...supported, ...known].map((d) => `${d.name} (${d.productFamily ?? "no family"})`))];
+    throw new Error(`${runtime.name} supports no one-screen iPhone; device types: ${names.join(", ") || "none"}`);
+  }
   return { runtime, device };
 }
 
