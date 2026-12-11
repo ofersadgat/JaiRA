@@ -16,7 +16,14 @@
           "NSAllowsLocalNetworking": true
         },
         "NSLocalNetworkUsageDescription": "JaiRA looks on your Wi-Fi for a JaiRA machine showing a pairing code, to pair with it.",
-        "NSBonjourServices": ["_jaira._tcp"]
+        "NSBonjourServices": ["_jaira._tcp"],
+        "NSCalendarsUsageDescription": "JaiRA doesn't use your calendars. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSContactsUsageDescription": "JaiRA doesn't use your contacts. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSPhotoLibraryUsageDescription": "JaiRA doesn't use your photo library. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSCameraUsageDescription": "JaiRA doesn't use your camera. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSSpeechRecognitionUsageDescription": "JaiRA doesn't use speech recognition. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSLocationWhenInUseUsageDescription": "JaiRA doesn't use your location. A framework built into the app can ask for access, but JaiRA never does.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "JaiRA doesn't use your location. A framework built into the app can ask for access, but JaiRA never does."
       }
     },
     "android": {
