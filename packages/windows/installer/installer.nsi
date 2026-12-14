@@ -62,6 +62,9 @@ Section "Install"
   !insertmacro Tools shim-install
 
   CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\JaiRA.exe" "" "$INSTDIR\JaiRA.exe" 0
+  ; The window's taskbar id on that shortcut and on any pin of this install's JaiRA.exe (an earlier
+  ; version's window had none): without it the window is a taskbar button apart from its pin.
+  !insertmacro Tools app-id
   WriteUninstaller "$INSTDIR\Uninstall ${PRODUCT}.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"

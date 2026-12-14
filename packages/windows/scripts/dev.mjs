@@ -233,6 +233,16 @@ if (debug) {
   // window finds them (`localEngine.ts`): nothing here points it elsewhere.
   delete env.JAIRA_COMMAND;
   delete env.JAIRA_ENGINE_COMMAND;
+  // Its own taskbar button, apart from an installed JaiRA's (`AppIdentity` in `JaiRA.cpp`), and what
+  // pinning it pins: this same command, in a console that shows the build and stays open if it fails.
+  // A production build and a Metro-served one are each their own button: one pin per command.
+  const script = production ? "app:native" : "dev:native";
+  const repo = resolve(pkg, "..", "..");
+  Object.assign(env, {
+    JAIRA_APP_ID: production ? "com.mistlabs.jaira.windows.app" : "com.mistlabs.jaira.windows.dev",
+    JAIRA_RELAUNCH_COMMAND: `"${process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe"}" /d /s /c "cd /d "${repo}" && npm run ${script} || pause"`,
+    JAIRA_RELAUNCH_NAME: `JaiRA for Windows (${script})`,
+  });
   const window = spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: "ignore", env });
   window.unref();
   if (prodJs) say("the first start after a change compiles the bundle to bytecode: about half a minute before the window draws");

@@ -15,6 +15,12 @@
 // The island's own input (`IInternalCompositionRootView.SendMessage`): test input in a test build, and in
 // every build a press in a page's cut-out (`JairaHost.h`, `g_toContent`).
 #include <winrt/Microsoft.ReactNative.Composition.Experimental.h>
+// The taskbar button's id and what pinning it pins (`TakeAppIdentity`).
+#include <appmodel.h>
+#include <propsys.h>
+#include <shellapi.h>
+#include <shobjidl_core.h>
+#include <string>
 
 // React Native for Windows' tooltips (`RN_TOOLTIP`, TooltipService.cpp) are plain popup windows: one
 // placed over the pointer took the click meant for what is under it, and became the active window, so
@@ -67,6 +73,66 @@ static LRESULT CALLBACK MendTooltips(int code, WPARAM wParam, LPARAM lParam) {
   return CallNextHookEx(g_tooltipHook, code, wParam, lParam);
 }
 
+// The taskbar button this window joins. Windows groups windows, and matches them to a pinned shortcut,
+// by their AppUserModelID; without one it goes by the exe's path. Each kind of JaiRA has its own, so a
+// pin of one is never the button of another:
+//
+//   com.mistlabs.jaira                  Electron, installed (packages/app/package.mjs `appId`)
+//   com.mistlabs.jaira.app              Electron from a checkout (`npm run app`, desktop.ts)
+//   com.mistlabs.jaira.windows          this app, installed (installer.nsi gives its shortcut the same)
+//   com.mistlabs.jaira.windows.app      this app from a checkout, a production build (`npm run app:native`)
+//   com.mistlabs.jaira.windows.dev      this app from a checkout, served by Metro (`npm run dev:native`)
+//
+// The MSIX has its package's own, and nothing here touches it. A checkout's build is told its id by
+// `scripts/dev.mjs` (`JAIRA_APP_ID`), with the command that builds and opens it again
+// (`JAIRA_RELAUNCH_COMMAND`, `JAIRA_RELAUNCH_NAME`): set on the window, they are what "Pin to taskbar"
+// pins, so the pin rebuilds the checkout rather than opening whatever build was last made.
+struct AppIdentity {
+  std::wstring id;
+  std::wstring relaunchCommand;
+  std::wstring relaunchName;
+};
+
+static std::wstring TakeEnvironment(const wchar_t *name) {
+  DWORD length = GetEnvironmentVariableW(name, nullptr, 0);
+  if (length == 0) return {};
+  std::wstring value(length, L'\0');
+  value.resize(GetEnvironmentVariableW(name, value.data(), length));
+  // Not handed on to what this window starts (the engine, its agents).
+  SetEnvironmentVariableW(name, nullptr);
+  return value;
+}
+
+static AppIdentity TakeAppIdentity() {
+  AppIdentity identity{TakeEnvironment(L"JAIRA_APP_ID"), TakeEnvironment(L"JAIRA_RELAUNCH_COMMAND"), TakeEnvironment(L"JAIRA_RELAUNCH_NAME")};
+  UINT32 length = 0;
+  if (GetCurrentPackageFamilyName(&length, nullptr) == ERROR_INSUFFICIENT_BUFFER) return {};
+  if (identity.id.empty()) identity = {L"com.mistlabs.jaira.windows", {}, {}};
+  return identity;
+}
+
+// The window's own properties: its id, and when it was given one, what pinning it pins. The process's
+// id (`SetCurrentProcessExplicitAppUserModelID`) covers every window it opens; these are what Windows
+// reads for "Pin to taskbar", and a relaunch command is only taken from a window that carries its id.
+static void SetWindowAppIdentity(HWND hwnd, AppIdentity const &identity, std::wstring const &icon) {
+  constexpr GUID appUserModel{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}};
+  winrt::com_ptr<IPropertyStore> store;
+  if (FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(store.put())))) return;
+  auto set = [&](DWORD pid, std::wstring const &value) {
+    PROPVARIANT variant{};
+    variant.vt = VT_LPWSTR;
+    variant.pwszVal = const_cast<LPWSTR>(value.c_str());
+    store->SetValue(PROPERTYKEY{appUserModel, pid}, variant);
+  };
+  set(5, identity.id); // System.AppUserModel.ID
+  if (!identity.relaunchCommand.empty()) {
+    set(2, identity.relaunchCommand); // System.AppUserModel.RelaunchCommand
+    set(4, identity.relaunchName.empty() ? std::wstring(L"JaiRA") : identity.relaunchName); // ...RelaunchDisplayNameResource
+    set(3, icon); // ...RelaunchIconResource
+  }
+  store->Commit();
+}
+
 // A PackageProvider containing any turbo modules you define within this app project
 struct CompReactPackageProvider
     : winrt::implements<CompReactPackageProvider, winrt::Microsoft::ReactNative::IReactPackageProvider> {
@@ -89,6 +155,10 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
   WCHAR appDirectory[MAX_PATH];
   GetModuleFileNameW(NULL, appDirectory, MAX_PATH);
   PathCchRemoveFileSpec(appDirectory, MAX_PATH);
+
+  // Its taskbar button (`TakeAppIdentity`), before any window is made.
+  AppIdentity identity = TakeAppIdentity();
+  if (!identity.id.empty()) SetCurrentProcessExplicitAppUserModelID(identity.id.c_str());
 
   // The tooltips mended (`MendTooltips`), on this thread, where React Native makes them.
   g_tooltipHook = SetWindowsHookExW(WH_CBT, MendTooltips, nullptr, GetCurrentThreadId());
@@ -171,6 +241,12 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
     if (HICON bigIcon = load(SM_CXICON)) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
     // (Not `small`: rpcndr.h defines that as `char`.)
     if (HICON smallIcon = load(SM_CXSMICON)) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+    if (!identity.id.empty()) {
+      WCHAR exe[MAX_PATH];
+      GetModuleFileNameW(nullptr, exe, MAX_PATH);
+      // The exe's icon by its resource id (a negative number), for the pin.
+      SetWindowAppIdentity(hwnd, identity, std::wstring(exe) + L",-" + std::to_wstring(IDI_ICON1));
+    }
   }
   // Electron's first size (1440x900, `createWindow` in packages/app/src/main/desktop.ts), in DIPs: the
   // window's pixels at its monitor's scale, and no larger than that monitor's work area.

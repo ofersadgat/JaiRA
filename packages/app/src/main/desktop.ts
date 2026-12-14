@@ -909,6 +909,22 @@ async function createWindow(): Promise<BrowserWindow> {
    * http(s) address. Its new windows (`target="_blank"`, `window.open`) load in it, as a browser tab's
    * would, rather than becoming frameless windows of this app; anything not http(s) is refused.
    */
+  /*
+   * A checkout's window is its own taskbar button, apart from an installed JaiRA's (the ids are listed
+   * in packages/windows/windows/JaiRA/JaiRA.cpp, `AppIdentity`), and pinning it pins `npm run app`:
+   * a console that builds this checkout and opens it, and stays open if the build fails. Only the
+   * window's id: the process keeps Electron's own, which is what its toasts are shown under.
+   */
+  if (process.platform === "win32" && !app.isPackaged) {
+    const repo = resolve(app.getAppPath(), "..", "..");
+    const icon = join(app.getAppPath(), "icons", "icon.ico");
+    win.setAppDetails({
+      appId: "com.mistlabs.jaira.app",
+      relaunchCommand: `"${process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe"}" /d /s /c "cd /d "${repo}" && npm run app || pause"`,
+      relaunchDisplayName: "JaiRA (app)",
+      ...(existsSync(icon) ? { appIconPath: icon, appIconIndex: 0 } : {}),
+    });
+  }
   win.webContents.on("will-attach-webview", (event, webPreferences, params) => {
     delete webPreferences.preload;
     webPreferences.nodeIntegration = false;
