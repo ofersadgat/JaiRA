@@ -10,6 +10,8 @@ export { ValueView } from "./components/panel/ValueView";
 export { PreviewCard } from "./components/panel/PreviewCard";
 // The workflow editor's graph tab, on the framework's board, for its specimen (`graphSpecimens.tsx`).
 export { StateGraphView } from "./components/workflow/StateGraph";
+// The framework's canvas board, a canvas and its run on the same board, for its specimen (`graphSpecimens.tsx`).
+export { CanvasBoard } from "@mist-weaver-framework/canvas/native";
 export { FileInspector } from "./components/files/FileAddressBar";
 export { UniversalApp } from "./app/UniversalApp";
 export { useShell } from "./app/shell";
