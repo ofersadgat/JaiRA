@@ -916,7 +916,7 @@ code {
   max-width: 100%;
 }
 
-/* --- the state graph's own variables (`stateGraph.ts`; drawn by the universal `StateGraph.tsx`) ---
+/* --- the state graph's own variables (the framework's `canvas` state-graph model; drawn by its board) ---
    What a wire and a move are coloured from, for the scope the graph stands in. */
 .sg {
   /*

@@ -44,7 +44,7 @@ export default defineConfig({
     setupFiles: ["./test/setup.ts"],
     // The document editor and the shared look, shared with topodiff, ship TypeScript source, so they are compiled here
     // rather than handed to Node as it is.
-    server: { deps: { inline: ["@mist-weaver-framework/documenteditor", "@mist-weaver-framework/git", "@mist-weaver-framework/ui"] } },
+    server: { deps: { inline: ["@mist-weaver-framework/canvas", "@mist-weaver-framework/documenteditor", "@mist-weaver-framework/git", "@mist-weaver-framework/ui"] } },
     // Vitest's 5 s default is a unit-test budget, and most of this suite is not unit tests: a service
     // test opens a real project, runs whole tasks through the engine and closes it again — 1-2 s
     // alone, and 4 s or more for 139 passing tests when all 345 files share the machine. The default

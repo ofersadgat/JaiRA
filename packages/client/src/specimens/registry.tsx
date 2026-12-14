@@ -7,6 +7,7 @@ import { ENVIRONMENT_SPECIMENS } from "./environmentSpecimens";
 import { FLOAT_SPECIMENS } from "./floatSpecimens";
 import { FORM_SPECIMENS } from "./formSpecimens";
 import { FORMS_FILES_SPECIMENS } from "./formsFilesSpecimens";
+import { GRAPH_SPECIMENS } from "./graphSpecimens";
 import { MESSAGE_SOURCE_SPECIMENS } from "./messageSourceSpecimens";
 import { SHELL_SPECIMENS } from "./shellSpecimens";
 import { REVIEW_SPECIMENS } from "./reviewSpecimens";
@@ -130,6 +131,8 @@ export const SPECIMENS: Record<string, Specimen> = {
   ...FORMS_FILES_SPECIMENS,
   // Where a conversation runs: a machine's icon, the bar under the composer, its list, and how it was placed (`environmentSpecimens.tsx`).
   ...ENVIRONMENT_SPECIMENS,
+  // The workflow editor's graph tab, on the framework's board (`graphSpecimens.tsx`).
+  ...GRAPH_SPECIMENS,
   // The data tree — the Files viewer of a JSON or YAML file (decision 0015).
   "data-view": {
     width: 520,
