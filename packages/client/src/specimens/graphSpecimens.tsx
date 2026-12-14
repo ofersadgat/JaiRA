@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { CanvasBoard, StateGraphView } from "@jaira/universal";
-import type { RunEvent } from "@mist-weaver-framework/canvas/stateGraph";
+import { graphOf, layoutOf, stateGraphScene, type RunEvent } from "@mist-weaver-framework/canvas/stateGraph";
 
 /**
  * The framework's board as specimens (decision 0015), each in a pane of a tab's usual size:
@@ -15,7 +15,8 @@ import type { RunEvent } from "@mist-weaver-framework/canvas/stateGraph";
  *  - `canvas-board` — a canvas and its run (DESIGN §10.2 of the framework): a group holding a variable, a
  *    workflow node holding two drawings with Run, a slot, a drawing no node takes in a transient box, and
  *    edges that bind and that only link. The document and the variables are kept here, so moving, typing,
- *    pinning and wiring change what is drawn.
+ *    pinning and wiring change what is drawn. Run goes running, then done; `review.yaml` opens here as a
+ *    state graph (`CHILD_STATE`).
  */
 const PLAN = {
   label: "Planning",
@@ -82,7 +83,7 @@ function StateGraphRunSpecimen(): JSX.Element {
   const run = useMemo(() => ({ instanceId: "r", events: JOURNAL.slice(0, written) }), [written]);
   return (
     <View height={600} flexDirection="column" gap={6}>
-      <View flexDirection="row" gap={8} {...({ dataSet: { journal: written } } as object)}>
+      <View flexDirection="row" gap={8} {...({ "data-journal": written } as object)}>
         <button onClick={() => setWritten((n) => Math.min(JOURNAL.length, n + 1))}>next</button>
         <button onClick={() => setWritten(1)}>from the start</button>
         <span>{written} of {JOURNAL.length} events written</span>
@@ -102,6 +103,7 @@ const DESK = {
     { id: "sum", type: "file", file: "flows/summarize.yaml", x: 400, y: 40, width: 320, height: 220 },
     { id: "side", type: "text", text: "", slot: "notes", x: 820, y: 40, width: 280, height: 160 },
     { id: "idea", type: "text", text: "A thought, linked to the summary.", x: 400, y: 340, width: 260, height: 80 },
+    { id: "review", type: "file", file: "flows/review.yaml", x: 820, y: 260, width: 340, height: 240 },
   ],
   edges: [
     { id: "e1", fromNode: "topic", toNode: "sum", toPort: "text" },
@@ -115,6 +117,13 @@ const DRAWINGS = [
   { id: "d3", slot: "notes", title: "notes" },
   { id: "d4", title: "a chart" },
 ];
+
+/** What `review.yaml` holds, for "open here": `CHILD_STATE`, drawn by the state-graph model. */
+const REVIEW_INSIDE = (() => {
+  const graph = graphOf(CHILD_STATE, "flows/review");
+  return { scene: stateGraphScene(graph, layoutOf(graph), { shows: () => false, opens: () => false }) };
+})();
+const innerOf = (node: { file?: unknown }) => (node.file === "flows/review.yaml" ? REVIEW_INSIDE : undefined);
 
 function CanvasBoardSpecimen(): JSX.Element {
   const [canvas, setCanvas] = useState<unknown>(DESK);
@@ -132,7 +141,11 @@ function CanvasBoardSpecimen(): JSX.Element {
         inputsOf={() => [{ name: "text" }, { name: "length", type: "number" }]}
         outputsOf={() => ["summary"]}
         statusOf={() => status}
-        onRun={() => setStatus("running")}
+        onRun={() => {
+          setStatus("running");
+          setTimeout(() => setStatus("done"), 1500);
+        }}
+        innerOf={innerOf}
       />
     </View>
   );
