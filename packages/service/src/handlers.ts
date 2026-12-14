@@ -204,6 +204,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "layout:keep": ((request: { device: string; ui: unknown }) => service.layoutKeep(request.device, request.ui)) as Handler,
     "draft:put": ((request: { key: string; taskId?: string; text: string }) => service.draftPut(request.key, request.taskId ?? null, request.text)) as Handler,
     "session:history": ((request: Parameters<typeof service.sessionHistory>[0]) => service.sessionHistory(request)) as Handler,
+    "task:events": ((request: Parameters<typeof service.runEvents>[0]) => service.runEvents(request)) as Handler,
     "run:records": ((request: Parameters<typeof service.runRecords>[0]) => service.runRecords(request)) as Handler,
     "session:view": ((request: Parameters<typeof service.sessionView>[0]) => service.sessionView(request)) as Handler,
     "session:live": ((request: Parameters<typeof service.sessionLive>[0]) => service.sessionLive(request)) as Handler,

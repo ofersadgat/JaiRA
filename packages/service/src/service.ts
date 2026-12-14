@@ -810,6 +810,7 @@ import type {
   SessionRef,
   SessionTurn,
   OperationRecordView,
+  RunEventRow,
   SessionView,
   CreateFileRequest,
   CheckFileRequest,
@@ -954,6 +955,7 @@ import { machineTags } from "./machine";
 import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
 import { walkHiddenReport } from "./hiddenReport";
+import { runEventOf } from "./runEvents";
 import { layeredHiddenRules, whyHiddenPath, type ConfigLayer, type HiddenReport, type HiddenReportRequest, type HiddenRule, type HiddenVerdict } from "@jaira/shared";
 
 export type Publish = (message: PushMessage) => void;
@@ -6837,6 +6839,16 @@ export class AppService {
    * hash — one round trip for a whole conversation rather than one per state, and no attribution by
    * time, which is the thing that would be ambiguous when two instances run at once.
    */
+  /**
+   * A task's journal, event by event, for the state graph to fold into a run (`task:events`). Only the
+   * fields that fold reads are kept, and a long string is cut short: the graph shows a value in a line,
+   * and a run's inputs can hold a whole conversation.
+   */
+  runEvents(request: { taskId: string; project?: string }): RunEventRow[] {
+    const session = this.session(request.project);
+    return session.project.events.list(request.taskId).map((row) => ({ seq: row.seq, at: row.createdAt, event: runEventOf(row.event as unknown as Record<string, unknown>) }));
+  }
+
   runRecords(request: { taskId: string; project?: string; lean?: boolean }): OperationRecordView[] {
     const session = this.session(request.project);
     const records = sessionStoreFor(session.project, { taskId: request.taskId }).records();

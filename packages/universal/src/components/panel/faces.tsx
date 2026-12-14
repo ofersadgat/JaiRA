@@ -38,6 +38,7 @@ import { StateChecks } from "./StateChecks";
 import { DisabledNotice, RunPanel } from "./RunPanel";
 import type { RunSurface } from "@jaira/ui/runPanelTypes";
 import { StepsBody } from "./StepsView";
+import { RunGraph } from "../workflow/RunGraph";
 import { TaskConversation } from "./TaskConversation";
 import { ValueView } from "./ValueView";
 import { SidechainConversation } from "../run/SidechainConversation";
@@ -293,6 +294,13 @@ function stepsBody(host: FaceHost, detail: TaskDetail, entry: { step?: string; p
           host.onStack((was) =>
             push(was, { kind: "config", key: `config:${node.instanceId}`, stateId: node.stateId, taskId: detail.taskId, instanceId: node.instanceId, ...(entry.project !== undefined ? { project: entry.project } : {}) }),
           ),
+        onGraph: (node) => {
+          const project = entry.project ?? host.project;
+          pushPreview(host, {
+            title: `${node.childKey ?? node.stateId.split("/").pop() ?? node.stateId} · graph`,
+            node: <RunGraph taskId={detail.taskId} instanceId={node.instanceId} stateId={node.stateId} {...(project !== undefined ? { project } : {})} />,
+          });
+        },
         boxHeight: host.stepsHeight,
         onBoxHeight: host.setStepsHeight,
       }}

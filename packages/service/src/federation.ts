@@ -39,6 +39,7 @@ export const REPLICA_READS = new Set([
   "session:live",
   "session:view",
   "run:records",
+  "task:events",
   "task:changes",
   "artifact:list",
   "artifact:serve",

@@ -28,6 +28,8 @@ export interface StepsHost {
   sessions: readonly SessionRef[];
   onOpen: (title: string, value: unknown) => void;
   onConfig: (node: InstanceNode) => void;
+  /** Draw the step on its state's graph, the run folded on (`RunGraph`). */
+  onGraph?: ((node: InstanceNode) => void) | undefined;
   /** A step's right-click (a long press on a phone): rewind to before it, or fork there (`indexCutOf`). */
   onCut?: { rewind: (node: InstanceNode) => void; fork: (node: InstanceNode) => void } | undefined;
   boxHeight: number;
@@ -106,6 +108,7 @@ export function StepsBody({ detail, entry, convo, project, host }: { detail: Tas
               onClose={() => host.onStep(undefined)}
               onOpen={host.onOpen}
               onConfig={() => host.onConfig(selected!)}
+              {...(host.onGraph !== undefined ? { onGraph: () => host.onGraph?.(selected!) } : {})}
               {...(host.onGoTo !== undefined && convo ? { onGoTo: () => host.onGoTo?.(selected!.instanceId) } : {})}
             />
           </ScrollView>
@@ -170,6 +173,7 @@ function StepCard({
   onClose,
   onOpen,
   onConfig,
+  onGraph,
   onGoTo,
 }: {
   detail: TaskDetail;
@@ -179,6 +183,7 @@ function StepCard({
   onClose: () => void;
   onOpen: (title: string, value: unknown) => void;
   onConfig: () => void;
+  onGraph?: (() => void) | undefined;
   onGoTo?: (() => void) | undefined;
 }): JSX.Element {
   const t = useTokens();
@@ -214,6 +219,7 @@ function StepCard({
         <Txt spec={{ voice: "app", scale: 1, color: "dim" }} fontSize={t.scaled("size-data", 10 / 12)} lineHeight={t.replayed ? Number(t.scaled("size-data", (10 / 12) * 1.5)) : undefined} ellip flex={1} minWidth={0} textAlign="right" title={path.join(" › ")}>
           {path.slice(0, -1).join(" › ")}
         </Txt>
+        {onGraph !== undefined ? <SpIcon icon="workflow" label="Show it on its state's graph, with how it ran" onPress={onGraph} /> : null}
         {onGoTo !== undefined ? <SpIcon icon="comment" label="Go to it in the conversation" onPress={onGoTo} /> : null}
         <SpIcon icon="cross" label="Close the card" onPress={onClose} />
       </View>

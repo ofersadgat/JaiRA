@@ -765,6 +765,13 @@ export interface EffectiveState {
   values?: EffectiveStateValues;
 }
 
+/** One journal event as `task:events` hands it: its place, when it was written, and the event, trimmed. */
+export interface RunEventRow {
+  seq: number;
+  at: number;
+  event: { type: string; instanceId?: string; stateId?: string; childKey?: string; parentInstanceId?: string; inputs?: Record<string, JsonValue>; value?: JsonValue; to?: string; outcome?: string };
+}
+
 /** The values behind one execution's bindings — see {@link EffectiveState.values}. */
 export interface EffectiveStateValues {
   /** Which execution these are. A loop runs one state several times, and each pass had its own. */
@@ -2115,6 +2122,11 @@ export interface IpcContract {
    * takes the run's records once and looks them up by hash, which is one round trip for a whole
    * conversation instead of one per state.
    */
+  /**
+   * A task's journal, event by event: what the state graph folds into a run drawn on it (the framework's
+   * `stateGraph/live.ts`). Each event keeps only the fields that fold reads, its long strings cut short.
+   */
+  "task:events": { request: { taskId: string; project?: string }; response: RunEventRow[] };
   "run:records": {
     /**
      * `lean`: a model call's record as a conversation draws it ({@link leanRecordOf}) — its prompt and
@@ -3106,6 +3118,7 @@ export const IPC_CHANNELS = [
   "project:list",
   "session:history",
   "run:records",
+  "task:events",
   "session:view",
   "session:live",
   "chat:plan",

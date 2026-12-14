@@ -1,6 +1,7 @@
-import { useState, type JSX } from "react";
+import { useMemo, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { CanvasBoard, StateGraphView } from "@jaira/universal";
+import type { RunEvent } from "@mist-weaver-framework/canvas/stateGraph";
 
 /**
  * The framework's board as specimens (decision 0015), each in a pane of a tab's usual size:
@@ -8,6 +9,9 @@ import { CanvasBoard, StateGraphView } from "@jaira/universal";
  *  - `state-graph` — the workflow editor's graph tab: a state using every part of the format the graph
  *    reads (the fixture the state-graph model's tests read), fitted: the legend, the limits, every box, the
  *    sequence, the moves and their guards.
+ *    A child that mounts a state offers "open here", which draws that state (`CHILD_STATE`) inside its box.
+ *  - `state-graph-run` — the same state with a run on it: a journal of twelve events, the run partway
+ *    through. "next" writes the next event, as a live run would, and the scrub goes back over what was.
  *  - `canvas-board` — a canvas and its run (DESIGN §10.2 of the framework): a group holding a variable, a
  *    workflow node holding two drawings with Run, a slot, a drawing no node takes in a transient box, and
  *    edges that bind and that only link. The document and the variables are kept here, so moving, typing,
@@ -34,10 +38,58 @@ const PLAN = {
   limits: { max_iterations: 3, timeout: 600 },
 };
 
+/** What any child's state reads as here, for "open here": a small state of its own. */
+const CHILD_STATE = {
+  inputs: { issue: { schema: { type: "string" } } },
+  children: { read: { inputs: { issue: ".inputs.issue" } }, answer: { inputs: { notes: ".children.read.output.notes" } } },
+  sequence: ["read", "answer"],
+};
+const readChildState = async (stateId: string): Promise<never> =>
+  ({ stateId, layer: "project", file: `${stateId}.json`, text: JSON.stringify(CHILD_STATE), exists: true }) as never;
+
 function StateGraphSpecimen(): JSX.Element {
   return (
     <View height={560} flexDirection="column">
-      <StateGraphView text={JSON.stringify(PLAN)} stateId="feature/plan" onOpenState={() => undefined} />
+      <StateGraphView text={JSON.stringify(PLAN)} stateId="feature/plan" onOpenState={() => undefined} readState={readChildState} />
+    </View>
+  );
+}
+
+/** A pass through the plan: goals and context done, critique sends it back, goals again, then critique clean. */
+const JOURNAL: RunEvent[] = [
+  { type: "instance.entered", instanceId: "r", inputs: { issue: "The flaky upload test", depth: 2 } },
+  { type: "instance.entered", instanceId: "g1", parentInstanceId: "r", childKey: "goals", inputs: { issue: "The flaky upload test" } },
+  { type: "instance.terminated", instanceId: "g1", outcome: "success" },
+  { type: "instance.entered", instanceId: "c1", parentInstanceId: "r", childKey: "context", inputs: { goals: ["stable in CI", "under 2s"] } },
+  { type: "call.waiting", instanceId: "c1" },
+  { type: "call.settled", instanceId: "c1" },
+  { type: "instance.terminated", instanceId: "c1", outcome: "success" },
+  { type: "instance.entered", instanceId: "k1", parentInstanceId: "r", childKey: "critique", inputs: { plan_doc: { artifact: true, path: "plan.md" }, tone: "strict" } },
+  { type: "instance.terminated", instanceId: "k1", outcome: "success" },
+  { type: "transition.taken", instanceId: "r", to: "goals" },
+  { type: "instance.entered", instanceId: "g2", parentInstanceId: "r", childKey: "goals", inputs: { issue: "The flaky upload test" } },
+  { type: "instance.terminated", instanceId: "g2", outcome: "success" },
+  { type: "instance.entered", instanceId: "c2", parentInstanceId: "r", childKey: "context", inputs: { goals: ["stable in CI"] } },
+  { type: "instance.terminated", instanceId: "c2", outcome: "success" },
+  { type: "instance.entered", instanceId: "k2", parentInstanceId: "r", childKey: "critique", inputs: { plan_doc: { artifact: true, path: "plan.md" }, tone: "strict" } },
+  { type: "instance.terminated", instanceId: "k2", outcome: "success" },
+  { type: "transition.taken", instanceId: "r", to: "terminate.success" },
+  { type: "instance.terminated", instanceId: "r", outcome: "success" },
+];
+
+function StateGraphRunSpecimen(): JSX.Element {
+  const [written, setWritten] = useState(12);
+  const run = useMemo(() => ({ instanceId: "r", events: JOURNAL.slice(0, written) }), [written]);
+  return (
+    <View height={600} flexDirection="column" gap={6}>
+      <View flexDirection="row" gap={8} {...({ dataSet: { journal: written } } as object)}>
+        <button onClick={() => setWritten((n) => Math.min(JOURNAL.length, n + 1))}>next</button>
+        <button onClick={() => setWritten(1)}>from the start</button>
+        <span>{written} of {JOURNAL.length} events written</span>
+      </View>
+      <View flex={1} minHeight={0}>
+        <StateGraphView text={JSON.stringify(PLAN)} stateId="feature/plan" run={run} />
+      </View>
     </View>
   );
 }
@@ -88,5 +140,6 @@ function CanvasBoardSpecimen(): JSX.Element {
 
 export const GRAPH_SPECIMENS = {
   "state-graph": { width: 1100, rn: StateGraphSpecimen },
+  "state-graph-run": { width: 1100, rn: StateGraphRunSpecimen },
   "canvas-board": { width: 1200, rn: CanvasBoardSpecimen },
 };
