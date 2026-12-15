@@ -37,6 +37,17 @@ static LRESULT CALLBACK TooltipHitTest(HWND window, UINT message, WPARAM wParam,
 
 static HHOOK g_tooltipHook = nullptr;
 
+// The window becoming the active one, or another taking that from it (`JairaHostImpl::g_windowFocus`):
+// a page's window `focus`/`blur`, which the app draws (the composer's ring goes grey, as a pane left).
+static LRESULT CALLBACK WindowActivation(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+  if (message == WM_ACTIVATE) {
+    bool active = LOWORD(wParam) != WA_INACTIVE;
+    if (JairaHostImpl::g_windowActive.exchange(active) != active && JairaHostImpl::g_windowFocus)
+      JairaHostImpl::g_windowFocus(active);
+  }
+  return DefSubclassProc(window, message, wParam, lParam);
+}
+
 #if _DEBUG || !BUNDLE
 // Development builds: a test's mouse. The registered message "JairaTestInput", posted to the window,
 // is given to React Native for Windows as the mouse message it carries (`IInternalCompositionRootView.SendMessage`:
@@ -260,9 +271,10 @@ _Use_decl_annotations_ int CALLBACK WinMain(HINSTANCE /* instance */, HINSTANCE,
       g_testInput = RegisterWindowMessageW(L"JairaTestInput");
       g_testIsland = rnWindow.ReactNativeIsland();
       SetWindowSubclass(top, TestInput, 2, 0);
-#else
-      (void)top;
 #endif
+      // Whether the window is the active one (`WindowActivation`), from where it stands now.
+      JairaHostImpl::g_windowActive = GetForegroundWindow() == top;
+      SetWindowSubclass(top, WindowActivation, 3, 0);
       // The mouse in a page's hole, which the content's own input drops (`JairaHostImpl::ToContentInHole`).
       JairaHostImpl::g_toContent = [root = rnWindow.ReactNativeIsland()](UINT message, WPARAM w, LPARAM l) {
         root.as<winrt::Microsoft::ReactNative::Composition::Experimental::IInternalCompositionRootView>().SendMessage(

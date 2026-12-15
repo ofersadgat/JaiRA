@@ -30,7 +30,7 @@ import { ValueView } from "./ValueView";
 import { LinkRootContext } from "../links/links";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
-import { FlatPageContext, SheetHeadContext, Slice, SliceTrunkContext } from "../chat/Paper";
+import { FlatPageContext, SheetHeadContext, Slice, SliceLayoutContext, SliceTrunkContext } from "../chat/Paper";
 import { Near, Virtual } from "@mist-weaver-framework/ui";
 import { EarlierContext, STEP, type Earlier, earlierThan, firstDrawn, opening, startAt, steppedFrom, type Start } from "../chat/earlier";
 import { mark } from "@mist-weaver-framework/ui";
@@ -309,11 +309,18 @@ function TranscriptOf({
     if (from === 0) onEarlier?.();
     else setStart(earlierThan(starts, from, earlier.page));
   };
-  // The blocks of a stretch of the conversation, numbered from `offset` of `total`.
+  // The blocks of a stretch of the conversation, numbered from `offset` of `total`, its first entry `entry`.
   const marks = frame.on && frame.ctx.rail.columns > 0;
-  const drawBlocks = (list: typeof blocks, offset: number, total: number): ReactNode[] =>
-    list.map((block, j) => {
+  // The room right of the trunk for the lanes running past entries `from` to `to`: the gutter is as wide
+  // as the lanes beside each block, so a stretch after the outer lanes ended is drawn back in.
+  const indentOver = (from: number, to: number): number => (marks ? frame.indent(from, to) : 0);
+  const drawBlocks = (list: typeof blocks, offset: number, total: number, entry: number): ReactNode[] => {
+    let next = entry;
+    return list.map((block, j) => {
       const i = offset + j;
+      const first = next;
+      next += block.kind === "work" ? block.entries.length : 1;
+      const indent = indentOver(first, next - 1);
         // Once a doomed message has gone by, everything under it goes too.
         const crossed = !doomed && doomedFrom !== undefined && block.kind === "message" && block.turn !== undefined && block.turn >= doomedFrom;
         if (crossed) doomed = true;
@@ -335,6 +342,7 @@ function TranscriptOf({
           after: endOfBlock(list[j - 1]),
           register: marks ? frame.ctx.register : undefined,
           slice: flat ? sliceLeft : undefined,
+          indent,
           // Its own slot, so it stays the same view while blocks are drawn above it.
           anchor: i === anchorIndex ? anchor : undefined,
         };
@@ -375,7 +383,7 @@ function TranscriptOf({
         const fade = doomed ? { opacity: 0.38 } : {};
         const Row = flat ? Slice : View;
         return (
-          <Row key={i} minWidth={0} marginTop={10} marginBottom={14} {...(flat ? { paddingLeft: sliceLeft } : {})} {...fade}>
+          <Row key={i} minWidth={0} marginTop={10} marginBottom={14} paddingLeft={(flat ? sliceLeft : 0) + indent} {...fade}>
             {/* Markdown as it arrives, drawn as the answer it becomes will be (`Message`): the same
                 document and the same room for the rail under it, so nothing moves when the turn ends.
                 `streaming` keeps half-written marks and half a fenced block from showing, and draws
@@ -392,8 +400,9 @@ function TranscriptOf({
           </Row>
         );
     });
+  };
   const drawn: ReactNode = ((): ReactNode => {
-    if (together === undefined) return drawBlocks(blocks, 0, blocks.length);
+    if (together === undefined) return drawBlocks(blocks, 0, blocks.length, 0);
     const to = together.cross ?? together.back ?? shown.length;
     const first = blocksOf(shown.slice(0, together.fork + 1));
     const middle = shown.slice(together.fork + 1, to);
@@ -401,15 +410,16 @@ function TranscriptOf({
     const total = first.length + 1 + last.length;
     return (
       <>
-        {drawBlocks(first, 0, total)}
-        <TimeBand
-          key="together"
-          lane={together}
-          ctx={frame.ctx}
-          here={middle}
-          draw={(inner) => <Transcript session={session} entries={inner} live={live} working={false} artifacts={artifacts} onOpenSidechain={onOpenSidechain} padding={[4, 10, 6, 10]} agentRail />}
-        />
-        {drawBlocks(last, first.length + 1, total)}
+        {drawBlocks(first, 0, total, 0)}
+        <View key="together" minWidth={0} paddingLeft={indentOver(together.fork + 1, to - 1)}>
+          <TimeBand
+            lane={together}
+            ctx={frame.ctx}
+            here={middle}
+            draw={(inner) => <Transcript session={session} entries={inner} live={live} working={false} artifacts={artifacts} onOpenSidechain={onOpenSidechain} padding={[4, 10, 6, 10]} agentRail />}
+          />
+        </View>
+        {drawBlocks(last, first.length + 1, total, to)}
       </>
     );
   })();
@@ -446,13 +456,16 @@ function TranscriptOf({
         {/* With the rail: a mark where its column would stand, which its lanes are drawn from; its trunk,
             down every slice of the thread. */}
         <SliceTrunkContext.Provider value={frame.trunk}>
-          {frame.on ? (
-            <Slice inset={false}>
-              <View height={0} {...frame.columnProps} />
-            </Slice>
-          ) : null}
-          {mark !== null ? <Slice paddingLeft={sliceLeft}>{mark}</Slice> : null}
-          {drawn}
+          {/* Each slice tells the rail when it moves or changes size: its lanes are measured again. */}
+          <SliceLayoutContext.Provider value={frame.on ? frame.moved : null}>
+            {frame.on ? (
+              <Slice inset={false}>
+                <View height={0} {...frame.columnProps} />
+              </Slice>
+            ) : null}
+            {mark !== null ? <Slice paddingLeft={sliceLeft + indentOver(drawnFrom, drawnFrom)}>{mark}</Slice> : null}
+            {drawn}
+          </SliceLayoutContext.Provider>
         </SliceTrunkContext.Provider>
         {frame.overlay(drawnFrom)}
       </RailProvider>
@@ -462,7 +475,7 @@ function TranscriptOf({
     <View flexDirection="column" width="100%" paddingTop={padding[0]} paddingRight={padding[1]} paddingBottom={padding[2]} paddingLeft={frame.on ? frame.gutter + 6 : padding[3]} minWidth={0} {...frame.columnProps}>
       <RailProvider ctx={frame.ctx}>
         {steps}
-        {mark}
+        {mark !== null ? <View paddingLeft={indentOver(drawnFrom, drawnFrom)}>{mark}</View> : null}
         {drawn}
       </RailProvider>
       {frame.overlay(drawnFrom)}
@@ -487,6 +500,8 @@ interface BlockRowProps {
   index: number;
   /** A slice of the page's sheet (`Slice`), the thread drawn flat on it: its room on the left. */
   slice?: number | undefined;
+  /** Its room right of the trunk for the agents' lanes running past it (`useRailFrame`'s `indent`). */
+  indent: number;
   /** The armed cut begins here: how many messages it takes; 0 where it does not. */
   cut: number;
   doomed: boolean;
@@ -522,7 +537,14 @@ interface BlockRowProps {
 /** On a page's sheet drawn in slices (`FlatPaper`), each block is one: a child of the page itself. */
 const BlockRow = memo(function BlockRow(p: BlockRowProps): JSX.Element | null {
   const row = blockRowOf(p);
-  return p.slice !== undefined && row !== null ? <Slice paddingLeft={p.slice}>{row}</Slice> : row;
+  if (row === null) return null;
+  if (p.slice !== undefined) return <Slice paddingLeft={p.slice + p.indent}>{row}</Slice>;
+  // In the column: always a box of its own, so the row is not drawn anew when the lanes beside it change.
+  return (
+    <View minWidth={0} paddingLeft={p.indent}>
+      {row}
+    </View>
+  );
 });
 
 function blockRowOf(p: BlockRowProps): JSX.Element | null {

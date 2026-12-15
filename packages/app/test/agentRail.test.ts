@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "@declarative-ai/json";
-import { agentIdOf, agentRailOf, gutterOf, laneHueOf, laneXOf, notifiedCallOf, resumedAgentOf, runningCallsOf, trunkXOf, waitedAgentOf } from "../src/renderer/agentRail";
+import { agentIdOf, agentRailOf, columnsOver, gutterOf, laneHueOf, laneXOf, notifiedCallOf, resumedAgentOf, runningCallsOf, trunkXOf, waitedAgentOf } from "../src/renderer/agentRail";
 import type { EventEntry, MessageEntry, ToolEntry, TranscriptEntry } from "../src/renderer/transcript";
 
 const tool = (callId: string, name: string, extra: Partial<ToolEntry> = {}): ToolEntry => ({ kind: "tool", name, summary: "", callId, ...extra }) as ToolEntry;
@@ -97,6 +97,31 @@ describe("gutter columns", () => {
     const rail = agentRailOf(entries);
     expect(rail.lanes.map((lane) => lane.column)).toEqual([1, 2, 1]);
     expect(rail.columns).toBe(2);
+  });
+
+  it("is as wide at each row as the lanes running past it: wider from a fork, back in on the row after an end", () => {
+    const entries: TranscriptEntry[] = [
+      said("before any"),
+      agent("c1", { result: launched("a1") }),
+      agent("c2", { result: launched("a2") }),
+      notified("c2"),
+      said("only c1 left"),
+      notified("c1"),
+      said("none left"),
+      agent("c3", { result: launched("a3") }),
+      said("c3 still going"),
+    ];
+    const rail = agentRailOf(entries, new Set(["c3"]));
+    expect([...entries.keys()].map((i) => columnsOver(rail, i))).toEqual([0, 1, 2, 2, 1, 1, 0, 1, 1]);
+    // A stretch takes the widest of its rows.
+    expect(columnsOver(rail, 4, 6)).toBe(1);
+    expect(columnsOver(rail, 0, 3)).toBe(2);
+  });
+
+  it("stays as wide as an outer lane while it runs, though an inner one ended first", () => {
+    const entries: TranscriptEntry[] = [agent("c1", { result: launched("a1") }), agent("c2", { result: launched("a2") }), notified("c1"), said("c2 still out"), notified("c2"), said("done")];
+    const rail = agentRailOf(entries);
+    expect([...entries.keys()].map((i) => columnsOver(rail, i))).toEqual([1, 2, 2, 2, 2, 0]);
   });
 
   it("keeps the trunk at the gutter's left edge, each lane column 18 right of it", () => {

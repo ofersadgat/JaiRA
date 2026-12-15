@@ -63,6 +63,14 @@ namespace JairaHostImpl {
 inline std::function<void(int button)> g_mouseButton;
 
 /**
+ * Whether the window is the active one, as web's `window` `focus`/`blur` say it (`useWindowFocused`):
+ * React Native for Windows' `AppState` is always "active". Followed on the top window's `WM_ACTIVATE`
+ * (JaiRA.cpp), said to the script as `jairaWindowFocus` and read at start with `windowFocused`.
+ */
+inline std::atomic<bool> g_windowActive{true};
+inline std::function<void(bool focused)> g_windowFocus;
+
+/**
  * A text React Native for Windows could not draw (this package's patch to it: `JairaSetDrawReport`), said
  * to the script as `jairaDrawReport`, which puts it in the engine's log (Settings → Logs, `drawReports.ts`).
  * Heard on the UI thread.
@@ -523,6 +531,11 @@ struct JairaHost {
       body["button"] = button;
       Emit(context, L"jairaMouseButton", std::move(body));
     };
+    JairaHostImpl::g_windowFocus = [context](bool focused) {
+      winrt::Microsoft::ReactNative::JSValueObject body;
+      body["focused"] = focused;
+      Emit(context, L"jairaWindowFocus", std::move(body));
+    };
     JairaHostImpl::g_drawReport = [context](int32_t hr, float scale, uint32_t tries, int32_t outcome) {
       winrt::Microsoft::ReactNative::JSValueObject body;
       body["hr"] = static_cast<int64_t>(static_cast<uint32_t>(hr));
@@ -649,6 +662,12 @@ struct JairaHost {
       target->emit = [context](wchar_t const *name, winrt::Microsoft::ReactNative::JSValueObject &&body) { Emit(context, name, std::move(body)); };
       RegisterDragDrop(window, target.get());
     });
+  }
+
+  /** Whether the window is the active one now (`jairaWindowFocus` says each change after). */
+  REACT_SYNC_METHOD(windowFocused)
+  bool windowFocused() noexcept {
+    return JairaHostImpl::g_windowActive;
   }
 
   /** Bring the window to the front (an attempt while the question is already up). */

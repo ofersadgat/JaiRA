@@ -67,10 +67,21 @@ export interface SliceTrunk {
  */
 export const SliceTrunkContext = createContext<SliceTrunk | null>(null);
 
+/**
+ * Told whenever a slice of a thread drawn flat moves or changes size: what its rail, drawn over the
+ * slices from where its rows were measured, measures again on (`useRailFrame`). Its mark, a slice of no
+ * height near the top, never hears it — on Windows a view hears only its own frame change — so a fold in
+ * a summary, or the page made narrower by the side panel, left the lanes where the rows had been, over
+ * the conversation (the person, 2026-12-14: "i folded something … and then the rest of the ui looked
+ * broken").
+ */
+export const SliceLayoutContext = createContext<(() => void) | null>(null);
+
 /** One row of a sheet drawn in slices: the sheet's ground and its two sides, as wide as the sheet. */
 export function Slice({ children, inset = true, ...rest }: { children?: ReactNode; inset?: boolean } & Record<string, unknown>): JSX.Element {
   const t = useTokens();
   const trunk = useContext(SliceTrunkContext);
+  const moved = useContext(SliceLayoutContext);
   return (
     <View
       position="relative"
@@ -81,10 +92,13 @@ export function Slice({ children, inset = true, ...rest }: { children?: ReactNod
       backgroundColor={t.v("panel") as never}
       {...(edge(t, { right: 1, left: 1 }) as object)}
       {...(inset ? { paddingHorizontal: 16 } : {})}
+      {...(moved !== null ? { onLayout: moved } : {})}
       {...rest}
     >
-      {/* A slice inside this one is not the thread's: it draws no trunk of its own. */}
-      <SliceTrunkContext.Provider value={null}>{children}</SliceTrunkContext.Provider>
+      {/* A slice inside this one is not the thread's: it draws no trunk of its own, and its rail hears it move by this one. */}
+      <SliceTrunkContext.Provider value={null}>
+        <SliceLayoutContext.Provider value={null}>{children}</SliceLayoutContext.Provider>
+      </SliceTrunkContext.Provider>
       {trunk !== null ? <View position="absolute" top={0} bottom={0} left={trunk.x - 1} width={2} backgroundColor={trunk.colour as never} pointerEvents="none" /> : null}
     </View>
   );

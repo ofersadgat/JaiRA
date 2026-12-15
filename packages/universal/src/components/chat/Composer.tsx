@@ -43,7 +43,7 @@ import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { figureOf } from "@jaira/ui/usageFigure";
 import { NO_STACK, PLAIN_SCROLLER, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
-import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone } from "@mist-weaver-framework/ui";
+import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone, useWindowFocused } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
@@ -92,8 +92,8 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  * yet).
  *
  *   the composer      padding 10 16 14, --bg
- *   its frame         900 at most, centred, padding 1, radius 22, --line (focused: --accent 55% into
- *                     --line; a file over it: --accent) — a ring rather than a border
+ *   its frame         900 at most, centred, padding 1, radius 22, --line (focused, in a window in front:
+ *                     --accent 55% into --line; a file over it: --accent) — a ring rather than a border
  *   its shell         column, radius 21, --panel (off: --panel-2)
  *   the files         row, wrapping, gap 6, padding 9 12 0; a file a pill: padding 2 4 2 7, 1px --line,
  *                     --panel-2, at most 260, app 11.5/12.5; the clip 12 --dim; × --dim (hovered --text)
@@ -195,6 +195,8 @@ export function Composer({
   const draft = value ?? own;
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
   const [focused, setFocused] = useState(false);
+  /** The ring is lit only while the window is in front too: behind another window it is grey, as when another pane took the focus. */
+  const windowFocused = useWindowFocused();
   const [height, setHeight] = useState(54);
   const [boxWidth, setBoxWidth] = useState(0);
   /** What is going with the message: dropped files, and mentioned ones — part of the draft. */
@@ -463,7 +465,7 @@ export function Composer({
         // or not, which makes its native views again — the text box among them, which lost its focus and
         // put the keyboard straight back down.
         {...(has(tray) ? { position: "relative", zIndex: 1 } : {})}
-        backgroundColor={(dropping ? t.v("accent") : focused ? t.mix(t.v("accent"), 55, t.v("line")) : t.v("line")) as never}
+        backgroundColor={(dropping ? t.v("accent") : focused && windowFocused ? t.mix(t.v("accent"), 55, t.v("line")) : t.v("line")) as never}
       >
         {/* Positioned: painted after the conversation above it, with what else is. */}
         <View position="relative" flexDirection="column" borderRadius={21} backgroundColor={t.v(off ? "panel-2" : "panel") as never}>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from "react";
-import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
+import { ScrollView, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { publishedMime, type ArtifactComment, type PublishedVersion } from "@jaira/shared/browser";
 import { invoke } from "@jaira/ui/store";
@@ -13,7 +13,8 @@ import { pressPlace, surfaceOf, usePlacesHere, useLitPlaces } from "../../app/pl
 import { useConversationPublishes, useFollowPublishes } from "../../app/conversationPublishes";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Markdown } from "../Markdown";
-import { Press, Txt, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { LinkRootContext } from "../links/links";
+import { PLAIN_SCROLLER, Press, Txt, scrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { PlaceButtons } from "./PlaceButtons";
@@ -347,7 +348,17 @@ export function PublishedView({
   const lead = ((): JSX.Element => {
     if (failed !== null) return <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }}>Could not open this artifact: {failed}</Txt>;
     if (files === null) return <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "tok-hint" }}>Opening…</Txt>;
-    if (published.kind === "markdown") return <Markdown text={files[published.entry] ?? ""} scale={12.5 / 12.5} />;
+    if (published.kind === "markdown") {
+      // Its links start where the document was shown from (its `source`), in its task's folder — not
+      // at the folder's root, where `../sources/x.md` beside a design doc was refused as outside it.
+      const source = published.source;
+      const base = source === undefined ? undefined : source.lastIndexOf("/") < 0 ? "" : source.slice(0, source.lastIndexOf("/"));
+      return (
+        <LinkRootContext.Provider value={{ taskId, ...project, base }}>
+          <Markdown text={files[published.entry] ?? ""} scale={12.5 / 12.5} />
+        </LinkRootContext.Provider>
+      );
+    }
     if (published.kind === "canvas") {
       // The version the create call made: the canvas exists, and nothing is on it yet.
       if (index === undefined) return <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }}>The canvas is empty at v{version}: its artboards come in the calls after this one.</Txt>;
@@ -457,8 +468,9 @@ export function PublishedView({
     );
   }
 
-  // Filling a column, a document scrolls in it and anything else is as tall as what was measured here.
-  const scrolling = published.kind === "markdown" ? { overflow: "auto", paddingHorizontal: 10, paddingBottom: 10, ...viewScrollbarProps(t) } : {};
+  // Filling a column, a document scrolls in it (a ScrollView, the same on web and Windows: a box with
+  // `overflow: auto` scrolls nothing off the web) and anything else is as tall as what was measured here.
+  // A phone's place scrolls round it.
   return (
     <View minWidth={0} {...(fill ? { flex: 1, minHeight: 0 } : {})}>
       <ValueView
@@ -471,9 +483,20 @@ export function PublishedView({
           label: "Artifact",
           hint: "The artifact as Claude published it",
           body: fill ? (
-            <View flex={1} minHeight={0} {...(scrolling as object)} onLayout={(e: LayoutChangeEvent) => setRoom(e.nativeEvent.layout.height)}>
-              {lead}
-            </View>
+            published.kind === "markdown" && !phone ? (
+              <ScrollView
+                {...(scrollbarProps(t) as object)}
+                style={{ flex: 1, minHeight: 0, ...PLAIN_SCROLLER } as never}
+                contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10, ...PLAIN_SCROLLER } as never}
+                onLayout={(e: LayoutChangeEvent) => setRoom(e.nativeEvent.layout.height)}
+              >
+                {lead}
+              </ScrollView>
+            ) : (
+              <View flex={1} minHeight={0} {...(published.kind === "markdown" ? { paddingHorizontal: 10, paddingBottom: 10 } : {})} onLayout={(e: LayoutChangeEvent) => setRoom(e.nativeEvent.layout.height)}>
+                {lead}
+              </View>
+            )
           ) : (
             lead
           ),

@@ -60,6 +60,11 @@ export interface AgentLane {
    */
   column: number;
   /**
+   * The entry its lane in the gutter ends on (its crossover or its return), Infinity while it still runs;
+   * absent with no lane in the gutter (`column` 0). From the entry after it the gutter can narrow.
+   */
+  until?: number;
+  /**
    * Agents the conversation started TOGETHER and waited for together (one turn, several calls in a
    * row): the first holds the calls of all of them, the rest name the first. They share one lane, and
    * opened, a concurrent band (`SessionBands.tsx`' columns or tabs) under it.
@@ -70,7 +75,7 @@ export interface AgentLane {
 
 export interface AgentRail {
   lanes: AgentLane[];
-  /** How many gutter columns the busiest stretch needs: the gutter's width is computed once from it. */
+  /** How many gutter columns the busiest stretch needs; each stretch's own is `columnsOver`'s. */
   columns: number;
   /** Which lane a row is a mark of, by the entry itself (blocks hold the same objects). */
   marks: Map<TranscriptEntry, { lane: AgentLane; mark: LaneMark }>;
@@ -221,9 +226,23 @@ export function agentRailOf(entries: readonly TranscriptEntry[], running: Readon
     while ((busyUntil[column] ?? -1) >= lane.fork) column++;
     busyUntil[column] = end;
     lane.column = column;
+    lane.until = end;
     columns = Math.max(columns, column);
   }
   return { lanes, columns, marks };
+}
+
+/**
+ * How many gutter columns the entries `from` to `to` (both included) need: the furthest-out lane running
+ * past any of them, from its fork row to its end row. A stretch the outer lanes have left is drawn
+ * narrower: the gutter grows where a lane forks and goes back in on the row after it ends (2026-12-14).
+ */
+export function columnsOver(rail: AgentRail, from: number, to: number = from): number {
+  let columns = 0;
+  for (const lane of rail.lanes) {
+    if (lane.column > columns && lane.until !== undefined && lane.fork <= to && lane.until >= from) columns = lane.column;
+  }
+  return columns;
 }
 
 /**

@@ -44,6 +44,7 @@ import { SchemaForm } from "../form/SchemaForm";
 import { FenceLineContext, Markdown, registerFenceRenderer } from "../Markdown";
 import { LongText } from "../LongText";
 import { Virtual } from "@mist-weaver-framework/ui";
+import { usePhone } from "../../app/phone";
 import { Icon } from "./Icon";
 import { ClipMore, useClip } from "./ClipMore";
 import { ChangesView, EmptyNote, Media, PatchView, Scroll, TableView, type ChangeOutcome } from "./ValueReadings";
@@ -169,6 +170,7 @@ export function ValueView({
   folding?: JsonFolding | undefined;
 }): JSX.Element {
   const t = useTokens();
+  const phone = usePhone();
   const views = viewsFor(value, hint ?? {});
   // An item of a shown set opens as the person last looked at the set (`viewCarry.ts`), and what they
   // choose here is that from now on. A value inside another value is not the item, and is not steered.
@@ -474,9 +476,16 @@ export function ValueView({
           </Press>
         </View>
       ) : null}
-      <View minWidth={0} {...(pinned ? pinnedBody(leading || view === "html", t) : {})}>
-        <InsideValueContext.Provider value={true}>{leading ? lead!.body : body}</InsideValueContext.Provider>
-      </View>
+      {pinned && !(leading || view === "html") && !isWeb && !phone ? (
+        // Off the web `overflow: auto` scrolls nothing (react-native-windows clips): a ScrollView of its own.
+        <ScrollView style={{ flex: 1, minHeight: 0, minWidth: 0 }} contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10 }}>
+          <InsideValueContext.Provider value={true}>{body}</InsideValueContext.Provider>
+        </ScrollView>
+      ) : (
+        <View minWidth={0} {...(pinned ? pinnedBody(leading || view === "html", t) : {})}>
+          <InsideValueContext.Provider value={true}>{leading ? lead!.body : body}</InsideValueContext.Provider>
+        </View>
+      )}
       {more !== null ? <ContextMenu anchor={more} onClose={() => setMore(null)} /> : null}
       {rendMenu !== null ? <ContextMenu anchor={rendMenu} onClose={() => setRendMenu(null)} /> : null}
     </View>

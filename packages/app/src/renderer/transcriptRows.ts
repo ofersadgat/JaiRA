@@ -234,6 +234,19 @@ export interface PublishedRef {
   from?: string;
   /** The line written over it (under its tile, in a gallery). */
   caption?: string;
+  /**
+   * The file on this machine it was shown from, as the call named it (relative to the task's folder, or
+   * absolute), `/`-separated: where a relative link in a shown document starts. None for one sent in the
+   * call, fetched, or another artifact's.
+   */
+  source?: string;
+}
+
+/** A shown item's `source` when it names a file on this machine. */
+function localSourceOf(source: JsonValue | undefined): string | undefined {
+  if (typeof source !== "string" || source.length === 0 || source.startsWith("{") || /^(https?|artifact|data):/i.test(source)) return undefined;
+  const path = /^file:\/\//i.test(source) ? decodeURIComponent(source.replace(/^file:\/\//i, "")).replace(/^\/([a-z]:)/i, "$1") : source;
+  return path.replace(/\\/g, "/");
 }
 
 /**
@@ -270,6 +283,7 @@ function publishedRefOf(artifact: JsonValue | undefined): PublishedRef | undefin
     entry: a["entry"],
     ...(typeof a["from"] === "string" ? { from: a["from"] } : {}),
     ...(typeof a["caption"] === "string" ? { caption: a["caption"] } : {}),
+    ...((source) => (source !== undefined ? { source } : {}))(localSourceOf(a["source"])),
   };
 }
 

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { Pressable, type GestureResponderEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { agentRailOf, gutterOf, laneHueOf, laneXOf, runningCallsOf, trunkXOf, type AgentLane, type AgentRail, type LaneMark } from "@jaira/ui/agentRail";
+import { agentRailOf, columnsOver, gutterOf, LANE_PITCH, laneHueOf, laneXOf, runningCallsOf, trunkXOf, type AgentLane, type AgentRail, type LaneMark } from "@jaira/ui/agentRail";
 import type { RunWait } from "@jaira/ui/childRunModel";
 import { subagentLineOf } from "@jaira/ui/subagentModel";
 import type { ToolEntry, TranscriptEntry } from "@jaira/ui/transcript";
@@ -167,12 +167,20 @@ export function useRailFrame({
 }): {
   on: boolean;
   ctx: RailCtx;
+  /** The gutter with no lane down it: the trunk's own room, every row's least. */
   gutter: number;
+  /**
+   * The room a stretch of entries (`from` to `to`) needs right of `gutter` for the lanes running past it:
+   * the gutter is as wide as the lanes beside each row, not as the busiest stretch anywhere.
+   */
+  indent: (from: number, to: number) => number;
   columnProps: Record<string, unknown>;
   /** The lanes over the column; `drawnFrom`, the first entry drawn (a thread drawn from its end, `chat/earlier.ts`). */
   overlay: (drawnFrom?: number) => ReactNode;
   /** Drawn flat: the trunk, which the thread's slices draw (`SliceTrunkContext`), not the overlay. */
   trunk: SliceTrunk | null;
+  /** Measure again, at the next frame: a slice of the thread moved or changed size (`SliceLayoutContext`). */
+  moved: () => void;
 } {
   const t = useTokens();
   const running = useMemo(() => runningCallsOf(entries, streaming, working), [entries, streaming, working]);
@@ -259,7 +267,8 @@ export function useRailFrame({
   // The mark the lanes are drawn from stands in a slice with no inset, at the inside of its left side:
   // the trunk's middle is as far into every slice.
   const trunk = useMemo(() => (on && flat !== undefined ? { x: trunkXOf(rail.columns), colour: cssColour(t, lane ?? "var(--rule)") } : null), [on, flat, rail.columns, t, lane]);
-  return { on, ctx, gutter: gutterOf(rail.columns), columnProps, overlay, trunk };
+  const indent = useCallback((from: number, to: number) => columnsOver(rail, from, to) * LANE_PITCH, [rail]);
+  return { on, ctx, gutter: gutterOf(0), indent, columnProps, overlay, trunk, moved: measure };
 }
 
 type Geo = { size: { w: number; h: number }; rects: Map<string, Rect>; extras: Map<string, Extra>; origin: { x: number; y: number } };
@@ -525,9 +534,9 @@ function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom, trunk }: { ct
       }
       return;
     }
-    // Folded: out and straight back in, under the knot (`rail.ts` bumpPath) — out past the gutter's
-    // columns, so it crosses no lane running down them.
-    const b = laneXOf(rail.columns + 1);
+    // Folded: out and straight back in, under the knot (`rail.ts` bumpPath) — out past the columns of
+    // the lanes running past its row, so it crosses none of them.
+    const b = laneXOf(columnsOver(rail, mark === "cross" ? (lane.cross ?? lane.fork) : lane.fork) + 1);
     shapes.push({ kind: "path", d: `M${X} ${mid} C ${X} ${mid + 5}, ${b} ${mid + 4}, ${b} ${mid + 9} C ${b} ${mid + 14}, ${X} ${mid + 13}, ${X} ${mid + 17}`, stroke: colour, strokeWidth: 2, ...(lit ? { filter: LIT } : {}) });
     hits.push({ key: lane.key, x: b - 6, top: mid - 6, bottom: mid + 17 });
   };
