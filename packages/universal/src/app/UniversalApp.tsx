@@ -19,7 +19,7 @@ import { windowTitle } from "@jaira/ui/shellModel";
 import { isPhoneWidth, phoneTypography } from "@jaira/ui/phoneModel";
 import { ValuePanelContext, type PinnedValue, type ValuePanel } from "@jaira/ui/valuePanel";
 import { panelOnStack } from "../components/panel/panelBridge";
-import { InboxStrip } from "../components/InboxStrip";
+import { ActivityStrip } from "../components/ActivityStrip";
 import { Splitter } from "../components/files/Splitter";
 import { CrashBoundary, LooseErrorBanner } from "../components/floats/CrashScreen";
 import { Disconnected } from "../components/floats/Disconnected";
@@ -176,7 +176,7 @@ const FrameFloats = memo(ShellFloats);
 
 /**
  * The frame: the sidebar, its splitter, and the body — a row the height of the window. The body is the
- * address bar over the viewport, and the inbox strip under both. Each region is a file of its own
+ * address bar over the viewport, and the activity bar under both. Each region is a file of its own
  * (`SidebarRegion.tsx`, `TitleBar.tsx`, `BoardColumn.tsx`, `PanelColumn.tsx`, and a file per room:
  * `FilesView.tsx`, `ChatView.tsx`, `SettingsView.tsx`, …).
  */
@@ -305,7 +305,7 @@ function RoomColumns(): JSX.Element {
   );
 }
 
-/** The inbox strip on the store: what is awaiting the person across projects, and the one notice to show. */
+/** The activity bar on the store: what awaits the person across projects, what runs, what ran, and the one notice to show. */
 export function ShellInbox(): JSX.Element | null {
   const { state, actions } = useShell();
   const projectHues = useMemo(() => Object.fromEntries(state.projects.map((p, i) => [p.project, hueOf(p.kind, i)])), [state.projects]);
@@ -316,7 +316,7 @@ export function ShellInbox(): JSX.Element | null {
     [notices, state.settings.ui.noticesRead, state.projects],
   );
   return (
-    <InboxStrip
+    <ActivityStrip
       pending={state.pending}
       approvals={state.approvals}
       questions={state.questions}
@@ -324,7 +324,8 @@ export function ShellInbox(): JSX.Element | null {
       projects={state.projects}
       hues={projectHues}
       // Where it belongs: a conversation in Chat, a task in Tasks with its conversation beside it.
-      onSelect={(taskId, project) => actions.openAttention(taskId, project)}
+      onOpen={({ taskId, project }) => actions.openAttention(taskId, project)}
+      onStop={({ taskId, project }) => void actions.cancelTask(taskId, project)}
       notice={shownNotice}
       now={now}
       onOpenNotice={(notice) => {

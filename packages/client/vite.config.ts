@@ -88,7 +88,7 @@ export default {
   // imports, which only Vite's own pipeline understands: it is compiled with the page rather than
   // pre-bundled. What it imports is then not scanned, so react-dom, which is CommonJS, is named here.
   // One also scans for packages to pre-bundle and matches an exclusion as a path: "**/documenteditor/**".
-  optimizeDeps: { exclude: ["@mist-weaver-framework/documenteditor", "**/documenteditor/**", "@mist-weaver-framework/ui", "**/mist-weaver-framework/packages/ui/**", "@mist-weaver-framework/canvas", "**/mist-weaver-framework/packages/canvas/**", "@mist-weaver-framework/settings-ui", "**/mist-weaver-framework/packages/settings-ui/**"], include: ["react-dom"] },
+  optimizeDeps: { exclude: ["@mist-weaver-framework/documenteditor", "**/documenteditor/**", "@mist-weaver-framework/ui", "**/mist-weaver-framework/packages/ui/**", "@mist-weaver-framework/canvas", "**/mist-weaver-framework/packages/canvas/**", "@mist-weaver-framework/settings-ui", "**/mist-weaver-framework/packages/settings-ui/**", "@mist-weaver-framework/threads-ui", "**/mist-weaver-framework/packages/threads-ui/**"], include: ["react-dom"] },
   resolve: {
     dedupe: [...EDITOR_PEERS, ...UI_PEERS],
     alias: [

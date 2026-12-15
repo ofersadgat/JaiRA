@@ -15,6 +15,7 @@
     "@mist-weaver-framework/canvas": "file:../../../mist-weaver-framework/packages/canvas",
     "@mist-weaver-framework/permissions": "file:../../../mist-weaver-framework/packages/permissions",
     "@mist-weaver-framework/settings-ui": "file:../../../mist-weaver-framework/packages/settings-ui",
+    "@mist-weaver-framework/threads-ui": "file:../../../mist-weaver-framework/packages/threads-ui",
     "@react-navigation/native": "8.0.0-alpha.51",
     "@tamagui/core": "~2.7.7",
     "@vxrn/vite-plugin-metro": "2.24.0",

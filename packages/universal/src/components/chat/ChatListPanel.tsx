@@ -7,7 +7,7 @@ import { projectName } from "@jaira/ui/projects";
 import { copyText } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
-import { ProjectChip } from "../InboxStrip";
+import { ProjectChip } from "../ProjectChip";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { pressWasDrag } from "../../app/placeDrag";
 import { Icon } from "../panel/Icon";

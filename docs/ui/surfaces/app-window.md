@@ -13,7 +13,7 @@ siblings: [ui/surfaces/sidebar, ui/surfaces/context-panel, ui/surfaces/inbox-str
 
 # App window
 
-The whole desktop window, drawn edge to edge with no frame or menu bar of the operating system: the [sidebar](sidebar.md) runs down the left at full height, and right of it a title bar sits over one room and, while something waits, the [inbox strip](inbox-strip.md). Every other surface lives inside it or floats over it, and nothing displaces it except the [crash screen](crash-screen.md).
+The whole desktop window, drawn edge to edge with no frame or menu bar of the operating system: the [sidebar](sidebar.md) runs down the left at full height, and right of it a title bar sits over one room and, under it, the [activity bar](inbox-strip.md). Every other surface lives inside it or floats over it, and nothing displaces it except the [crash screen](crash-screen.md).
 
 ## The sidebar reads first, then the address across the top, then the room under it
 

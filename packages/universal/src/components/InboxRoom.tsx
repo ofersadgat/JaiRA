@@ -7,11 +7,11 @@ import type { InboxItem } from "@jaira/ui/inboxModel";
 import { projectName } from "@jaira/ui/projects";
 import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
-import { ProjectChip } from "./InboxStrip";
+import { ProjectChip } from "./ProjectChip";
 
 /**
  * The Inbox room (decision 0015, amended 2026-10-04): everything awaiting the person, across projects —
- * the desktop's inbox strip (`InboxStrip.tsx`) with nothing left out, as the room a phone's sidebar opens
+ * what waits in the desktop's activity bar (`ActivityStrip.tsx`), with nothing left out, as the room a phone's sidebar opens
  * from its INBOX row. What is listed and in what order is `inboxModel.ts`'s. A card is pressed to open
  * its task, where the question stands at the foot of its panel. How it looks:
  *

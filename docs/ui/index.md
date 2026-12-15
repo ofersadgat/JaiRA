@@ -19,7 +19,7 @@ Every surface and component is drawn by the universal tree (`packages/universal`
 | [error-notice](surfaces/error-notice.md) | notification | refuse-with-the-reason-and-the-fix | shipped |
 | [files-view](surfaces/files-view.md) | screen | context-beside-what-you-stand-on, drill-in-and-back-out, one-document-several-readings, draft-belongs-to-the-file, problems-marked-where-they-are, fold-to-a-summary-expand-in-place, the-window-remembers-its-arrangement, absence-is-stated | shipped |
 | [gate-modal](surfaces/gate-modal.md) | dialog | park-and-ask, consent-to-exactly-what-was-shown | shipped |
-| [inbox-strip](surfaces/inbox-strip.md) | notification | waiting-requests-gathered, ordered-by-urgency-then-recency, park-and-ask | shipped |
+| [inbox-strip](surfaces/inbox-strip.md) (the activity bar) | notification | waiting-requests-gathered, ordered-by-urgency-then-recency, park-and-ask | shipped |
 | [logs-view](surfaces/logs-view.md) | screen | filter-in-place, fold-to-a-summary-expand-in-place, ordered-by-urgency-then-recency, jump-to-the-place-and-mark-it, absence-is-stated | shipped |
 | [module-approval-dialog](surfaces/module-approval-dialog.md) | dialog | consent-to-exactly-what-was-shown, refuse-with-the-reason-and-the-fix | shipped |
 | [new-task-popover](surfaces/new-task-popover.md) | dialog | schema-driven-form, pick-from-what-exists, refuse-with-the-reason-and-the-fix, absence-is-stated | shipped |

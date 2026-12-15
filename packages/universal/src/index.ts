@@ -46,6 +46,7 @@ export { DisconnectedLine } from "./components/floats/Disconnected";
 export { Toast } from "@mist-weaver-framework/ui";
 export { GateSurface } from "./components/panel/Gate";
 export { OfflineBanner } from "./components/panel/OfflineBanner";
+export { ActivityStrip } from "./components/ActivityStrip";
 export { ChangesPanel } from "./components/panel/ChangesPanel";
 export { NoteList } from "./components/artifact/ReviewNotes";
 export { ImageDiff, type ImageLayout } from "./components/artifact/ImageDiff";

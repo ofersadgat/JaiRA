@@ -121,7 +121,7 @@ export async function seed(world: World, out: string, port = 9239): Promise<void
     await app.until(says("done"), "the completed task");
     await app.until(says("failed"), "the failed task");
     await start(app, PARKED, blockedAtTheGate());
-    await app.until(says("Awaiting you"), "the run to park at its gate");
+    await app.until(says("Waiting on you"), "the run to park at its gate");
     // An archived task (main, 2026-09-27): held at the foot of the Finished lane, faded, wearing the
     // pill of how it finished — the card copy has to draw that too.
     const retired = await start(app, "retire the old lint", happyRules());
@@ -152,16 +152,20 @@ export interface Scene {
 }
 
 export const SCENES: readonly Scene[] = [
-  { name: "board", everyLook: true, reach: async (app) => void (await app.until(says("Awaiting you"), "the gate to still be parked")) },
-  { name: "task", everyLook: true, reach: (app) => app.clickText(PARKED) },
+  { name: "board", everyLook: true, reach: async (app) => void (await app.until(says("Waiting on you"), "the gate to still be parked")) },
+  { name: "task", everyLook: true, reach: (app) => clickParked(app) },
   {
-    // The parked task opened from the inbox strip rather than its card: the same panel, reachable on a
-    // page whose board is not copied yet (the strip is).
+    // The parked task opened from the activity bar rather than its card: the bar opened, the waiting
+    // row's Open, and the bar closed again — the same panel.
     name: "gate",
     reach: async (app) => {
-      await app.until(says("Review the critique result."), "the strip to offer the gate");
-      await app.clickText("Review the critique result.");
+      await app.until(says("Review the critique result."), "the bar to offer the gate");
+      await clickTitled(app, ["Open the activity: what waits on you, what runs, and what ran"]);
+      await app.until(`!!document.querySelector('[aria-label=${JSON.stringify(`Open: ${PARKED}`)}]')`, "the history to open under the bar");
+      await clickTitled(app, [`Open: ${PARKED}`]);
       await app.until(says("Answering this continues the task."), "the gate to open in the panel");
+      await clickTitled(app, ["Close the activity"]);
+      await settle(250);
     },
   },
   {
@@ -304,7 +308,7 @@ export const SCENES: readonly Scene[] = [
   {
     name: "task-pinned",
     reach: async (app) => {
-      await app.clickText(PARKED);
+      await clickParked(app);
       await app.until(says("Answering this continues the task."), "the task to open in the panel");
       await clickTitled(app, ["Pin — keep this while you select other things"]);
       await app.until(says("add dark mode"), "the finished task on the board");
@@ -337,7 +341,7 @@ export const SCENES: readonly Scene[] = [
     ([name, tab]): Scene => ({
       name,
       reach: async (app) => {
-        await app.clickText(PARKED);
+        await clickParked(app);
         await app.until(says("Answering this continues the task."), "the task to open in the panel");
         // By the tab's own name, which the labelled tab says and an icon tab carries as its title.
         await app.evaluate(`(() => {
@@ -932,7 +936,7 @@ export const SCENES: readonly Scene[] = [
     name: "sidebar-shut",
     everyLook: true,
     reach: async (app) => {
-      await app.until(says("Awaiting you"), "the board");
+      await app.until(says("Waiting on you"), "the board");
       await clickTitled(app, ["Hide the sidebar"]);
       await app.until(`!!document.querySelector('[aria-label="Show the sidebar"]')`, "the sidebar to fold to its rail");
     },
@@ -942,7 +946,7 @@ export const SCENES: readonly Scene[] = [
     name: "task-folded",
     everyLook: true,
     reach: async (app) => {
-      await app.clickText(PARKED);
+      await clickParked(app);
       await app.until(`!!document.querySelector('[title="Fold the panel to a rail"], [title="Collapse the panel to a rail"]')`, "the task's panel");
       await clickTitled(app, ["Fold the panel to a rail", "Collapse the panel to a rail"]);
       await app.until(`!!document.querySelector('[title="Unfold the panel"]')`, "the panel to fold to its rail");
@@ -1325,8 +1329,26 @@ async function artifactConversation(app: App): Promise<void> {
 }
 
 /**
+ * Open the parked task by its card on the board (the middle column — not the activity bar's or the
+ * sidebar's mention of it), as a person selects it.
+ */
+async function clickParked(app: App): Promise<void> {
+  await app.until(says(PARKED), "the parked card");
+  const hit = await app.evaluate<boolean>(`(() => {
+    const want = ${JSON.stringify(PARKED)};
+    const own = [...document.querySelectorAll("*")].filter((e) => e.children.length === 0 && e.textContent === want);
+    const card = own.find((e) => { const r = e.getBoundingClientRect(); return r.left > 260 && r.bottom < innerHeight - 60; });
+    if (!card) return false;
+    (card.closest("button, a, [role=button], li") ?? card).click();
+    return true;
+  })()`);
+  if (!hit) throw new Error("no parked card to open");
+  await settle(250);
+}
+
+/**
  * Drill the parked task's run: a double-click on its card in the board (the middle column — not the
- * inbox strip's or the sidebar's mention of it), as a person opens a run.
+ * activity bar's or the sidebar's mention of it), as a person opens a run.
  */
 async function drillParked(app: App): Promise<void> {
   await app.until(says(PARKED), "the parked card");
@@ -1453,8 +1475,16 @@ export async function goTo(app: App, path: string, to: { look?: Look; scene?: Sc
   const url = (await app.evaluate<string>("location.protocol + '//' + location.host")) + path;
   // A scene starts a fresh window on a fresh device: a reload returns where the window stood, and a
   // window with nothing of its own where the device's last one did (`windowAddress.ts`) — and the scene
-  // before this one is not where this one starts.
-  await app.evaluate("(() => { try { sessionStorage.clear(); localStorage.removeItem('jaira.device'); } catch {} })()");
+  // before this one is not where this one starts. Every JaiRA on a machine is one device now (the host
+  // names it), so the engine's copy of where the device last stood is the scene before's: this window is
+  // given a place of its own instead — its project, the Tasks room, nothing selected — which a reload
+  // reads before asking the engine (`windowAddress.ts`).
+  await app.evaluate(`(() => { try {
+    const was = JSON.parse(sessionStorage.getItem("jaira.window.address") ?? "null");
+    sessionStorage.clear();
+    localStorage.removeItem("jaira.device");
+    if (was !== null && typeof was.at === "string" && was.at !== "") sessionStorage.setItem("jaira.window.address", JSON.stringify({ at: was.at, view: "tasks", selected: null, conversation: null }));
+  } catch {} })()`);
   step("navigate");
   await app.navigate(url);
   step("draw");

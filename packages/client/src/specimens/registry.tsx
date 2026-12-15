@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { FileSource } from "@jaira/shared/browser";
 import { DataView, FileInspector, Markdown } from "@jaira/universal";
+import { ACTIVITY_SPECIMENS } from "./activitySpecimens";
 import { ARTIFACT_SPECIMENS } from "./artifactSpecimens";
 import { DRAG_SPECIMENS } from "./dragSpecimens";
 import { ENVIRONMENT_SPECIMENS } from "./environmentSpecimens";
@@ -138,6 +139,8 @@ export const SPECIMENS: Record<string, Specimen> = {
   // Settings → Models' aliases, the framework's Models pane over a configuration held in the page (`modelsSpecimens.tsx`).
   ...MODELS_SPECIMENS,
   ...PERMISSIONS_SPECIMENS,
+  // The activity bar at the window's foot, over two projects at a fixed time (`activitySpecimens.tsx`).
+  ...ACTIVITY_SPECIMENS,
   // The data tree — the Files viewer of a JSON or YAML file (decision 0015).
   "data-view": {
     width: 520,

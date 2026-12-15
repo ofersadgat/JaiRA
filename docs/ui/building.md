@@ -57,7 +57,7 @@ npx tsx packages/app/shots/pair.mts --port 9301 --specimen markdown --every-look
   from `@jaira/universal`, never a path under it: the client's alias points the package name at the index
   alone, so `@jaira/universal/components/…` does not resolve on the dev server.
 - A component's header comment says what it draws and the measures it draws it by, as the existing ones do
-  (`TaskCard.tsx`, `Sidebar.tsx`, `InboxStrip.tsx`). Where one names a class (`.run-doing`), that is the
+  (`TaskCard.tsx`, `Sidebar.tsx`, `ActivityStrip.tsx`). Where one names a class (`.run-doing`), that is the
   rule of the DOM renderer's stylesheet it was copied from — at the tag, the record of why a number is
   what it is.
 

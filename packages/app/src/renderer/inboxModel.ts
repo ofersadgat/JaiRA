@@ -3,9 +3,9 @@ import type { SidebarView } from "./sidebarTypes";
 
 /**
  * The Inbox (decision 0015, amended 2026-10-04): everything awaiting the person, across projects, as a
- * room of its own beside All tasks and All conversations — what the desktop's inbox strip shows three of
- * (`InboxStrip.tsx`), all of it. Questions first, then command approvals, then workflow gates, in the
- * strip's order: an agent's loop is blocked until its question or approval is answered, a gate is a
+ * room of its own beside All tasks and All conversations — what waits in the desktop's activity bar
+ * (`ActivityStrip.tsx`), all of it. Questions first, then command approvals, then workflow gates, in the
+ * bar's order: an agent's loop is blocked until its question or approval is answered, a gate is a
  * state politely waiting.
  */
 export type InboxKind = "question" | "approval" | "gate";
