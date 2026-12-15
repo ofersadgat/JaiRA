@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import {
   MODE_WHEN_UNSET,
@@ -9,6 +9,7 @@ import {
   SYSTEM_AREA_OF,
   TOOL_CATEGORIES,
   TOOL_SPEC_BY_NAME,
+  JAIRA_PERMISSIONS,
   holdsTool,
   mcpServerSubject,
   mcpToolLines,
@@ -42,7 +43,6 @@ import {
   toolImplementationOf,
   toolModeOf,
   withCommand,
-  withOther,
   withoutPlace,
   withoutProgram,
   withoutRunners,
@@ -63,7 +63,6 @@ import { addPlaceLabel, placeNoun } from "@jaira/ui/permissionSetWords";
 import { Txt } from "@mist-weaver-framework/ui";
 import type { IconName } from "../../panel/Icon";
 import {
-  AddButton,
   AddMenu,
   AreaRow,
   CategoryRow,
@@ -86,7 +85,9 @@ import {
   type AreaSideLine,
   type LinePlaces,
 } from "./rows";
+import { PermissionSetCard as FrameworkCard, type PermissionSetCardApi } from "@mist-weaver-framework/settings-ui";
 import { Press } from "@mist-weaver-framework/ui";
+import { withJairaLook } from "./look";
 import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
@@ -141,14 +142,35 @@ export function PermissionSetCard({
   readOnly?: boolean | undefined;
   mcp?: readonly McpServerStatus[] | undefined;
 }): JSX.Element {
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(openSectionsOf(permissionSet)));
-  const toggle = (id: string, to?: boolean): void => {
-    const next = to ?? !open.has(id);
-    setOpen((was) => new Set(next ? [...was, id] : [...was].filter((one) => one !== id)));
-  };
-  const locked = readOnly === true || onChange === undefined;
-  const write = (next: PermissionSet): void => onChange?.(next);
   const offered = tools.map((tool) => tool.name);
+  return (
+    <Card
+      model={JAIRA_PERMISSIONS}
+      permissionSet={permissionSet}
+      onChange={onChange}
+      readOnly={readOnly}
+      offered={offered}
+      initialOpen={openSectionsOf(permissionSet)}
+      otherWords={{ hint: OTHER_HINT, notWritten: OTHER_NOT_WRITTEN }}
+      renderGroup={(group, api) => sectionOf(group.id, { permissionSet, tools, offered, mcp, api })}
+    />
+  );
+}
+
+/** The framework's card, in JaiRA's look. */
+const Card = withJairaLook(FrameworkCard);
+
+/**
+ * One section of the card, as JaiRA draws it — its tools, and Execution's commands, runners and
+ * `script`, System's areas, MCP's servers — on the framework card's folds and writes (`api`).
+ * `null` where a read-only card leaves it out.
+ */
+function sectionOf(id: string, { permissionSet, tools, offered, mcp, api }: { permissionSet: PermissionSet; tools: readonly ToolChoice[]; offered: readonly string[]; mcp: readonly McpServerStatus[] | undefined; api: PermissionSetCardApi }): ReactNode {
+  const { locked, write, toggle } = api;
+  const open = { has: api.isOpen };
+  const isFirst = api.first;
+  const category = TOOL_CATEGORIES.find((one) => one.id === id);
+  if (category === undefined) return undefined;
   const writes = (name: string): boolean => holdsTool(permissionSet, name) || isUnavailableLine(permissionSet, name);
   /**
    * A line's places, as its row takes them — or `undefined` where the line draws none: its calls name
@@ -203,15 +225,6 @@ export function PermissionSetCard({
     return Object.keys(entry?.places ?? {}).length > 0 ? entry?.mode : (entry?.mode ?? MODE_WHEN_UNSET);
   };
   const unavailableOf = (subject: string): (() => void) | undefined => (locked || !canBeUnavailable(subject) ? undefined : () => write(withUnavailable(permissionSet, subject)));
-  let first = true;
-  const isFirst = (): boolean => {
-    const was = first;
-    first = false;
-    return was;
-  };
-  return (
-    <View flexDirection="column" minWidth={0} marginTop={2}>
-      {TOOL_CATEGORIES.map((category) => {
         if (category.id === "mcp") {
           const groups = mcpGroupsOf(permissionSet, mcp);
           if (groups.length === 0 && locked) return null;
@@ -394,35 +407,6 @@ export function PermissionSetCard({
             )}
           </CategoryRow>
         );
-      })}
-      {permissionSet.other !== undefined ? (
-        <PlainCategory
-          first={false}
-          name="Other"
-          hint={OTHER_HINT}
-          control={
-            <ModePicker
-              head
-              mode={permissionSet.other}
-              title="Anything this permission set has no line for"
-              readOnly={locked}
-              onMode={(next) => write(withOther(permissionSet, next))}
-              onRemove={locked ? undefined : () => write(withoutOther(permissionSet))}
-              removeHint="not written — what this set leaves out falls through to the sets under it"
-            />
-          }
-        />
-      ) : (
-        <PlainCategory first={false} name="Other" hint={OTHER_NOT_WRITTEN} dim control={locked ? undefined : <AddButton label="write one" onPress={() => write(withOther(permissionSet, MODE_WHEN_UNSET))} />} />
-      )}
-    </View>
-  );
-}
-
-/** `other`, taken back out of the set — what it leaves out then falls through (decision 0023 §2.3). */
-function withoutOther(permissionSet: PermissionSet): PermissionSet {
-  const { other: _gone, ...rest } = permissionSet;
-  return rest;
 }
 
 /** A permission set's MCP bucket — one group per configured server. */
@@ -441,7 +425,7 @@ function McpBucket({
   servers: readonly McpServerStatus[] | undefined;
   locked: boolean;
   write: (next: PermissionSet) => void;
-  open: ReadonlySet<string>;
+  open: { has: (id: string) => boolean };
   toggle: (id: string, to?: boolean) => void;
   first: boolean;
 }): JSX.Element | null {

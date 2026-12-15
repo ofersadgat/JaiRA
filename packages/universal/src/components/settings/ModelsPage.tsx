@@ -1,14 +1,15 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
-import { View, isWeb } from "@tamagui/core";
-import { DEFAULT_EXECUTOR, type ConfigLayer, type PresetModel } from "@jaira/shared/browser";
+import { useState, type JSX } from "react";
+import { View } from "@tamagui/core";
+import { CONFIG_LAYERS, DEFAULT_EXECUTOR, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
+import { ModelAliases, type ReasoningLevels } from "@mist-weaver-framework/settings-ui/aliases";
 import { SOURCE_BRAND, catalogLastLine, catalogRowOf, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
 import { configWriter, presetNamesOf, type Writer } from "@jaira/ui/configWriter";
 import { LAYER_LABELS } from "@jaira/ui/layerLabels";
 import { useLimits } from "@jaira/ui/limitsStore";
-import { summariseLlmConfig, type CategoryKey, type LlmConfigDoc } from "@jaira/ui/llmConfigModel";
-import { DEFAULT_ENVIRONMENT, defaultOverlayOf, layerWordOf, mergedDefaultsOf, modelDefaultsOf, otherLayerOf, presetsOf, suggestionsOf, type PresetDocs } from "@jaira/ui/modelsPageModel";
-import { PRESET_RULES, candidateLookupOf, candidatesSchema, candidatesViewOf, presetModelLine, presetModelProblem, presetRuleWords, type CandidateLookup, type CandidateStatus } from "@jaira/ui/presetCandidates";
-import { choiceAfterRemove, isDirty, presetNameProblem, presetSummary, presetTabsOf, resolveChoice, type PresetChoice, type PresetTab } from "@jaira/ui/presetTabsModel";
+import { summariseLlmConfig } from "@jaira/ui/llmConfigModel";
+import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
+import { DEFAULT_ENVIRONMENT, defaultOverlayOf, layerWordOf, mergedDefaultsOf, modelDefaultsOf, otherLayerOf, presetsOf, suggestionsOf } from "@jaira/ui/modelsPageModel";
+import { candidateLookupOf, usageLeftOf, type CandidateLookup, type UsageLeft } from "@jaira/ui/presetCandidates";
 import { useShell } from "../../app/shell";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -16,27 +17,20 @@ import { Pill } from "../Pill";
 import { Icon } from "../panel/Icon";
 import { Disclosure, Field, FieldGrid } from "../form/Field";
 import { FormInput } from "../form/inputs";
-import { LlmConfigForm, RailDetail, RailFrame, TabRail, type LeadSection, type RailItem } from "../form/LlmConfigForm";
-import { SchemaForm } from "../form/SchemaForm";
-import { Hint, Mark, PaneActions, SourceTag, Stack, Status } from "./bits";
+import { LlmConfigForm } from "../form/LlmConfigForm";
+import { Hint, Mark } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
-import { Segmented } from "@mist-weaver-framework/ui";
 import { ExecutorRoutes, ExecutorTree } from "./ExecutorTree";
 import { SettingsSection, useDrawnRow } from "./SettingsPage";
 
 /**
  * Settings → Models: the defaults a state that names nothing is filled in with, the routes a model
- * id's prefix dispatches to, the presets a state picks by name, the catalog the routes report, and —
- * under Advanced — the executor tree. What each reads and writes is `modelsPageModel.ts`'s,
- * `presetTabsModel.ts`'s, `presetCandidates.ts`'s and `catalogModel.ts`'s. What it adds to the page's
- * look:
+ * id's prefix dispatches to, the aliases (presets) a state picks by name, the catalog the routes report,
+ * and — under Advanced — the executor tree. What each reads and writes is `modelsPageModel.ts`'s and
+ * `catalogModel.ts`'s; the aliases are the framework's Models pane (`ModelAliases`, from
+ * `@mist-weaver-framework/settings-ui`), fed through `presetCandidates.ts`'s ports. What it adds to
+ * the page's look:
  *
- *   the presets' frame          172 | 146 | 1fr (172 | 1fr for a new one); the outer rail --text 5%
- *                               into --panel-2
- *   the "set here" dot          6 round, --accent, 6 after the name
- *   a preset's rule             row, centred, wraps, gap 8, 8 above the candidates
- *   a candidate's note          row, centred, wraps, gap 6, 5 below the row
- *   a preset's origin note      2 in, 8 above
  *   a catalog row               padding 13 16 in a card, a --line between; the hover wash
  *   its head                    row, centred, gap 8; the title app 600 at 13/12.5, growing
  *   its version                 data 10.5/12 --dim
@@ -94,9 +88,9 @@ export function ModelsPage(): JSX.Element {
 /** The default model and the call settings a state that names nothing gets. */
 function ModelDefaults({ effective, locked, set, layer }: Writer): JSX.Element {
   const { model, knobs } = modelDefaultsOf(effective);
-  // The presets, each marked as one — a list to pick a preset from, in a box that still takes any
+  // The aliases (presets), each marked as one — a list to pick one from, in a box that still takes any
   // model id.
-  const presets = presetNamesOf(effective).map((name) => ({ value: name, label: "preset" }));
+  const presets = presetNamesOf(effective).map((name) => ({ value: name, label: "alias" }));
   return (
     <SettingsSection
       id="defaults"
@@ -107,10 +101,10 @@ function ModelDefaults({ effective, locked, set, layer }: Writer): JSX.Element {
         <Field
           label="Default model"
           param={`${DEFAULT_ENVIRONMENT}.model`}
-          hint="A model id, or a preset's name — 'coder' means the model coder chooses. A bare id routes to whatever serves that family here — 'claude-sonnet-5' reaches the CLI agent on a machine with no API key. Prefix it ('claude-cli/sonnet') to insist on one route. Empty leaves the choice to the state."
+          hint="A model id, or an alias's name — 'coder' means the model coder chooses. A bare id routes to whatever serves that family here — 'claude-sonnet-5' reaches the CLI agent on a machine with no API key. Prefix it ('claude-cli/sonnet') to insist on one route. Empty leaves the choice to the state."
           layer={layer(`${DEFAULT_ENVIRONMENT}.model`)}
         >
-          <FormInput value={model} mono placeholder="a model id, or a preset" disabled={locked} suggest={presets} onChange={(v) => set(`${DEFAULT_ENVIRONMENT}.model`, v === "" ? undefined : v)} />
+          <FormInput value={model} mono placeholder="a model id, or an alias" disabled={locked} suggest={presets} onChange={(v) => set(`${DEFAULT_ENVIRONMENT}.model`, v === "" ? undefined : v)} />
         </Field>
         <Field label="Call settings" hint={summariseLlmConfig(knobs)} wide>
           <LlmConfigForm value={knobs} levelsFor={model === "" ? undefined : model} disabled={locked} onChange={(next) => set(DEFAULT_ENVIRONMENT, mergedDefaultsOf(next, model))} />
@@ -120,378 +114,68 @@ function ModelDefaults({ effective, locked, set, layer }: Writer): JSX.Element {
   );
 }
 
-/** Named LLM configurations a state selects with `operation.configRef`. */
+/** Named models and call settings a state selects with `operation.configRef`: the shared Models pane's aliases. */
 function PresetsGroup({ layer, locked, lookup, catalogIds, onSave }: { layer: ConfigLayer; locked: boolean; lookup: CandidateLookup; catalogIds: readonly string[]; onSave: (fields: Record<string, unknown>, layer: ConfigLayer) => void }): JSX.Element {
   const { state } = useShell();
-  const config = state.settingsConfig!;
-  const builtIn = presetsOf(config.system);
-  const effective = presetsOf(config.effective);
-  const other = otherLayerOf(layer);
   return (
     <SettingsSection
       id="presets"
-      title="Presets"
-      info="A named model and set of call settings a state picks with configRef, merged under its own config — simple, coder and planner ship built in, and editing one saves your copy in this layer. A model field (the default model, the judge) may name a preset too. A definition is the heavier tool — it chooses the provider and the stack too."
+      title="Aliases"
+      info="A name for a model and its fallbacks, with call settings, that a state picks with configRef and a model field (the default model, the judge) may name — simple, coder and planner ship built in, and editing one saves your copy in this layer. Add any name of your own. A definition is the heavier tool — it chooses the provider and the stack too."
     >
-      <Presets
-        key={layer}
-        here={presetsOf(config[layer])}
-        effective={effective}
-        others={presetsOf(config[other])}
-        builtIn={builtIn}
-        locked={locked}
-        originLabel={LAYER_LABELS[other]}
-        layerWord={layerWordOf(layer)}
-        lookup={lookup}
-        suggestions={suggestionsOf(catalogIds, effective, builtIn)}
-        onWrite={(name, value) => onSave({ [`presets.${name}`]: value }, layer)}
-      />
+      <PresetAliases key={layer} config={state.settingsConfig!} layer={layer} locked={locked} lookup={lookup} usageLeft={usageLeftOf(useLimits())} catalogIds={catalogIds} onSave={onSave} />
     </SettingsSection>
   );
 }
 
-const NEW_ID = "+";
-const tabId = (name: string): string => `preset:${name}`;
-const NAME_KEY = "<name>";
-const NAME_SCHEMA = {
-  type: "object",
-  required: [NAME_KEY],
-  properties: { [NAME_KEY]: { type: "string", title: "Name", description: "What a state will write in configRef — one word, since a model field may name it too.", minLength: 1 } },
-};
-const NAME_PATH = "models.presets";
+/** What JaiRA's engine says a model takes for reasoning: the Models pane's `useReasoningLevels`, asked of the alias by name as a run would resolve it. */
+function useAliasLevels(alias: string): ReasoningLevels | undefined {
+  const view = useModelParameters(alias);
+  if (view === undefined) return undefined;
+  return { ...(view.levels !== undefined ? { levels: view.levels } : {}), note: [view.via, levelsFooter(view)].filter((line) => line !== undefined && line !== "").join(" · ") };
+}
 
-/** The stateful host over the rail of presets and the open one's editor (`presetTabsModel.ts`). */
-function Presets({
-  here,
-  effective,
-  others,
-  builtIn,
+/**
+ * The aliases of one layer, in the framework's Models pane (`ModelAliases`), fed from JaiRA's
+ * configuration: the layer's own presets, what is in effect and what ships, the availability port over
+ * the startup check, and a write of `presets.<name>` per alias. Props alone, so a specimen draws it too.
+ */
+export function PresetAliases({
+  config,
+  layer,
   locked,
-  originLabel,
-  layerWord,
   lookup,
-  suggestions,
-  onWrite,
-}: {
-  here: PresetDocs;
-  effective: PresetDocs;
-  others: PresetDocs;
-  builtIn: PresetDocs;
-  locked: boolean;
-  originLabel: string;
-  layerWord: string;
-  lookup: CandidateLookup;
-  suggestions: readonly string[];
-  onWrite: (name: string, value: LlmConfigDoc | undefined) => void;
-}): JSX.Element {
-  const t = useTokens();
-  const [wanted, setWanted] = useState<PresetChoice | undefined>(undefined);
-  const [pending, setPending] = useState<string | null>(null);
-  const [section, setSection] = useState<CategoryKey>("model");
-  const [drafts, setDrafts] = useState<PresetDocs>({});
-  const [newName, setNewName] = useState("");
-  // Add, Remove and "Put back the built-in" each take away the button that was just pressed — the pane
-  // it sat in is replaced — and the focus would go with it to nowhere. It is put on the chosen preset's
-  // tab instead, where what just happened is shown. Web: a phone has no focus to lose.
-  const [refocus, setRefocus] = useState(0);
-  useEffect(() => {
-    if (refocus === 0 || !isWeb) return;
-    const rail = document.querySelector<HTMLElement>(`[role="tablist"][aria-label="${PRESETS_RAIL}"]`);
-    // Only when the focus is here or lost: a person who has gone elsewhere while the write was in flight
-    // is not pulled back.
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && rail?.closest("[data-llm-config]")?.contains(active) !== true) return;
-    rail?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-  }, [refocus]);
-  const tabs = presetTabsOf(here, effective, builtIn);
-  if (pending !== null && tabs.some((tab) => tab.name === pending)) {
-    setPending(null);
-    setNewName("");
-    setRefocus((n) => n + 1);
-  }
-  const dropDraft = (name: string): void =>
-    setDrafts((current) => {
-      if (!(name in current)) return current;
-      const { [name]: _gone, ...rest } = current;
-      return rest;
-    });
-  const choice = resolveChoice(tabs, wanted, pending);
-  const open = choice === "new" ? undefined : tabs.find((tab) => tab.name === choice.preset);
-  const items: RailItem[] = [
-    ...tabs.map(
-      (tab): RailItem => ({
-        id: tabId(tab.name),
-        mono: true,
-        label:
-          tab.origin === "here" ? (
-            <>
-              {tab.name}
-              <HereDot />
-              {tab.shipped ? <SourceTag>{`${layerWord} · copied from built in`}</SourceTag> : null}
-            </>
-          ) : tab.origin === "built-in" ? (
-            <>
-              {tab.name}
-              <SourceTag>built in</SourceTag>
-            </>
-          ) : (
-            tab.name
-          ),
-        summary: presetSummary(tab, drafts[tab.name]),
-      }),
-    ),
-    { id: NEW_ID, add: true, summary: "+ preset", title: "add a preset" },
-  ];
-  return (
-    <RailFrame card>
-        <TabRail
-          width={172}
-          ground={t.mix(t.v("text"), 5, t.v("panel-2"))}
-          label={PRESETS_RAIL}
-          items={items}
-          selected={open === undefined ? NEW_ID : tabId(open.name)}
-          onSelect={(id) => setWanted(id === NEW_ID ? "new" : { preset: id.slice(tabId("").length) })}
-        />
-        {open === undefined ? (
-          <NewPreset
-            tabs={tabs}
-            newName={newName}
-            onNewName={setNewName}
-            locked={locked}
-            onAdd={(name) => {
-              setWanted({ preset: name });
-              setPending(name);
-              setSection("model");
-              onWrite(name, {});
-            }}
-          />
-        ) : (
-          <OpenPreset
-            key={`${open.origin}:${open.name}`}
-            open={open}
-            drafts={drafts}
-            onDraft={(name, next) => (next === undefined ? dropDraft(name) : setDrafts((current) => ({ ...current, [name]: next })))}
-            section={section}
-            onSection={setSection}
-            locked={locked}
-            layerWord={layerWord}
-            origin={originLabel}
-            lookup={lookup}
-            suggestions={suggestions}
-            onSave={(name, value) => {
-              setWanted({ preset: name });
-              onWrite(name, value);
-            }}
-            onRemove={(name) => {
-              setWanted(choiceAfterRemove(tabs, name, name in others || name in builtIn));
-              dropDraft(name);
-              setRefocus((n) => n + 1);
-              onWrite(name, undefined);
-            }}
-          />
-        )}
-    </RailFrame>
-  );
-}
-
-/** The presets rail's accessible name — and how the focus finds it again after an add or a remove. */
-const PRESETS_RAIL = "Presets";
-
-/** The dot after the name of a preset this layer states: 6 round, --accent. */
-function HereDot(): JSX.Element {
-  const t = useTokens();
-  return <View display={"inline-flex" as "flex"} width={6} height={6} marginLeft={6} borderRadius={999} backgroundColor={t.v("accent") as never} {...({ title: "set in the layer you are editing", verticalAlign: "middle" } as object)} />;
-}
-
-function NewPreset({ tabs, newName, onNewName, locked, onAdd }: { tabs: readonly PresetTab[]; newName: string; onNewName: (next: string) => void; locked: boolean; onAdd: (name: string) => void }): JSX.Element {
-  const problem = presetNameProblem(newName, tabs);
-  const typed = newName.trim().length > 0;
-  return (
-    <RailDetail title="A new preset" hints={["A named set of call settings. A name is all it needs — its sections appear once it has one."]}>
-      <SchemaForm
-        schema={NAME_SCHEMA}
-        value={{ [NAME_KEY]: newName }}
-        onChange={(next) => {
-          const name = (next as Record<string, unknown> | undefined)?.[NAME_KEY];
-          onNewName(typeof name === "string" ? name : "");
-        }}
-        ctx={{ path: NAME_PATH, disabled: locked, ...(typed && problem !== undefined ? { errors: [{ path: `${NAME_PATH}.${NAME_KEY}`, message: problem }] } : {}) }}
-      />
-      <PaneActions>
-        <Button kind="primary" disabled={locked || problem !== undefined} onPress={() => onAdd(newName.trim())}>
-          Add it
-        </Button>
-      </PaneActions>
-    </RailDetail>
-  );
-}
-
-function OpenPreset({
-  open,
-  drafts,
-  onDraft,
-  section,
-  onSection,
-  locked,
-  layerWord,
-  origin,
-  lookup,
-  suggestions,
+  usageLeft,
+  catalogIds,
   onSave,
-  onRemove,
 }: {
-  open: PresetTab;
-  drafts: PresetDocs;
-  onDraft: (name: string, next: LlmConfigDoc | undefined) => void;
-  section: CategoryKey;
-  onSection: (next: CategoryKey) => void;
+  config: ConfigView;
+  layer: ConfigLayer;
   locked: boolean;
-  layerWord: string;
-  origin: string;
   lookup: CandidateLookup;
-  suggestions: readonly string[];
-  onSave: (name: string, value: LlmConfigDoc) => void;
-  onRemove: (name: string) => void;
+  usageLeft?: UsageLeft;
+  catalogIds: readonly string[];
+  onSave: (fields: Record<string, unknown>, layer: ConfigLayer) => void;
 }): JSX.Element {
-  const name = open.name;
-  const draft = drafts[name] ?? open.value;
-  const dirty = isDirty(open, drafts[name]);
-  const unsaveable = presetModelProblem(draft["model"]) !== undefined;
-  const lead: LeadSection = {
-    key: "model",
-    label: "Model",
-    hint: "Which model a state that picks this preset runs on, and how it is chosen.",
-    summary: presetModelLine(draft["model"]),
-    body: (
-      <PresetModelSection
-        value={draft["model"]}
-        disabled={locked}
-        lookup={lookup}
-        suggestions={suggestions}
-        onChange={(model) => {
-          const { model: _was, ...rest } = draft;
-          onDraft(name, model === undefined ? rest : { ...rest, model });
-        }}
-      />
-    ),
-  };
-  // A preset's origin note: a hint, the status pill set inline in its sentence.
-  const note = (kind: "plain" | "unchecked", word: string, rest: string): ReactNode => (
-    <Hint marginTop={8} marginHorizontal={2}>
-      <Status kind={kind} inline>
-        {word}
-      </Status>
-      {` ${rest}`}
-    </Hint>
-  );
+  const builtIn = presetsOf(config.system);
+  const effective = presetsOf(config.effective);
+  const others = CONFIG_LAYERS.filter((one) => one !== layer).map((one) => presetsOf(config[one]));
   return (
-    <LlmConfigForm
-      unframed
-      railWidth={146}
-      value={draft}
-      disabled={locked}
-      marks={open.origin === "here"}
-      onChange={(next) => onDraft(name, next)}
-      lead={lead}
-      levelsFor={name}
-      section={section}
-      onSection={onSection}
-      footer={
-        <>
-          {open.origin === "built-in"
-            ? note("plain", "built in", `What JaiRA ships. Saving a change copies it into ${layerWord}, where it wins; what ships stays as it is.`)
-            : open.origin === "inherited"
-              ? note("unchecked", "inherited", `from ${origin}. Saving a change copies it into ${layerWord}, where it wins.`)
-              : null}
-          <PaneActions marginTop="auto">
-            <Button kind="primary" disabled={locked || !dirty || unsaveable} onPress={() => onSave(name, draft)}>
-              Save
-            </Button>
-            <Button kind="ghost" disabled={!dirty} onPress={() => onDraft(name, undefined)}>
-              Revert
-            </Button>
-            <View flex={1} minWidth={0} />
-            {open.origin === "here" ? (
-              <Button kind={open.shipped ? "ghost" : "danger"} disabled={locked} {...(open.shipped ? { title: `delete this layer's copy — ${name} is then what ships` } : {})} onPress={() => onRemove(name)}>
-                {open.shipped ? "Put back the built-in" : `Remove ${name}`}
-              </Button>
-            ) : null}
-          </PaneActions>
-        </>
-      }
+    <ModelAliases
+      here={presetsOf(config[layer])}
+      effective={effective}
+      builtIn={builtIn}
+      survives={(name) => others.some((docs) => Object.prototype.hasOwnProperty.call(docs, name))}
+      lookup={lookup}
+      {...(usageLeft !== undefined ? { usageLeft } : {})}
+      useReasoningLevels={useAliasLevels}
+      suggestions={suggestionsOf(catalogIds, effective, builtIn)}
+      appName="JaiRA"
+      layerWord={layerWordOf(layer)}
+      inheritedFrom={LAYER_LABELS[otherLayerOf(layer)]}
+      locked={locked}
+      onWrite={(changes) => onSave(Object.fromEntries(Object.entries(changes).map(([name, value]) => [`presets.${name}`, value])), layer)}
     />
-  );
-}
-
-/** A preset's Model section: the rule and the candidates it picks from. */
-function PresetModelSection({ value, onChange, disabled, lookup, suggestions }: { value: unknown; onChange: (next: PresetModel | undefined) => void; disabled: boolean; lookup: CandidateLookup; suggestions: readonly string[] }): JSX.Element {
-  const { candidates, statuses, lefts, rule, picked, problem } = candidatesViewOf(value, lookup, useLimits());
-  return (
-    <Stack>
-      <Field
-        label="Model"
-        param="model"
-        hint="Which model a state that picks this preset runs on — chosen when its conversation starts, and kept for the rest of it. With none, the state's own model answers, or the default."
-        layer={{ stated: value !== undefined, disabled, label: "Name no model — the state's own answers", onInherit: () => onChange(undefined) }}
-        error={problem}
-        wide
-      >
-        <>
-          <View flexDirection="row" alignItems="center" flexWrap="wrap" gap={8} marginBottom={8} width="100%">
-            <Segmented
-              value={rule}
-              options={PRESET_RULES}
-              label="How a candidate is chosen"
-              disabled={disabled}
-              onChange={(next) => {
-                const ids = candidates.filter((id) => id.length > 0);
-                if (ids.length > 0) onChange({ candidates, choose: next });
-              }}
-            />
-            <Hint>{presetRuleWords(rule)}</Hint>
-          </View>
-          <SchemaForm
-            schema={candidatesSchema(suggestions)}
-            value={candidates}
-            onChange={(next) => {
-              const ids = Array.isArray(next) ? next.map((id) => (typeof id === "string" ? id : "")) : [];
-              onChange(ids.length === 0 ? undefined : { candidates: ids, choose: rule });
-            }}
-            ctx={{
-              path: "model.candidates",
-              disabled,
-              addLabel: () => "+ another model",
-              itemNote: (_path, _item, index) => {
-                const status = statuses[index];
-                return status === undefined ? null : <CandidateNote status={status} picked={index === picked} left={rule === "most-left" ? (lefts[index] ?? null) : undefined} />;
-              },
-            }}
-          />
-        </>
-      </Field>
-    </Stack>
-  );
-}
-
-/** Under one candidate: the route it would go through, whether it can run, and whether it is picked. */
-function CandidateNote({ status, picked, left }: { status: CandidateStatus; picked: boolean; left?: number | null | undefined }): JSX.Element {
-  return (
-    <View flexDirection="row" alignItems="center" flexWrap="wrap" gap={6} marginTop={5}>
-      {status.route !== undefined ? <SourceTag first>{`via ${status.route}${status.plan !== undefined ? ` · ${status.plan}` : ""}`}</SourceTag> : null}
-      {status.state === "unchecked" ? (
-        <Status>not checked yet</Status>
-      ) : status.state === "available" ? (
-        <Status kind="available">available</Status>
-      ) : (
-        <Status kind="unavailable" title={status.why}>{`not available — ${status.why ?? ""}`}</Status>
-      )}
-      {left !== undefined ? <SourceTag first>{left === null ? "usage left not known" : `${Math.round(left)}% left`}</SourceTag> : null}
-      {picked ? (
-        <Status kind="here" dot={false}>
-          picked now
-        </Status>
-      ) : null}
-    </View>
   );
 }
 

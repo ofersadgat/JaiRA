@@ -28,7 +28,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput, TextField } from "../fields";
 import { SettingsLayerContext } from "../layers";
-import { SettingsGroup } from "../SettingsPage";
+import { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 import { ActionSlot, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Closed";
 import { AddBox, Chevron, ConnRow, ConnRows, EntryBox, KeyBox, Problem, RowHead, Say, Wide } from "./Row";
 import { AnotherTile, Shelf, ShelfCard, Tile } from "./Shelf";

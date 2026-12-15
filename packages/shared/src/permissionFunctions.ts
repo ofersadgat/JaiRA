@@ -18,12 +18,9 @@
 import type { JsonValue } from "@declarative-ai/json";
 import type { CommandPartKind, TextSpan } from "./commandParts";
 
-/** What a permission function answers. Nothing else is an answer. */
-export type PermissionAnswer = "allow" | "deny";
-
-export function isPermissionAnswer(value: unknown): value is PermissionAnswer {
-  return value === "allow" || value === "deny";
-}
+// What a function answers, and the prompt's answer, are the framework's (`@mist-weaver-framework/permissions`, 2026-12-14).
+export { isPermissionAnswer } from "@mist-weaver-framework/permissions";
+export type { ApprovalPromptAnswer, PermissionAnswer } from "@mist-weaver-framework/permissions";
 
 /** One part of a shell line, as a function is handed it. */
 export interface PermissionRequestPart {
@@ -75,9 +72,4 @@ export interface PermissionFunctionRequest {
   task?: string;
   /** Which permission set judged the call: the reference its state names it by, or `inline`. */
   permissionSet?: string;
-}
-
-/** What the approval prompt answers — `{ decision }`. */
-export interface ApprovalPromptAnswer {
-  decision: PermissionAnswer;
 }

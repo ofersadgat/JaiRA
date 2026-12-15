@@ -51,7 +51,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Segmented, Switch } from "@mist-weaver-framework/ui";
 import { TextField } from "./fields";
 import { SettingsLayerContext } from "./layers";
-import { SettingsRow, SettingsSection } from "./SettingsPage";
+import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 import { Words } from "./Words";
 
 /**

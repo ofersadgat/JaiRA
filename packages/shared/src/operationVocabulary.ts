@@ -17,6 +17,35 @@
  */
 import type { PermissionSetChoice } from "./permissionSetBuckets";
 import type { ChatPermissionSetDecl } from "./permissionSets";
+import {
+  SMART_FUNCTION,
+  type FunctionMode,
+  type PermissionMode,
+  type PermissionModeDecl,
+  type PermissionSetMode,
+  type PermissionStackDecl,
+  type ToolImplementation,
+} from "@mist-weaver-framework/permissions";
+
+// The words a line says, the stack a block carries and whose code runs a tool are the framework's
+// (`@mist-weaver-framework/permissions`, `modes.ts`, moved 2026-12-14): one meaning in every app.
+export {
+  gateModeOf,
+  isFunctionMode,
+  isPermissionSetMode,
+  loosestMode,
+  modeFunction,
+  modeStrictness,
+  modeWord,
+  PERMISSION_MODES,
+  RESERVED_DECISION_WORDS,
+  sameMode,
+  SMART_FUNCTION,
+  SMART_MODE,
+  strictestMode,
+  UNAVAILABLE,
+} from "@mist-weaver-framework/permissions";
+export type { FunctionMode, KindMapDecl, PermissionDecisionDecl, PermissionMode, PermissionModeDecl, PermissionSetMode, PermissionStackDecl, PlaceMapDecl, ToolImplementation } from "@mist-weaver-framework/permissions";
 
 /**
  * The simple fields — one authored key, one text box.
@@ -152,58 +181,12 @@ export const JSON_FIELDS: readonly JsonField[] = [
  */
 export const CONVERSATION_MODES = ["full_history", "summary", "fresh", "selected_artifacts"] as const;
 
-/**
- * The three FIXED modes a permission set entry may say (DESIGN §5.1, decision 0007). The fourth kind of
- * answer is not one of these words: any OTHER string names a function that decides each call
- * (`"web_fetch": "smart"`, decision 0023 §1), held in memory as a {@link FunctionMode} — see
- * {@link PermissionSetMode}. (`smart` was a fourth word until 2026-09-22; it is the shipped function of
- * that name, and since 2026-11-02 the string `"smart"` is how a line names it.)
- *
- * {@link UNAVAILABLE} is a decision too, but not a mode: it says the model is not handed the tool, so
- * nothing is left to decide about a call to it.
- */
-export const PERMISSION_MODES = ["allow", "deny", "ask"] as const;
 
-/**
- * The fourth word a line may say (decision 0023 §1, ruling 4): the tool is NOT HANDED to the model at
- * all, rather than handed and refused. Written on a tool, an MCP server's or tool's line, and `shell`;
- * never on a command, a runner, `script`, `other`, or a place — the model cannot be shown part of a
- * shell, and what it is shown is per tool, not per place. It is what the composer's Tools card writes
- * when a tool is unticked over a layer that offers it, so it only means something in a stack: an
- * EFFECTIVE set (`composePermissionSetLayers`) never holds it, the line is simply absent.
- */
-export const UNAVAILABLE = "unavailable";
 
-/**
- * The words a decision string may be that are NOT function names. No function may be named one of
- * these, in any case: `"Allow"` is refused rather than read as a function called `Allow`.
- */
-export const RESERVED_DECISION_WORDS: readonly string[] = [...PERMISSION_MODES, UNAVAILABLE];
 
-/**
- * A decision as AUTHORED (decision 0023 §1): one of the {@link PERMISSION_MODES}, {@link UNAVAILABLE},
- * or any other non-empty string, which names a function. Plain `string`, because the function's name
- * is free text; `parsePermissionSet` says which a given string is.
- */
-export type PermissionDecisionDecl = string;
 
-/**
- * A PLACE MAP as authored: place → decision (`{ "src": "allow", "infra": "deny", "**": "ask" }`). A map
- * speaks only at its places (§3.4); `**` is how it gives itself a default. `unavailable` is refused
- * inside one. A path literally named `mode` or `implementation` is written `./mode`, because an object
- * whose keys are only those two is the entry wrapper (`PermissionSetEntryDecl`). A key that is a KIND of
- * place the line's tool decides by holds that kind's own map ({@link KindMapDecl}).
- */
-export type PlaceMapDecl = Record<string, PermissionDecisionDecl | KindMapDecl>;
 
-/**
- * One KIND's rule map inside a place map (decision 0023 §3.1, amended 2026-11-23): `"owner": { "session": "allow" }`
- * on a line whose tool's resources have owners. Every kind must allow a resource.
- */
-export type KindMapDecl = Record<string, PermissionDecisionDecl>;
 
-/** A line's value as authored: a decision everywhere, or a place map (decision 0023 §1). */
-export type PermissionModeDecl = PermissionDecisionDecl | PlaceMapDecl;
 
 /** True when a field is authorable on an operation of this kind. */
 export function fieldAppliesTo(field: { kinds?: readonly string[] }, kind: "prompt" | "function"): boolean {
@@ -234,37 +217,9 @@ export interface ReasoningDecl {
   budgetTokens?: number;
 }
 
-export type PermissionMode = (typeof PERMISSION_MODES)[number];
 
-/**
- * A mode that is a FUNCTION, as held IN MEMORY: `{ function: "smart" }` (decision 0007, amended
- * 2026-09-22). AUTHORED, a function is a bare string that is no mode word — `"shell": "smart"`
- * (decision 0023 §1); `{ "function": … }` was the spelling until 2026-11-02, every file was migrated,
- * and nothing reads it any more. In memory the object stays, so a function can never be mistaken for a
- * fixed mode by a `===`.
- *
- * The function is handed what an approver would be shown — the tool, the subject the entry answers
- * for, and for a shell line the PART being judged with its arguments and working directory, plus the
- * state and the task — and returns `"allow"` or `"deny"`, nothing else. It may call the function that
- * SHOWS the approval prompt (`approve_tool_call`) and return that answer, which is how a function
- * that is unsure asks the person. `function` is a reference exactly as a call in an expression names
- * its callee: a bare name searched along the path (`smart`), a dotted module symbol
- * (`policy.judge`), or a rooted path (`$BASE/functions/judge`).
- */
-export interface FunctionMode {
-  function: string;
-}
 
-/** What a permission set entry may say: one of the {@link PERMISSION_MODES}, or a {@link FunctionMode}. */
-export type PermissionSetMode = PermissionMode | FunctionMode;
 
-/**
- * The permission function JaiRA SHIPS: an LLM call that judges the call it is handed, and — when it is
- * unsure — asks the person through {@link APPROVAL_PROMPT_FUNCTION}. Configured in Settings →
- * Configuration → "smart" (`smart.model`, `smart.prompt`); a file named `smart` on the search path
- * replaces it, as any layer's file replaces a shipped one.
- */
-export const SMART_FUNCTION = "smart";
 
 /**
  * The function that SHOWS the approval prompt and returns what the person answered — `"allow"` or
@@ -274,8 +229,6 @@ export const SMART_FUNCTION = "smart";
  */
 export const APPROVAL_PROMPT_FUNCTION = "approve_tool_call";
 
-/** `smart` as a mode in memory — what the shipped `auto` permission sets give every line, authored `"smart"`. */
-export const SMART_MODE: FunctionMode = Object.freeze({ function: SMART_FUNCTION }) as FunctionMode;
 
 /**
  * A permission FUNCTION being asked about a call, as the conversation records it (the person,
@@ -295,78 +248,14 @@ export function permissionFunctionLabel(reference: string): string {
   return reference === SMART_FUNCTION ? "auto" : reference;
 }
 
-/** Is this mode a function rather than one of the fixed words? */
-export function isFunctionMode(mode: unknown): mode is FunctionMode {
-  return (
-    mode !== null &&
-    typeof mode === "object" &&
-    !Array.isArray(mode) &&
-    typeof (mode as { function?: unknown }).function === "string" &&
-    Object.keys(mode).length === 1
-  );
-}
 
-/** Is this a mode at all — a fixed word, or a function with a non-empty reference? */
-export function isPermissionSetMode(mode: unknown): mode is PermissionSetMode {
-  if (typeof mode === "string") return (PERMISSION_MODES as readonly string[]).includes(mode);
-  return isFunctionMode(mode) && mode.function.trim().length > 0;
-}
 
-/** The function a mode names, or `undefined` for a fixed mode. */
-export function modeFunction(mode: PermissionSetMode | undefined): string | undefined {
-  return isFunctionMode(mode) ? mode.function : undefined;
-}
 
-/**
- * The mode the UPSTREAM gate is handed for a permission set mode. A function decides per call, and the one
- * upstream mode that reaches a host with the call in hand and nothing decided is `ask` — the approver
- * JaiRA hands the engine runs the function before any person is asked (`withPermissionFunctions` in
- * `@jaira/runtime`).
- */
-export function gateModeOf(mode: PermissionSetMode): PermissionMode {
-  return isFunctionMode(mode) ? "ask" : mode;
-}
 
-/** Two modes say the same thing — the same word, or a function by the same reference. */
-export function sameMode(a: PermissionSetMode | undefined, b: PermissionSetMode | undefined): boolean {
-  if (isFunctionMode(a) || isFunctionMode(b)) return isFunctionMode(a) && isFunctionMode(b) && a.function === b.function;
-  return a === b;
-}
 
-/**
- * A mode as one short word — for a summary line, and as the AUTHORED spelling: the fixed word, or the
- * function's reference, which is exactly how a line names a function (decision 0023 §1).
- */
-export function modeWord(mode: PermissionSetMode): string {
-  return isFunctionMode(mode) ? mode.function : mode;
-}
 
-/**
- * How strict a mode is: deny ▸ ask ▸ function ▸ allow (decision 0023 §3.2). A function sits between
- * `allow` and `ask` because it may let the call through without anybody asked, and may refuse it —
- * the same place `decideCommand` ranks a `function` verdict.
- */
-export function modeStrictness(mode: PermissionSetMode): number {
-  if (isFunctionMode(mode)) return 1;
-  return mode === "allow" ? 0 : mode === "ask" ? 2 : 3;
-}
 
-/**
- * The strictest of several modes, the first met among equals (two different functions are equally
- * strict, and the one met first stands). `undefined` for none.
- */
-export function strictestMode(...modes: readonly PermissionSetMode[]): PermissionSetMode | undefined {
-  let out: PermissionSetMode | undefined;
-  for (const mode of modes) if (out === undefined || modeStrictness(mode) > modeStrictness(out)) out = mode;
-  return out;
-}
 
-/** The loosest of several modes, the first met among equals. `undefined` for none. */
-export function loosestMode(...modes: readonly PermissionSetMode[]): PermissionSetMode | undefined {
-  let out: PermissionSetMode | undefined;
-  for (const mode of modes) if (out === undefined || modeStrictness(mode) < modeStrictness(out)) out = mode;
-  return out;
-}
 
 /**
  * A `permissions` block in the shape the upstream engine takes — what a permission set LOWERS to.
@@ -456,18 +345,6 @@ export interface PermissionsDecl {
   stack?: PermissionStackDecl;
 }
 
-/**
- * A stack of permission sets as a lowered block, or a turn's policy, carries it (decision 0023 §2.7).
- *
- * `layers` oldest first, each by its id (`ask-first`, `app/build`, `inline`, `tools`) and, for a
- * layer in a file, the reference it was read through. `lines` is who set each line — by normalized
- * subject, `other` included: the layer behind its own mode (`everywhere`), behind each other place, and
- * behind its implementation. Absent for a stack of one layer, which set every line.
- */
-export interface PermissionStackDecl {
-  layers: Array<{ id: string; reference?: string }>;
-  lines?: Record<string, { everywhere?: string; places: Record<string, string>; implementation?: string }>;
-}
 
 /** A tool a caller may be granted. */
 export interface ToolChoice {
@@ -547,8 +424,6 @@ export interface ChatSettings {
   permissionSet?: ChatPermissionSetDecl;
 }
 
-/** Whose implementation runs — see {@link ChatSettings.implementations}. */
-export type ToolImplementation = "app" | "native";
 
 /**
  * Where one setting's value came from.

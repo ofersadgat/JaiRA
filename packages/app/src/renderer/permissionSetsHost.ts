@@ -5,25 +5,15 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  copiedFrom,
   declOfPermissionSet,
   overridesOf,
   parsePermissionSet,
-  permissionSetPlaceProblem,
   permissionSetIdAt,
-  TOP_LEVEL_BUCKET_NAME,
   permissionSetFileLabel,
-  permissionSetIconOf,
-  permissionSetIdOf,
-  permissionSetNameProblem,
   permissionSetOfAt,
-  permissionSetRailOf,
-  permissionSetRailSummary,
-  permissionSetStanding,
   permissionSetsAt,
   rebasePermissionSetChange,
   resolvePermissionSetChoice,
-  PERMISSION_SET_LAYER_LABELS,
   type ConfigLayer,
   type McpServerStatus,
   type PermissionSet,
@@ -34,25 +24,13 @@ import {
   type SetLayer,
   type WritableLayer,
   type WritableSetLayer,
+  JAIRA_PERMISSIONS,
 } from "@jaira/shared/browser";
+import { permissionSetRailRows as railRows, type PermissionSetChoiceOf, type PermissionSetRailRow, type RailFolds, type StandingLayers } from "@mist-weaver-framework/settings-ui/permissions/rail";
 
-/** What the rail has chosen: a permission set, the `+ permission set` of one bucket, or `+ bucket`. */
-export type PermissionSetChoiceOf = { permissionSet: string } | { newIn: string } | "bucket";
-
-export const permissionSetTab = (id: string): string => `permissionSet:${id}`;
-export const newTab = (bucket: string): string => `new:${bucket}`;
-export const BUCKET_TAB = "+bucket";
-
-export function choiceOfTab(id: string): PermissionSetChoiceOf {
-  if (id === BUCKET_TAB) return "bucket";
-  return id.startsWith("new:") ? { newIn: id.slice("new:".length) } : { permissionSet: id.slice("permissionSet:".length) };
-}
-
-export function tabOfChoice(choice: PermissionSetChoiceOf | undefined): string | undefined {
-  if (choice === undefined) return undefined;
-  if (choice === "bucket") return BUCKET_TAB;
-  return "newIn" in choice ? newTab(choice.newIn) : permissionSetTab(choice.permissionSet);
-}
+// What the rail has chosen and its tabs' ids are the framework's (`settings-ui`'s `rail.ts`, 2026-12-14).
+export { BUCKET_TAB, choiceOfTab, newTab, permissionSetTab, tabOfChoice } from "@mist-weaver-framework/settings-ui/permissions/rail";
+export type { PermissionSetChoiceOf } from "@mist-weaver-framework/settings-ui/permissions/rail";
 
 /**
  * What the pane reads, and where a change lands, for the layer Settings' path makes.
@@ -68,17 +46,9 @@ export function permissionSetLayersOf(layer: ConfigLayer, layers: readonly SetLa
   return { reads: layers.includes("project") ? "project" : "base", writesTo: undefined };
 }
 
-/**
- * Which buckets of the rail are open, and how to open or close one — an accordion (the person's
- * note, 2026-09-25). The host opens the bucket a set is chosen in; the rest is the person's clicks.
- */
-export interface RailFolds {
-  open: ReadonlySet<string>;
-  onFold: (bucket: string) => void;
-}
-
-/** Each bucket's STANDING layers (decision 0023 §2.6 step 2), as references, oldest first — `permissions.layers` in settings. */
-export type StandingLayers = Readonly<Record<string, readonly string[]>>;
+// The rail's folds, a bucket's standing layers, and the rail's rows are the framework's (`rail.ts`).
+export { newPermissionSetProblem, standingBucketsOf, standingIdsOf } from "@mist-weaver-framework/settings-ui/permissions/rail";
+export type { PermissionSetRailRow, RailFolds, StandingLayers } from "@mist-weaver-framework/settings-ui/permissions/rail";
 
 /** `permissions.layers` of the settings in effect, or none — what the rail's bucket headings list. */
 export function standingLayersOf(config: { effective?: unknown } | null | undefined): StandingLayers {
@@ -93,66 +63,12 @@ export function standingLayersOf(config: { effective?: unknown } | null | undefi
   return out;
 }
 
-/** A bucket's standing layers as a person reads them: each by its set id (`project/build-safe`), else as written. */
-export function standingIdsOf(standing: StandingLayers, bucket: string): string[] {
-  return (standing[bucket] ?? []).map((reference) => permissionSetIdOf(reference) ?? reference);
-}
-
-/** The buckets a set is a standing layer of — every one whose `permissions.layers` names it. */
-export function standingBucketsOf(standing: StandingLayers, id: string): string[] {
-  return Object.keys(standing).filter((bucket) => standingIdsOf(standing, bucket).includes(id));
-}
-
-/** One row of the permission-set rail, before it is drawn. */
-export type PermissionSetRailRow =
-  | { kind: "bucket"; id: string; path: string; name: string; layerLabel: string; depth: number; fold?: { open: boolean; onFold: () => void }; standing?: string[] }
-  | { kind: "set"; id: string; name: string; depth: number; dot: boolean; copy: string | undefined; summary: string; icon: string }
-  | { kind: "add"; id: string; depth?: number; summary: string; title: string };
-
 /**
- * The rail, as rows. With nowhere to write there are no `+` rows and no dots: the dot means "the layer
- * you are editing states it", and that layer states nothing. With `folds`, each bucket is a fold; a
- * closed one lists nothing under it, a bucket inside it included.
+ * The rail, as rows — the framework's (`permissionSetRailRows`), with JaiRA's model, where a layer with
+ * nowhere to write (`writesTo` absent) has no `+` rows and no dots.
  */
 export function permissionSetRailRows(ats: readonly PermissionSetAt[], writesTo: WritableSetLayer | undefined, drafts: PermissionSetDrafts, folds?: RailFolds, standing: StandingLayers = {}): PermissionSetRailRow[] {
-  const writable = writesTo !== undefined;
-  const rows: PermissionSetRailRow[] = [];
-  const isOpen = (path: string): boolean => folds === undefined || folds.open.has(path);
-  const closed: string[] = [];
-  for (const { bucket, permissionSets } of permissionSetRailOf(ats)) {
-    if (closed.some((path) => bucket.path.startsWith(`${path}/`))) continue;
-    const open = isOpen(bucket.path);
-    if (!open) closed.push(bucket.path);
-    rows.push({
-      kind: "bucket",
-      id: `bucket:${bucket.path}`,
-      path: bucket.path,
-      name: bucket.name,
-      layerLabel: PERMISSION_SET_LAYER_LABELS[bucket.layer],
-      depth: bucket.depth,
-      ...(folds !== undefined ? { fold: { open, onFold: () => folds.onFold(bucket.path) } } : {}),
-      ...(standingIdsOf(standing, bucket.path).length > 0 ? { standing: standingIdsOf(standing, bucket.path) } : {}),
-    });
-    if (!open) continue;
-    for (const at of permissionSets) {
-      // A copy says so beside its name, in the words its head's pill uses — the bucket's own pill
-      // names the layer that DEFINES the bucket, which for a copy of what ships is still built in.
-      rows.push({
-        kind: "set",
-        id: permissionSetTab(at.id),
-        name: at.name,
-        depth: bucket.depth,
-        // The dot means "the layer you are EDITING states it".
-        dot: at.here && writable,
-        copy: copiedFrom(at) !== undefined ? permissionSetStanding(at).label : undefined,
-        summary: permissionSetRailSummary(at, drafts[at.id]),
-        icon: permissionSetIconOf(at.id, at.source.decl),
-      });
-    }
-    if (writable) rows.push({ kind: "add", id: newTab(bucket.path), depth: bucket.depth, summary: "+ permission set", title: `add a permission set to ${bucket.path === "" ? TOP_LEVEL_BUCKET_NAME : bucket.path}` });
-  }
-  if (writable) rows.push({ kind: "add", id: BUCKET_TAB, summary: "+ bucket", title: "add a bucket — a place with its own versions of the same names" });
-  return rows;
+  return railRows(JAIRA_PERMISSIONS, ats, writesTo !== undefined, drafts, folds, standing);
 }
 
 /**
@@ -163,15 +79,6 @@ export function permissionSetRailRows(ats: readonly PermissionSetAt[], writesTo:
 export function detachingLines(at: PermissionSetAt, draft: PermissionSet | undefined): string[] {
   if (draft === undefined || !at.here || at.source.follows === undefined || at.lower?.decl === undefined) return [];
   return overridesOf(at.lower.decl, declOfPermissionSet(draft)).dropped;
-}
-
-/** Why a name cannot be used for a new permission set in a bucket, or `undefined` when it can. */
-export function newPermissionSetProblem(ats: readonly PermissionSetAt[], bucket: string, name: string): string | undefined {
-  const problem = permissionSetPlaceProblem(bucket.trim(), name.trim());
-  if (problem !== undefined) return problem;
-  const taken = ats.find((at) => at.id === permissionSetIdAt(bucket.trim(), name.trim()));
-  if (taken === undefined) return undefined;
-  return taken.here ? `there is already a permission set called '${taken.id}'` : `'${taken.id}' is inherited here — open it, and your first change copies it here`;
 }
 
 /** The map a new permission set starts as: nothing offered, and everything else asked about. */

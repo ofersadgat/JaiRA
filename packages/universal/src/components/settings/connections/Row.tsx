@@ -8,7 +8,7 @@ import { Icon } from "../../panel/Icon";
 import { BrandIcon } from "../bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
-import { useDrawnRow } from "../SettingsPage";
+import { useDrawnRow } from "@mist-weaver-framework/settings-ui";
 import { usePhone } from "../../../app/phone";
 
 /**

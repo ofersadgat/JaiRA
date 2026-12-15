@@ -1,7 +1,10 @@
 /**
  * The command approval's MODEL (decision 0007 §4): everything the surface draws, worked out as plain
  * data so it can be tested without a DOM — the renderer has no DOM test infrastructure, so what is
- * not here is not tested.
+ * not here is not tested. What is no app's — the line in its parts' colours, the menu's and the
+ * panel's shapes, the words, the session scope — is the framework's (`@mist-weaver-framework/ui`'s
+ * `approval/model.ts`, drawn by its `ApprovalSurface`); this is JaiRA's: a shell line's parts judged
+ * against a stack of permission sets, and what an answer about them becomes on the wire.
  *
  *  - {@link lineSegments}: the line in the colours of its parts. Each character belongs to the
  *    INNERMOST part whose span covers it, so `rm {}` inside its `find` is the find's colour either
@@ -48,110 +51,46 @@ import {
   type ResolvedVariable,
   type WritableSetLayer,
 } from "@jaira/shared/browser";
+import {
+  approvalWords,
+  hueOf,
+  onceReach,
+  partPieces,
+  sessionReach,
+  type AnswerMenu as FrameworkAnswerMenu,
+  type ApprovalReason,
+  type BottomAnswers,
+  type ChosenWidths,
+  type HintPiece,
+  type Piece,
+  type ReasonPiece,
+  type RowReachItem as FrameworkRowReachItem,
+  type WhereOption,
+} from "@mist-weaver-framework/ui/approvalModel";
 
-/** The four hue tokens a part can take, in the order they are handed out. */
-export const PART_HUES = ["--p1", "--p2", "--p3", "--p0"] as const;
-
-/** The CSS value of part `index`'s hue. Cycles past four — see the module header. */
-export function hueOf(index: number): string {
-  return `var(${PART_HUES[((index % PART_HUES.length) + PART_HUES.length) % PART_HUES.length]})`;
-}
-
-/** A stretch of text, underlined or not. */
-export interface Piece {
-  text: string;
-  matched: boolean;
-  /**
-   * The variable reference this stretch is (decision 0007 §4, amended 2026-11-25): on the line, the
-   * reference as written; in a row, the value standing where it was. Both are drawn highlighted, so a
-   * row's value is traced back to its reference by colour, underline and highlight.
-   */
-  variable?: ResolvedVariable;
-}
-
-export type LineSegment =
-  /** What joins the parts: separators, spaces, an embedder's own words when it is no request. */
-  | { kind: "glue"; text: string }
-  /** A stretch of one part. A part an inner part splits comes back as two of these. */
-  | { kind: "part"; part: number; pieces: Piece[] };
-
-const clamp = (span: TextSpan, length: number): TextSpan => ({ start: Math.max(0, Math.min(span.start, length)), end: Math.max(0, Math.min(span.end, length)) });
-const covers = (span: TextSpan, at: number): boolean => at >= span.start && at < span.end;
-
-/** Adds `text` to `pieces`, joining the last piece when it is drawn the same way and is no variable's. */
-function extend(pieces: Piece[], text: string, matched: boolean, variable?: ResolvedVariable): void {
-  const last = pieces.at(-1);
-  if (variable === undefined && last !== undefined && last.variable === undefined && last.matched === matched) last.text += text;
-  else pieces.push({ text, matched, ...(variable !== undefined ? { variable } : {}) });
-}
+export {
+  PART_HUES,
+  hueOf,
+  lineSegments,
+  middleOut,
+  partPieces,
+  type BottomAnswers,
+  type ChosenWidths,
+  type HintPiece,
+  type LineSegment,
+  type Piece,
+  type WhereOption,
+} from "@mist-weaver-framework/ui/approvalModel";
 
 /**
- * The line as tinted stretches and glue. Spans outside the line, empty or reversed, are ignored. Each
- * of `variables` — the references the parts were read through — is a piece of its own, as written.
+ * JaiRA's words for the approval surface: its session is the RUN ("Allow for this run"), and a
+ * permission set's file is shown by its ends.
  */
-export function lineSegments(line: string, parts: ReadonlyArray<Pick<CommandPart, "span" | "matched">>, variables: readonly ResolvedVariable[] = []): LineSegment[] {
-  const spans = parts.map((part) => clamp(part.span, line.length));
-  const size = (index: number): number => spans[index]!.end - spans[index]!.start;
-  const owner: Array<number | undefined> = [];
-  const matched: boolean[] = [];
-  const reference: Array<ResolvedVariable | undefined> = [];
-  for (let at = 0; at < line.length; at++) {
-    let own: number | undefined;
-    spans.forEach((span, index) => {
-      if (!covers(span, at)) return;
-      // Innermost wins; of two the same size, the later one — it is the more specific request.
-      if (own === undefined || size(index) <= size(own)) own = index;
-    });
-    owner.push(own);
-    matched.push(own !== undefined && parts[own]!.matched.some((m) => covers(clamp(m, line.length), at)));
-    reference.push(variables.find((variable) => covers(clamp(variable.span, line.length), at)));
-  }
-  const out: LineSegment[] = [];
-  for (let at = 0; at < line.length; at++) {
-    const own = owner[at];
-    const last = out.at(-1);
-    const char = line[at]!;
-    if (own === undefined) {
-      if (last?.kind === "glue") last.text += char;
-      else out.push({ kind: "glue", text: char });
-      continue;
-    }
-    const variable = reference[at];
-    if (last?.kind === "part" && last.part === own) {
-      const piece = last.pieces.at(-1)!;
-      // A reference's characters stay one piece; the next reference, or the words after it, start another.
-      if (variable !== undefined && piece.variable === variable) piece.text += char;
-      else extend(last.pieces, char, matched[at]!, variable);
-      continue;
-    }
-    out.push({ kind: "part", part: own, pieces: [{ text: char, matched: matched[at]!, ...(variable !== undefined ? { variable } : {}) }] });
-  }
-  return out;
-}
-
-/**
- * One part's own words, with the same underline the line gives them — as it RUNS: each of `variables`
- * inside it drawn as its value, where the reference was, under the reference's underline.
- */
-export function partPieces(line: string, part: CommandPart, variables: readonly ResolvedVariable[] = []): Piece[] {
-  const span = clamp(part.span, line.length);
-  const text = span.end > span.start ? line.slice(span.start, span.end) : part.text;
-  if (text !== part.text && part.text.length > 0) return [{ text: part.text, matched: false }];
-  const inside = span.end > span.start ? variables.filter((v) => v.span.start >= span.start && v.span.end <= span.end && v.span.end > v.span.start) : [];
-  const pieces: Piece[] = [];
-  for (let at = 0; at < text.length; ) {
-    const is = part.matched.some((m) => covers(m, span.start + at));
-    const variable = inside.find((v) => v.span.start === span.start + at);
-    if (variable !== undefined) {
-      extend(pieces, variable.value, is, variable);
-      at = variable.span.end - span.start;
-      continue;
-    }
-    extend(pieces, text[at]!, is);
-    at++;
-  }
-  return pieces;
-}
+export const JAIRA_APPROVAL_WORDS = approvalWords({
+  session: "this run",
+  sessionHint: "until this task ends; nothing is written",
+  file: (file) => shortFile(file),
+});
 
 export interface PartRow {
   index: number;
@@ -350,8 +289,6 @@ export interface WhatChoice {
   chosen: string;
 }
 
-/** A hint is words, with the text that will be WRITTEN set apart so the surface can set it in the data face. */
-export type HintPiece = string | { code: string };
 
 export type Reach = "once" | "run" | `add:${WritableSetLayer}`;
 
@@ -373,9 +310,6 @@ export interface AnswerMenu {
   /** Why something a person might look for is not offered. */
   notes: string[];
 }
-
-/** The person's width choices, by {@link WhatChoice.key}. Absent ⇒ the narrowest. */
-export type ChosenWidths = Readonly<Record<string, string>>;
 
 const keyOf = (part: CommandPart): string => part.widths.join(" | ");
 
@@ -417,19 +351,6 @@ export function additionOf(approval: CommandApproval, decision: "allow" | "deny"
 export function shortFile(file: string): string {
   const match = /^(.*?\/permission-sets)\/(?:.+)\/([^/]+)$/.exec(file);
   return match === null ? file : `${match[1]}/…/${match[2]}`;
-}
-
-/**
- * A place too long for its choice, cut in the MIDDLE: both ends of a path are what identify it (the
- * root it lies under, the file it names). At most `max` characters, the `…` among them; a place that
- * fits is returned as it is. The cut keeps more of the end, where the file is.
- */
-export function middleOut(text: string, max = 44): string {
-  const chars = [...text];
-  if (chars.length <= max || max < 5) return text;
-  const keep = max - 1;
-  const head = Math.floor(keep * 0.4);
-  return `${chars.slice(0, head).join("")}…${chars.slice(chars.length - (keep - head)).join("")}`;
 }
 
 /** Where an "Add to" writes, as its menu says it — the settings' six layers (decision 0023, amended 2026-11-18). */
@@ -475,8 +396,8 @@ function addHint(target: ApprovalPermissionSetTarget, written: string): HintPiec
 
 export function answerMenu(pending: PendingApproval, decision: "allow" | "deny", chosen: ChosenWidths = {}): AnswerMenu {
   const verb = decision === "allow" ? "Allow" : "Deny";
-  const once: ReachItem = { reach: "once", name: `${verb} once`, hint: ["this call only"], isDefault: true };
-  const run: ReachItem = { reach: "run", name: `${verb} for this run`, hint: ["until this task ends; nothing is written"], isDefault: false };
+  const once: ReachItem = onceReach(verb, JAIRA_APPROVAL_WORDS);
+  const run: ReachItem = sessionReach(verb, JAIRA_APPROVAL_WORDS, "run");
   const approval = pending.parts;
   // A tool with no command line: the answer is about the tool, and the ledger upstream keeps it.
   if (approval === undefined) return { what: [], whatLabel: `${verb} what`, reach: [once, run], notes: [] };
@@ -575,17 +496,6 @@ export interface RowChoice {
   layer?: string;
 }
 
-/** One place an answer can hold at: `packages/client`, `this project`, `anywhere`. */
-export interface WhereOption {
-  /** What is sent and written — `undefined` for anywhere, which is the plain line. */
-  place: string | undefined;
-  label: string;
-  /** Its width in words, for a title: `its folder`, `the package`. */
-  title: string;
-  /** Stable for the life of the request. */
-  key: string;
-}
-
 /** One file of one layer of the stack "Add to" can write: `build-safe`, this project's copy. */
 export interface LayerOption {
   key: string;
@@ -602,13 +512,7 @@ export interface LayerOption {
   target: ApprovalPermissionSetTarget;
 }
 
-export interface RowReachItem {
-  reach: RowReach;
-  name: string;
-  hint: HintPiece[];
-  /** Why it cannot be chosen, when it cannot. */
-  disabled?: string;
-}
+export type RowReachItem = FrameworkRowReachItem<RowReach>;
 
 export interface RowPanel {
   part: number;
@@ -768,17 +672,6 @@ export function answerWordsOf(pending: PendingApproval, index: number, answer: R
   return [`you ${answer.decision}${what}`, reach, ...(answer.place !== undefined ? [`in ${answer.place}`] : [])].join(" · ");
 }
 
-/** The bottom pair: the aggregate Allow / Deny until a row is answered by hand, then Continue / Cancel. */
-export type BottomAnswers =
-  | { mode: "aggregate" }
-  | {
-      mode: "continue";
-      /** The asking parts no hand has answered — what Continue answers with its own choice. */
-      rest: number[];
-      /** A row was denied: Continue refuses the call, and keeps the other answers. */
-      refuses: boolean;
-    };
-
 export function bottomOf(pending: PendingApproval, answers: RowAnswers): BottomAnswers {
   const approval = pending.parts;
   if (approval === undefined || Object.keys(answers).length === 0) return { mode: "aggregate" };
@@ -825,4 +718,50 @@ export function continueAnswerOf(pending: PendingApproval, answers: RowAnswers, 
     else out.push({ part: index, decision: "allow", reach: "add", width, addTo: reach.slice("add:".length) as WritableSetLayer });
   });
   return { decision: partAnswersDecision(approval, out), scope: out.some((a) => a.reach !== "once") ? "workflow-run" : "once", answers: out };
+}
+
+// --- what the framework's surface is handed ------------------------------------------
+
+/** A width as the menu says it: `git commit`, `every git command`, `every figma tool`. */
+export function widthWords(option: WhatChoice["options"][number]): string[] {
+  return option.program ? ["every", option.width, "command"] : option.server !== undefined ? ["every", option.server, "tool"] : [option.width];
+}
+
+/** A width choice with each width in its words, as the framework's segments draw it. */
+export function whatInWords(choice: WhatChoice): WhatChoice & { options: Array<WhatChoice["options"][number] & { words: string[] }> } {
+  return { ...choice, options: choice.options.map((option) => ({ ...option, words: widthWords(option) })) };
+}
+
+/** A menu with its widths in words. */
+export function menuInWords(menu: AnswerMenu): FrameworkAnswerMenu<Reach> {
+  return { ...menu, what: menu.what.map(whatInWords) };
+}
+
+/** A row's panel with its widths in words. */
+export function panelInWords(panel: RowPanel): RowPanel {
+  return panel.what !== undefined ? { ...panel, what: whatInWords(panel.what) } : panel;
+}
+
+/** A list in words: `a`, `a and b`, `a, b and c` — each name set in bold. */
+function namesOf(names: readonly string[]): ReasonPiece[] {
+  return names.flatMap((name, at) => [...(at > 0 ? [at === names.length - 1 ? " and " : ", "] : []), { strong: name }]);
+}
+
+/**
+ * A reason line as the surface says it: `Policy: …`; the stack, oldest first — `ask-first +
+ * project/build-safe, then this run`; `Permission set feature/x: git commit asks`; `This state's
+ * permission set holds no line for terraform, so it asks`.
+ */
+export function reasonOf(line: ReasonLine): ApprovalReason {
+  if (line.kind === "policy") return { pieces: [`Policy: ${line.text}`] };
+  if (line.kind === "function") return { pieces: [line.text] };
+  if (line.kind === "stack") {
+    const pieces: ReasonPiece[] = line.layers.flatMap((id, at) => [...(at > 0 ? [" + "] : []), { code: id }]);
+    return { pieces: line.thisRun ? [...pieces, ", then this run"] : pieces, testID: "approval-stack" };
+  }
+  const names = line.kind === "permissionSet" ? line.entries : line.subjects;
+  const set: ReasonPiece[] = line.permissionSet !== undefined ? ["Permission set ", { code: line.permissionSet }] : ["This state\u2019s permission set"];
+  return line.kind === "permissionSet"
+    ? { pieces: [...set, ": ", ...namesOf(names), names.length === 1 ? " asks" : " ask"] }
+    : { pieces: [...set, " holds no line for ", ...namesOf(names), names.length === 1 ? ", so it asks" : ", so they ask"] };
 }

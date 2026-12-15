@@ -6,7 +6,7 @@ import { DEFAULT_EXECUTOR, pin, type ConfigLayer, type ConfigView, type JairaOpe
 import { LAYER_LABELS } from "./layerLabels";
 import type { LlmConfigDoc } from "./llmConfigModel";
 import { modelsBlock } from "./modelsConfig";
-import { candidatesInDraft } from "./presetCandidates";
+import { candidatesInDraft } from "@mist-weaver-framework/settings-ui/models";
 
 export type PresetDocs = Record<string, LlmConfigDoc>;
 

@@ -23,6 +23,10 @@ import {
   continueAnswerOf,
   continueMenu,
   hueOf,
+  JAIRA_APPROVAL_WORDS,
+  menuInWords,
+  reasonOf,
+  widthWords,
   layerNameOf,
   layerOptionsOf,
   lineSegments,
@@ -31,7 +35,6 @@ import {
   reasonLines,
   rowAnswerOf,
   rowPanel,
-  middleOut,
   shortFile,
   whatChoices,
   widthsOf,
@@ -116,26 +119,6 @@ describe("the line in the colours of its parts", () => {
   it("dims an embedder that is no request itself, and tints what it embeds", () => {
     const approval = judge("bash -c 'git commit -m x && rm y'");
     expect(sketch(lineSegments(approval.line, approval.parts))).toBe("bash -c '[0:_git commit_ -m x] && [1:_rm_ y]'");
-  });
-
-  it("survives OVERLAPPING spans: every character is drawn once, by the smaller part, the later one on a tie", () => {
-    const part = (start: number, end: number, m: [number, number]): CommandPart => ({
-      span: { start, end },
-      matched: [{ start: m[0], end: m[1] }],
-      text: "",
-      kind: "command",
-      subject: "x",
-      verdict: "asks",
-      decidedBy: { source: "default", reason: "" },
-      widths: [],
-    });
-    const line = "abcdefghij";
-    //            0123456789 — [0,6) and [4,10) overlap on `ef`; the second is no bigger, so it wins there.
-    const segments = lineSegments(line, [part(0, 6, [0, 1]), part(4, 10, [4, 5])]);
-    expect(sketch(segments)).toBe("[0:_a_bcd][1:_e_fghij]");
-    expect(segments.map((s) => (s.kind === "glue" ? s.text : s.pieces.map((p) => p.text).join(""))).join("")).toBe(line);
-    // Spans off the end, reversed or empty draw nothing rather than throwing.
-    expect(sketch(lineSegments("ab", [part(1, 99, [1, 99]), part(5, 3, [0, 0]), part(0, 0, [0, 0])]))).toBe("a[0:_b_]");
   });
 
   it("cycles the four hues past four parts, in source order", () => {
@@ -564,19 +547,6 @@ describe("the rows, answered one by one", () => {
   });
 });
 
-describe("a Where choice too long for its chip", () => {
-  it("is cut in the middle, keeping both ends, and one that fits is left whole", () => {
-    expect(middleOut("packages/app/build.mjs")).toBe("packages/app/build.mjs");
-    const long = "packages/some-very-long-workspace-name/src/generated/deeply/nested/build.mjs";
-    const cut = middleOut(long);
-    expect([...cut].length).toBe(44);
-    expect(cut.startsWith("packages/some-ver")).toBe(true);
-    expect(cut.endsWith("nested/build.mjs")).toBe(true);
-    expect(cut).toContain("…");
-    expect(middleOut("abcdefghij", 7)).toBe("ab…ghij");
-  });
-});
-
 describe("a line read through its variables (decision 0007 §4, amended 2026-11-25)", () => {
   const EDGE = String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`;
   const line = String.raw`$d="$env:TEMP\tdshots"; $e="${EDGE}"; foreach($n in 1..6){ & $e --headless --screenshot="$d\d$n.png" "http://127.0.0.1:8142/?hero=$n" 2>$null | Out-Null }; dir $d`;
@@ -600,5 +570,36 @@ describe("a line read through its variables (decision 0007 §4, amended 2026-11-
     expect(references).toEqual([`$e=${EDGE}`, String.raw`$d=C:\Temp\tdshots`, String.raw`$d=C:\Temp\tdshots`]);
     // The reference is underlined on the line where its value is in the row: the program the entry matched.
     expect(pieces.find((p) => p.text === "$e")!.matched).toBe(true);
+  });
+});
+
+describe("what the framework's surface is handed (the line, the overlaps and the session scope are tested there)", () => {
+  it("says a program's width as every command of it, and an MCP server's as every tool of it", () => {
+    expect(widthWords({ width: "git commit", program: false })).toEqual(["git commit"]);
+    expect(widthWords({ width: "git", program: true })).toEqual(["every", "git", "command"]);
+    expect(widthWords({ width: "mcp__figma__*", program: false, server: "figma" })).toEqual(["every", "figma", "tool"]);
+    const menu = menuInWords(answerMenu(pendingOf(judge("rm foo.txt && git commit -m wip"), WRITABLE), "allow"));
+    expect(menu.what[0]!.options.map((o) => o.words)).toEqual([["git commit"], ["every", "git", "command"]]);
+  });
+
+  it("calls the session the run, and says each reason line in words", () => {
+    expect(JAIRA_APPROVAL_WORDS.forSession("Allow")).toBe("Allow for this run");
+    expect(reasonOf({ kind: "policy", text: "writes outside the worktree" })).toEqual({ pieces: ["Policy: writes outside the worktree"] });
+    expect(reasonOf({ kind: "stack", layers: ["ask-first", "project/build-safe"], thisRun: true })).toEqual({
+      pieces: [{ code: "ask-first" }, " + ", { code: "project/build-safe" }, ", then this run"],
+      testID: "approval-stack",
+    });
+    expect(reasonOf({ kind: "permissionSet", permissionSet: "x", entries: ["git commit", "script", "rm"] }).pieces).toEqual([
+      "Permission set ",
+      { code: "x" },
+      ": ",
+      { strong: "git commit" },
+      ", ",
+      { strong: "script" },
+      " and ",
+      { strong: "rm" },
+      " ask",
+    ]);
+    expect(reasonOf({ kind: "unheld", subjects: ["terraform"] }).pieces).toEqual(["This state’s permission set", " holds no line for ", { strong: "terraform" }, ", so it asks"]);
   });
 });

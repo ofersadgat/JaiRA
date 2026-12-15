@@ -8,7 +8,7 @@ import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { BrandIcon, Hint } from "./bits";
 import { Switch } from "@mist-weaver-framework/ui";
-import { SettingsRow, SettingsSection } from "./SettingsPage";
+import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Tools → Events (`EventsSection`) and the pill that names the connection answering for a

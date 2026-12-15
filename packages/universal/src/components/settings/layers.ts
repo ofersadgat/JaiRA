@@ -1,14 +1,22 @@
-import { createContext, useContext } from "react";
+import { useContext, type Context } from "react";
 import type { ConfigPath } from "@jaira/shared/browser";
 import { inheritLabelOf, layerRowOf, type SettingsLayerView } from "@jaira/ui/settingsRows";
 import { configTargetOf, settingsProjectOf } from "@jaira/ui/settingsScope";
+import { SettingsLayerContext as SharedLayerContext, type SettingsLayerRules } from "@mist-weaver-framework/settings-ui";
 import { useShell } from "../../app/shell";
 
 /**
  * The layer a Settings page is editing, provided once around the page, and null inside a row's own
- * control. What a row does with it is `settingsRows.ts`'s.
+ * control. It is the framework's context (`settings-ui`'s rows read it), holding JaiRA's view of the
+ * layer; what a row does with it is `settingsRows.ts`'s, given to the rows as {@link JAIRA_LAYER_RULES}.
  */
-export const SettingsLayerContext = createContext<SettingsLayerView | null>(null);
+export const SettingsLayerContext = SharedLayerContext as unknown as Context<SettingsLayerView | null>;
+
+/** JaiRA's reading of its layers, for the framework's rows (`SettingsLayerRulesContext`). */
+export const JAIRA_LAYER_RULES: SettingsLayerRules = {
+  row: (at, paths, stated, format) => layerRowOf(at as SettingsLayerView | null, paths as readonly ConfigPath[] | undefined, stated, format),
+  inheritLabel: (at, paths, format) => inheritLabelOf(at as SettingsLayerView | null, paths as readonly ConfigPath[] | undefined, format),
+};
 
 /** Whether a row is drawn in the Just you view, and its "instead of" line. */
 export function useLayerRow(

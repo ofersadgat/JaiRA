@@ -7,7 +7,7 @@ import { partIdOf, splitHint } from "@jaira/ui/settingsRows";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext, useInheritLabel, useLayerRow } from "../settings/layers";
-import { InfoIcon, InheritButton, SettingsSection, chOf, useDrawnRow } from "../settings/SettingsPage";
+import { InfoIcon, InheritButton, SettingsSection, chOf, useDrawnRow } from "@mist-weaver-framework/settings-ui";
 
 /**
  * `Field`, `FieldGrid`, `Level` and `Disclosure`: the one shape every typed value in the app is filled

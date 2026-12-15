@@ -34,12 +34,13 @@ import { useLiftTargets, type LiftTargets } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { FormInput } from "../form/inputs";
 import { SchemaForm } from "../form/SchemaForm";
-import { Hint, PaneActions, SourceTag } from "./bits";
+import { SourceTag } from "@mist-weaver-framework/settings-ui";
+import { Hint, PaneActions } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { Segmented } from "@mist-weaver-framework/ui";
 import { ConnectionPill, EventGroup } from "./EventsSection";
 import { AddButton } from "./permissions/rows";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Tools → Automations (and the events task's own panel, `workflow/ConfigPanel.tsx`): the

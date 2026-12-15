@@ -24,7 +24,7 @@ import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
 import { Hint, Stack } from "../bits";
 import { Switch } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "../layers";
-import { SettingsGroup } from "../SettingsPage";
+import { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 import { ActionSlot, CheckAgain, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Closed";
 import { InstallLogBox } from "./InstallLog";
 import { ShellChoice } from "./ShellChoice";

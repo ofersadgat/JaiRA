@@ -34,7 +34,9 @@
  * `composePermissionSetLayers` (`permissionLayers.ts`) does it for a stack handed in, and keeps who set
  * each line and each place.
  *
- * This module is the one place a permission set is read and written:
+ * The model itself — reading a set, merging layers, following references — is the framework's
+ * (`@mist-weaver-framework/permissions`, moved 2026-12-14), bound here to JaiRA's vocabulary
+ * (`permissionVocabulary.ts`). What stays is JaiRA's alone:
  *
  *  - {@link parsePermissionSet} reads the MAP an author writes in `environment.tools`;
  *  - {@link lowerStatePermissionSets} writes a state's maps out in the shape the upstream engine takes
@@ -105,32 +107,116 @@
  */
 import { INLINE_PERMISSION_SET } from "./commandParts";
 import { isMcpSubject } from "./mcp";
-import { commandRunnerOf, parseRunnerSubject } from "./commandRunners";
+import { parseRunnerSubject } from "./commandRunners";
 import {
-  PERMISSION_MODES,
-  RESERVED_DECISION_WORDS,
-  UNAVAILABLE,
+  decisionsOf,
+  deniesOutright,
+  functionLines,
+  isPlainObject,
+  linePlaces,
+  loosestModeOf,
+  MODE_WHEN_UNSET,
+  OTHER_SUBJECT,
+  PERMISSION_SET_REF_KEY,
+  permissionSetFunctions,
+  readDecision,
+  toolImplementations,
+  type PermissionSet,
+  type PermissionSetDecl,
+  type PermissionSetEntry,
+  type PermissionSetEntryDecl,
+  type PermissionSetIssue,
+  type PermissionSetReader,
+  type PermissionSetSource,
+} from "@mist-weaver-framework/permissions";
+import {
   gateModeOf,
-  isFunctionMode,
   loosestMode,
   modeWord,
-  strictestMode,
   type ChatSettings,
   type PermissionMode,
-  type PermissionModeDecl,
   type PermissionsDecl,
   type PermissionStackDecl,
   type ToolImplementation,
   type PermissionSetMode,
 } from "./operationVocabulary";
 import { resolvePermissionStack, stackDeclOf } from "./permissionLayers";
-import { PLACE_ANYWHERE, placeKindOf } from "./places";
-import { parseToolFlagSubject, toolFlagProblem } from "./toolFlags";
-import { KIND_JOIN, kindedPlace, kindOfKey } from "./resources";
-import { PLACE_KINDS, TOOL_ALIASES, TOOL_SPEC_BY_NAME, type PlaceKind } from "./toolVocabulary";
+import { PLACE_ANYWHERE } from "./places";
+import { parseToolFlagSubject } from "./toolFlags";
+import { TOOL_SPEC_BY_NAME } from "./toolVocabulary";
+import { JAIRA_PERMISSIONS } from "./permissionVocabulary";
+/** The model bound to JaiRA's vocabulary, for the framework's permissions UI (`@mist-weaver-framework/settings-ui`). */
+export { JAIRA_PERMISSIONS, JAIRA_PERMISSION_VOCABULARY } from "./permissionVocabulary";
 
-/** The subject that answers for everything no entry names. */
-export const OTHER_SUBJECT = "other";
+// --- the framework's model -----------------------------------------------------
+
+export {
+  decisionsOf,
+  functionLines,
+  functionReferencesOf,
+  INLINE_LAYER,
+  isPermissionSetInstructionKey,
+  linePlaces,
+  loosestModeOf,
+  mergeEntryDecl,
+  mergePermissionMode,
+  MODE_WHEN_UNSET,
+  OTHER_SUBJECT,
+  PERMISSION_SET_DESCRIPTION_KEY,
+  PERMISSION_SET_DESCRIPTION_MAX,
+  PERMISSION_SET_ICON_KEY,
+  PERMISSION_SET_LAYERS_KEY,
+  PERMISSION_SET_REF_KEY,
+  permissionSetFunctions,
+  permissionSetLayersOf,
+  readDecision,
+  strictestModeOf,
+  toolImplementations,
+  toolModes,
+  UNSAVED_LAYER_PREFIX,
+  UNSAVED_LAYERS_KEY,
+  UNSAVED_NAME_KEY,
+  unsavedKeyOf,
+  withoutPlaces,
+} from "@mist-weaver-framework/permissions";
+export type {
+  EntryParts,
+  LineProvenance,
+  PermissionSet,
+  PermissionSetDecl,
+  PermissionSetEntry,
+  PermissionSetEntryDecl,
+  PermissionSetIssue,
+  PermissionSetLayerDecl,
+  PermissionSetReader,
+  PermissionSetSource,
+  SubjectKind,
+} from "@mist-weaver-framework/permissions";
+
+/** What a subject names — see {@link jairaSubjectKindOf}. */
+export const subjectKindOf = JAIRA_PERMISSIONS.subjectKindOf;
+/** A subject as one spelling — two spellings of one command are one line, and a tool's old name is its new one. */
+export const normalizeSubject = JAIRA_PERMISSIONS.normalizeSubject;
+/** Read a RESOLVED map into a permission set, saying what is wrong with it. Never throws. */
+export const parsePermissionSet = JAIRA_PERMISSIONS.parsePermissionSet;
+/** One authored entry as its parts, whichever spelling it was written in. */
+export const entryOfDecl = JAIRA_PERMISSIONS.entryOfDecl;
+/** A line's value as AUTHORED — the inverse of reading one. */
+export const modeDeclOf = JAIRA_PERMISSIONS.modeDeclOf;
+/** An entry as AUTHORED: its mode, in the wrapper when the implementation is the agent's own. */
+export const entryDeclOf = JAIRA_PERMISSIONS.entryDeclOf;
+/** A stack of layers' lines, oldest first, merged line by line, with who set what. */
+export const mergeLayerDecls = JAIRA_PERMISSIONS.mergeLayerDecls;
+/** Follow a permission set node's references down to one plain map. */
+export const resolvePermissionSetDecl = JAIRA_PERMISSIONS.resolvePermissionSetDecl;
+/** Does the permission set HOLD this tool — is its line ticked? */
+export const holdsTool = JAIRA_PERMISSIONS.holdsTool;
+/** Every tool the permission set holds, served or not, in authored order. */
+export const heldTools = JAIRA_PERMISSIONS.heldTools;
+/** A permission set as the MAP an author would write. */
+export const declOfPermissionSet = JAIRA_PERMISSIONS.declOfPermissionSet;
+
+
 /** The subject that answers for RUNNING A FILE — `./x.sh`, `npm run build` (decision 0007 §4). */
 export const SCRIPT_SUBJECT = "script";
 /** The shell tool: its entry answers for any command no other entry names (decision 0007 §4). */
@@ -150,51 +236,6 @@ export const SET_ENV_SUBJECT = "set_env";
  * never a function. A deny from a line that does match the line stands over it.
  */
 export const UNPARSED_SUBJECT = "unparsed";
-/** The key that starts a permission set from another — the same `$ref` every other block uses. */
-export const PERMISSION_SET_REF_KEY = "$ref";
-/**
- * The key a set FILE names the stack it is built from by (decision 0023 §2.5): `"layers": [ref, …]`,
- * oldest first, the file's own lines the newest. Like `other` and `$ref`, it is never a subject — a
- * program called `layers` cannot have a line of its own.
- */
-export const PERMISSION_SET_LAYERS_KEY = "layers";
-/**
- * The key a set FILE names its icon by (decision 0023 §4.1, ruling 10: "each one has an icon"): a short
- * glyph name from the app's icon set (`"hammer"`, `"globe"`), or a mode word for that mode's glyph
- * (`"ask"`, `"deny"`). Like `layers`, never a subject — a program called `icon` cannot have a line —
- * and no layer's: it is the file's, so it is not merged, not inherited through `$ref`, and not a line
- * of the set it names. Absent, a shipped preset wears its own glyph and anybody else's set the
- * generic layers glyph (`permissionSetIconOf` in `permissionSetBuckets.ts`).
- */
-export const PERMISSION_SET_ICON_KEY = "icon";
-/**
- * The key a set FILE says what it is for by, in one line (2026-11-14, the composer's set list): what a
- * row in the list says under the set's name. Like `icon`, the file's own — never a subject, not merged,
- * not inherited through `$ref`. Absent, a shipped preset says its own words and anybody else's set its
- * line count (`permissionSetDescriptionOf` in `permissionSetBuckets.ts`).
- */
-export const PERMISSION_SET_DESCRIPTION_KEY = "description";
-
-/** Is this key of a set file one of its instructions — `$ref`, `layers`, `icon`, `description` — rather than a line? */
-export function isPermissionSetInstructionKey(key: string): boolean {
-  return key === PERMISSION_SET_REF_KEY || key === PERMISSION_SET_LAYERS_KEY || key === PERMISSION_SET_ICON_KEY || key === PERMISSION_SET_DESCRIPTION_KEY || key === UNSAVED_LAYERS_KEY;
-}
-
-/**
- * A conversation's UNSAVED layers (decision 0034, 2026-11-23): a layer of its stack kept only with the
- * conversation, written in its `layers` as `$unsaved/<key>` — so it moves, swaps and goes as any layer
- * does — its lines under this key, by `<key>`, with an optional `$name`. Saving one makes it a set file.
- */
-export const UNSAVED_LAYERS_KEY = "$unsaved";
-/** How an unsaved layer is named in a stack's `layers`. */
-export const UNSAVED_LAYER_PREFIX = "$unsaved/";
-/** The key of an unsaved layer a `layers` entry names, or undefined for a reference to a set. */
-export const unsavedKeyOf = (entry: string): string | undefined => (entry.startsWith(UNSAVED_LAYER_PREFIX) ? entry.slice(UNSAVED_LAYER_PREFIX.length) : undefined);
-/** The name an unsaved layer is shown by, when it says none. */
-export const UNSAVED_NAME_KEY = "$name";
-
-/** The longest description a set file may say, in characters: one line in the set list. */
-export const PERMISSION_SET_DESCRIPTION_MAX = 120;
 
 /**
  * WRITTEN BY LOWERING, never authored: the two `permissions.tools` entries that say "this block was
@@ -217,17 +258,6 @@ export function isLoweredPermissionSet(permissions: Pick<PermissionsDecl, "tools
   const tools = permissions?.tools;
   return tools !== undefined && Object.entries(PERMISSION_SET_MARKERS).every(([name, mode]) => Object.hasOwn(tools, name) && tools[name] === mode);
 }
-
-const IMPLEMENTATIONS: readonly ToolImplementation[] = ["app", "native"];
-
-/**
- * One authored entry (decision 0023 §1): a line's value — a decision string or a place map — or that
- * value with the implementation chosen too, `{ "mode": …, "implementation": … }`.
- */
-export type PermissionSetEntryDecl = PermissionModeDecl | { mode: PermissionModeDecl; implementation?: ToolImplementation };
-
-/** A permission set as AUTHORED, references already followed: subject → entry. */
-export type PermissionSetDecl = Record<string, PermissionSetEntryDecl>;
 
 /**
  * A conversation's permission set as its SETTINGS keep it (`ChatSettings.permissionSet`, decision 0023
@@ -253,643 +283,6 @@ export interface ChatPermissionStackDecl {
   [subject: string]: PermissionSetEntryDecl | string[] | Record<string, PermissionSetDecl> | undefined;
 }
 
-/** One authored entry as its parts — what {@link entryOfDecl} and {@link parsePermissionSet} read. */
-export interface EntryParts {
-  /** The line's own decision: a plain decision, or a place map's `**`. Absent for `unavailable`, and for a map with no `**`. */
-  mode?: PermissionSetMode;
-  /** A place map's places other than `**`, each to its decision. Absent when the line names none. */
-  places?: Record<string, PermissionSetMode>;
-  /** The line says `unavailable`. */
-  unavailable?: true;
-  implementation?: ToolImplementation;
-}
-
-/** Is this object the entry WRAPPER — every key `mode` or `implementation`, and at least one — rather than a place map? */
-function isEntryWrapper(value: Record<string, unknown>): boolean {
-  const keys = Object.keys(value);
-  return keys.length > 0 && keys.every((key) => key === "mode" || key === "implementation");
-}
-
-/** What a mode may be, as a sentence the linter can say after "a mode is". */
-const MODE_SENTENCE = `one of ${[...PERMISSION_MODES, UNAVAILABLE].join(", ")}, the name of a function ("smart"), or a map of places ({ "src": "allow", "**": "ask" })`;
-
-/** One decision string read: a mode (a fixed word, or a function by name), `unavailable`, or what is wrong with it. */
-function readDecision(value: unknown): { mode: PermissionSetMode } | { unavailable: true } | { error: string } {
-  if (typeof value !== "string") return { error: `${JSON.stringify(value)} is not a decision — a decision is ${MODE_SENTENCE}` };
-  const text = value.trim();
-  if (text.length === 0) return { error: `an empty string names nothing — a decision is ${MODE_SENTENCE}` };
-  if ((PERMISSION_MODES as readonly string[]).includes(text)) return { mode: text as PermissionMode };
-  if (text === UNAVAILABLE) return { unavailable: true };
-  // No function may be named a mode word (§1), in any case: "Allow" is a slip, not a function.
-  const reserved = RESERVED_DECISION_WORDS.find((word) => word === text.toLowerCase());
-  if (reserved !== undefined) return { error: `"${text}" is the word '${reserved}' — write it in lower case; no function can be named ${reserved}` };
-  return { mode: { function: text } };
-}
-
-/**
- * One authored entry read into its parts, or what is wrong with it — the one reader of every spelling
- * of §1. A string is a decision; an object is the wrapper ({@link isEntryWrapper}) or a place map.
- */
-function readEntry(value: unknown): EntryParts | { error: string } {
-  if (typeof value === "string") {
-    const decision = readDecision(value);
-    return "error" in decision ? decision : "unavailable" in decision ? { unavailable: true } : { mode: decision.mode };
-  }
-  if (!isPlainObject(value)) return { error: `${JSON.stringify(value)} is not a decision — a decision is ${MODE_SENTENCE}` };
-  if (!isEntryWrapper(value)) return readPlaceMap(value);
-  if (value["mode"] === undefined) return { error: `it has no mode — write ${MODE_SENTENCE}` };
-  const inner = value["mode"];
-  const parts = typeof inner === "string" ? readEntry(inner) : isPlainObject(inner) ? readPlaceMap(inner) : { error: `its mode ${JSON.stringify(inner)} is not one — a mode is ${MODE_SENTENCE}` };
-  if ("error" in parts) return parts;
-  const implementation = value["implementation"];
-  if (implementation !== undefined && !IMPLEMENTATIONS.includes(implementation as ToolImplementation)) {
-    return { error: `it has the implementation ${JSON.stringify(implementation)} — it is one of ${IMPLEMENTATIONS.join(", ")}` };
-  }
-  return { ...parts, ...(implementation !== undefined ? { implementation: implementation as ToolImplementation } : {}) };
-}
-
-/** A place map read: `**` as the line's own mode, every other place to its decision. */
-function readPlaceMap(map: Record<string, unknown>): EntryParts | { error: string } {
-  const entries = Object.entries(map);
-  if (entries.length === 0) return { error: "a map of places names no place — write one decision, or the places it decides for" };
-  // `{ "function": "smart" }` is how a function was written until 2026-11-02. Nothing reads that
-  // spelling; read as a place map it would quietly mean "at the path `function`", so the exact shape
-  // is refused, naming what to write. A path called `function` is written `./function`.
-  if (entries.length === 1 && entries[0]![0].trim() === "function" && typeof entries[0]![1] === "string") {
-    return { error: `{ "function": ${JSON.stringify(entries[0]![1])} } is no longer how a function is named — write the function's name as the line's value: ${JSON.stringify(entries[0]![1].trim())} (a path called function is './function')` };
-  }
-  let mode: PermissionSetMode | undefined;
-  const places: Record<string, PermissionSetMode> = {};
-  for (const [rawPlace, decision] of entries) {
-    const place = rawPlace.trim();
-    if (place.length === 0) return { error: "a place cannot be empty — `**` is everywhere" };
-    // A kind's own rule map (decision 0023 §3.1, amended 2026-11-23): its places kept as `owner=session`,
-    // its `**` as `owner=**`. Which kinds a line may name is its tool's, checked where the tool is known.
-    if (isPlainObject(decision) && (PLACE_KINDS as readonly string[]).includes(place)) {
-      const inner = Object.entries(decision);
-      if (inner.length === 0) return { error: `'${place}' names no place — write the ${place}s it decides for` };
-      for (const [rawInner, innerDecision] of inner) {
-        const at = rawInner.trim();
-        if (at.length === 0) return { error: `a place of '${place}' cannot be empty — \`**\` is every one` };
-        const read = readDecision(innerDecision);
-        if ("error" in read) return { error: `at '${place}' '${at}': ${read.error}` };
-        if ("unavailable" in read) return { error: `at '${place}' '${at}': unavailable is never a place's decision — refuse it there with deny` };
-        places[kindedPlace(place as PlaceKind, at)] = read.mode;
-      }
-      continue;
-    }
-    if (place === "mode" || place === "implementation") {
-      return { error: `it names '${place}' beside other places — an entry object is { "mode", "implementation" } alone, and a path named ${place} is written './${place}'` };
-    }
-    const read = readDecision(decision);
-    if ("error" in read) return { error: `at '${place}': ${read.error}` };
-    if ("unavailable" in read) return { error: `at '${place}': unavailable is never a place's decision — what the model is handed is per tool, not per place; refuse it there with deny` };
-    if (place === PLACE_ANYWHERE) mode = read.mode;
-    else places[place] = read.mode;
-  }
-  return { ...(mode !== undefined ? { mode } : {}), ...(Object.keys(places).length > 0 ? { places } : {}) };
-}
-
-/**
- * One authored entry as its parts, whichever spelling it was written in — `"ask"`, `"smart"`,
- * `"unavailable"`, a place map, `{ "mode": …, "implementation": … }`. For an entry already known to
- * parse: what `parsePermissionSet` refuses comes back with no parts at all, and is not re-judged here.
- */
-export function entryOfDecl(entry: PermissionSetEntryDecl | unknown): EntryParts {
-  const parts = readEntry(entry);
-  return "error" in parts ? {} : parts;
-}
-
-/**
- * A line's value as AUTHORED — the inverse of reading one: `unavailable`, a plain decision (a function
- * by its name), or a place map with the line's own mode as its `**`. A line with no decision at all
- * (a block read back that gave the tool none) is written as {@link MODE_WHEN_UNSET}.
- */
-export function modeDeclOf(entry: EntryParts): PermissionModeDecl {
-  if (entry.unavailable === true) return UNAVAILABLE;
-  const places = entry.places ?? {};
-  if (Object.keys(places).length === 0) return modeWord(entry.mode ?? MODE_WHEN_UNSET);
-  const out: Record<string, string | Record<string, string>> = entry.mode !== undefined ? { [PLACE_ANYWHERE]: modeWord(entry.mode) } : {};
-  for (const [place, mode] of Object.entries(places)) {
-    const kind = kindOfKey(place);
-    if (kind === undefined) {
-      out[place] = modeWord(mode);
-      continue;
-    }
-    const map = (typeof out[kind] === "object" ? out[kind] : {}) as Record<string, string>;
-    map[place.slice(place.indexOf(KIND_JOIN) + 1)] = modeWord(mode);
-    out[kind] = map;
-  }
-  return out;
-}
-
-/** An entry as AUTHORED: {@link modeDeclOf}, in the wrapper when the implementation is the agent's own. */
-export function entryDeclOf(entry: EntryParts): PermissionSetEntryDecl {
-  const mode = modeDeclOf(entry);
-  return entry.implementation === "native" && entry.unavailable !== true ? { mode, implementation: "native" } : mode;
-}
-
-/**
- * What a subject names. `unknown-tool` is never stored — it is reported and dropped.
- *
- * `mcp` is a tool of somebody else's MCP server (`mcp__figma__get_code`) or a server's own line
- * (`mcp__figma`), which stands for every tool of it no line names — see `mcpModeOf` in `./mcp`.
- * Neither is a tool JaiRA serves: nothing is offered under it, and the agent that has the server
- * calls the tool by that name, which is what the line judges.
- *
- * `tool-flag` is a tool's line refined by its arguments (decision 0032, ruling 1a): `shell
- * --run_in_background`, `list_processes --scope=user` — see `toolFlags.ts`. It offers nothing of its own:
- * the tool is held by its bare line, and a flag line answers for the calls it matches.
- */
-export type SubjectKind = "tool" | "tool-flag" | "command" | "script" | "mcp" | "runner" | "other" | "unknown-tool";
-
-export interface PermissionSetEntry {
-  kind: "tool" | "tool-flag" | "command" | "script" | "mcp" | "runner";
-  /**
-   * The entry's own mode: its plain decision, or its place map's `**`. Absent where a block read back
-   * ({@link permissionSetOfEnvironment}) lists a tool it gives no mode — the always-granted tools of a
-   * turn that declared no permission set — which resolves through the project baseline; where the
-   * line is a place map with no `**`, so that a call no place matches falls to a less specific line
-   * (decision 0023 §3.4); and on an {@link unavailable} line.
-   */
-  mode?: PermissionSetMode;
-  /**
-   * The line's PLACES other than `**` (decision 0023 §3), each to its decision — what the most
-   * specific matching place answers for a call (`resolvePlaces` in `places.ts`). Absent when the line
-   * names none. Read by the narrowing per call; where one mode must stand for the whole line, see
-   * {@link loosestModeOf} (the gate) and {@link strictestModeOf} (a judge that cannot yet see places).
-   */
-  places?: Record<string, PermissionSetMode>;
-  /**
-   * The line says `unavailable` (decision 0023 §1): the model is not handed the tool. Only a single
-   * LAYER holds such an entry, as what it says over the layers below; it has no mode, is not held, and
-   * is written back as `"unavailable"`. An effective set — a stack composed — never holds one on a
-   * tool: the line is simply absent (`composePermissionSetLayers`).
-   */
-  unavailable?: true;
-  implementation?: ToolImplementation;
-  /**
-   * `false` only from {@link permissionSetOfEnvironment}: the lowered `permissions.tools` gives a mode for
-   * a tool the lowered list does not offer — a withheld shell ({@link shellWithheld}), a tool nothing
-   * serves yet, or an entry a child inherited per key from its parent's map beside its own list. The
-   * mode is kept and the tool is not offered. An authored map never says this: `deny` is an entry.
-   */
-  offered?: false;
-}
-
-/** THE internal representation — what every consumer of a grant and its modes reads. */
-export interface PermissionSet {
-  /** Subject → entry, in authored order. Never holds `other`. */
-  entries: Record<string, PermissionSetEntry>;
-  /** The mode for everything no entry names. */
-  other?: PermissionSetMode;
-}
-
-export interface PermissionSetIssue {
-  /** Relative to the permission set node — a subject, or `` for the node itself. */
-  path: string;
-  message: string;
-  severity: "error" | "warning";
-}
-
-/**
- * What a subject names.
- *
- * A standard tool is one the vocabulary holds. `other` and `script` are themselves. Anything with a
- * space in it is a command and its subcommand (`git commit`, `git push --force`). A single word that
- * looks like a PROGRAM — lowercase, no underscore (`git`, `terraform`, `apt-get`) — is a command
- * subject for every command of that program. What is left looks like a tool name and is not one we
- * know (`reed_file`, `Glob`): nothing is offered under it, which the linter says. `mcp__figma` and
- * `mcp__figma__get_code` are MCP subjects: a server's line and one of its tools'. `runner:*` and
- * `runner:npm` are the command runners' gate — the group's line and one runner's (`commandRunners.ts`).
- * A tool's name followed by `--` flags (`shell --run_in_background`, `list_processes --scope=user`) is a
- * FLAG line — read before the space makes it a command (`parseToolFlagSubject`, decision 0032 ruling 1a).
- */
-export function subjectKindOf(subject: string): SubjectKind {
-  if (subject === OTHER_SUBJECT) return "other";
-  if (subject === SCRIPT_SUBJECT) return "script";
-  // `set_env` and `set_env NODE_ENV` are lines as `git` and `git commit` are: by the name, then any.
-  if (subject === SET_ENV_SUBJECT) return "command";
-  if (isMcpSubject(subject)) return "mcp";
-  if (parseRunnerSubject(subject) !== undefined) return "runner";
-  if (TOOL_SPEC_BY_NAME.has(subject)) return "tool";
-  if (parseToolFlagSubject(subject) !== undefined) return "tool-flag";
-  if (/\s/.test(subject)) return "command";
-  return /^[a-z][a-z0-9.+-]*$/.test(subject) ? "command" : "unknown-tool";
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-/**
- * A subject as one spelling — two spellings of one command (`git  commit`) are one line, and a tool's old
- * name is its new one (`list_software` is `list_programs`, `TOOL_ALIASES`), its flag lines with it.
- */
-export function normalizeSubject(subject: string): string {
-  const spelled = subject.trim().replace(/\s+/g, " ");
-  const at = spelled.indexOf(" ");
-  const first = at < 0 ? spelled : spelled.slice(0, at);
-  const now = TOOL_ALIASES[first];
-  return now === undefined ? spelled : now + (at < 0 ? "" : spelled.slice(at));
-}
-
-/**
- * Read a RESOLVED map (no `$ref` or `layers` left in it) into a {@link Permission set}, saying what is
- * wrong with it.
- *
- * Never throws. An entry that cannot be read is reported and left out, so one bad line costs that
- * line and the linter can still speak about the rest.
- *
- * Refused (decision 0023): `unavailable` on a command, a runner line, `script` or `other`; a place map
- * on `other` or on a line whose calls name no place (`placeKindOf`); a malformed decision or map. An
- * MCP line may hold a map: the place it takes is the standard tool's the configuration maps it to,
- * which a set alone cannot say.
- */
-/** The process tools, whose `--scope=` lines were permissions until 2026-11-23. */
-const OWNER_SCOPED_TOOLS: ReadonlySet<string> = new Set(["list_processes", "stop_process", "read_process", "wait_process"]);
-/** An old `--scope=` value, as the OWNER place it stands for. */
-const OWNER_OF_SCOPE: Readonly<Record<string, string>> = { session: "session", jaira: "jaira", user: "user", system: "system", all: PLACE_ANYWHERE };
-
-/**
- * A set's lines with each old `<process tool> --scope=<scope>` line folded into its tool's line as an
- * OWNER rule (decision 0023 §3.1, amended 2026-11-23): what the agent asks for is no permission, whose
- * the process is is. `"stop_process --scope=session": "allow"` beside `"stop_process": "ask"` is
- * `"stop_process": { "owner": { "session": "allow" }, "**": "ask" }`. Each is said as a warning; a line
- * that cannot be folded — one with places, `--scope=group` — is refused, saying what to write.
- */
-function ownerLinesFolded(decl: Record<string, unknown>, issues: PermissionSetIssue[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const owners = new Map<string, Record<string, unknown>>();
-  for (const [rawSubject, value] of Object.entries(decl)) {
-    const match = /^([a-z_]+)\s+--scope=([a-z]+)$/i.exec(normalizeSubject(rawSubject));
-    const tool = match?.[1]?.toLowerCase();
-    if (match === null || tool === undefined || !OWNER_SCOPED_TOOLS.has(tool)) {
-      out[rawSubject] = value;
-      continue;
-    }
-    const owner = OWNER_OF_SCOPE[match[2]!.toLowerCase()];
-    if (owner === undefined || typeof value !== "string") {
-      issues.push({
-        path: rawSubject,
-        severity: "error",
-        message: `'${rawSubject}' decided by what the agent asked for; a permission decides by whose the process is — write it on '${tool}' as { "owner": { "session" | "jaira" | "user" | "system": … } }`,
-      });
-      continue;
-    }
-    issues.push({ path: rawSubject, severity: "warning", message: `'${rawSubject}' is read as '${tool}': { "owner": { "${owner}": ${JSON.stringify(value)} } } — what the agent asks for is no permission; whose the process is is` });
-    const map = owners.get(tool) ?? {};
-    map[owner] = value;
-    owners.set(tool, map);
-  }
-  for (const [tool, map] of owners) {
-    const key = Object.keys(out).find((k) => normalizeSubject(k) === tool) ?? tool;
-    const bare = out[key];
-    const base: Record<string, unknown> = typeof bare === "string" ? { [PLACE_ANYWHERE]: bare } : isPlainObject(bare) && !isEntryWrapper(bare) ? { ...bare } : bare === undefined ? {} : { ...(bare as Record<string, unknown>) };
-    const existing = isPlainObject(base["owner"]) ? (base["owner"] as Record<string, unknown>) : {};
-    out[key] = { ...base, owner: { ...map, ...existing } };
-  }
-  return out;
-}
-
-export function parsePermissionSet(decl: unknown): { permissionSet: PermissionSet; issues: PermissionSetIssue[] } {
-  const permissionSet: PermissionSet = { entries: {} };
-  const issues: PermissionSetIssue[] = [];
-  if (!isPlainObject(decl)) {
-    issues.push({ path: "", message: "a permission set is a map from a subject to a mode", severity: "error" });
-    return { permissionSet, issues };
-  }
-  for (const [rawSubject, value] of Object.entries(ownerLinesFolded(decl, issues))) {
-    const subject = normalizeSubject(rawSubject);
-    const error = (message: string): void => void issues.push({ path: rawSubject, message, severity: "error" });
-    const warn = (message: string): void => void issues.push({ path: rawSubject, message, severity: "warning" });
-    if (subject.length === 0) {
-      error("a subject cannot be empty");
-      continue;
-    }
-    const was = rawSubject.trim().split(/\s+/)[0] ?? "";
-    if (Object.hasOwn(TOOL_ALIASES, was)) warn(`'${was}' is now '${TOOL_ALIASES[was]}' — the line is read as '${subject}'`);
-    if (subject === PERMISSION_SET_ICON_KEY) {
-      if (typeof value !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(value.trim())) error(`'${PERMISSION_SET_ICON_KEY}' names the set's icon — a short glyph name like "hammer", in lower case`);
-      continue;
-    }
-    if (subject === PERMISSION_SET_DESCRIPTION_KEY) {
-      if (typeof value !== "string" || value.trim() === "" || /[\r\n]/.test(value) || value.trim().length > PERMISSION_SET_DESCRIPTION_MAX) {
-        error(`'${PERMISSION_SET_DESCRIPTION_KEY}' says what the set is for in one line — text of at most ${PERMISSION_SET_DESCRIPTION_MAX} characters`);
-      }
-      continue;
-    }
-    if (subject.startsWith("$") || subject === PERMISSION_SET_LAYERS_KEY) {
-      error(
-        subject === PERMISSION_SET_LAYERS_KEY
-          ? `'${PERMISSION_SET_LAYERS_KEY}' names the layers a set is built from, not a subject — it is followed before the lines are read (resolvePermissionSetDecl)`
-          : `'${rawSubject}' is not a subject — '${PERMISSION_SET_REF_KEY}' and '${PERMISSION_SET_LAYERS_KEY}' are the only instructions a permission set takes`,
-      );
-      continue;
-    }
-    const parts = readEntry(value);
-    if ("error" in parts) {
-      error(`'${subject}': ${parts.error}`);
-      continue;
-    }
-    const kind = subjectKindOf(subject);
-    if (kind === "unknown-tool") {
-      // Reported and dropped, which is what "falls to `other`" means: nothing is offered under a
-      // name no tool has, and a call that turns up by it is answered by `other`.
-      warn(`'${subject}' is not a tool JaiRA knows — nothing is offered under that name, and a call by it answers to 'other'`);
-      continue;
-    }
-    if (kind === "tool-flag") {
-      // A flag the tool does not have, or a value its argument cannot take, refuses the line with the
-      // spelling the tool offers, as a misspelled tool name is told what it might have meant (ruling 1a).
-      const problem = toolFlagProblem(parseToolFlagSubject(subject)!);
-      if (problem !== undefined) {
-        error(problem);
-        continue;
-      }
-    }
-    if (parts.unavailable === true && kind !== "tool" && kind !== "mcp") {
-      error(
-        kind === "other"
-          ? `'other' cannot be unavailable — it names no one tool to take away; it can deny`
-          : kind === "tool-flag"
-            ? `'${subject}' cannot be unavailable — what the model is handed is per tool, not per argument: refuse these calls with deny, or make '${parseToolFlagSubject(subject)!.tool}' unavailable`
-            : `'${subject}' cannot be unavailable — what the model is handed is per tool, and it cannot be shown part of a shell: refuse it with deny, or make 'shell' unavailable`,
-      );
-      continue;
-    }
-    if (parts.places !== undefined && kind !== "mcp" && (kind === "other" || placeKindOf(subject) === undefined)) {
-      error(`'${subject}' takes no place — ${kind === "other" ? "it names no one tool" : "its calls name none"}, so a map of places means nothing on it; write one decision`);
-      continue;
-    }
-    if (parts.places !== undefined && kind === "tool") {
-      const spec = TOOL_SPEC_BY_NAME.get(subject);
-      const own = [spec?.scope, ...(spec?.dimensions ?? [])].filter((k): k is PlaceKind => k !== undefined);
-      const stray = Object.keys(parts.places)
-        .map(kindOfKey)
-        .find((k) => k !== undefined && !own.includes(k));
-      if (stray !== undefined) {
-        error(`'${subject}' has no '${stray}' — what it acts on is decided by ${own.join(", ")}`);
-        continue;
-      }
-    }
-    const implementation = parts.implementation;
-    if (kind === "other") {
-      if (implementation !== undefined) warn("'other' names no one tool, so an implementation means nothing on it");
-      permissionSet.other = parts.mode!;
-      continue;
-    }
-    if (kind === "runner") {
-      const program = parseRunnerSubject(subject)!.program;
-      if (program !== undefined && commandRunnerOf(program) === undefined) {
-        warn(`'${program}' is not a command runner JaiRA knows — nothing reads '${subject}'; a line for the program itself is '${program}'`);
-        continue;
-      }
-    }
-    if (kind !== "tool" && implementation !== undefined) warn(`'${subject}' is not a tool, so an implementation means nothing on it`);
-    else if (parts.unavailable === true && implementation !== undefined) warn(`'${subject}' is unavailable, so whose code would run it means nothing`);
-    permissionSet.entries[subject] = {
-      kind,
-      ...(parts.mode !== undefined ? { mode: parts.mode } : {}),
-      ...(parts.places !== undefined ? { places: parts.places } : {}),
-      ...(parts.unavailable === true ? { unavailable: true as const } : {}),
-      ...(kind === "tool" && implementation !== undefined && parts.unavailable !== true ? { implementation } : {}),
-    };
-  }
-  return { permissionSet, issues };
-}
-
-// --- layers: merging a stack, line by line (decision 0023 §2) -------------------
-
-/**
- * One line's value under a newer layer's (decision 0023 §2.1), exactly as the decision writes it:
- *
- *  - a plain decision covers everywhere and clears the places below it;
- *  - a place map over a plain decision makes that decision its `**` — a base `read_file: "deny"` under
- *    a newer `{ "C:": "allow" }` comes to `{ "**": "deny", "C:": "allow" }`;
- *  - a map over a map combines, the same place taking the newer decision.
- *
- * One case the decision's code does not meet, because it was written before `unavailable` was a word:
- * a map over `unavailable`. `unavailable` is never a place's decision, so it does not become the `**`
- * — the newer layer offers the tool at its places, and elsewhere says nothing.
- */
-export function mergePermissionMode(lower: PermissionModeDecl | undefined, upper: PermissionModeDecl): PermissionModeDecl {
-  if (typeof upper === "string" || lower === undefined) return upper;
-  if (typeof lower === "string") return lower.trim() === UNAVAILABLE ? upper : { [PLACE_ANYWHERE]: lower, ...upper };
-  return { ...lower, ...upper };
-}
-
-/** An authored entry as its value and its implementation, unread — `undefined` when it is neither a string nor an object. */
-function splitEntryDecl(value: unknown): { mode?: unknown; implementation?: unknown } | undefined {
-  if (typeof value === "string") return { mode: value };
-  if (!isPlainObject(value)) return undefined;
-  if (!isEntryWrapper(value)) return { mode: value };
-  return { ...(value["mode"] !== undefined ? { mode: value["mode"] } : {}), ...(value["implementation"] !== undefined ? { implementation: value["implementation"] } : {}) };
-}
-
-const isModeDecl = (value: unknown): value is PermissionModeDecl => typeof value === "string" || isPlainObject(value);
-
-/**
- * One authored ENTRY under a newer layer's: the values merged by {@link mergePermissionMode}, and the
- * implementation the newest layer that SAYS one — a layer that writes `"write_file": "allow"` says
- * nothing about whose code runs it, so the `native` below stands (§2.3: what a layer leaves out says
- * nothing); a layer that means ours writes `"implementation": "app"`. An entry either side cannot read
- * is not merged: the newer stands whole, and the parser reports what is wrong with it.
- */
-export function mergeEntryDecl(lower: unknown, upper: unknown): unknown {
-  const up = splitEntryDecl(upper);
-  const low = lower === undefined ? undefined : splitEntryDecl(lower);
-  if (up === undefined || !isModeDecl(up.mode)) return upper;
-  const below = low !== undefined && isModeDecl(low.mode) ? low.mode : undefined;
-  const mode = mergePermissionMode(below, up.mode);
-  const implementation = up.implementation !== undefined ? up.implementation : low?.implementation;
-  // `unavailable` has nobody's code to run, and takes the choice below with it: a newer layer that
-  // offers the tool again starts from ours, unless it names the agent's.
-  return implementation === undefined || mode === UNAVAILABLE ? mode : { mode, implementation };
-}
-
-/** One layer of a stack: an id that names it to a person (`ask-first`, a reference, `inline`), and its own lines. */
-export interface PermissionSetLayerDecl {
-  id: string;
-  decl: Record<string, unknown>;
-}
-
-/**
- * Who set a line, per place (decision 0023 §2.7): the layer that decided it EVERYWHERE — a plain
- * decision, or a map's `**` — and the layer behind each other place, and behind the implementation.
- */
-export interface LineProvenance {
-  /** The layer whose plain decision, or `**`, the line's own mode is. Absent when no layer gave it one. */
-  everywhere?: string;
-  /** Place → the layer that last wrote it. */
-  places: Record<string, string>;
-  /** The layer whose `implementation` stands. */
-  implementation?: string;
-}
-
-/**
- * A stack of layers' lines, oldest first, merged line by line ({@link mergeEntryDecl}) into one map,
- * with who set what ({@link LineProvenance}, by normalized subject). Subjects compare in one spelling
- * (`git  commit` is `git commit`), the first layer's spelling kept; `$ref` and `layers` are not lines
- * and are skipped. Nothing is parsed or dropped here — `unavailable` stays a line, which is what a set
- * FILE built of layers must say — so the result is a map an author could have written.
- */
-export function mergeLayerDecls(layers: readonly PermissionSetLayerDecl[]): { decl: Record<string, unknown>; provenance: Record<string, LineProvenance> } {
-  const decl: Record<string, unknown> = {};
-  const keyOf = new Map<string, string>();
-  const provenance: Record<string, LineProvenance> = {};
-  for (const { id, decl: lines } of layers) {
-    for (const [rawSubject, value] of Object.entries(lines)) {
-      if (isPermissionSetInstructionKey(rawSubject)) continue;
-      const subject = normalizeSubject(rawSubject);
-      const key = keyOf.get(subject) ?? rawSubject;
-      keyOf.set(subject, key);
-      const lower = Object.hasOwn(decl, key) ? decl[key] : undefined;
-      decl[key] = mergeEntryDecl(lower, value);
-      provenance[subject] = provenanceOver(Object.hasOwn(provenance, subject) ? provenance[subject] : undefined, lower, value, id);
-    }
-  }
-  return { decl, provenance };
-}
-
-/** A line's provenance once layer `id` has written `upper` over `lower` — the same three cases as {@link mergePermissionMode}. */
-function provenanceOver(prior: LineProvenance | undefined, lower: unknown, upper: unknown, id: string): LineProvenance {
-  const up = splitEntryDecl(upper);
-  // `unavailable` takes the implementation with it, as `mergeEntryDecl` does.
-  const gone = typeof up?.mode === "string" && up.mode.trim() === UNAVAILABLE;
-  const implementation = gone ? undefined : up?.implementation !== undefined ? id : prior?.implementation;
-  const withImplementation = (line: LineProvenance): LineProvenance => (implementation !== undefined ? { ...line, implementation } : line);
-  if (up === undefined || !isModeDecl(up.mode) || typeof up.mode === "string") return withImplementation({ everywhere: id, places: {} });
-  const below = splitEntryDecl(lower)?.mode;
-  const fromBelow = typeof below === "string" && below.trim() === UNAVAILABLE ? undefined : prior?.everywhere;
-  const places: Record<string, string> = { ...prior?.places };
-  let everywhere = fromBelow;
-  for (const rawPlace of Object.keys(up.mode)) {
-    const place = rawPlace.trim();
-    if (place === PLACE_ANYWHERE) everywhere = id;
-    else places[place] = id;
-  }
-  return withImplementation({ ...(everywhere !== undefined ? { everywhere } : {}), places });
-}
-
-// --- references --------------------------------------------------------------
-
-/** What a reference named: the node there, an identity for cycle detection, and where `./` now means. */
-export interface PermissionSetSource {
-  value: unknown;
-  /** Unique per (file, property) — what a cycle is detected and NAMED by. */
-  key: string;
-  /** The id a reference written INSIDE that file is relative to. */
-  from: string;
-}
-
-/** Follow one reference. Throws when it names nothing; the message is reported as written. */
-export type PermissionSetReader = (reference: string, from: string) => PermissionSetSource;
-
-/** The id the lines written on a node itself, rather than in a file it names, are a layer by. */
-export const INLINE_LAYER = "inline";
-
-/**
- * A permission set node as the STACK of layers it is (decision 0023 §2.5), oldest first, every
- * reference followed: a bare string is the stack of the file it names; `{ "$ref": lower, …lines }` is
- * lower's stack and then these lines; a file that says `"layers": [ref, …]` is each named stack in
- * turn and then its own lines (after `$ref`'s, when it says both). Each layer is named by the
- * reference that reached it, and the lines written on `node` itself by `id`.
- *
- * A cycle is an error NAMING it. `undefined` when a reference could not be followed; the issues say why.
- */
-export function permissionSetLayersOf(
-  node: unknown,
-  read: PermissionSetReader,
-  from: string,
-  issues: PermissionSetIssue[],
-  id: string = INLINE_LAYER,
-  active: readonly string[] = [],
-): PermissionSetLayerDecl[] | undefined {
-  const follow = (reference: string): PermissionSetLayerDecl[] | undefined => {
-    let source: PermissionSetSource;
-    try {
-      source = read(reference, from);
-    } catch (e) {
-      issues.push({ path: "", message: (e as Error).message, severity: "error" });
-      return undefined;
-    }
-    if (active.includes(source.key)) {
-      issues.push({
-        path: "",
-        message: `permission set reference cycle: ${[...active.slice(active.indexOf(source.key)), source.key].join(" → ")}`,
-        severity: "error",
-      });
-      return undefined;
-    }
-    if (typeof source.value !== "string" && !isPlainObject(source.value)) {
-      issues.push({ path: "", message: `'${reference}' is not a permission set — a permission set is a map from a subject to a mode`, severity: "error" });
-      return undefined;
-    }
-    return permissionSetLayersOf(source.value, read, source.from, issues, reference, [...active, source.key]);
-  };
-  if (typeof node === "string") return follow(node);
-  if (!isPlainObject(node)) {
-    issues.push({ path: "", message: "a permission set is a map from a subject to a mode, or a reference to one", severity: "error" });
-    return undefined;
-  }
-  const reference = node[PERMISSION_SET_REF_KEY];
-  const named = node[PERMISSION_SET_LAYERS_KEY];
-  if (reference === undefined && named === undefined) {
-    // The file's icon is the file's, not a line of the layer it is.
-    const { [PERMISSION_SET_ICON_KEY]: _icon, [PERMISSION_SET_DESCRIPTION_KEY]: _description, ...lines } = node;
-    return [{ id, decl: lines }];
-  }
-  const out: PermissionSetLayerDecl[] = [];
-  if (reference !== undefined) {
-    if (typeof reference !== "string") {
-      issues.push({ path: PERMISSION_SET_REF_KEY, message: `'${PERMISSION_SET_REF_KEY}' takes a reference, as a string`, severity: "error" });
-      return undefined;
-    }
-    const below = follow(reference);
-    if (below === undefined) return undefined;
-    out.push(...below);
-  }
-  if (named !== undefined) {
-    if (!Array.isArray(named) || !named.every((each) => typeof each === "string")) {
-      issues.push({ path: PERMISSION_SET_LAYERS_KEY, message: `'${PERMISSION_SET_LAYERS_KEY}' takes a list of references, oldest first`, severity: "error" });
-      return undefined;
-    }
-    for (const each of named as string[]) {
-      const layer = follow(each);
-      if (layer === undefined) return undefined;
-      out.push(...layer);
-    }
-  }
-  const { [PERMISSION_SET_REF_KEY]: _ref, [PERMISSION_SET_LAYERS_KEY]: _layers, [PERMISSION_SET_ICON_KEY]: _icon, [PERMISSION_SET_DESCRIPTION_KEY]: _description, ...lines } = node;
-  if (Object.keys(lines).length > 0) out.push({ id, decl: lines });
-  return out;
-}
-
-/**
- * Follow a permission set node's references down to one plain map: the stack it is
- * ({@link permissionSetLayersOf}), merged line by line ({@link mergeLayerDecls}, decision 0023 §2.5).
- *
- * So a copy that names one place no longer replaces the whole map below it, as upstream's sibling
- * replacement would: `{ "$ref": …, "read_file": { "src": "allow" } }` over a `read_file: "deny"` comes
- * to `{ "**": "deny", "src": "allow" }`. A plain decision over a map still replaces it, since it covers
- * everywhere; an implementation below stands unless the newer line names one.
- *
- * A cycle is an error NAMING it. `undefined` when nothing usable came back; the issues say why.
- */
-export function resolvePermissionSetDecl(
-  node: unknown,
-  read: PermissionSetReader,
-  from: string,
-  issues: PermissionSetIssue[],
-  active: readonly string[] = [],
-): Record<string, unknown> | undefined {
-  const layers = permissionSetLayersOf(node, read, from, issues, INLINE_LAYER, active);
-  if (layers === undefined) return undefined;
-  if (layers.length === 1) return layers[0]!.decl;
-  return mergeLayerDecls(layers).decl;
-}
-
 // --- what consumers read -----------------------------------------------------
 
 /**
@@ -902,17 +295,6 @@ export function resolvePermissionSetDecl(
 export function offeredTools(permissionSet: PermissionSet): string[] {
   const withheld = shellWithheld(permissionSet);
   return heldTools(permissionSet).filter((name) => TOOL_SPEC_BY_NAME.get(name)?.unserved !== true && !(withheld && name === SHELL_TOOL));
-}
-
-/** Every decision a line can give: its own mode, and each place's. Empty for `unavailable` and for a line read back with no mode. */
-export function decisionsOf(entry: EntryParts): PermissionSetMode[] {
-  return [...(entry.mode !== undefined ? [entry.mode] : []), ...Object.values(entry.places ?? {})];
-}
-
-/** Does every decision the line can give refuse? A line with none at all does not. */
-function deniesOutright(entry: EntryParts): boolean {
-  const decisions = decisionsOf(entry);
-  return decisions.length > 0 && decisions.every((mode) => mode === "deny");
 }
 
 /**
@@ -939,145 +321,9 @@ export function shellWithheld(permissionSet: PermissionSet): boolean {
   return Object.values(permissionSet.entries).every((entry) => (entry.kind !== "command" && entry.kind !== "script" && entry.kind !== "runner") || deniesOutright(entry));
 }
 
-/**
- * Does the permission set HOLD this tool — is its line ticked?
- *
- * An un-offered entry (see {@link PermissionSetEntry.offered}) is not held. The one exception is a tool
- * nothing serves yet: lowering leaves it out of the `tools` list (see {@link offeredTools}) and keeps
- * its mode, so a lowered block read back has it un-offered — and it was held. With no list it could
- * ever be on, its entry is the whole of the statement. An `unavailable` line holds nothing: it is a
- * layer saying the tool is not to be handed over.
- */
-export function holdsTool(permissionSet: PermissionSet, name: string): boolean {
-  const entry = Object.hasOwn(permissionSet.entries, name) ? permissionSet.entries[name] : undefined;
-  if (entry === undefined || entry.kind !== "tool" || entry.unavailable === true) return false;
-  return entry.offered !== false || TOOL_SPEC_BY_NAME.get(name)?.unserved === true;
-}
-
-/** Every tool the permission set holds, served or not, in authored order — what a person reads and counts. */
-export function heldTools(permissionSet: PermissionSet): string[] {
-  return Object.keys(permissionSet.entries).filter((name) => holdsTool(permissionSet, name));
-}
-
-/**
- * The mode a line with none of its own reads as — the permission ledger's own last resort.
- *
- * What a new line starts at, what the composer draws for a tool listed with no mode (a turn that
- * declared no permission set), and what a call no line names comes to when there is no `other`.
- */
-export const MODE_WHEN_UNSET: PermissionMode = "ask";
-
-/**
- * A {@link Permission set} as the MAP an author would write — the inverse of {@link parsePermissionSet}.
- *
- * What the composer sends (`ChatSettings.permission set`) and what `+` keeps as a file. Only what is HELD is
- * written, because in a map present means offered: an un-offered mode has no spelling here and is
- * dropped. An `unavailable` line is written back as one — it is a statement about the layers below.
- * A line with places is written as its place map, its own mode as `**`. An implementation is written
- * only where it is the agent's own, since ours is the default.
- *
- * `other` is written only when the set has one (decision 0023 §2.3): a layer that writes `other`
- * replaces the `other` under it, so a set that said nothing about it must not start saying `ask`
- * when it is kept.
- */
-export function declOfPermissionSet(permissionSet: PermissionSet): PermissionSetDecl {
-  const out: PermissionSetDecl = {};
-  for (const [subject, entry] of Object.entries(permissionSet.entries)) {
-    if (entry.kind === "tool" && entry.unavailable !== true && !holdsTool(permissionSet, subject)) continue;
-    out[subject] = entryDeclOf(entry);
-  }
-  if (permissionSet.other !== undefined) out[OTHER_SUBJECT] = modeWord(permissionSet.other);
-  return out;
-}
-
-/**
- * ONE mode for a line that may have places, the LOOSEST any of them can give (decision 0023 §3.10:
- * gate modes compile loose and narrow per call). What the upstream gate is handed for the line — its
- * narrowing only tightens, so a mode stricter than some place's answer would refuse a call that place
- * allows before the narrowing could see it. A line with no `**` falls elsewhere to a less specific
- * line, so `elsewhere` (what that comes to: `other`, else {@link MODE_WHEN_UNSET}) is among the
- * answers it can give. A line with no places is its own mode.
- *
- * The narrowing then works out each call's own answer and tightens to it (`placeNarrowingFor` in
- * `@jaira/runtime`), so this is never what a call comes to — only never stricter than it.
- */
-export function loosestModeOf(entry: EntryParts, elsewhere: PermissionSetMode): PermissionSetMode | undefined {
-  if (entry.places === undefined || Object.keys(entry.places).length === 0) return entry.mode;
-  return loosestMode(entry.mode ?? elsewhere, ...Object.values(entry.places));
-}
-
-/**
- * A set read for WHAT a call does, not WHERE (decision 0023 §7.1): every line at the loosest answer any
- * of its places gives ({@link loosestModeOf}), its places dropped. What the work summary and the Changes
- * tab judge a call by when they ask "did this only read?" of `read-only` — whose `read_file` asks
- * outside the project and at a credential, which says where the person is asked, not that a read
- * outside the project changed anything.
- */
-export function withoutPlaces(permissionSet: PermissionSet): PermissionSet {
-  const elsewhere = permissionSet.other ?? MODE_WHEN_UNSET;
-  const entries: Record<string, PermissionSetEntry> = {};
-  for (const [subject, entry] of Object.entries(permissionSet.entries)) {
-    if (entry.places === undefined) {
-      entries[subject] = entry;
-      continue;
-    }
-    const { places: _places, ...rest } = entry;
-    const mode = loosestModeOf(entry, elsewhere);
-    entries[subject] = { ...rest, ...(mode !== undefined ? { mode } : {}) };
-  }
-  return { ...permissionSet, entries };
-}
-
-/**
- * ONE mode for a line that may have places, the STRICTEST any of them can give — for a reader that
- * must say one mode per line and cannot see a call (a summary), so it never reads a line as looser
- * than some call's answer. `elsewhere` is what a call no place matches comes to; where the caller
- * cannot know (a command line falls to a chain of less specific lines), it passes `deny`, which is
- * never looser than anything. A line with no places is its own mode. No judge of a CALL reads it:
- * those read the place map itself ({@link linePlaces}).
- */
-export function strictestModeOf(entry: EntryParts, elsewhere: PermissionSetMode): PermissionSetMode | undefined {
-  if (entry.places === undefined || Object.keys(entry.places).length === 0) return entry.mode;
-  return strictestMode(entry.mode ?? elsewhere, ...Object.values(entry.places));
-}
-
 /** What a tool's call no place of its line matches falls to: `other`, else {@link MODE_WHEN_UNSET}. */
 function toolElsewhere(permissionSet: PermissionSet): PermissionSetMode {
   return permissionSet.other ?? MODE_WHEN_UNSET;
-}
-
-/**
- * Every tool entry's OWN mode, offered or not — what a part of a shell line is judged by when it is the
- * standard tool it reads as (`cat x` as `read_file`), per tool.
- *
- * A line's own mode is its plain decision or its place map's `**`; a map with no `**` has none, and is
- * not here. Its places are {@link linePlaces}, which the judge of a call reads beside this: the most
- * specific place that matches the call answers, and a call no place matches falls to the own mode, or
- * — where there is none — to the next less specific line (decision 0023 §3.4). The gate's mode is
- * {@link gateToolModes}.
- */
-export function toolModes(permissionSet: PermissionSet): Record<string, PermissionSetMode> {
-  const out: Record<string, PermissionSetMode> = {};
-  for (const [name, entry] of Object.entries(permissionSet.entries)) {
-    if (entry.kind === "tool" && entry.mode !== undefined) out[name] = entry.mode;
-  }
-  return out;
-}
-
-/**
- * Every line's PLACES other than `**`, by subject (decision 0023 §3) — tools, commands, `script`,
- * runner lines and the shell's own — for a judge of one call: `decideCommand` for a shell line's parts,
- * the narrowing for a direct call. A line with no places is not here. MCP lines are not either: the
- * place an MCP tool takes is the standard tool's the configuration maps it to, and until that is read
- * a call to one answers to its line's own mode, or its server's, as it always has.
- */
-export function linePlaces(permissionSet: PermissionSet): Record<string, Record<string, PermissionSetMode>> {
-  const out: Record<string, Record<string, PermissionSetMode>> = {};
-  for (const [subject, entry] of Object.entries(permissionSet.entries)) {
-    if (entry.kind === "mcp" || entry.places === undefined || Object.keys(entry.places).length === 0) continue;
-    out[subject] = { ...entry.places };
-  }
-  return out;
 }
 
 /** Is this one of the lines a shell line's PARTS answer to — a command, `script`, a runner line, or the shell's own? */
@@ -1193,44 +439,6 @@ export function mcpGateModes(permissionSet: PermissionSet): Record<string, Permi
     }
     const mode = loosestModeOf(entry, toolElsewhere(permissionSet));
     if (mode !== undefined) out[subject] = gateModeOf(mode);
-  }
-  return out;
-}
-
-/**
- * Every subject whose OWN mode is a FUNCTION, to the function's reference — tools, commands, `script`,
- * the shell's own entry and `other` alike. What lowering writes as `permissions.functions`. A function
- * a line names only at a place is not here; {@link functionReferencesOf} has every one.
- */
-export function permissionSetFunctions(permissionSet: PermissionSet): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [subject, entry] of Object.entries(permissionSet.entries)) {
-    if (isFunctionMode(entry.mode)) out[subject] = entry.mode.function;
-  }
-  if (isFunctionMode(permissionSet.other)) out[OTHER_SUBJECT] = permissionSet.other.function;
-  return out;
-}
-
-/** Every line that names a function, at its own mode or at a place, as [subject, reference] — in authored order. */
-function functionLines(permissionSet: PermissionSet): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  for (const [subject, entry] of Object.entries(permissionSet.entries)) {
-    for (const mode of decisionsOf(entry)) if (isFunctionMode(mode)) out.push([subject, mode.function]);
-  }
-  if (isFunctionMode(permissionSet.other)) out.push([OTHER_SUBJECT, permissionSet.other.function]);
-  return out;
-}
-
-/** Every function a permission set names, at a line or at a place, each once, in the order first met. */
-export function functionReferencesOf(permissionSet: PermissionSet): string[] {
-  return [...new Set(functionLines(permissionSet).map(([, reference]) => reference))];
-}
-
-/** Whose code runs each tool, where an entry chose. */
-export function toolImplementations(permissionSet: PermissionSet): Record<string, ToolImplementation> {
-  const out: Record<string, ToolImplementation> = {};
-  for (const [name, entry] of Object.entries(permissionSet.entries)) {
-    if (entry.kind === "tool" && entry.implementation !== undefined) out[name] = entry.implementation;
   }
   return out;
 }

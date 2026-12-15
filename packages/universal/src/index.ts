@@ -19,7 +19,7 @@ export { PhoneContext } from "./app/phone";
 export { PhoneConnectContext, phoneMachines, remoteStatus, type PhoneConnect, type PhoneMachines, type RemoteStatus } from "./app/remoteStatus";
 export { SchemaForm, registerWidget } from "./components/form/SchemaForm";
 export { Field, FieldGrid, FormRowsContext, Level } from "./components/form/Field";
-export { SettingsGroup } from "./components/settings/SettingsPage";
+export { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 // The two selects (a settings field's and the plain one), for the select specimen.
 export { SelectInput } from "./components/settings/fields";
 export { Select } from "./components/logs/Select";
@@ -68,6 +68,8 @@ export { Composer } from "./components/chat/Composer";
 export { EnvironmentBar, EnvironmentRows } from "./components/chat/EnvironmentBar";
 export { PlacementSummary } from "./components/chat/PlacementSummary";
 export { QueuedMessage } from "./components/chat/QueuedMessage";
+// Settings → Models' aliases, the framework's Models pane fed from a configuration, for their specimen (`modelsSpecimens.tsx`).
+export { PresetAliases } from "./components/settings/ModelsPage";
 
 // What an overlay (the framework's `Overlay`, drawn away from where it is declared, on Windows) carries
 // across besides the token cascade: the shell's hub and whether it is a phone's. Registered as the

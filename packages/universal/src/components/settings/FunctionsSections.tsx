@@ -46,7 +46,7 @@ import { SchemaForm } from "../form/SchemaForm";
 import { Hint } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput } from "./fields";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Every function a run can call: the table of what each permission set gives a function an agent

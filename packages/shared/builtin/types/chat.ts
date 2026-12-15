@@ -154,7 +154,7 @@ export interface PermissionsDecl {
   stack?: PermissionStackDecl;
 }
 
-/** Whose implementation runs — see {@link ChatSettings.implementations}. */
+/** Whose code runs a tool: the app's own (`app`), or the agent's built-in (`native`). */
 export type ToolImplementation = "app" | "native";
 
 /**
@@ -174,12 +174,9 @@ export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "
 export type PermissionMode = "allow" | "deny" | "ask";
 
 /**
- * A stack of permission sets as a lowered block, or a turn's policy, carries it (decision 0023 §2.7).
- *
- * `layers` oldest first, each by its id (`ask-first`, `app/build`, `inline`, `tools`) and, for a
- * layer in a file, the reference it was read through. `lines` is who set each line — by normalized
- * subject, `other` included: the layer behind its own mode (`everywhere`), behind each other place, and
- * behind its implementation. Absent for a stack of one layer, which set every line.
+ * A stack of permission sets as a lowered block, or a turn's policy, carries it: `layers` oldest first,
+ * each by its id and, for a layer in a file, the reference it was read through; `lines` who set each
+ * line, by normalized subject. Absent `lines` for a stack of one layer, which set every line.
  */
 export interface PermissionStackDecl {
   layers: Array<{ id: string; reference?: string }>;
@@ -201,33 +198,20 @@ export interface ChatPermissionStackDecl {
 /** A permission set as AUTHORED, references already followed: subject → entry. */
 export type PermissionSetDecl = Record<string, PermissionSetEntryDecl>;
 
-/**
- * One authored entry (decision 0023 §1): a line's value — a decision string or a place map — or that
- * value with the implementation chosen too, `{ "mode": …, "implementation": … }`.
- */
+/** One authored entry: a line's value, or that value with the implementation chosen too. */
 export type PermissionSetEntryDecl = PermissionModeDecl | { mode: PermissionModeDecl; implementation?: ToolImplementation };
 
-/** A line's value as authored: a decision everywhere, or a place map (decision 0023 §1). */
+/** A line's value as authored: a decision everywhere, or a place map. */
 export type PermissionModeDecl = PermissionDecisionDecl | PlaceMapDecl;
 
-/**
- * A decision as AUTHORED (decision 0023 §1): one of the {@link PERMISSION_MODES}, {@link UNAVAILABLE},
- * or any other non-empty string, which names a function. Plain `string`, because the function's name
- * is free text; `parsePermissionSet` says which a given string is.
- */
+/** A decision as AUTHORED: a mode word, `unavailable`, or any other non-empty string, which names a function. */
 export type PermissionDecisionDecl = string;
 
 /**
- * A PLACE MAP as authored: place → decision (`{ "src": "allow", "infra": "deny", "**": "ask" }`). A map
- * speaks only at its places (§3.4); `**` is how it gives itself a default. `unavailable` is refused
- * inside one. A path literally named `mode` or `implementation` is written `./mode`, because an object
- * whose keys are only those two is the entry wrapper (`PermissionSetEntryDecl`). A key that is a KIND of
- * place the line's tool decides by holds that kind's own map ({@link KindMapDecl}).
+ * A PLACE MAP as authored: place → decision (`{ "src": "allow", "**": "ask" }`). `**` is how a map gives
+ * itself a default. A key that is a KIND of place the line's tool decides by holds that kind's own map.
  */
 export type PlaceMapDecl = Record<string, PermissionDecisionDecl | KindMapDecl>;
 
-/**
- * One KIND's rule map inside a place map (decision 0023 §3.1, amended 2026-11-23): `"owner": { "session": "allow" }`
- * on a line whose tool's resources have owners. Every kind must allow a resource.
- */
+/** One KIND's rule map inside a place map: `"owner": { "session": "allow" }`. */
 export type KindMapDecl = Record<string, PermissionDecisionDecl>;

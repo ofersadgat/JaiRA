@@ -61,7 +61,7 @@ import { ActionSlot, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Clos
 import { CardActions, Chevron, ConnRow, ConnRows, EntryBox, KeyBox, LoginCardBox, LoginMark, LogoutButton, Problem, RowHead, Say, SmallButton, SplitAddBox, Spin, Tag, WaitingBox, Who, Wide, AddBox } from "./Row";
 import { ProbeHead, ProbeList, ProbeRow, RowButton, useColumn } from "./Probe";
 import { Shelf, ShelfCard, Tile, WaysMenu, waysOfMenu } from "./Shelf";
-import { SettingsGroup } from "../SettingsPage";
+import { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 import { Icon } from "../../panel/Icon";
 import { useTokens } from "@mist-weaver-framework/ui";
 

@@ -40,10 +40,11 @@ import type { Schema } from "@jaira/ui/schemaForm/types";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../../form/SchemaForm";
-import { RailDetail, TabRail, type RailItem } from "../../form/LlmConfigForm";
-import { Hint, PaneActions, SourceTag, Status } from "../bits";
+import { RailDetail } from "../../form/LlmConfigForm";
+import { PermissionsPane as FrameworkPane } from "@mist-weaver-framework/settings-ui";
+import { withJairaLook } from "./look";
+import { Hint, PaneActions, Status } from "../bits";
 import { Button } from "@mist-weaver-framework/ui";
-import { SettingsSection } from "../SettingsPage";
 import { ChipIcon } from "./rows";
 import { PermissionSetCard } from "./PermissionSetCard";
 import { StackPreview } from "./StackPreview";
@@ -51,7 +52,9 @@ import { StackPreview } from "./StackPreview";
 /**
  * Settings → Tools → Permission sets: a rail of buckets beside one permission set, drawn as the
  * composer's Tools card is. What the host holds and every write are `permissionSetsHost.ts`'s
- * (`usePermissionSetsHost`). What it adds to the rail and detail of `LlmConfigForm.tsx`:
+ * (`usePermissionSetsHost`). The rail, its bucket headings and the section round it are the framework's
+ * (`@mist-weaver-framework/settings-ui`'s `PermissionsPane`, moved there 2026-12-14), in JaiRA's look; the
+ * detail is JaiRA's, in the rail detail of `LlmConfigForm.tsx`:
  *
  *   the two columns            the rail 212 | the detail; the rail's corner 7; a detail at least 330
  *                              tall; rail tabs padding 5 9
@@ -103,92 +106,27 @@ const HEAD_HINT = (
 );
 
 function PermissionSetsView(props: PermissionSetsViewProps): JSX.Element {
-  const t = useTokens();
   const ats = permissionSetsAt(props.data.records, props.layer);
   const open = props.choice !== undefined && props.choice !== "bucket" && "permissionSet" in props.choice ? ats.find((at) => at.id === (props.choice as { permissionSet: string }).permissionSet) : undefined;
   const adding = props.choice === "bucket" || (props.choice !== undefined && typeof props.choice === "object" && "newIn" in props.choice);
   const rows = permissionSetRailRows(ats, props.writesTo, props.drafts, props.openBuckets !== undefined && props.onBucket !== undefined ? { open: props.openBuckets, onFold: props.onBucket } : undefined, props.standing);
-  const items: RailItem[] = rows.map((row, i): RailItem => {
-    if (row.kind === "bucket")
-      return { id: row.id, summary: null, heading: <BucketHeading name={row.name} layer={row.layerLabel} depth={row.depth} first={i === 0} {...(row.fold !== undefined ? { fold: row.fold } : {})} {...(row.standing !== undefined ? { standing: row.standing } : {})} /> };
-    if (row.kind === "add") return { id: row.id, add: true, summary: row.summary, title: row.title, ...(row.depth !== undefined ? { indent: row.depth } : {}) };
-    return {
-      id: row.id,
-      indent: row.depth,
-      label: (
-        <>
-          <View display={"inline-flex" as "flex"} marginRight={6}>
-            <ChipIcon name={setIconGlyph(row.icon)} />
-          </View>
-          {row.name}
-          {row.dot ? <View display={"inline-flex" as "flex"} width={6} height={6} marginLeft={6} borderRadius={999} backgroundColor={t.v("accent") as never} /> : null}
-          {row.copy !== undefined ? <SourceTag>{row.copy}</SourceTag> : null}
-        </>
-      ),
-      summary: row.summary,
-    };
-  });
   return (
-    <SettingsSection id="permission-sets" title="Permission sets" lead={HEAD_HINT} wide holds={ats.some((at) => at.here)}>
-      {/* The rail and the detail's box: the card's padding, inside its own ring. */}
-      <View flexDirection="row" alignItems="stretch" borderRadius={8} paddingVertical={13} paddingHorizontal={16} backgroundColor={t.v("panel") as never} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}>
-        <TabRail width={212} pad={[5, 9]} corner={7} label="Permission sets" items={items} selected={tabOfChoice(open !== undefined ? { permissionSet: open.id } : adding ? props.choice : undefined)} onSelect={(id) => props.onChoice(choiceOfTab(id))} />
-        {open !== undefined ? (
-          <OpenPermissionSet key={`${props.layer}:${open.id}`} at={open} {...props} />
-        ) : adding && props.writesTo !== undefined ? (
-          <NewPermissionSet ats={ats} {...props} />
-        ) : (
-          <RailDetail title="" hints={[]} minHeight={330}>
-            <Hint>{ats.length === 0 ? "No permission sets here." : "Pick a permission set."}</Hint>
-          </RailDetail>
-        )}
-      </View>
-    </SettingsSection>
+    <Pane rows={rows} selected={tabOfChoice(open !== undefined ? { permissionSet: open.id } : adding ? props.choice : undefined)} onSelect={(id) => props.onChoice(choiceOfTab(id))} lead={HEAD_HINT} holds={ats.some((at) => at.here)}>
+      {open !== undefined ? (
+        <OpenPermissionSet key={`${props.layer}:${open.id}`} at={open} {...props} />
+      ) : adding && props.writesTo !== undefined ? (
+        <NewPermissionSet ats={ats} {...props} />
+      ) : (
+        <RailDetail title="" hints={[]} minHeight={330}>
+          <Hint>{ats.length === 0 ? "No permission sets here." : "Pick a permission set."}</Hint>
+        </RailDetail>
+      )}
+    </Pane>
   );
 }
 
-/** A bucket's name over its permission sets — a heading in the rail, a fold — and the layers laid on every set in it. */
-function BucketHeading({ name, layer, depth, first, fold, standing }: { name: string; layer: string; depth: number; first: boolean; fold?: { open: boolean; onFold: () => void }; standing?: readonly string[] }): JSX.Element {
-  const t = useTokens();
-  const words = (
-    <>
-      {fold !== undefined ? (
-        <Txt spec={{ voice: "data", scale: (11.5 / 12.5) * (12.5 / 12), weight: 600, lineHeight: 1.3, color: "tok-hint" }} width={8} flexShrink={0} transform={[{ rotate: fold.open ? "90deg" : "0deg" }]}>
-          ›
-        </Txt>
-      ) : null}
-      <ChipIcon name="folder" />
-      <Txt spec={{ voice: "data", scale: (11.5 / 12.5) * (12.5 / 12), weight: 600, lineHeight: 1.3 }} numberOfLines={1}>
-        {name}
-      </Txt>
-      <View flexGrow={1} />
-      <SourceTag first>{layer}</SourceTag>
-    </>
-  );
-  const box = { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: first ? 3 : 9, paddingHorizontal: 8, paddingBottom: 3, marginLeft: depth * 12 } as const;
-  const head =
-    fold !== undefined ? (
-      <Press onPress={fold.onFold} {...({ "aria-expanded": fold.open } as object)} {...box} borderRadius={6} box={({ hovered }) => ({ backgroundColor: hovered ? t.mix(t.v("text"), 6, "transparent") : "transparent" })}>
-        {words}
-      </Press>
-    ) : (
-      <View {...box}>{words}</View>
-    );
-  if (standing === undefined || standing.length === 0) return head;
-  return (
-    <View>
-      {head}
-      <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.35, color: "tok-hint" }} marginLeft={depth * 12 + 27} paddingRight={8} paddingBottom={4} {...({ title: "its standing layers (settings: permissions.layers) — laid over every set of it, oldest first" } as object)}>
-        {"layered on every set: "}
-        {standing.map((id, i) => (
-          <Txt key={id} spec={{ voice: "data", scale: 10.5 / 12, lineHeight: 1.35, color: "accent" }}>
-            {i > 0 ? ` · ${id}` : id}
-          </Txt>
-        ))}
-      </Txt>
-    </View>
-  );
-}
+/** The framework's pane — the rail beside the detail, in one section — in JaiRA's look. */
+const Pane = withJairaLook(FrameworkPane);
 
 /** One permission set: its path and standing, the card, and what can be done with it as a whole. */
 function OpenPermissionSet({ at, ...props }: PermissionSetsViewProps & { at: PermissionSetAt }): JSX.Element {

@@ -46,7 +46,12 @@ export function generate() {
   const program = ts.createProgram(ROOTS.map((root) => resolve(SRC, root.file)), config.options);
   const checker = program.getTypeChecker();
 
-  const inShared = (node) => node.getSourceFile().fileName.replace(/\\/g, "/").startsWith(`${SRC}/`);
+  // The permission model is the framework's (`@mist-weaver-framework/permissions`, 2026-12-14): its types
+  // are written into the file as this package's own are.
+  const inShared = (node) => {
+    const file = node.getSourceFile().fileName.replace(/\\/g, "/");
+    return file.startsWith(`${SRC}/`) || /\/mist-weaver-framework\/packages\/permissions\/src\//.test(file);
+  };
   const isLib = (node) => program.isSourceFileDefaultLibrary(node.getSourceFile()) || node.getSourceFile().fileName.includes("/node_modules/typescript/");
 
   /** Declarations to write, by name, in the order they were found. */

@@ -9,6 +9,8 @@ import { FORM_SPECIMENS } from "./formSpecimens";
 import { FORMS_FILES_SPECIMENS } from "./formsFilesSpecimens";
 import { GRAPH_SPECIMENS } from "./graphSpecimens";
 import { MESSAGE_SOURCE_SPECIMENS } from "./messageSourceSpecimens";
+import { MODELS_SPECIMENS } from "./modelsSpecimens";
+import { PERMISSIONS_SPECIMENS } from "./permissionsSpecimens";
 import { SHELL_SPECIMENS } from "./shellSpecimens";
 import { REVIEW_SPECIMENS } from "./reviewSpecimens";
 import { CHANGESET_SPECIMENS } from "./changesetSpecimens";
@@ -133,6 +135,9 @@ export const SPECIMENS: Record<string, Specimen> = {
   ...ENVIRONMENT_SPECIMENS,
   // The workflow editor's graph tab, on the framework's board (`graphSpecimens.tsx`).
   ...GRAPH_SPECIMENS,
+  // Settings → Models' aliases, the framework's Models pane over a configuration held in the page (`modelsSpecimens.tsx`).
+  ...MODELS_SPECIMENS,
+  ...PERMISSIONS_SPECIMENS,
   // The data tree — the Files viewer of a JSON or YAML file (decision 0015).
   "data-view": {
     width: 520,

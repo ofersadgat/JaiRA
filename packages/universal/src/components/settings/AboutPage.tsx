@@ -42,7 +42,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Segmented, Switch } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "./layers";
 import { NeedsAttention } from "./NeedsAttention";
-import { SettingsRow, SettingsSection } from "./SettingsPage";
+import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → About: the build running, how it updates, its plugins, where the engine runs, the `jaira`

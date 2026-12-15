@@ -11,7 +11,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput, TextField } from "../fields";
 import { SettingsLayerContext } from "../layers";
-import { SettingsGroup } from "../SettingsPage";
+import { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 import { ActionSlot, LabelledBoxes, RowLine, RunsAs, SettingsFold } from "./Closed";
 import { CardActions, Chevron, ConnRow, ConnRows, EntryBox, Facts, KeyBox, LoginCardBox, LoginMark, Problem, RowHead, Say, SmallButton, SplitAddBox, Tag, WaitingBox, Who, Wide } from "./Row";
 import { AnotherTile, Shelf, ShelfCard, Tile } from "./Shelf";

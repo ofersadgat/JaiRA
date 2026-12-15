@@ -5,7 +5,7 @@ import { GIT_CLI_TITLES, agentLineOf, gitCliActionOf, gitCliPanelOf, gitCliPlace
 import type { InstallLog } from "@jaira/ui/installLog";
 import { Hint } from "../bits";
 import { SettingsLayerContext } from "../layers";
-import { SettingsGroup } from "../SettingsPage";
+import { SettingsGroup } from "@mist-weaver-framework/settings-ui";
 import { ActionSlot, CheckAgain, RowLine } from "./Closed";
 import { InstallLogBox } from "./InstallLog";
 import { InstallPanel, UpdateAfter } from "./ProviderRows";

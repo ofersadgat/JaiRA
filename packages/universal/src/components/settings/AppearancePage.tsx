@@ -43,7 +43,7 @@ import { Segmented, Switch } from "@mist-weaver-framework/ui";
 import { FamilyStack } from "./FamilyStack";
 import { FilesTreeSection } from "./FilesTree";
 import { SelectInput, SizeStep } from "./fields";
-import { SettingsRow, SettingsSection } from "./SettingsPage";
+import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 import { useSettingsAt } from "./layers";
 import { ThemeMini } from "./ThemeMini";
 

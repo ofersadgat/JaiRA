@@ -8,7 +8,7 @@ import { Field, FieldGrid } from "../form/Field";
 import { Chip, FormInput, NumInput } from "../form/inputs";
 import { SchemaForm } from "../form/SchemaForm";
 import { SelectInput } from "./fields";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings' config sections: one declared block of `settings.json` as a section of rows

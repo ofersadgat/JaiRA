@@ -13,7 +13,7 @@ import { ForgeRows } from "./connections/ForgeRows";
 import { GitRows } from "./connections/GitRows";
 import { McpServerRows } from "./connections/McpServerRows";
 import { NeedsAttention, useSettingsShell } from "./NeedsAttention";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Connections: what JaiRA can reach, and as whom — the agents, the model APIs, the local

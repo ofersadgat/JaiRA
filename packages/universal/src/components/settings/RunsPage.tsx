@@ -11,7 +11,7 @@ import { FormInput, NumInput } from "../form/inputs";
 import { MachineChip } from "../MachineChip";
 import { Button } from "@mist-weaver-framework/ui";
 import { Artifacts, ConfigBlockSection, ExecEnvironment } from "./ConfigBlocks";
-import { SettingsRow, SettingsSection } from "./SettingsPage";
+import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 import { useSettingsAt } from "./layers";
 
 /**

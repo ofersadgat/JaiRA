@@ -5,7 +5,7 @@ import { mappingWriteOf, pickerGroupsOf, toggledResources, toolMappingGroupsOf, 
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../panel/Icon";
-import { InheritButton, SettingsSection } from "./SettingsPage";
+import { InheritButton, SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Tools → Tool mapping (decision 0034): which resource permissions each tool touches — what

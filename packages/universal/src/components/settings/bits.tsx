@@ -17,8 +17,7 @@ import { Svg } from "@mist-weaver-framework/ui";
  *   its dot              6 round, the text's colour (--accent in `here`)
  *   `Mark`               20 square, centred; its mark 17 square; the dot 8 round at -2 -2, --dim (ok,
  *                        bad, warn by state), ringed 2px --bg
- *   `SourceTag`          app 500 at 9.5/12.5 on a 1.5 line, --tok-hint on --panel-2, round, padding 0 5,
- *                        6 after what it follows
+ *   `SourceTag`          the framework's (`settings-ui`)
  *   `PaneActions`        row, centred, gap 6, wraps
  *   `Code`               data 11/12
  */
@@ -109,15 +108,8 @@ export function Status({
   );
 }
 
-/** Where something comes from, as a small tag — with a tooltip, where it is given one. */
-export function SourceTag({ children, first = false, title }: { children: ReactNode; first?: boolean; title?: string }): JSX.Element {
-  const t = useTokens();
-  return (
-    <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 500, color: "tok-hint" }} {...(first ? {} : { marginLeft: 6 })} {...(title !== undefined ? { title } : {})} paddingHorizontal={5} borderRadius={999} backgroundColor={t.v("panel-2") as never} numberOfLines={1}>
-      {children}
-    </Txt>
-  );
-}
+/** Where something comes from, as a small tag: the framework's (`settings-ui`), every app's rows wear it. */
+export { SourceTag } from "@mist-weaver-framework/settings-ui";
 
 /**
  * A company's mark in its colour (or `currentColor`), or its initial on its colour. `ink` is that

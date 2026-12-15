@@ -10,7 +10,7 @@ import { Field, FieldGrid } from "../form/Field";
 import { FormInput } from "../form/inputs";
 import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Appearance → Files tree: what the Files tree leaves out, rule by rule, with what each rule

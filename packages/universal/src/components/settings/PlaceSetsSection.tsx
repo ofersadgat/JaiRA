@@ -6,7 +6,7 @@ import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { TextField } from "./fields";
-import { SettingsSection } from "./SettingsPage";
+import { SettingsSection } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Tools → Place sets (decision 0034): named groups of places the permission board draws as

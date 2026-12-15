@@ -617,6 +617,9 @@ export function WorkflowEditor({
         <StateGraphView
           text={e.text}
           stateId={source.stateId}
+          // A line drawn between two ports binds a slot, written into the text the JSON tab holds; a script's
+          // document is its code's, and a reading is not changed.
+          {...(!readOnly && source.script === undefined ? { onText: e.setText } : {})}
           declared={e.declared}
           {...(onOpenState !== undefined ? { onOpenState } : {})}
           {...(readState !== undefined ? { readState } : {})}
