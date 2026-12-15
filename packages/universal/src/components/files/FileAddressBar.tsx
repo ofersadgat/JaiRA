@@ -4,7 +4,7 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { FileSource, FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { LAYER_LABEL, ROOT_WORD, crumbInputOf, crumbsOf, folderFactsOf, issueCountsOf, runToggleableOf, stateIdsOf, type CrumbInput, type FileSelection } from "@jaira/ui/filesModel";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
-import { NO_STACK, PLAIN_SCROLLER, Press, Txt, font, scrollbarProps, useNoDrag, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { NO_STACK, PLAIN_SCROLLER, Press, Txt, scrollbarProps, textFont, useNoDrag, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { CrumbBar } from "../Crumbs";
 import { MenuLayer } from "@mist-weaver-framework/ui";
@@ -209,7 +209,7 @@ function Inspector({ name, what, rows, file }: { name: string; what: string; row
 /** A value's code: the data voice at 11/12, inline in the line it is on. */
 function Code({ children }: { children: ReactNode }): JSX.Element {
   const t = useTokens();
-  return <Text {...(font(t, { voice: "data", scale: 11 / 12 }) as object)}>{children}</Text>;
+  return <Text {...(textFont(t, { voice: "data", scale: 11 / 12 }) as object)}>{children}</Text>;
 }
 
 /** `FileInspector`: where a plain file is, what it is, how big. */

@@ -35,7 +35,7 @@ import { RENDERER_META, VIEW_META, base64Of, fileNameOf, hintText, schemaDescrib
 import { invoke } from "@jaira/ui/store";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, textFont, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { DataView } from "../files/DataView";
@@ -696,11 +696,12 @@ export function JsonSource({ value, schema, ceiling, folding, t }: { value: unkn
   const gutter = lines.some((line) => line.kind === "line" && line.fold !== undefined);
 
   const base = { voice: "data" as const, scale: 11.5 / 12, lineHeight: 1.55 };
-  const ghost = font(t, { ...base, color: "tok-hint", italic: true });
-  const ink = (color: string, extra: Record<string, unknown> = {}): object => ({ ...(font(t, { ...base, color, ...extra }) as object), ...(isWeb ? { lineHeight: "inherit" } : {}) });
+  const ghost = textFont(t, { ...base, color: "tok-hint", italic: true });
+  const ink = (color: string, extra: Record<string, unknown> = {}): object => ({ ...(textFont(t, { ...base, color, ...extra }) as object), ...(isWeb ? { lineHeight: "inherit" } : {}) });
   /** A word that does something, inline in the line: a button to a screen reader, a hand to the pointer. */
   const act = (key: string, label: string, color: string, onPress: () => void, extra: object = {}): ReactNode => (
-    <Text key={key} role="button" onPress={onPress} cursor="pointer" hoverStyle={{ textDecorationLine: "underline" } as never} {...(ink(color, { voice: "app", scale: 11 / 12.5 }) as object)} {...extra}>
+    // Underlined while hovered (Tamagui 3's flat values; `hoverStyle` is gone).
+    <Text key={key} role="button" onPress={onPress} cursor="pointer" textDecorationLine={{ default: "none", hover: "underline" } as never} {...(ink(color, { voice: "app", scale: 11 / 12.5 }) as object)} {...extra}>
       {label}
     </Text>
   );
@@ -717,8 +718,8 @@ export function JsonSource({ value, schema, ceiling, folding, t }: { value: unkn
         aria-expanded={fold.open}
         onPress={() => step(fold.path, (s) => ({ ...s, open: !fold.open }))}
         cursor="pointer"
-        hoverStyle={{ color: t.v("text") } as never}
         {...(ink("tok-hint") as object)}
+        color={{ default: t.v("tok-hint"), hover: t.v("text") } as never}
         {...box}
       >
         {fold.open ? "▾" : "▸"}
@@ -769,10 +770,11 @@ export function JsonSource({ value, schema, ceiling, folding, t }: { value: unkn
                 </Text>
               ) : null}{" "}
               {act("size", countOf(line.fold!.size, line.fold!.unit), "dim", () => step(line.fold!.path, (s) => ({ ...s, open: true })), {
-                backgroundColor: t.v("panel-2"),
                 borderRadius: 9,
                 paddingHorizontal: 6,
-                hoverStyle: { color: t.v("text"), backgroundColor: t.v("line") },
+                // Hovered (Tamagui 3's flat values; `hoverStyle` is gone): --text on --line.
+                color: { default: t.v("dim"), hover: t.v("text") },
+                backgroundColor: { default: t.v("panel-2"), hover: t.v("line") },
               })}{" "}
               {tokensOf(line.closed.after, 100)}
             </>
@@ -862,7 +864,7 @@ function ParseProblem({ message, spot }: { message: string; spot?: { line: numbe
       <Txt spec={{ voice: "data", scale: 11.5 / 12, color: "warn" }} flexShrink={1} minWidth={0}>
         {message}
         {spot !== undefined ? (
-          <Txt {...(font(t, { voice: "data", scale: 1, color: "dim" }) as object)} fontSize={t.scaled("size-app", 11 / 12.5) as never}>
+          <Txt {...(textFont(t, { voice: "data", scale: 1, color: "dim" }) as object)} fontSize={t.scaled("size-app", 11 / 12.5) as never}>
             {" "}— line {spot.line}, column {spot.column}
           </Txt>
         ) : null}

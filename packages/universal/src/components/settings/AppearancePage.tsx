@@ -434,7 +434,7 @@ function PreviewTile({ tile, last }: { tile: (typeof TASK_PREVIEW)[number]["tile
   const line = (factor: number): object => ({
     fontFamily: t.v("font-data"),
     fontSize: t.scaled("size-data", factor),
-    lineHeight: isWeb ? "1.5" : Number(t.scaled("size-data", factor)) * 1.5,
+    lineHeight: isWeb ? "1.5" : `${Number(t.scaled("size-data", factor)) * 1.5}px`,
   });
   const oneLine = isWeb ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { numberOfLines: 1, ellipsizeMode: "tail" };
   return (

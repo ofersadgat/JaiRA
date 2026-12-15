@@ -283,7 +283,7 @@ const StepRow = memo(function StepRow({
         ) : null}
         {folded ? (
           <View flexShrink={0} marginLeft={8} paddingVertical={1} paddingHorizontal={6} borderRadius={3} backgroundColor={t.v("panel-2") as never}>
-            <Txt spec={{ voice: "data", scale: 1, upper: true, color: "dim" }} fontSize={9.5} letterSpacing={9.5 * 0.05} lineHeight={t.replayed ? 14.25 : undefined} numberOfLines={1}>
+            <Txt spec={{ voice: "data", scale: 1, upper: true, color: "dim" }} fontSize={9.5} letterSpacing={9.5 * 0.05} lineHeight={t.replayed ? "14.25px" : undefined} numberOfLines={1}>
               {held} step{held === 1 ? "" : "s"}
             </Txt>
           </View>
@@ -372,10 +372,10 @@ function LoopTag({ times, onToggle, t }: { times: number; onToggle: () => void; 
       borderColor={t.mix(t.v("accent"), 32, t.v("line")) as never}
       box={({ hovered }) => ({ backgroundColor: t.mix(t.v("accent"), hovered ? 16 : 9, "transparent") })}
     >
-      <Txt spec={{ ...words, weight: 400 }} fontSize={11} lineHeight={t.replayed ? 11 : undefined}>
+      <Txt spec={{ ...words, weight: 400 }} fontSize={11} lineHeight={t.replayed ? "11px" : undefined}>
         ↻
       </Txt>
-      <Txt spec={words} fontSize={9.5} letterSpacing={9.5 * 0.06} lineHeight={t.replayed ? 14.25 : undefined} numberOfLines={1}>
+      <Txt spec={words} fontSize={9.5} letterSpacing={9.5 * 0.06} lineHeight={t.replayed ? "14.25px" : undefined} numberOfLines={1}>
         {times} passes
       </Txt>
     </Press>

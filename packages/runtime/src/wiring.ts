@@ -33,6 +33,7 @@ import {
   type CallResult,
   type EngineEvent,
   type FanOutHost,
+  type HeapImage,
   type LoadedInstance,
   type Persistence,
   type ScriptModuleOptions,
@@ -358,6 +359,8 @@ export interface WorkflowRunConfig {
    * `inputs` is ignored on a load; the description carries what every instance was called with.
    */
   loaded?: LoadedInstance;
+  /** The loaded run's variables (hw `heapImageOf` over its journal) — read with {@link loaded} only. */
+  heap?: HeapImage;
   /**
    * Where a hosted fan-out's elements go — hw's `EngineConfig.fanOut` (decision 0003). A mount
    * whose `each` is `"task"` or `"split"` hands its elements here instead of entering them, and the
@@ -548,7 +551,7 @@ export async function executeWorkflow(cfg: WorkflowRunConfig): Promise<WorkflowE
   };
   // A LOAD constructs the machine from the description; a START walks in from the op. Same handle,
   // same result contract — the difference is whether history is re-entered or minted.
-  return (cfg.loaded !== undefined ? executor.load(cfg.loaded, ctx) : executor.start(workflowStartOp(cfg.inputs), ctx))
+  return (cfg.loaded !== undefined ? executor.load(cfg.loaded, ctx, cfg.heap) : executor.start(workflowStartOp(cfg.inputs), ctx))
     .result;
 }
 

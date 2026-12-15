@@ -3,7 +3,7 @@ import { ScrollView } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { CommandDialect } from "@jaira/shared/browser";
 import { TERM_INK, TermScreen } from "@jaira/ui/terminalModel";
-import { Txt, font, scrollbarProps } from "@mist-weaver-framework/ui";
+import { Txt, scrollbarProps, textFont } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { useLiveEdge } from "../panel/RunTranscript";
 import { CommandLine, ScreenLine } from "./TermParts";
@@ -87,7 +87,7 @@ function Block({ block, dialect }: { block: TermLogBlock; dialect: CommandDialec
     // The newline that ends the output opens no line of its own.
     return all.length > 0 && all[all.length - 1]!.length === 0 ? all.slice(0, -1) : all;
   }, [block.text]);
-  const data = font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
+  const data = textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
   return (
     <View flexDirection="column" minWidth={0}>
       {block.step !== undefined ? <Txt spec={{ voice: "app", scale: 11 / 12.5, color: TERM_INK.hint }}>{block.step}</Txt> : null}

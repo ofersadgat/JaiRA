@@ -4,7 +4,7 @@ import { View, isWeb } from "@tamagui/core";
 import type { Change, MediaKind, PatchFile } from "@jaira/shared/browser";
 import { changeStats, mimeOfPath, patchStats, totalStats } from "@jaira/shared/browser";
 import { Island } from "../../islands";
-import { Press, Txt, edge, font, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { Press, Txt, edge, scrollbarProps, textFont, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { SizedPicture } from "../SizedPicture";
 import { ScrollWindowProvider, useScrollWindow } from "@mist-weaver-framework/ui";
@@ -141,7 +141,7 @@ export function PatchView({ files }: { files: readonly PatchFile[] }): JSX.Eleme
  */
 function subInDataOf(t: Tokens): Record<string, unknown> {
   const size = t.scaled("size-app", 11 / 12.5);
-  return { ...font(t, { voice: "data", scale: 1, color: "dim" }), fontSize: size, lineHeight: typeof size === "number" ? size * 1.5 : "1.5" };
+  return { ...textFont(t, { voice: "data", scale: 1, color: "dim" }), fontSize: size, lineHeight: typeof size === "number" ? `${size * 1.5}px` : "1.5" };
 }
 
 /** A size of the patch's data face (11.5/12 of `--size-data`), times `em`, in pixels. */

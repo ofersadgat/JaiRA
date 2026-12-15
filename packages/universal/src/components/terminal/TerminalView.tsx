@@ -25,7 +25,7 @@ import {
 } from "@jaira/ui/terminalModel";
 import { base64Of } from "@jaira/ui/valueViewMeta";
 import { copyText } from "@mist-weaver-framework/ui";
-import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
+import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, textFont } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
@@ -249,7 +249,7 @@ pid ${process.pid}` : commandLinesOf(command, dialect))) as object)}>
           // The command as it was written, then what it printed, as plain text to select — and a line
           // that says so when it printed nothing, so a quiet command is not read as a broken tab.
           <Scroller fill={fill} follow={following && running} signal={copy?.version ?? 0}>
-            <Text {...(font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.text} {...(isWeb ? { style: { ...WRAP_WEB, userSelect: "text" } } : { selectable: true })}>
+            <Text {...(textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.text} {...(isWeb ? { style: { ...WRAP_WEB, userSelect: "text" } } : { selectable: true })}>
               {shownText(command, kept?.plain() ?? "")}
             </Text>
             {kept === undefined || kept.plain().length === 0 ? (
@@ -259,10 +259,10 @@ pid ${process.pid}` : commandLinesOf(command, dialect))) as object)}>
         ) : (
           <Scroller fill={fill} follow={following && running} signal={copy?.version ?? 0} capped={!fill && more}>
             <View flexDirection="row" alignItems="flex-start" gap={8} minWidth={0}>
-              <Text {...(font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.accent}>
+              <Text {...(textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.accent}>
                 ❯
               </Text>
-              <Text {...(font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.text} flex={1} minWidth={0} {...((isWeb ? { style: WRAP_WEB } : {}) as object)}>
+              <Text {...(textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object)} color={TERM_INK.text} flex={1} minWidth={0} {...((isWeb ? { style: WRAP_WEB } : {}) as object)}>
                 <CommandLine command={command} dialect={dialect} t={t} />
               </Text>
               {summary?.by === "you" ? <YouChip /> : null}

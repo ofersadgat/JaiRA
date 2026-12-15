@@ -117,7 +117,8 @@ export function FromLine({ words, onGo }: { words: string; onGo?: (() => void) |
         }
       : {};
   return (
-    <View flexDirection="row" minWidth={0} flexShrink={1} {...(web as object)} hoverStyle={onGo !== undefined ? ({ textDecorationLine: "underline" } as never) : undefined}>
+    // Underlined while hovered, when it goes somewhere (Tamagui 3's flat values; `hoverStyle` is gone).
+    <View flexDirection="row" minWidth={0} flexShrink={1} {...(web as object)} {...((onGo !== undefined ? { textDecorationLine: { default: "none", hover: "underline" } } : {}) as object)}>
       <Txt spec={{ voice: "data", scale: 0.84, color: onGo !== undefined ? "accent" : "dim" }} ellip>
         {words}
       </Txt>

@@ -100,7 +100,7 @@ interface Rows {
 
 /** `line-height: normal`: the keyword itself on web, where the browser works it out; the figure below on a phone. */
 export function normalLineOf(t: Tokens, voice: "app" | "data", scale: number): Record<string, unknown> {
-  return isWeb ? { lineHeight: "normal" } : { lineHeight: normalLine(t, voice, scale) };
+  return isWeb ? { lineHeight: "normal" } : { lineHeight: `${normalLine(t, voice, scale)}px` };
 }
 
 /** `line-height: normal` as Blink works it out for one font at one size: its ascent and descent, each rounded. */

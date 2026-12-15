@@ -17,7 +17,7 @@
     "@mist-weaver-framework/settings-ui": "file:../../../mist-weaver-framework/packages/settings-ui",
     "@mist-weaver-framework/threads-ui": "file:../../../mist-weaver-framework/packages/threads-ui",
     "@react-navigation/native": "8.0.0-alpha.51",
-    "@tamagui/core": "~2.7.7",
+    "@tamagui/core": "~3.3.3",
     "@vxrn/vite-plugin-metro": "2.24.0",
     "expo": "~58.1.1",
     "expo-build-properties": "~58.0.12",
@@ -25,13 +25,13 @@
     "expo-crypto": "~58.0.9",
     "expo-file-system": "~58.0.16",
     "expo-font": "~58.0.12",
-    "expo-modules-core": "58.2.1",
+    "expo-modules-core": "58.2.2",
     "expo-notifications": "~58.1.11",
     "expo-secure-store": "~58.0.3",
     "one": "2.24.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-native": "0.88.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-native": "0.88.2",
     "react-native-gesture-handler": "3.3.0",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
@@ -44,16 +44,5 @@
   "main": "one/metro-entry",
   "devDependencies": {
     "@react-native-community/cli": "^20.2.0"
-  },
-  "expo": {
-    "autolinking": {
-      "ios": {
-        "buildFromSource": [
-          "ExpoModulesCore",
-          "ExpoModulesWorklets",
-          "ExpoModulesWorkletsAdapter"
-        ]
-      }
-    }
   }
 }

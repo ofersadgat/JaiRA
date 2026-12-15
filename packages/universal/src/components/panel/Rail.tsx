@@ -612,7 +612,7 @@ function Rolled({ lane, held }: { lane: RailLane; held: number }): JSX.Element {
         {lane.stateId}
       </Txt>
       <View flexShrink={0} paddingVertical={3} paddingHorizontal={7} borderRadius={3} backgroundColor={t.v("panel-2") as never}>
-        <Txt spec={{ voice: "app", scale: 1, upper: true, color: "dim" }} fontSize={10} letterSpacing={0.7} lineHeight={t.replayed ? 15 : undefined} numberOfLines={1}>
+        <Txt spec={{ voice: "app", scale: 1, upper: true, color: "dim" }} fontSize={10} letterSpacing={0.7} lineHeight={t.replayed ? "15px" : undefined} numberOfLines={1}>
           rolled up
         </Txt>
       </View>

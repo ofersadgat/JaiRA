@@ -1331,7 +1331,7 @@ async function runTaskNow(
     // last stretch's conversations back as preamble and continue its remote sessions. `task start`
     // on one therefore LOADS the recorded machine — this is the CLI's resume — and `beginTaskRun`
     // refuses the bare restart outright.
-    let resume: { loaded: NonNullable<TaskLoad["loaded"]>; answers: TaskLoad["answers"] } | undefined;
+    let resume: { loaded: NonNullable<TaskLoad["loaded"]>; answers: TaskLoad["answers"]; heap?: TaskLoad["heap"] } | undefined;
     const runtime = project.runtime.get(taskId);
     // A task that ADOPTED another (decision 0005 §2) stands `queued` with a journal already — its
     // mirror rows — and is loaded too. Asked of the adopted tasks' provenance rather than of the
@@ -1365,7 +1365,7 @@ async function runTaskNow(
         // `resumeTask`. The journal must say what the retry says.
         releaseRevivedFailures(project, load);
         io.stderr(`resuming ${taskId}: ${load.loadedOps} operation(s) loaded\n`);
-        resume = { loaded: load.loaded, answers: load.answers };
+        resume = { loaded: load.loaded, answers: load.answers, ...(load.heap !== undefined ? { heap: load.heap } : {}) };
       }
     }
     if (move !== undefined && resume === undefined) throw new Error(`task '${taskId}' has never run, so it stands nowhere to be moved from — start it instead`);

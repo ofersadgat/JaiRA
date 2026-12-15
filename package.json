@@ -52,9 +52,12 @@
     "vitest": "^3.0.0"
   },
   "overrides": {
-    "react@>=19.3.0": "19.3.0",
-    "react-dom@>=19.3.0": "19.3.0",
-    "react-native-webview": "14.0.1"
+    "react@>=19.3.0": "19.3.1",
+    "react-dom@>=19.3.0": "19.3.1",
+    "react-native-webview": "14.0.1",
+    "@vxrn/vite-plugin-metro": {
+      "react-native": "0.88.2"
+    }
   },
   "dependencies": {
     "@mist-weaver-framework/documenteditor": "file:../mist-weaver-framework/packages/documenteditor"

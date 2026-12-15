@@ -64,7 +64,7 @@ export function CrashScreen({ error, where, onReload, staged = false }: { error:
   const screen = useWindowDimensions();
   const text = textOf(error, where);
   const stack = (
-    <Txt spec={{ voice: "data", scale: 1 }} fontSize={12} lineHeight={18} whiteSpace="pre-wrap" style={{ overflowWrap: "break-word", wordBreak: "break-word" }}>
+    <Txt spec={{ voice: "data", scale: 1 }} fontSize={12} lineHeight="18px" whiteSpace="pre-wrap" style={{ overflowWrap: "break-word", wordBreak: "break-word" }}>
       {text}
     </Txt>
   );
@@ -84,7 +84,7 @@ export function CrashScreen({ error, where, onReload, staged = false }: { error:
       {...((isWeb ? { overflow: "auto" } : {}) as object)}
     >
       <View width={isWeb ? "min(860px, 100%)" : "100%"} maxWidth={860} flexDirection="column" gap={12} padding={24} borderRadius={10} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} backgroundColor={t.v("panel") as never}>
-        <Txt spec={{ voice: "app", scale: 1, weight: 700 }} fontSize={20} lineHeight={30} role="heading">
+        <Txt spec={{ voice: "app", scale: 1, weight: 700 }} fontSize={20} lineHeight="30px" role="heading">
           The interface stopped drawing.
         </Txt>
         <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} marginVertical={t.scaled("size-app", 11 / 12.5) as never}>

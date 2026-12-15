@@ -28,7 +28,7 @@ describe("shownOf", () => {
     expect(shownOf(entry.result)).toEqual({
       caption: "Icons before and after",
       items: [
-        { taskId: "t-1", id: "a-1", url: "artifact://t-1/@a-1", version: 1, kind: "file", title: "before.png", entry: "shots/before.png", caption: "Before" },
+        { taskId: "t-1", id: "a-1", url: "artifact://t-1/@a-1", version: 1, kind: "file", title: "before.png", entry: "shots/before.png", source: "shots/before.png", caption: "Before" },
         { taskId: "t-1", id: "a-2", url: "artifact://t-1/@a-2", version: 2, kind: "file", title: "x.png", entry: "https://e.com/x?id=3", from: "e.com" },
       ],
       refused: [{ source: "docs/q.pdf", why: "Not shown: JaiRA has no view for q.pdf (application/pdf). …" }],

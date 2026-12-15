@@ -120,6 +120,17 @@ export interface PairedMachine {
   onForget: () => void;
 }
 
+/**
+ * At most `n` lines, the last cut with an ellipsis. Natively React Native's `numberOfLines`; on web the
+ * CSS for it, since Tamagui 3's own `Text` takes `numberOfLines` there and draws every line (3.3.3).
+ */
+const linesOf = (n: number): Record<string, unknown> =>
+  !isWeb
+    ? { numberOfLines: n }
+    : n === 1
+      ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+      : { overflow: "hidden", display: "-webkit-box", WebkitLineClamp: n, WebkitBoxOrient: "vertical" };
+
 const markOf = (os: string): "windows" | "mac" | "linux" | undefined => (os === "windows" || os === "mac" || os === "linux" ? os : undefined);
 
 /** The time, once a second, while `on`. */
@@ -208,13 +219,13 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
         <View key={m.key} flexDirection="row" alignItems="center" gap={10} borderWidth={1} borderColor={t.v("line") as never} borderRadius={7} paddingHorizontal={10} paddingVertical={8} backgroundColor={t.v("panel") as never}>
           <View width={8} height={8} borderRadius={4} backgroundColor={t.v(m.state === "connected" ? "ok" : m.state === "connecting" ? "accent" : "warn") as never} />
           <View flex={1} gap={2} minWidth={0}>
-            <Text {...(app as object)} fontSize={14} fontWeight="600" numberOfLines={1}>
+            <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
               {m.label}
             </Text>
-            <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} numberOfLines={1}>
+            <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
               {m.address}
             </Text>
-            <Text {...(app as object)} fontSize={12} color={t.v(m.state === "connected" ? "dim" : m.state === "connecting" ? "dim" : "bad") as never} numberOfLines={2}>
+            <Text {...(app as object)} fontSize={12} color={t.v(m.state === "connected" ? "dim" : m.state === "connecting" ? "dim" : "bad") as never} {...(linesOf(2) as object)}>
               {m.state === "connected" ? "Connected" : m.state === "connecting" ? "Connecting…" : sentence(m.reason ?? "not answering")}
             </Text>
           </View>
@@ -304,13 +315,13 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
                     <View flexDirection="row" alignItems="center" gap={10}>
                       <MachineIcon face={{ shape: m.form === "laptop" || m.form === "server" ? m.form : "desktop", ...(m.os !== undefined && markOf(m.os) !== undefined ? { mark: markOf(m.os)! } : {}), dot: "on" }} size={20} />
                       <View flex={1} gap={2} minWidth={0}>
-                        <Text {...(app as object)} fontSize={14} fontWeight="600" numberOfLines={1}>
+                        <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
                           {m.label}
                         </Text>
-                        <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} numberOfLines={1}>
+                        <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
                           {m.dnsName}
                         </Text>
-                        <Text {...(app as object)} fontSize={12} color={t.v(line.tone === "ok" ? "ok" : line.tone === "bad" ? "bad" : "dim") as never} numberOfLines={3}>
+                        <Text {...(app as object)} fontSize={12} color={t.v(line.tone === "ok" ? "ok" : line.tone === "bad" ? "bad" : "dim") as never} {...(linesOf(3) as object)}>
                           {line.text}
                         </Text>
                       </View>
@@ -441,11 +452,11 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
               >
                 <MachineIcon face={{ shape: "desktop", ...(markOf(machine.os) !== undefined ? { mark: markOf(machine.os)! } : {}) }} size={20} />
                 <View flex={1} gap={2}>
-                  <Text {...(app as object)} fontSize={14} fontWeight="600" numberOfLines={1}>
+                  <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
                     {machine.label}
                   </Text>
                   {place !== undefined ? (
-                    <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} numberOfLines={1}>
+                    <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
                       {place}
                     </Text>
                   ) : null}

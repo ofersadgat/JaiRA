@@ -276,7 +276,7 @@ function PaneHead({ pane, path, crumbs, closable, lead, gutter, strip, onStep, o
       <View flex={1} minWidth={8} alignSelf="stretch" style={DRAG_REGION as never} />
       <Press onPress={onMenu} label="This pane's menu" title="This pane's menu" {...({ "aria-haspopup": "menu" } as object)} width={26} height={26} alignItems="center" justifyContent="center" borderRadius={5} box={({ hovered }) => (hovered ? { backgroundColor: t.v("fill-ghost-hover") } : {})}>
         {({ hovered }) => (
-          <Txt spec={{ voice: "app", scale: 1.1, color: hovered ? "text" : "dim" }} lineHeight={16}>
+          <Txt spec={{ voice: "app", scale: 1.1, color: hovered ? "text" : "dim" }} lineHeight="16px">
             ⋯
           </Txt>
         )}

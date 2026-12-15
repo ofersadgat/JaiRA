@@ -16,10 +16,10 @@
   "dependencies": {
     "@jaira/universal": "*",
     "@mist-weaver-framework/windows": "file:../../../mist-weaver-framework/packages/windows",
-    "react": "19.2.3",
+    "react": "19.2.9",
     "react-native": "0.85.3",
     "react-native-svg": "15.16.0",
-    "react-native-windows": "0.85.2"
+    "react-native-windows": "0.85.4"
   },
   "devDependencies": {
     "@react-native-community/cli": "^20.2.0",

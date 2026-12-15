@@ -216,7 +216,7 @@ function StepCard({
         <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} flexShrink={0}>
           {name}
         </Txt>
-        <Txt spec={{ voice: "app", scale: 1, color: "dim" }} fontSize={t.scaled("size-data", 10 / 12)} lineHeight={t.replayed ? Number(t.scaled("size-data", (10 / 12) * 1.5)) : undefined} ellip flex={1} minWidth={0} textAlign="right" title={path.join(" › ")}>
+        <Txt spec={{ voice: "app", scale: 1, color: "dim" }} fontSize={t.scaled("size-data", 10 / 12)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", (10 / 12) * 1.5))}px` : undefined} ellip flex={1} minWidth={0} textAlign="right" title={path.join(" › ")}>
           {path.slice(0, -1).join(" › ")}
         </Txt>
         {onGraph !== undefined ? <SpIcon icon="workflow" label="Show it on its state's graph, with how it ran" onPress={onGraph} /> : null}

@@ -95,7 +95,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import { hashOperation, scopedOperationId, type Failure, type ResolvedValue } from "@declarative-ai/exec";
-import type { CallResult, DirectedDescent, LoadedInstance, LoadedOperation, ScriptCallRecord, WorkflowMetrics } from "@declarative-ai/hw";
+import { heapImageOf, type CallResult, type DirectedDescent, type HeapImage, type LoadedInstance, type LoadedOperation, type ScriptCallRecord, type WorkflowMetrics } from "@declarative-ai/hw";
 import { CHAT_INSTANCE_PREFIX } from "@jaira/runtime";
 import type { InstanceAddress } from "@jaira/shared";
 import { SqliteEventLog } from "./eventLog";
@@ -132,6 +132,13 @@ export interface TaskLoad {
   loaded?: LoadedInstance;
   /** Recorded call answers by SCOPED operation id — hw's `EngineConfig.answers`. */
   answers: (scopedId: string) => CallResult | undefined;
+  /**
+   * The run's variables as its journal last recorded them (hw `heapImageOf`, SPEC §4.8): what a
+   * compiled script keeps across its cuts — a conversation's session, its counts — handed to the
+   * load beside {@link loaded}. Without it a resumed script's variables are empty, and the session
+   * program's next reply found no conversation to go on (`.inputs.session_0` resolved to nothing).
+   */
+  heap?: HeapImage;
   /** How many operations the description answers: loaded state ops plus recorded call answers. */
   loadedOps: number;
   frontier: readonly LoadFrontierEntry[];
@@ -824,6 +831,7 @@ export function buildTaskLoad(project: Project, taskId: string, shape: SequenceS
     taskId,
     loaded,
     answers: (scopedId) => answers.get(scopedId),
+    heap: heapImageOf(rows),
     loadedOps,
     frontier,
     unreadable,

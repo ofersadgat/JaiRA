@@ -949,7 +949,7 @@ function CallBlock({ call }: { call: ReadCall }): JSX.Element {
       <View flexDirection="row" alignItems="center" gap={7} minWidth={0} marginBottom={8}>
         <Icon name="sigma" size={13} color={String(t.v("dim"))} />
         {/* The call's name: the size is the data voice's, the face the app's. */}
-        <Txt spec={{ voice: "app", scale: 1, weight: 600, color: "text" }} fontSize={t.scaled("size-data", 1)} lineHeight={t.replayed ? Number(t.scaled("size-data", 1.5)) : undefined} minWidth={0} flexShrink={1} title={call.ref ?? call.name}>
+        <Txt spec={{ voice: "app", scale: 1, weight: 600, color: "text" }} fontSize={t.scaled("size-data", 1)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", 1.5))}px` : undefined} minWidth={0} flexShrink={1} title={call.ref ?? call.name}>
           {call.name ?? call.kind ?? "call"}
         </Txt>
         {call.status !== "completed" ? (

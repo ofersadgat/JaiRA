@@ -35,7 +35,8 @@ export function NextChips({
 }): JSX.Element {
   const t = useTokens();
   const size = t.scaled("size-app", 10.5 / 12.5);
-  const lineHeight = isWeb ? "1.5" : Number(size) * 1.5;
+  // A length on native: Tamagui 3 reads a bare number as a factor of the size.
+  const lineHeight = isWeb ? "1.5" : `${Number(size) * 1.5}px`;
   const stop = isWeb ? { onClick: (e: ReactMouseEvent) => e.stopPropagation(), onDoubleClick: (e: ReactMouseEvent) => e.stopPropagation() } : {};
   return (
     <View {...(stop as object)} flexDirection="row" flexWrap="wrap" gap={4} marginTop={5} marginBottom={Math.max(1, collapsesInto) - collapsesInto}>
@@ -45,6 +46,10 @@ export function NextChips({
         const event = move.event === true;
         const arrowInk = move.way === "back" || disabled ? t.v("dim") : t.v("accent");
         const ink = disabled ? t.v("dim") : t.v("text");
+        const border = event ? t.mix(t.v("accent"), 60, t.v("line")) : t.v("line");
+        const ground = event ? t.v("tint-accent") : t.v("panel");
+        // Hovered (Tamagui 3's flat values; `hoverStyle` is gone): the panel's raised ground, the accent's ring and, on web, its ink.
+        const lit = (base: unknown, over: unknown): unknown => (disabled ? base : { default: base, hover: over });
         return (
           <View
             key={move.path.join("/")}
@@ -63,12 +68,11 @@ export function NextChips({
             paddingRight={7}
             borderWidth={1}
             borderStyle={disabled ? "dashed" : "solid"}
-            borderColor={(event ? t.mix(t.v("accent"), 60, t.v("line")) : t.v("line")) as never}
+            borderColor={lit(border, t.v("accent")) as never}
             borderRadius={999}
-            backgroundColor={(event ? t.v("tint-accent") : t.v("panel")) as never}
+            backgroundColor={lit(ground, t.v("panel-3")) as never}
             {...((disabled ? { opacity: 0.5 } : {}) as object)}
-            {...((isWeb ? { cursor: disabled ? "default" : "pointer", style: { whiteSpace: "nowrap", color: ink } } : {}) as object)}
-            {...((disabled ? {} : { hoverStyle: { backgroundColor: t.v("panel-3"), borderColor: t.v("accent"), ...(isWeb ? { color: t.v("accent") } : {}) } }) as object)}
+            {...((isWeb ? { cursor: disabled ? "default" : "pointer", style: { whiteSpace: "nowrap", color: lit(ink, t.v("accent")) } } : {}) as object)}
           >
             <Text
               {...({ ...faceOf(t, "data", 500, size), fontSize: size, lineHeight, fontWeight: "500" } as object)}

@@ -222,7 +222,8 @@ function RunTile({
   const line = (factor: number, lh = 1.5, weight = 400): object => ({
     ...faceOf(t, "data", weight, t.scaled("size-data", factor)),
     fontSize: t.scaled("size-data", factor),
-    lineHeight: isWeb ? String(lh) : Number(t.scaled("size-data", factor)) * lh,
+    // A length on native: Tamagui 3 reads a bare number as a factor of the size.
+    lineHeight: isWeb ? String(lh) : `${Number(t.scaled("size-data", factor)) * lh}px`,
   });
   const oneLine = isWeb ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { numberOfLines: 1, ellipsizeMode: "tail" };
   const web = isWeb
@@ -255,15 +256,15 @@ function RunTile({
     <View
       {...(web as object)}
       position="relative"
-      backgroundColor={ground as never}
-      {...((ring !== undefined ? { boxShadow: ring } : {}) as object)}
+      // Hovered, the tile's hover ground and ring (Tamagui 3's flat values; `hoverStyle` is gone).
+      backgroundColor={{ default: ground, hover: hoverGround } as never}
+      {...((ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) as object)}
       borderRadius={radius as never}
       paddingTop={7}
       paddingRight={9}
       paddingBottom={6}
       paddingLeft={9}
       marginBottom={below}
-      hoverStyle={{ backgroundColor: hoverGround as never, ...((hoverRing !== undefined ? { boxShadow: hoverRing } : {}) as object) }}
     >
       <View flexDirection="row" alignItems="center" gap={6}>
         <Text
@@ -282,7 +283,7 @@ function RunTile({
         {pill !== null ? <Pill kind={pill} word={PILL_WORD[pill]} title={node.status} /> : null}
         {total > 1 ? (
           <View flexShrink={0} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} paddingHorizontal={6}>
-            <Text fontFamily={t.v("font-app") as never} fontSize={t.scaled("size-app", 10 / 12.5) as never} lineHeight={(isWeb ? "1.5" : Number(t.scaled("size-app", 10 / 12.5)) * 1.5) as never} color={t.v("dim") as never} {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}>
+            <Text fontFamily={t.v("font-app") as never} fontSize={t.scaled("size-app", 10 / 12.5) as never} lineHeight={(isWeb ? "1.5" : `${Number(t.scaled("size-app", 10 / 12.5)) * 1.5}px`) as never} color={t.v("dim") as never} {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}>
               {index + 1}
             </Text>
           </View>
@@ -296,7 +297,7 @@ function RunTile({
             </Text>
           ))}
           {words.more > 0 ? (
-            <Text fontFamily={t.v("font-data") as never} fontSize={t.scaled("size-app", 11 / 12.5) as never} lineHeight={(isWeb ? "1.45" : Number(t.scaled("size-app", 11 / 12.5)) * 1.45) as never} color={t.v("dim") as never}>
+            <Text fontFamily={t.v("font-data") as never} fontSize={t.scaled("size-app", 11 / 12.5) as never} lineHeight={(isWeb ? "1.45" : `${Number(t.scaled("size-app", 11 / 12.5)) * 1.45}px`) as never} color={t.v("dim") as never}>
               +{words.more} more
             </Text>
           ) : null}

@@ -492,7 +492,7 @@ function ChangeDetail({
           // The path as a link: data 12/12, --accent, underlined under the pointer — into the editor.
           <PathLink label={pathLabelOf(change)} onPress={() => services.openFile!("project", change.path)} />
         ) : (
-          <Txt spec={{ voice: "data", scale: 1, color: "text" }} fontSize={t.scaled("size-app", 12 / 12.5) as never} lineHeight={(Number(t.scaled("size-app", 12 / 12.5)) || 12) * 1.5} flexShrink={1} minWidth={0}>
+          <Txt spec={{ voice: "data", scale: 1, color: "text" }} fontSize={t.scaled("size-app", 12 / 12.5) as never} lineHeight={`${(Number(t.scaled("size-app", 12 / 12.5)) || 12) * 1.5}px`} flexShrink={1} minWidth={0}>
             {pathLabelOf(change)}
           </Txt>
         )}

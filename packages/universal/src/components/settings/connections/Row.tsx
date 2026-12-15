@@ -149,7 +149,7 @@ export function RowHead({ brand, state, title, mono = false }: { brand: string; 
       </View>
       <Txt
         spec={mono ? { voice: "data", scale: 13 / 12, weight: 600 } : { voice: "app", scale: 13 / 12.5, weight: 600 }}
-        {...(mono && typeof size === "number" ? { fontSize: size, lineHeight: size * 1.5 } : {})}
+        {...(mono && typeof size === "number" ? { fontSize: size, lineHeight: `${size * 1.5}px` } : {})}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}

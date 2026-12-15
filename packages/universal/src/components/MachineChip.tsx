@@ -63,7 +63,7 @@ export function MachineChip({
     >
       <View width={6} height={6} borderRadius={3} flexShrink={0} {...(dot as object)} />
       <Text
-        {...({ ...face, fontSize: size, lineHeight: isWeb ? String(line) : Number(size) * line } as object)}
+        {...({ ...face, fontSize: size, lineHeight: isWeb ? String(line) : `${Number(size) * line}px` } as object)}
         {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}
         color={ink as never}
       >

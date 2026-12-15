@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { canonicalModulePath, initProject, loadSnapshot, mirrorStarted, userModules, type Project } from "@jaira/persistence";
+import { canonicalModulePath, initProject, loadSnapshot, mirrorStarted, sessionStoreFor, userModules, type Project } from "@jaira/persistence";
 import { moduleHash } from "@declarative-ai/hw";
 import type { PushMessage } from "@jaira/shared";
 import type { FakeRule } from "@jaira/runtime";
@@ -202,6 +202,17 @@ describe("a running conversation taking an improved session at its input() (deci
   type Entry = { type: string; stateId?: string; version?: string; at?: string; childKey?: string };
   const journal = (taskId: string): Entry[] =>
     (service as unknown as { session(): { project: Project } }).session().project.events.list(taskId).map((row) => row.event as Entry);
+  /**
+   * What the replies said, read from their records: a prompt's value lives in the record store, and the
+   * journal only names its record — the run's variables journal what crosses a cut (`conv`), not a
+   * reply's text. Only the replies the journal still holds, so a reply rewound away is not counted.
+   */
+  const replies = (taskId: string): string => {
+    const project = (service as unknown as { session(): { project: Project } }).session().project;
+    const store = sessionStoreFor(project, { taskId });
+    const ids = (journal(taskId) as Array<Entry & { op?: string; operationId?: string }>).filter((e) => e.type === "operation.completed" && e.op === "prompt" && e.operationId !== undefined).map((e) => e.operationId!);
+    return JSON.stringify(ids.map((id) => store.record(id)?.result));
+  };
   /** The conversation's root, and each version of it it switched to. */
   const roots = (taskId: string): string[] =>
     journal(taskId).filter((e) => e.type === "instance.entered" && /^session(@v[0-9a-f]+)?$/.test(e.stateId ?? "")).map((e) => e.stateId!);
@@ -227,9 +238,8 @@ describe("a running conversation taking an improved session at its input() (deci
     // The second reply is a turn of the same conversation, made by the new version's code.
     const history = service.sessionHistory({ taskId });
     expect(new Set(history.map((h) => h.sessionId)).size).toBe(1);
-    const events = journal(taskId) as Array<Entry & { operation?: { prompt?: string } }>;
-    expect(JSON.stringify(events)).toContain("an edited reply");
-    expect(JSON.stringify(events)).not.toContain("the old reply");
+    expect(replies(taskId)).toContain("an edited reply");
+    expect(replies(taskId)).not.toContain("the old reply");
   });
 
   it("keeps the version it took when the app closes and opens again: the resumed conversation loads it and waits for the next message", async () => {
@@ -272,9 +282,9 @@ describe("a running conversation taking an improved session at its input() (deci
     await eventually(parked, "the conversation to wait for the message again", 20_000);
     editSession(true);
     await service.sendChatMessage({ taskId, instanceId: "", message: "second message" });
-    await eventually(() => JSON.stringify(journal(taskId)).includes("an edited reply"), "the edited code's reply", 20_000);
+    await eventually(() => replies(taskId).includes("an edited reply"), "the edited code's reply", 20_000);
     expect(journal(taskId).filter((e) => e.type === "version.adopted")).toEqual([expect.objectContaining({ stateId: "session", at: "input" })]);
-    expect(JSON.stringify(journal(taskId))).not.toContain("the old reply");
+    expect(replies(taskId)).not.toContain("the old reply");
     service.cancelTask(taskId);
   });
 
@@ -303,7 +313,7 @@ describe("a running conversation taking an improved session at its input() (deci
     await eventually(() => service.sessionHistory({ taskId }).length >= 2, "the second reply", 20_000);
     expect(journal(taskId).some((e) => e.type === "version.adopted")).toBe(false);
     expect(roots(taskId)).toEqual(["session"]);
-    expect(JSON.stringify(journal(taskId))).toContain("the old reply");
+    expect(replies(taskId)).toContain("the old reply");
   });
 });
 

@@ -2,7 +2,7 @@ import { useRef, useState, type JSX, type ReactNode } from "react";
 import { View as RNView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { isAllCrumb, type Crumb } from "@jaira/ui/crumbModel";
-import { PLAIN_SCROLLER, font, Press, Txt, edge } from "@mist-weaver-framework/ui";
+import { PLAIN_SCROLLER, textFont, Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "./Menu";
 import { Pills } from "./Pills";
@@ -200,7 +200,7 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
         spec={{ ...spec, ...(hovered && crumb.kind === "folder" ? { color: "text" } : {}) }}
         {...(project && button ? { flexShrink: 0, ...(isWeb ? { whiteSpace: "nowrap" } : { numberOfLines: 1, ...(natural !== null ? { width: natural } : {}) }) } : { ellip: true, flexShrink: 1, minWidth: 0 })}
       >
-        {run && !button ? <Text {...(font(t, mark) as object)}>{"▸ "}</Text> : null}
+        {run && !button ? <Text {...(textFont(t, mark) as object)}>{"▸ "}</Text> : null}
         {crumb.text}
       </Txt>
       {project && button && !isWeb ? (

@@ -44,7 +44,7 @@ export function Pill({ kind, n, word, title }: PillSlotProps): JSX.Element {
     ...faceOf(t, "data", 600, t.scaled("size-data", 0.8)),
     fontSize: t.scaled("size-data", 0.8),
     fontWeight: "600",
-    lineHeight: isWeb ? "15px" : 15,
+    lineHeight: "15px",
     color: ink,
     ...(isWeb ? { whiteSpace: "nowrap", fontVariant: "tabular-nums" } : { fontVariant: ["tabular-nums"] }),
   } as object; // web values are CSS strings (`var(--x)`, `calc(…)`) that Tamagui's native-shaped types do not admit
@@ -65,7 +65,7 @@ export function Pill({ kind, n, word, title }: PillSlotProps): JSX.Element {
       flexShrink={0}
       backgroundColor={(active ? t.tint(INK[kind], 15) : "transparent") as never}
     >
-      <Text render="span" {...run} {...({ fontSize: t.scaled("size-data", 0.78), lineHeight: isWeb ? "1" : Number(t.scaled("size-data", 0.78)) } as object)}>
+      <Text render="span" {...run} {...({ fontSize: t.scaled("size-data", 0.78), lineHeight: isWeb ? "1" : `${Number(t.scaled("size-data", 0.78))}px` } as object)}>
         {GLYPH[kind]}
       </Text>
       {word !== undefined ? (

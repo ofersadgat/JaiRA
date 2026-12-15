@@ -279,7 +279,7 @@ function RailItem({ item, project, on, onPress }: { item: PublishedRef; project:
               <Picture src={src} alt={name} maxHeight={62} box={{ alignSelf: "center" }} />
             ) : !picture ? (
               <View alignItems="center" gap={2}>
-                <Txt spec={{ voice: "app", scale: 1, color: on ? "accent" : "dim" }} fontSize={20} lineHeight={24}>
+                <Txt spec={{ voice: "app", scale: 1, color: on ? "accent" : "dim" }} fontSize={20} lineHeight="24px">
                   {faceOf(item).glyph}
                 </Txt>
                 <Txt spec={{ voice: "data", scale: 9.5 / 12.5, color: "dim", upper: true, ls: 0.06 }}>{faceOf(item).word}</Txt>

@@ -195,6 +195,7 @@
     "task:create",
     "task:delete",
     "task:detail",
+    "task:events",
     "task:fastForward",
     "task:fork",
     "task:inputSources",

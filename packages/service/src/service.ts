@@ -46,6 +46,7 @@ import {
   type CallResult,
   type DirectedTransition,
   type EngineEvent,
+  type HeapImage,
   type LoadedInstance,
   type LoadedState,
   type WorkflowBundle,
@@ -7483,6 +7484,8 @@ export class AppService {
        * history becomes the records its parents read, and only the active leaves dispatch.
        */
       loaded?: LoadedInstance;
+      /** The loaded run's variables, as its journal left them — with {@link loaded} only. */
+      heap?: HeapImage;
       /** Recorded call answers by scoped id — the durable store behind hw's `answers` seam. */
       answers?: (scopedId: string) => CallResult | undefined;
       /**
@@ -8257,7 +8260,7 @@ export class AppService {
           inputs: started.meta.inputs ?? {},
           registry,
           prompt: streaming,
-          ...(opts.loaded !== undefined ? { loaded: opts.loaded } : {}),
+          ...(opts.loaded !== undefined ? { loaded: opts.loaded, ...(opts.heap !== undefined ? { heap: opts.heap } : {}) } : {}),
           ...(opts.answers !== undefined ? { answers: opts.answers } : {}),
           // A hosted fan-out's elements become tasks (decision 0003) — made, started and waited
           // for here, in the process that holds this run. The lists this task is split on travel
@@ -11277,6 +11280,7 @@ export class AppService {
         config: open.project.config,
         secrets: this.secretResolver(open),
         loaded: load.loaded,
+        ...(load.heap !== undefined ? { heap: load.heap } : {}),
         answers: load.answers,
         ...(modes.directed !== undefined ? { directed: modes.directed } : {}),
         ...(request.interactions !== undefined ? { interactions: request.interactions } : {}),
@@ -12891,6 +12895,7 @@ export class AppService {
       config: open.project.config,
       secrets: this.secretResolver(open),
       loaded: load.loaded,
+      ...(load.heap !== undefined ? { heap: load.heap } : {}),
       answers: load.answers,
       directed: port,
       reopen: true,

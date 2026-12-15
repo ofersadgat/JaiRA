@@ -217,7 +217,7 @@ function LogLine({
   const row: FontSpec = { voice: "data", scale: 11.5 / 12 };
   // The level's cell is mono at the app voice's size: the row's face, a size of its own.
   const levelSize = t.scaled("size-app", 10 / 12.5);
-  const levelLine = typeof levelSize === "number" ? levelSize * 1.5 : undefined;
+  const levelLine = typeof levelSize === "number" ? `${levelSize * 1.5}px` : undefined;
   // Closed: one line, clipped. Open: the cells wrap (white-space: normal), the message keeps its breaks.
   const cell = (extra: Record<string, unknown>): Record<string, unknown> => ({ flexShrink: 0, overflow: "hidden", ...(open ? {} : { numberOfLines: 1 }), ...extra });
   const tint = fresh ? (entry.level === "error" ? "tint-bad" : entry.level === "warn" ? "tint-warn" : undefined) : undefined;
@@ -286,7 +286,7 @@ function RowLink({ words, onPress }: { words: string; onPress: () => void }): JS
   return (
     <Press onPress={onPress} paddingHorizontal={2} flexShrink={0}>
       {({ hovered }) => (
-        <Txt spec={{ voice: "data", scale: 11 / 12, color: "accent" }} fontSize={size} {...(typeof size === "number" ? { lineHeight: size * 1.5 } : {})} {...(hovered ? { textDecorationLine: "underline" } : {})}>
+        <Txt spec={{ voice: "data", scale: 11 / 12, color: "accent" }} fontSize={size} {...(typeof size === "number" ? { lineHeight: `${size * 1.5}px` } : {})} {...(hovered ? { textDecorationLine: "underline" } : {})}>
           {words}
         </Txt>
       )}

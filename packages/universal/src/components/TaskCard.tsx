@@ -171,7 +171,8 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
   const line = (factor: number, weight = 400): object => ({
     ...faceOf(t, "data", weight, t.scaled("size-data", factor)),
     fontSize: t.scaled("size-data", factor),
-    lineHeight: isWeb ? "1.5" : Number(t.scaled("size-data", factor)) * 1.5,
+    // A length on native: Tamagui 3 reads a bare number as a factor of the size.
+    lineHeight: isWeb ? "1.5" : `${Number(t.scaled("size-data", factor)) * 1.5}px`,
   });
   const oneLine = isWeb ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : {};
   const clip = isWeb ? {} : { numberOfLines: 1, ellipsizeMode: "tail" };
@@ -215,8 +216,9 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
     <View
       {...(web as object)}
       position="relative"
-      backgroundColor={ground as never}
-      {...((ring !== undefined ? { boxShadow: ring } : {}) as object)}
+      // Hovered, the tile's hover ground and ring (Tamagui 3's flat values; `hoverStyle` is gone).
+      backgroundColor={{ default: ground, hover: hoverGround } as never}
+      {...((ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) as object)}
       borderRadius={radius as never}
       paddingTop={7}
       paddingRight={9}
@@ -227,8 +229,7 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
       {...((child
         ? { marginLeft: 14, ...edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) }
         : {}) as object)}
-      {...((archived ? { opacity: selected ? 1 : 0.62 } : {}) as object)}
-      hoverStyle={{ backgroundColor: hoverGround as never, ...((hoverRing !== undefined ? { boxShadow: hoverRing } : {}) as object), ...(archived ? { opacity: 1 } : {}) }}
+      {...((archived ? { opacity: selected ? 1 : { default: 0.62, hover: 1 } } : {}) as object)}
     >
       {processFacts !== undefined ? (
         <ProcessCardFace card={{ ...card, process: processFacts }} inLane={inProcessLane} onParent={onOrigin !== undefined ? (taskId, e) => onOrigin(taskId, e as never) : undefined} />

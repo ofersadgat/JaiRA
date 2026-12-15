@@ -6,7 +6,7 @@ import { hueOf, lineSegments } from "@jaira/ui/approvalModel";
 import { TERM_INK, type TermLine, type TermSpan } from "@jaira/ui/terminalModel";
 import { takenApartOf } from "@jaira/ui/transcript";
 import { copyText } from "@mist-weaver-framework/ui";
-import { Press, Txt, font } from "@mist-weaver-framework/ui";
+import { Press, Txt, textFont } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { Icon } from "../panel/Icon";
@@ -86,7 +86,7 @@ export function ScreenLines({ lines, t, first = 0 }: { lines: readonly TermLine[
 /** A hundred lines as one native text; drawn again only when one of its lines is another. */
 const ScreenChunk = memo(
   function ScreenChunk({ lines, t }: { lines: readonly TermLine[]; last: boolean; t: Tokens }): JSX.Element {
-    const base = font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
+    const base = textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
     return (
       <Text {...base} color={TERM_INK.text} minWidth={0}>
         {lines.map((line, i) => (
@@ -102,7 +102,7 @@ const ScreenChunk = memo(
 );
 
 export function ScreenLine({ line, t, clip = false }: { line: TermLine; t: Tokens; clip?: boolean }): JSX.Element {
-  const base = font(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
+  const base = textFont(t, { voice: "data", scale: 11.5 / 12, lineHeight: { px: 19 } }) as object;
   const shape = !clip ? (isWeb ? { style: WRAP_WEB } : {}) : isWeb ? { style: { whiteSpace: "pre", overflow: "hidden" } } : { numberOfLines: 1 };
   return (
     <Text {...base} color={TERM_INK.text} minWidth={0} {...(shape as object)}>

@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
-import { Txt, edge, font } from "@mist-weaver-framework/ui";
+import { Txt, edge, textFont } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 
 /**
@@ -45,7 +45,7 @@ function DataNode({ name, value }: { name: string | null; value: unknown }): JSX
         <Text fontSize={t.scaled("size-app", 11 / 12.5) as never}>{Array.isArray(value) ? `[${entries.length}]` : `{${entries.length}}`}</Text>
       ) : (
         <Text
-          {...(font(t, { voice: "data", scale: 11 / 12, lineHeight: 1.7, color: ink }) as object)}
+          {...(textFont(t, { voice: "data", scale: 11 / 12, lineHeight: 1.7, color: ink }) as object)}
           {...((isWeb ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : {}) as object)}
         >
           {JSON.stringify(value)}

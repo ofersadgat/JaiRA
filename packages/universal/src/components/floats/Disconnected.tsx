@@ -34,7 +34,7 @@ export function DisconnectedLine({ lost, staged = false }: { lost: string; stage
       backgroundColor={t.v("fill-accent") as never}
     >
       {/* Three text nodes, as the JSX writes them: Blink shapes each apart. */}
-      <Txt spec={{ voice: "app", scale: 1, color: "#fff" }} fontSize={12} lineHeight={16}>
+      <Txt spec={{ voice: "app", scale: 1, color: "#fff" }} fontSize={12} lineHeight="16px">
         {"Disconnected: "}
         {lost}
         {". Reconnecting…"}
