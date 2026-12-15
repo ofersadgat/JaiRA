@@ -911,19 +911,34 @@ async function createWindow(): Promise<BrowserWindow> {
    */
   /*
    * A checkout's window is its own taskbar button, apart from an installed JaiRA's (the ids are listed
-   * in packages/windows/windows/JaiRA/JaiRA.cpp, `AppIdentity`), and pinning it pins `npm run app`:
-   * a console that builds this checkout and opens it, and stays open if the build fails. Only the
-   * window's id: the process keeps Electron's own, which is what its toasts are shown under.
+   * in packages/windows/windows/JaiRA/JaiRA.cpp, `AppIdFor`). Only the window's id: the process keeps
+   * Electron's own, which is what its toasts are shown under.
+   *
+   * Pinning the window pins the Start menu shortcut with the same id, kept here: `npm run app`, in a
+   * console that builds this checkout and opens it, and stays open if the build fails. Not the window's
+   * relaunch command, which Windows 11 passed over for the exe (2026-12-14): here, Electron's own.
    */
   if (process.platform === "win32" && !app.isPackaged) {
-    const repo = resolve(app.getAppPath(), "..", "..");
-    const icon = join(app.getAppPath(), "icons", "icon.ico");
-    win.setAppDetails({
-      appId: "com.mistlabs.jaira.app",
-      relaunchCommand: `"${process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe"}" /d /s /c "cd /d "${repo}" && npm run app || pause"`,
-      relaunchDisplayName: "JaiRA (app)",
-      ...(existsSync(icon) ? { appIconPath: icon, appIconIndex: 0 } : {}),
-    });
+    const appId = "com.mistlabs.jaira.app";
+    win.setAppDetails({ appId });
+    const link = join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "JaiRA checkout", "JaiRA (checkout).lnk");
+    if (!existsSync(link)) {
+      const repo = resolve(app.getAppPath(), "..", "..");
+      const icon = join(app.getAppPath(), "icons", "icon.ico");
+      try {
+        mkdirSync(dirname(link), { recursive: true });
+        shell.writeShortcutLink(link, "create", {
+          target: process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe",
+          args: `/d /s /c "cd /d "${repo}" && npm run app || pause"`,
+          cwd: repo,
+          description: "Build this checkout's JaiRA and open it (npm run app)",
+          ...(existsSync(icon) ? { icon, iconIndex: 0 } : {}),
+          appUserModelId: appId,
+        });
+      } catch {
+        // Only what pinning the window pins; the window is the same without it.
+      }
+    }
   }
   win.webContents.on("will-attach-webview", (event, webPreferences, params) => {
     delete webPreferences.preload;

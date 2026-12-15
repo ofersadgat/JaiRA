@@ -161,6 +161,40 @@ const sdk = windowsSdkFor(arch, { sdk: process.env.JAIRA_WINDOWS_SDK });
 // react-native-windows is built from source with the framework's Windows patches
 // (mist-weaver-framework patches/windows, which `patches apply` puts in at install too).
 applyPatches(join(pkg, "..", ".."));
+/**
+ * The Start menu shortcut that pinning this build's window pins: this same command, in a console that
+ * shows the build and stays open if it fails. Its id is the one the window takes (`AppIdFor` in
+ * `JaiRA.cpp`: com.mistlabs.jaira.windows.app for `app:native`, .dev for `dev:native`), and a window
+ * pinned is pinned as the Start menu shortcut with its id. Without one, Windows pinned the exe, the
+ * last build, even with the window's relaunch command set (2026-12-14). Written when missing, or older
+ * than the script that writes it; failing to is said, and the window is open all the same.
+ */
+function startShortcut(exe) {
+  const script = production ? "app:native" : "dev:native";
+  const repo = resolve(pkg, "..", "..");
+  // (No `:` in it: Windows takes `name (app:native).lnk` as the stream "native).lnk" of a file "name (app".)
+  const name = production ? "JaiRA for Windows (checkout)" : "JaiRA for Windows (checkout, Metro)";
+  const link = join(process.env.APPDATA ?? "", "Microsoft", "Windows", "Start Menu", "Programs", "JaiRA checkout", `${name}.lnk`);
+  const writer = join(pkg, "scripts", "startShortcut.ps1");
+  if (existsSync(link) && statSync(link).mtimeMs >= statSync(writer).mtimeMs) return;
+  const comspec = process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe";
+  const written = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", writer,
+      "-Link", link,
+      "-Target", comspec,
+      "-Arguments", `/d /s /c "cd /d "${repo}" && npm run ${script} || pause"`,
+      "-WorkingDirectory", repo,
+      "-Icon", `${exe},0`,
+      "-Description", `Build this checkout's JaiRA for Windows and open it (npm run ${script})`,
+      "-AppId", production ? "com.mistlabs.jaira.windows.app" : "com.mistlabs.jaira.windows.dev",
+    ],
+    { encoding: "utf8" },
+  );
+  if (written.status === 0) say(`Start menu: "${link}", which pinning the window pins`);
+  else say(`could not write the Start menu shortcut "${link}": ${(written.stderr || written.stdout).trim()}`);
+}
 const fail = (status) => {
   metro?.kill();
   process.exit(status ?? 1);
@@ -233,18 +267,9 @@ if (debug) {
   // window finds them (`localEngine.ts`): nothing here points it elsewhere.
   delete env.JAIRA_COMMAND;
   delete env.JAIRA_ENGINE_COMMAND;
-  // Its own taskbar button, apart from an installed JaiRA's (`AppIdentity` in `JaiRA.cpp`), and what
-  // pinning it pins: this same command, in a console that shows the build and stays open if it fails.
-  // A production build and a Metro-served one are each their own button: one pin per command.
-  const script = production ? "app:native" : "dev:native";
-  const repo = resolve(pkg, "..", "..");
-  Object.assign(env, {
-    JAIRA_APP_ID: production ? "com.mistlabs.jaira.windows.app" : "com.mistlabs.jaira.windows.dev",
-    JAIRA_RELAUNCH_COMMAND: `"${process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe"}" /d /s /c "cd /d "${repo}" && npm run ${script} || pause"`,
-    JAIRA_RELAUNCH_NAME: `JaiRA for Windows (${script})`,
-  });
   const window = spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: "ignore", env });
   window.unref();
+  startShortcut(exe);
   if (prodJs) say("the first start after a change compiles the bundle to bytecode: about half a minute before the window draws");
 }
 if (metro === undefined) {
