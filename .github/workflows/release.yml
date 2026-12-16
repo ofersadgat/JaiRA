@@ -288,7 +288,9 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a npm run app:dist
           else
-            npm run app:dist
+            # Signing asks Apple's timestamp server for every file, and it sometimes answers nothing ("A timestamp
+            # was expected but was not found", topodiff's mac-x64 nightly of 2026-12-16): a mac build gets a second try.
+            npm run app:dist || { [ "$RUNNER_OS" = "macOS" ] && echo "::warning::The build failed; trying once more." && npm run app:dist; }
           fi
 
       # This build's installers, update manifests and record, for publish.mjs.
@@ -311,6 +313,9 @@ jobs:
           name: build-${{ matrix.name }}
           if-no-files-found: error
           path: build/
+          # Only this run's publish reads it. The account's artifact storage is shared by every repo, and
+          # builds kept the default 90 days filled it (topodiff's nightlies of 2026-12-11 and 2026-12-16).
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.done.outputs.built != 'true'
@@ -318,6 +323,7 @@ jobs:
           name: smoke-${{ matrix.name }}
           path: JaiRA/packages/app/release/${{ needs.plan.outputs.version }}/smoke.png
           if-no-files-found: ignore
+          retention-days: 7
 
   ios:
     needs: plan

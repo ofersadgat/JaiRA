@@ -75,3 +75,4 @@ jobs:
           name: ios-simulator
           path: JaiRA/packages/client/ios/build/simulator.png
           if-no-files-found: ignore
+          retention-days: 7
