@@ -6,16 +6,17 @@
  *  - {@link installPlace}: a lookup's programs run where an {@link ExecEnv} says — natively, in a WSL
  *    distro, or in a workspace's container — through JaiRA's {@link Exec}; the last two are guests,
  *    looked at with one `sh`.
- *  - {@link isAgentInstallMethod}: the ways an agent's row knows.
- *  - `agentInstall.ts` (beside this folder): the agents' part of it.
+ *  - `agentInstall.ts` (beside this folder): which agent an executor is; the agents and the git
+ *    programs themselves are `@mist-weaver-framework/connections`' (`agent-install`).
  */
-import type { CommandRunner, InstallLookup, InstallMethod, InstallRunOptions } from "@declarative-ai/tools-setup";
-import type { AgentInstallMethod } from "@jaira/shared";
+import type { CommandRunner, InstallLookup, InstallRunOptions } from "@declarative-ai/tools-setup";
 import type { Exec } from "../exec";
 import { isContainerEnv, isWslEnv, onMachine, type ExecEnv } from "../paths";
 import { commandsIn } from "../setupRun";
 
 export * from "@declarative-ai/tools-setup";
+/** Is this one of the ways an agent's or a git program's row knows? The framework's. */
+export { isAgentInstallMethod } from "@mist-weaver-framework/connections/agent-install";
 
 /**
  * Where an install looks and runs: `exec` bound to `execEnv` (absent: the Exec's own), and `guest` when
@@ -46,9 +47,3 @@ export function placedOnMachine<T extends { exec: Exec; execEnv?: ExecEnv }>(opt
   return placed(onMachine(options));
 }
 
-const AGENT_METHODS: ReadonlySet<string> = new Set<AgentInstallMethod>(["native", "homebrew", "npm", "bun", "pnpm", "winget", "chocolatey", "scoop", "command-line-tools"]);
-
-/** Is this one of the ways an agent's row knows ({@link AgentInstallMethod})? */
-export function isAgentInstallMethod(method: InstallMethod): method is AgentInstallMethod {
-  return AGENT_METHODS.has(method);
-}

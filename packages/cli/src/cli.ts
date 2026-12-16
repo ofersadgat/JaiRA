@@ -702,7 +702,7 @@ function buildRunEnvironment(
   });
   registerGenericAgents(registry, {
     execEnv: config.execEnvironment,
-    exec,
+    ...(files?.observer !== undefined ? { observer: files.observer } : {}),
     agents: enabledGenericAgents(config.agents),
     secret: (name) => secrets.lookup(name)?.value,
     startBridge,
@@ -765,7 +765,6 @@ function buildRunEnvironment(
           router: modelRouterOptions(config.models, secrets),
           routes: agentPromptRoutes(config.agents, {
             execEnv: config.execEnvironment,
-            exec,
             startBridge,
             sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, secrets),
             secret: (name) => secrets.lookup(name)?.value,

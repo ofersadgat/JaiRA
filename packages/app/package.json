@@ -42,6 +42,7 @@
     "@jaira/shared": "*",
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "^1.7.2",
+    "@mist-weaver-framework/connections": "file:../../../mist-weaver-framework/packages/connections",
     "@mist-weaver-framework/desktop": "file:../../../mist-weaver-framework/packages/desktop",
     "@mist-weaver-framework/documenteditor": "file:../../../mist-weaver-framework/packages/documenteditor",
     "@mist-weaver-framework/settings-ui": "file:../../../mist-weaver-framework/packages/settings-ui",

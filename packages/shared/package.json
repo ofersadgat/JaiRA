@@ -20,12 +20,14 @@
     "access": "public"
   },
   "dependencies": {
+    "@declarative-ai/agents-cli": "file:../../../declarative-ai/packages/agents-cli",
     "@declarative-ai/hw-ui": "file:../../../declarative-ai/packages/hw-ui",
     "@declarative-ai/json": "file:../../../declarative-ai/packages/json",
     "@declarative-ai/llm": "file:../../../declarative-ai/packages/llm",
     "@declarative-ai/log": "file:../../../declarative-ai/packages/log",
     "@declarative-ai/tools-setup": "file:../../../declarative-ai/packages/tools-setup",
     "@declarative-ai/workspace-setup": "file:../../../declarative-ai/packages/workspace-setup",
+    "@mist-weaver-framework/connections": "file:../../../mist-weaver-framework/packages/connections",
     "@mist-weaver-framework/git": "file:../../../mist-weaver-framework/packages/git",
     "@mist-weaver-framework/permissions": "file:../../../mist-weaver-framework/packages/permissions",
     "@mist-weaver-framework/settings": "file:../../../mist-weaver-framework/packages/settings",

@@ -9,42 +9,18 @@
  *
  * The free health check cannot catch this case: `claude auth status` reads the stored sign-in and
  * does not ask the server, so an expired, unrenewable token reads as signed in until a call is refused.
+ *
+ * The vocabulary — the refusal's code, each agent's sign-in command, the fix's wording — is the
+ * framework's (`@mist-weaver-framework/connections/agent-sign-in`); hearing a route's outcomes is JaiRA's.
  */
 import type { Executor, ExecHandle, ExecServices } from "@declarative-ai/exec";
 import type { Failure } from "@declarative-ai/json";
+import { withSignInFix } from "@mist-weaver-framework/connections/agent-sign-in";
 
-/** The code an agent gives when its sign-in (or key) was refused — the SDK's own vocabulary. */
-export const SIGN_IN_REFUSED = "authentication_failed";
-
-/** The default binary and the arguments that sign it in and out, per agent that signs itself in. */
-export const SIGN_IN_COMMANDS: Readonly<Record<string, { command: string; login: readonly string[]; logout: readonly string[] }>> = {
-  "claude-cli": { command: "claude", login: ["auth", "login"], logout: ["auth", "logout"] },
-  "codex-cli": { command: "codex", login: ["login"], logout: ["logout"] },
-};
-
-/** `claude auth login`, with the binary this project actually runs; undefined for an agent with no sign-in. */
-export function signInCommand(agent: string, command?: string): string | undefined {
-  const known = SIGN_IN_COMMANDS[agent];
-  return known === undefined ? undefined : [command ?? known.command, ...known.login].join(" ");
-}
+export { SIGN_IN_COMMANDS, SIGN_IN_REFUSED, isSignInRefused, signInCommand, withSignInFix } from "@mist-weaver-framework/connections/agent-sign-in";
 
 /** Hear every agent call's outcome: the failure, or `undefined` for a call that succeeded. */
 export type AgentOutcomeObserver = (agent: string, error: Failure | undefined) => void;
-
-/** Was this failure the agent's sign-in being refused? */
-export function isSignInRefused(error: Failure | undefined): boolean {
-  return error?.code === SIGN_IN_REFUSED;
-}
-
-/**
- * The failure with the fix appended, when it is a refused sign-in of an agent that signs itself in.
- * Anything else is returned untouched.
- */
-export function withSignInFix(agent: string, error: Failure, command?: string): Failure {
-  if (!isSignInRefused(error)) return error;
-  const fix = signInCommand(agent, command);
-  return fix === undefined ? error : { ...error, reason: `${error.reason} — run '${fix}' in a terminal to sign in again` };
-}
 
 /**
  * Read one settled result: fix its failure's wording, and tell the observer.

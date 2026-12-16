@@ -189,7 +189,7 @@ function AgentRow(props: RowProps & { first: boolean }): JSX.Element {
     ? [
         log !== undefined ? (
           <Wide key="log">
-            <InstallLogBox log={log} onCancel={() => onCancelInstall(spec.id)} onHide={() => onHideInstallLog(spec.id)} />
+            <InstallLogBox log={log} onCancel={() => (log.signIn === true ? onCancelSignIn(spec.id) : onCancelInstall(spec.id))} onHide={() => onHideInstallLog(spec.id)} />
           </Wide>
         ) : null,
         // While it installs, the output is the panel. Not installed, Install under the sentence is the way.

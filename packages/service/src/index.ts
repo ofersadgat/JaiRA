@@ -23,7 +23,8 @@ export * from "./tailscale";
 export * from "./federation";
 export * from "./placement";
 export * from "./settingsSync";
-export * from "./agentLogins";
+// Where each agent keeps its sign-in, read and written for settings sync: the framework's.
+export * from "@mist-weaver-framework/connections/agent-logins";
 export * from "./resources";
 export * from "./tailnetHelper";
 export * from "./lazy";

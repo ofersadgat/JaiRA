@@ -28,7 +28,7 @@ import { keyForModel, ModelInfo } from "@declarative-ai/llm";
 import { levelsSummary } from "./modelLevels";
 import type { ModelRouterOptions } from "@declarative-ai/llm";
 import { AGENT_DEFAULT_MODEL, AgentApiExecutor, type AgentQuery } from "@declarative-ai/agents-api";
-import { AgentCliExecutor, AgentCodexExecutor, type ConnectMcpServer, type SpawnProcess, type StartMcpBridge } from "@declarative-ai/agents-cli";
+import { AgentCliExecutor, AgentCodexExecutor, AgentGenericCliExecutor, type ConnectMcpServer, type SpawnProcess, type StartMcpBridge } from "@declarative-ai/agents-cli";
 import {
   type ExecServices,
   type Executor,
@@ -39,7 +39,7 @@ import {
   type ResolvedValue,
 } from "@declarative-ai/exec";
 import type { LlmMetrics } from "@declarative-ai/llm";
-import { ROUTE_ENV_VAR, isRouteEnabled, modelRouterOptions as routerOptionsOf } from "@declarative-ai/llm/models-config";
+import { AGENT_ROUTE_KEYS, ROUTE_ENV_VAR, isRouteEnabled, modelRouterOptions as routerOptionsOf } from "@declarative-ai/llm/models-config";
 import type { WorkflowMetrics } from "@declarative-ai/hw";
 import {
   MODEL_ROUTE_KEYS,
@@ -59,10 +59,10 @@ import { observeAgentRoute, type AgentOutcomeObserver } from "./agentOutcome";
 import type { NativeBackgroundListener } from "./nativeBackground";
 import { CLAUDE_TOOLS, CODEX_TOOLS, CODEX_WRITE_SWITCH, permissionSetViewOf, withAgentPermissionSet } from "./agentTools";
 import { mcpServersIn, mcpServersOfCall, type ResolvedMcpServer } from "./mcpServers";
-import { AGENT_GENERIC_CLI, bridgesOnly, createGenericCliQuery, genericCliCapsOf, genericCliToolsOf, unbridged } from "./genericAgent";
+import { AGENT_GENERIC_CLI, bridgesOnly, createGenericCliQuery, genericCliToolsOf, unbridged } from "./genericAgent";
 import { defaultResolve, enabledAdapters, enabledGenericAgents } from "./executors";
 import { activePluginStore, resolvePluginRoot } from "./plugins";
-import type { Exec } from "./exec";
+
 import type { ExecEnv } from "./paths";
 import type { ExecObserver } from "./exec";
 import type { SecretResolver } from "./secrets";
@@ -88,7 +88,6 @@ export function modelRouterOptions(models: JairaModelConfig = {}, secrets?: Secr
 export interface AgentRouteOptions {
   execEnv?: ExecEnv;
   observer?: ExecObserver;
-  exec?: Exec;
   /**
    * Replace the transport, for a test that drives the same executors with no binary.
    *
@@ -237,17 +236,17 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
     // so it declares `config`, and a read-only profile has no built-ins of claude's to deny up front. A
     // call no permission set holds runs the binary as it always ran, with its own tools (`unbridged`).
     const label = spec.name ?? AGENT_GENERIC_CLI;
+    // agents-cli's executor for it says all of that itself (`genericCliCapsOf`, no approval channel, no
+    // claude built-ins to deny when bridged); the query is JaiRA's, run through JaiRA's spawn.
     const executorOf = (registration: JairaGenericCliAgent) =>
-      new AgentCliExecutor({
+      new AgentGenericCliExecutor({
+        spec: registration,
         label,
-        capabilities: genericCliCapsOf(registration),
-        approvalCallback: false,
-        ...(bridgesOnly(registration) ? { mutatingNativeTools: [] } : {}),
         query:
           query ??
           createGenericCliQuery(registration, {
             ...(options.execEnv !== undefined ? { execEnv: options.execEnv } : {}),
-            ...(options.exec !== undefined ? { exec: options.exec } : {}),
+            spawn,
             ...(options.secret !== undefined ? { secret: options.secret } : {}),
             ...(options.startBridge !== undefined ? { startBridge: options.startBridge } : {}),
           }),
@@ -319,6 +318,13 @@ function isPlainObject(value: unknown): value is Record<string, JsonValue> {
 
 
 /**
+ * The PROVIDER routes: every route the `routes` block may configure but the coding agents' CLIs
+ * (`claude-cli`, `codex-cli`, …), which JaiRA runs, checks and shows as executors, each from its own
+ * binary and sign-in, never as a provider route with a key.
+ */
+export const PROVIDER_ROUTE_KEYS: readonly string[] = MODEL_ROUTE_KEYS.filter((key) => !(AGENT_ROUTE_KEYS as readonly string[]).includes(key));
+
+/**
  * A remote route's key, as an ORIGIN — resolved through the chain, or from the conventional variable.
  *
  * Two paths because there are two setups and both are legitimate: a project that NAMES a secret gets
@@ -380,7 +386,7 @@ function namedWeights(route: JairaModelRoute | undefined): Array<[string, { mode
  */
 export function usableRouteKeys(models: JairaModelConfig = {}, secrets?: SecretResolver): string[] {
   const routes = models.routes ?? {};
-  return MODEL_ROUTE_KEYS.filter((key) => routeUsable(key, routes[key], secrets));
+  return PROVIDER_ROUTE_KEYS.filter((key) => routeUsable(key, routes[key], secrets));
 }
 
 /**
@@ -399,7 +405,7 @@ export async function probeModelRoutes(
   options: RouteProbeOptions = {},
 ): Promise<ProbeResult[]> {
   const routes = models.routes ?? {};
-  return Promise.all(MODEL_ROUTE_KEYS.map((key) => probeOneRoute(key, routes[key], options)));
+  return Promise.all(PROVIDER_ROUTE_KEYS.map((key) => probeOneRoute(key, routes[key], options)));
 }
 
 export interface RouteProbeOptions {

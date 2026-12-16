@@ -10,21 +10,29 @@ import type { JairaOperationNode } from "./executorTree";
 import type { ForgeCheck } from "./forge";
 import type { JsonValue } from "@declarative-ai/json";
 import type { InstallChoice, InstallCommandShown, InstallMethod, InstallOutcome, InstallStepShown } from "@declarative-ai/tools-setup";
+import { AGENT_ROUTE_TITLES, GIT_CLI_NAMES } from "@mist-weaver-framework/connections/agent-catalog";
+import type {
+  AgentAccount,
+  AgentInstall,
+  AgentInstallCommand,
+  AgentInstallMethod,
+  AgentInstallRequest,
+  CredentialUse,
+  GitCliName,
+  InstallWay,
+  ProbeStatus,
+  ProgramProbe,
+} from "@mist-weaver-framework/connections/agent-catalog";
+import { agentDownOf as programDownOf } from "@mist-weaver-framework/connections/agent-sign-in";
+
+// What an agent or a git program is, how it got here and who it is signed in as: the framework's
+// (`@mist-weaver-framework/connections`), which every app over it checks its agents with.
+export type { AgentAccount, AgentInstall, AgentInstallCommand, AgentInstallMethod, AgentInstallRequest, CredentialUse, GitCliName, InstallWay, ProbeStatus };
+export { GIT_CLI_NAMES };
 
 /** How an executor is driven, which decides what a health check can even observe. */
 export type ExecutorKind = "sdk" | "cli" | "codex" | "generic";
 
-/**
- * What a credential MEANS for a kind of executor — three answers, not two.
- *
- * The middle one is the whole reason this exists. `claude-cli` authenticates itself: it carries the
- * subscription the user already signed into, and it will not read an API key out of the environment
- * to decide who it is. Offering a key field for it was worse than useless — it invited someone to
- * store a secret that nothing would ever read, and then to believe the executor was configured
- * because the box was filled in. `none` is therefore a claim about the RUNTIME, not a UI preference:
- * the parser refuses a `credential` under such an executor for the same reason.
- */
-export type CredentialUse = "required" | "optional" | "none";
 
 /**
  * One editable field of an executor — what the runtime IS, and nothing about which models it runs.
@@ -101,16 +109,11 @@ export const EXECUTOR_KINDS: Record<ExecutorKind, ExecutorKindSpec> = {
  * What the settings screen calls each built-in executor. The registry name (`claude-code`) stays the
  * id a state and a model prefix use; this is only the word a person reads. Not "Claude Code" for the
  * SDK route: Anthropic's Agent SDK branding guidelines refuse that name for an SDK integration and
- * offer "Claude" in a menu already labeled Agents.
+ * offer "Claude" in a menu already labeled Agents. The agent CLIs' are the framework's catalog's.
  */
 export const EXECUTOR_TITLES: Readonly<Record<string, string>> = {
   "claude-code": "Claude",
-  "claude-cli": "Claude (cli)",
-  "codex-cli": "Codex (cli)",
-  "gemini-cli": "Gemini (cli)",
-  "antigravity-cli": "Antigravity (cli)",
-  "muse-code": "Muse Code",
-  opencode: "OpenCode",
+  ...AGENT_ROUTE_TITLES,
 };
 
 /**
@@ -188,71 +191,15 @@ export interface ExecutorInfo {
 }
 
 /**
- * What a health check concluded.
- *
- * `not-checked` is a first-class outcome and not a synonym for `ok`: reporting an executor as
- * healthy when nothing was actually observed is the failure this surface exists to prevent.
- *
- * `needs-sign-in` is its own word, and a WARNING rather than a failure: the binary answers and nothing
- * is broken — somebody has to sign it in (or in again, when a run's call on its login was refused).
+ * What a health check concluded: the framework's {@link ProgramProbe} (`not-checked` is not `ok`;
+ * `needs-sign-in` is a warning, not a failure), with where an executor's named key was found.
  */
-export type ProbeStatus = "ok" | "failed" | "disabled" | "not-checked" | "needs-sign-in";
-
-export interface ProbeResult {
-  name: string;
-  status: ProbeStatus;
-  /** One line, addressed to the user: what was found, or why it could not be. */
-  detail: string;
-  /** The binary's own version output, trimmed, when it gave one. */
-  version?: string;
+export interface ProbeResult extends ProgramProbe {
   /** Where the named credential resolved from — never the value. */
   credential?: SecretOrigin;
   /** Set when config names a credential and nothing in the chain supplies it. */
   credentialMissing?: string;
-  /**
-   * Set on an agent or a model API that cannot run without a key and has none to run with — no key
-   * named and none under its usual variable, or one named and found nowhere: the name the key would be
-   * looked up under. Settings → Connections puts it on its section's shelf until it has its key.
-   */
-  keyNeeded?: string;
-  /**
-   * What would FIX a `failed` route or executor, in one imperative line.
-   *
-   * Separate from `detail` because they are different sentences and the UI shows them differently:
-   * `detail` is what was observed, this is what to do about it. A check that concludes "unavailable"
-   * without saying how to change that is the thing this whole surface was added to stop doing.
-   */
-  fix?: string;
-  /**
-   * Who an agent that signs itself in is signed in AS — only for one whose sign-in could be read.
-   *
-   * A LIST with the one in use marked `active`, though every CLI today holds exactly one: a runtime
-   * that keeps several sign-ins (and the app switching between them) is a new row here, not a new
-   * shape. Empty means it was read and there is none; absent means it could not be read, or the
-   * executor has no sign-in to read (a key, an SDK).
-   */
-  accounts?: AgentAccount[];
-  /**
-   * Set on a `needs-sign-in` agent whose stored sign-in still names its account but no longer works —
-   * its tokens expired, were revoked or were wiped by the agent after a refused refresh. It needs
-   * signing in AGAIN, which is what the row and the conversation's error say, not signing in.
-   */
-  lapsed?: boolean;
-  /**
-   * How the agent's binary got onto this machine, and the command that installs or updates it — only
-   * for an agent JaiRA knows how to install (claude, codex, gemini, agy, muse, opencode — a generic CLI by
-   * its program) or one of the {@link GitCliName}s, and only when the check looked.
-   */
-  install?: AgentInstall;
 }
-
-/**
- * The ways a binary is installed — an agent's, or one of the {@link GitCliName}s. Each updates
- * differently — `claude update` is wrong for a Homebrew cask, `npm i -g` is wrong for the native build —
- * so the way is read off where the binary lives rather than guessed. `command-line-tools` is Apple's
- * Command Line Tools, which is how a Mac gets git.
- */
-export type AgentInstallMethod = "native" | "homebrew" | "npm" | "bun" | "pnpm" | "winget" | "chocolatey" | "scoop" | "command-line-tools";
 
 /**
  * Every way a tool is installed — an agent's ({@link AgentInstallMethod}), and the ones a project's setup
@@ -260,61 +207,9 @@ export type AgentInstallMethod = "native" | "homebrew" | "npm" | "bun" | "pnpm" 
  */
 export type { InstallMethod };
 
-/**
- * The git programs Settings → Connections → Git checks: git itself, which JaiRA runs for worktrees,
- * diffs and pushes, and the forges' own CLIs — GitHub's `gh` and GitLab's `glab` — which JaiRA does not
- * run (it reaches a forge through its own connection) but an agent may, from a shell.
- */
-export type GitCliName = "git" | "gh" | "glab";
-export const GIT_CLI_NAMES: readonly GitCliName[] = ["git", "gh", "glab"];
-
-/** One command that installs, updates or repairs an agent — what the person is shown before it runs. */
-export interface AgentInstallCommand {
-  method: AgentInstallMethod;
-  /** The way, as a person names it: "the native installer", "Homebrew", "npm". */
-  via: string;
-  /** The command as a person would type it in a terminal. What actually runs is decided in main. */
-  display: string;
-}
-
 // A command an install runs, a step of one as shown before it runs, and a row of the install menu:
 // `@declarative-ai/tools-setup`'s.
 export type { InstallChoice, InstallCommandShown, InstallStepShown };
-
-/** Where an agent's binary is, how it was installed, and what installs or updates it. */
-export interface AgentInstall {
-  /** The binary as found — on the PATH, or in a usual place for its installer. */
-  path?: string;
-  /**
-   * False when the binary was found only in a usual place this app's PATH does not reach (the native
-   * installer's `~/.local/bin`, Homebrew's prefix): installed, and the bare command still fails here.
-   */
-  onPath?: boolean;
-  /** Found as a link whose target is gone: an install half-removed, which only a reinstall mends. */
-  broken?: boolean;
-  /** How it was installed, when where it lives says so. */
-  method?: AgentInstallMethod;
-  /** Brings it to the latest by the way it was installed — or reinstalls it, when `broken`. */
-  update?: AgentInstallCommand;
-  /** Not installed: the ways to install it from here, the recommended one first. */
-  install?: AgentInstallCommand[];
-  /**
-   * Not installed: the install menu, step by step — each way {@link install} lists, and, where a way
-   * needs something this machine has not got (npm without Node.js, a formula without Homebrew), a row
-   * for that thing whose arrows choose how to get it and then what comes after. The recommended first.
-   * An install request names a path of keys through it ({@link AgentInstallRequest.choice}).
-   */
-  choices?: InstallChoice[];
-}
-
-/** What an install asks for: a way (`method`), or a path of {@link InstallChoice} keys — never a command. */
-export interface AgentInstallRequest {
-  method?: AgentInstallMethod;
-  choice?: string[];
-}
-
-/** How an install is asked for from a row or a menu: a way, or a path of keys through the install menu. */
-export type InstallWay = AgentInstallMethod | readonly string[];
 
 /** The request an install sends for a way: none (the update), the way, or the path through the menu. */
 export function installRequestOf(way: InstallWay | undefined): AgentInstallRequest {
@@ -331,22 +226,14 @@ export type AgentInstallOutcome = InstallOutcome;
 /**
  * Why an agent a check looked at cannot answer, in words for the person — or `undefined` when it can,
  * or when nothing says it cannot (no check, `not-checked`, `disabled`: a disabled agent is no route).
+ * The framework's sentence, under the agent's title here (the SDK route is "Claude").
  *
  * One sentence for every place that says it: the call a run makes to that agent is refused with it, the
  * composer's model chip carries it, and the line over the composer says it. `signIn` says the fix is a
  * sign-in, which the composer and the conversation offer as a button.
  */
 export function agentDownOf(probe: ProbeResult | undefined): { why: string; signIn: boolean; again?: boolean } | undefined {
-  if (probe === undefined) return undefined;
-  const title = EXECUTOR_TITLES[probe.name] ?? probe.name;
-  if (probe.status === "needs-sign-in" && (probe.lapsed === true || probe.accounts?.some((account) => account.refused !== undefined) === true)) {
-    return { why: `${title}'s sign-in has expired. Sign in to it again (Settings → Connections → Agents), then send again.`, signIn: true, again: true };
-  }
-  if (probe.status === "needs-sign-in") {
-    return { why: `${title} is signed out. Sign in to it (Settings → Connections → Agents), then send again.`, signIn: true };
-  }
-  if (probe.status === "failed") return { why: `${title} cannot run here: ${probe.detail}${probe.fix !== undefined ? ` — ${probe.fix}` : ""}`, signIn: false };
-  return undefined;
+  return programDownOf(probe, probe !== undefined ? EXECUTOR_TITLES[probe.name] : undefined);
 }
 
 /** Of these checks, the agents that cannot answer, and why ({@link agentDownOf}) — what a tree's `unavailable` takes. */
@@ -360,7 +247,7 @@ export function downAgentsOf(probes: readonly ProbeResult[]): Record<string, str
 }
 
 /** What a sign-in or sign-out came to: done, or the binary's own words for why not. */
-export type SignInOutcome = { ok: true } | { ok: false; reason: string };
+export type { SignInOutcome } from "@mist-weaver-framework/connections/agent-sign-in";
 
 /**
  * The `method` of a claude sign-in that is the long-lived token JaiRA keeps (`claude setup-token`)
@@ -371,20 +258,6 @@ export const CLAUDE_TOKEN_METHOD = "setup-token";
 /** What that sign-in is called where claude names no account for it. */
 export const CLAUDE_TOKEN_LABEL = "Long-lived token";
 
-/** One sign-in an agent holds — never a secret, only what the agent itself prints about it. */
-export interface AgentAccount {
-  /** Who: the account's email, or the kind of sign-in when the agent names no one ("ChatGPT"). */
-  label: string;
-  /** How it signed in, in the agent's own word: `claude.ai`, `console`, `ChatGPT`, `bedrock`. */
-  method?: string;
-  /** The subscription it carries, in the agent's own word: `max`, `pro`. */
-  plan?: string;
-  organization?: string;
-  /** The sign-in calls go out on. */
-  active: boolean;
-  /** Why a run's call on this sign-in was REFUSED, in the agent's words — the stored sign-in reads fine and does not work. */
-  refused?: string;
-}
 
 /**
  * Everything the app observed about who can answer a prompt, and when it looked.

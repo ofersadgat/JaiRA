@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentDownOf, type JairaAgentConfig } from "@jaira/shared";
+import { agentDownOf, type JairaAgentConfig, type ProbeResult } from "@jaira/shared";
 import type { Exec, ExecResult } from "../src/exec";
 import { enabledAdapters, enabledGenericAgents, listExecutors, probeExecutor, signInAgent, signOutAgent, withSignInRefusal } from "../src/executors";
 import { SecretResolver } from "../src/secrets";
@@ -187,7 +187,7 @@ describe("probeExecutor", () => {
 
   it("asks to sign in again when an agent that signs itself in was refused and its login could not be named", () => {
     // `claude auth status` timed out or read in a shape not recognized: no account, but still a sign-in to redo.
-    const ok = { name: "claude-cli", status: "ok" as const, detail: "'claude' responded" };
+    const ok: ProbeResult = { name: "claude-cli", status: "ok", detail: "'claude' responded" };
     const refused = withSignInRefusal(cli(), ok, "claude-cli: AgentError: claude-cli agent error: Failed to authenticate: OAuth session expired and could not be refreshed");
 
     expect(refused).toMatchObject({ status: "needs-sign-in", lapsed: true, accounts: [], detail: "its sign-in was refused when a run last used it: Failed to authenticate: OAuth session expired and could not be refreshed" });
@@ -197,7 +197,7 @@ describe("probeExecutor", () => {
   });
 
   it("fails an agent whose refusal has no login to land on — a refused key is broken", () => {
-    const ok = { name: "claude-code", status: "ok" as const, detail: "installed" };
+    const ok: ProbeResult = { name: "claude-code", status: "ok", detail: "installed" };
     const sdk = listExecutors().find((e) => e.name === "claude-code")!;
     const refused = withSignInRefusal(sdk, ok, "claude-code: AgentError: claude-code agent error: Invalid API key");
 

@@ -20,17 +20,12 @@ import {
   parseIntegrations,
   parseMcp,
   toolsInCategory,
-  type AgentAccount,
   type AgentInstall,
-  type AgentInstallMethod,
-  type InstallChoice,
-  type InstallWay,
   type ConfigLayer,
   type ConfigView,
   type EmbeddedWeightsReport,
   type ExecutorInfo,
   type ForgeCheck,
-  type GitCliName,
   type JairaForgeConnection,
   type LocalServerProbe,
   type McpDetectedSource,
@@ -45,35 +40,63 @@ import { executorBlock, type ExecutorPatch, type ExecutorTarget } from "./execut
 import { routeBlock, type ModelPatch } from "./modelsConfig";
 import type { Schema } from "./schemaForm/types";
 import { invoke } from "./store";
+import {
+  agentActionOf as frameworkAgentActionOf,
+  agentChipOf as frameworkAgentChipOf,
+  installPanelOf as frameworkInstallPanelOf,
+  keyBoxWords as frameworkKeyBoxWords,
+  loginFacts,
+  providerSayState,
+  providerState,
+  stateWord,
+  type AgentAction,
+  type AgentChip,
+  type KeyNeed,
+  type ProviderState,
+} from "@mist-weaver-framework/connections/install-menu";
+
+// The install panel and menu, where a program is drawn, its one line and its one button, and the words of
+// a row's state: `@mist-weaver-framework/connections/install-menu`'s, which every app's Connections page
+// draws from. Passed on from here, where the rows read the rest of what they say.
+export {
+  GIT_CLI_FOR,
+  GIT_CLI_TITLES,
+  agentChecksAgain,
+  agentLineOf,
+  agentPlaceOf,
+  gitCliActionOf,
+  gitCliPanelOf,
+  gitCliPlaceOf,
+  installMenuOf,
+  keyTileOf,
+  loginAddWords,
+  loginFacts,
+  notInstalledOf,
+  providerSayState,
+  providerState,
+  retryActionOf,
+  retryWayOf,
+  routePlaceOf,
+  shelfTileOf,
+  stateWord,
+  unreachedOf,
+  updateOf,
+  type AgentAction,
+  type AgentChip,
+  type InstallMenuRow,
+  type InstallPanelRow,
+  type ProviderState,
+} from "@mist-weaver-framework/connections/install-menu";
+
+/** A path to use is saved in JaiRA's "Just you" layer, which is this machine's. */
+const JAIRA_PANEL_WORDS = { kept: "saved in Just you" } as const;
+
+/** The panel under a program's row when it will not run here, in JaiRA's words. */
+export function installPanelOf(install: AgentInstall | undefined): ReturnType<typeof frameworkInstallPanelOf> {
+  return frameworkInstallPanelOf(install, JAIRA_PANEL_WORDS);
+}
 
 // --- a row's state ------------------------------------------------------------------------------
-
-export type ProviderState = "available" | "unavailable" | "unconfigured" | "off" | "unchecked" | "needs-sign-in";
-
-const STATE_WORDS: Record<ProviderState, string> = {
-  available: "ready",
-  unavailable: "not working",
-  unconfigured: "not set up",
-  off: "turned off",
-  unchecked: "not checked",
-  "needs-sign-in": "not signed in",
-};
-
-/** The state in words, for the sentence that opens a row's status line. */
-export function stateWord(state: ProviderState): string {
-  return STATE_WORDS[state];
-}
-
-/** What a provider's row should say, from its configuration and what the check observed. */
-export function providerState(enabled: boolean, probe: ProbeResult | undefined): ProviderState {
-  if (!enabled) return "off";
-  if (probe === undefined) return "unchecked";
-  if (probe.status === "ok") return "available";
-  if (probe.status === "failed") return "unavailable";
-  if (probe.status === "disabled") return "off";
-  if (probe.status === "needs-sign-in") return "needs-sign-in";
-  return "unconfigured";
-}
 
 /** "checked 2 min ago", or the honest absence of one. */
 export function checkedAgo(at: number): string {
@@ -118,302 +141,16 @@ export function loginCommandOf(agent: string, command: string | undefined): { bi
   return { binary, login };
 }
 
-// --- installing an agent ------------------------------------------------------------------------
-
-/** A way of installing, as the install panel's first column and the version line name it. */
-const INSTALLED_WITH: Record<AgentInstallMethod, string> = {
-  native: "Native installer",
-  homebrew: "Homebrew",
-  npm: "npm",
-  bun: "Bun",
-  pnpm: "pnpm",
-  winget: "WinGet",
-  chocolatey: "Chocolatey",
-  scoop: "Scoop",
-  "command-line-tools": "Command Line Tools",
-};
-
-/** One line of an agent's install panel: a way and its command, or the place it was found. */
-export interface InstallPanelRow {
-  key: string;
-  name: string;
-  /** The command it runs, or the path it would use. */
-  at: string;
-  button: string;
-  title: string;
-  /** Install this way; absent with `path` and `choice` absent is the update (here, the reinstall). */
-  method?: AgentInstallMethod;
-  /** Install by this path through the install menu: this row's step, then the recommended way on. */
-  choice?: readonly string[];
-  /** The row as the cascading menu draws it — for its arrow, where the next step has more than one way. */
-  menu?: InstallMenuRow;
-  /** A step on its way asks for an administrator's password in the system's own window. */
-  elevated?: boolean;
-  /** `at` begins with words, not a command (`by fnm — or choose`): drawn in the app's face. */
-  words?: boolean;
-  /** Use this path as the agent's command. */
-  path?: string;
-}
+// --- installing an agent, and its row: the framework's ------------------------------------------
 
 /**
- * The panel under an agent's row when its binary will not run here, from what the probe found: not
- * installed (the ways to install it, the vendor's recommendation first), what is left of an install (the
- * reinstall), or installed where this app's PATH does not reach (that path, to use). Nothing for an
- * agent that runs, or one the probe did not look for.
+ * What a provider's key is, as the framework's row words take it (`KeyNeed`): whether it uses one, the
+ * one its block names, and the variable it is usually kept under.
  */
-export function installPanelOf(install: AgentInstall | undefined): { head: string; right: string; rows: InstallPanelRow[] } | undefined {
-  if (install === undefined) return undefined;
-  // The menu, where the check built one: a row a step, with what comes after it and the arrow to choose.
-  const menu = install.choices !== undefined ? installMenuOf(install.choices) : undefined;
-  const ways = (verb: string): InstallPanelRow[] =>
-    menu !== undefined
-      ? menu.map((row) => ({
-          key: row.key,
-          name: row.name,
-          at: row.then !== undefined ? `${row.at}, ${row.then}` : row.at,
-          button: verb,
-          title: row.title,
-          ...(row.words ? { words: true } : {}),
-          ...(typeof row.way === "string" ? { method: row.way } : { choice: row.way }),
-          ...(row.sub !== undefined ? { menu: row } : {}),
-          ...(row.elevated ? { elevated: true } : {}),
-        }))
-      : (install.install ?? []).map((one) => ({ key: one.method, name: INSTALLED_WITH[one.method], at: one.display, button: verb, title: `runs ${one.display}`, method: one.method }));
-  const count = menu?.length ?? install.install?.length ?? 0;
-  if (install.broken === true) {
-    if (install.update !== undefined) {
-      const one = install.update;
-      return { head: `What is left of an install — ${install.path ?? "its link"} points at nothing`, right: "", rows: [{ key: "reinstall", name: INSTALLED_WITH[one.method], at: one.display, button: "Reinstall", title: `runs ${one.display}` }] };
-    }
-    return { head: "What is left of an install. Install it again with:", right: count > 1 ? "the first is recommended" : "", rows: ways("Install") };
-  }
-  if (install.path !== undefined && install.onPath === false) {
-    return {
-      head: "Installed where this app's PATH does not reach",
-      right: "",
-      rows: [{ key: "use", name: "Found at", at: install.path, button: "Use it", title: "run it from this path — saved in Just you, since the path is this machine's", path: install.path }],
-    };
-  }
-  if (install.path !== undefined) return undefined;
-  if (count === 0) {
-    return { head: "Not installed — and none of the ways it is installed is on this machine", right: "", rows: [] };
-  }
-  return { head: "Not installed here. Install it with:", right: count > 1 ? "the first is recommended" : "", rows: ways("Install") };
+function keyNeedOf(spec: ProviderSpec, merged: Record<string, unknown>): KeyNeed {
+  const named = typeof merged["credential"] === "string" ? merged["credential"] : undefined;
+  return { use: spec.credential, ...(named !== undefined ? { named } : {}), ...(spec.suggestedCredential !== undefined ? { suggested: spec.suggestedCredential } : {}) };
 }
-
-/**
- * One row of a cascading install menu, as drawn: one step — what it runs, then what comes after it by
- * default — with the choices for the step after behind its arrow when there are several.
- */
-export interface InstallMenuRow {
-  key: string;
-  /** The keys from the top of the menu to this row. */
-  path: readonly string[];
-  /**
-   * What pressing it asks for: the way itself for a row that is one of the agent's own ways and all
-   * there is to it — installed as it always was — else the path to it, run step by step.
-   */
-  way: InstallWay;
-  name: string;
-  /** What this step does: its command, or — where it installs its own installer first — "installs fnm, then Node.js". */
-  at: string;
-  /** `at` is words, not a command: drawn in the app's face, not the data face. */
-  words: boolean;
-  /** What comes after it by default, where something does: "then npm install -g @google/gemini-cli". */
-  then?: string;
-  /** Some step on its way asks for an administrator's password, in the system's own window. */
-  elevated: boolean;
-  /** Every command it runs, in order, by the recommended way at each step after. */
-  title: string;
-  recommended: boolean;
-  /** The choices for the step after, when there are more than one — drawn behind an arrow. */
-  sub?: InstallMenuRow[];
-}
-
-/** The commands a choice runs, then the recommended choice's after it, to the end. */
-function defaultPathOf(choice: InstallChoice): InstallChoice["steps"] {
-  const steps = [...choice.steps];
-  for (let next = choice.next?.[0]; next !== undefined; next = next.next?.[0]) steps.push(...next.steps);
-  return steps;
-}
-
-/** What one row says it does. */
-function rowAt(choice: InstallChoice): string {
-  if (choice.steps.length === 1) return choice.steps[0]!.display;
-  if (choice.steps.length > 1) return `installs ${choice.steps.map((step) => step.title).join(", then ")}`;
-  // A row that groups the ways to get something: by the recommended one, the others behind its chevron.
-  const first = choice.next?.[0];
-  return first !== undefined ? `by ${first.name}` : "";
-}
-
-/**
- * The install menu as rows: each choice a row that runs its step and then the recommended way on;
- * its arrow, where the next step has more than one way, opens those.
- */
-export function installMenuOf(choices: readonly InstallChoice[] | undefined, path: readonly string[] = []): InstallMenuRow[] {
-  return (choices ?? []).map((choice, i) => {
-    const here = [...path, choice.key];
-    const steps = defaultPathOf(choice);
-    const next = choice.next ?? [];
-    // A grouping row's "then" is what its recommended way goes on to; a step's, the step after it.
-    const after = choice.steps.length === 0 ? (next[0]?.next ?? []) : next;
-    const then = after[0] !== undefined ? (after[0].steps.length === 1 ? after[0].steps[0]!.display : rowAt(after[0])) : undefined;
-    const alone = path.length === 0 && next.length === 0 && choice.steps.length === 1 && choice.key in INSTALLED_WITH;
-    return {
-      key: choice.key,
-      path: here,
-      way: alone ? (choice.key as AgentInstallMethod) : here,
-      name: alone ? INSTALLED_WITH[choice.key as AgentInstallMethod] : choice.name,
-      at: rowAt(choice),
-      words: choice.steps.length !== 1,
-      ...(then !== undefined && then !== "" ? { then: `then ${then}` } : {}),
-      elevated: steps.some((step) => step.elevated === true),
-      title: `runs ${steps.map((step) => step.display).join(", then ")}`,
-      recommended: i === 0 && (choices?.length ?? 0) > 1,
-      ...(next.length > 1 ? { sub: installMenuOf(next, here) } : {}),
-    };
-  });
-}
-
-/** What the version line says of an agent that runs: how it was installed, and its Update — or nothing. */
-export function updateOf(install: AgentInstall | undefined): { via: string; title: string } | undefined {
-  if (install?.update === undefined || install.broken === true || install.onPath === false) return undefined;
-  return { via: INSTALLED_WITH[install.update.method], title: `update it: runs ${install.update.display}` };
-}
-
-// --- Connections → Agents: the rows and the shelf -----------------------------------------------
-
-/**
- * Where an agent is drawn in Connections → Agents: a row of its own once its binary is on this machine
- * (running, half removed, or found where this app's PATH does not reach), and a tile on the shelf under
- * the card while it is not — the check looked for the binary, found none, and could not start one. One
- * that cannot run without a key and has none (`keyNeeded`) is on the shelf too, until it has its key
- * (the person, 2026-11-19: grouped "with the uninstalled tools until you add an api key"). An agent the
- * check did not look for (a CLI JaiRA cannot install, one turned off) is a row.
- */
-export function agentPlaceOf(probe: ProbeResult | undefined): "row" | "shelf" {
-  if (probe?.status !== "failed") return "row";
-  if (probe.keyNeeded !== undefined) return "shelf";
-  return probe.install !== undefined && probe.install.path === undefined ? "shelf" : "row";
-}
-
-/**
- * Where a model API is drawn in Connections → Model APIs: a row once it has a key (or is turned off, or
- * not checked yet), and a tile on the shelf under the card while it has none (`keyNeeded`) — the
- * agents' rule for a key (the person, 2026-11-19: "model apis should have the same shelf").
- */
-export function routePlaceOf(probe: ProbeResult | undefined): "row" | "shelf" {
-  return keyTileOf(probe) !== undefined ? "shelf" : "row";
-}
-
-/** A shelf tile for an agent or a model API waiting on its key: the line under its name, and its button's title. */
-export function keyTileOf(probe: ProbeResult | undefined): { sub: string; title: string } | undefined {
-  if (probe?.status !== "failed" || probe.keyNeeded === undefined) return undefined;
-  return { sub: "needs an API key", title: `store ${probe.keyNeeded}` };
-}
-
-/**
- * Whether the check could not reach the program: not installed, what is left of an install, or installed
- * where this app's PATH does not reach. Then who it runs as, its shell and its settings say nothing that
- * matters yet, and the row shows only what would make it work.
- */
-export function unreachedOf(probe: ProbeResult | undefined): boolean {
-  const install = probe?.install;
-  return probe?.status === "failed" && install !== undefined && (install.path === undefined || install.broken === true || install.onPath === false);
-}
-
-/** Not installed at all — nothing of it found: what an opened row offers is Install, not a list of ways. */
-export function notInstalledOf(probe: ProbeResult | undefined): boolean {
-  const install = probe?.install;
-  return probe?.status === "failed" && install !== undefined && install.path === undefined && install.broken !== true;
-}
-
-/**
- * The way an install that failed was asked for, to try it again the same way — undefined while it runs,
- * after it worked, after a Cancel, or for an update (no way named).
- */
-export function retryWayOf(log: { running: boolean; way?: InstallWay | undefined; outcome?: { ok: true } | { ok: false; reason: string } | undefined } | undefined): InstallWay | undefined {
-  if (log === undefined || log.running || log.outcome === undefined || log.outcome.ok || /cancelled$/.test(log.outcome.reason)) return undefined;
-  return log.way;
-}
-
-/** A closed row's install button as the retry of the way that failed: "Install again", by that way. */
-export function retryActionOf(action: AgentAction | undefined, retry: InstallWay | undefined): AgentAction | undefined {
-  if (action?.kind !== "install" || action.path !== undefined || retry === undefined) return action;
-  return { kind: "install", label: "Install again", title: "try the same way again", ...(typeof retry === "string" ? { method: retry } : { choice: retry }) };
-}
-
-/** A shelf tile's line under its name, and the ways to install it — the recommended one first. */
-export function shelfTileOf(install: AgentInstall | undefined): { sub: string; ways: InstallPanelRow[]; menu?: InstallMenuRow[] } {
-  const ways = (installPanelOf(install)?.rows ?? []).filter((row) => row.method !== undefined || row.choice !== undefined);
-  if (install?.choices !== undefined) {
-    const menu = installMenuOf(install.choices);
-    const first = install.choices[0];
-    const steps = first !== undefined ? defaultPathOf(first) : [];
-    // What the recommended way takes: the things it installs before the program itself, if any.
-    const before = steps.slice(0, -1).map((step) => step.title);
-    const sub = first === undefined ? "nothing here installs it" : before.length > 0 ? `installs ${before.join(" and ")} first` : `installs with ${steps[0]?.via ?? first.name}`;
-    return { sub, ways, menu };
-  }
-  const first = install?.install?.[0];
-  return { sub: first !== undefined ? `installs with ${first.via}` : "nothing here installs it", ways };
-}
-
-// --- Connections → Git: git, and the forges' own CLIs ------------------------------------------
-
-/** The git programs as their rows and tiles name them. */
-export const GIT_CLI_TITLES: Readonly<Record<GitCliName, string>> = { git: "Git", gh: "GitHub CLI", glab: "GitLab CLI" };
-
-/** What a git program's tile says it is for, under its name — the forge it calls. */
-export const GIT_CLI_FOR: Readonly<Record<GitCliName, string>> = { git: "", gh: "GitHub from a shell", glab: "GitLab from a shell" };
-
-/**
- * Where a git program is drawn in Connections → Git: git is always a row — JaiRA cannot do without it,
- * so its absence is said where it is looked for, not tucked on a shelf — and gh and glab are rows once
- * the check found them, tiles under the card while it did not (the agents' rule, {@link agentPlaceOf}).
- */
-export function gitCliPlaceOf(name: GitCliName, probe: ProbeResult | undefined): "row" | "shelf" {
-  return name === "git" ? "row" : agentPlaceOf(probe);
-}
-
-/**
- * A git program's install panel: the agents', less the path to use — a git program found where this
- * app's PATH does not reach has that folder added to it by the check itself, so one still reported so
- * is in WSL, where its sentence says what to do.
- */
-export function gitCliPanelOf(install: AgentInstall | undefined): ReturnType<typeof installPanelOf> {
-  if (install?.onPath === false && install.broken !== true) return undefined;
-  return installPanelOf(install);
-}
-
-/** A git program's one button on its closed row: the install or reinstall that would make it work, or nothing. */
-export function gitCliActionOf(probe: ProbeResult | undefined): AgentAction | undefined {
-  if (probe === undefined || probe.status !== "failed") return undefined;
-  const fix = gitCliPanelOf(probe.install)?.rows[0];
-  if (fix === undefined || (fix.method === undefined && fix.choice === undefined)) return undefined;
-  return { kind: "install", label: fix.button, title: fix.title, ...(fix.method !== undefined ? { method: fix.method } : {}), ...(fix.choice !== undefined ? { choice: fix.choice } : {}) };
-}
-
-/**
- * A closed agent row's one line: the state's word, then — ready — its version and how it was installed,
- * or else what the check found. Drawn on one line; the opened row says the check whole, with its fix.
- */
-export function agentLineOf(probe: ProbeResult | undefined, state: ProviderState, install: AgentInstall | undefined): { word: string; rest: string | undefined } {
-  const word = providerSayState(probe, state);
-  if (probe === undefined || state === "off" || state === "unchecked") return { word, rest: undefined };
-  if (state === "available") {
-    const via = install?.method !== undefined ? INSTALLED_WITH[install.method] : undefined;
-    const parts = [probe.version, via].filter((part): part is string => part !== undefined && part !== "");
-    return { word, rest: parts.length > 0 ? parts.join(" · ") : undefined };
-  }
-  return { word, rest: probe.detail !== "" ? probe.detail : undefined };
-}
-
-/** The one button a closed agent row carries beside its switch: what would make it work. */
-export type AgentAction =
-  | { kind: "install"; label: string; title: string; method?: AgentInstallMethod; choice?: readonly string[]; path?: string }
-  | { kind: "sign-in"; label: string; title: string }
-  | { kind: "add-key"; label: string; title: string };
 
 /**
  * What fixes an agent row, as its one button: the reinstall of what is left of an install, the path it
@@ -421,43 +158,14 @@ export type AgentAction =
  * nothing, for a row that works, is off, or has not been checked.
  */
 export function agentActionOf(spec: ProviderSpec, probe: ProbeResult | undefined, state: ProviderState, install: AgentInstall | undefined, merged: Record<string, unknown>): AgentAction | undefined {
-  if (probe === undefined || state === "off" || state === "unchecked") return undefined;
-  const fix = installPanelOf(install)?.rows[0];
-  if (fix !== undefined) {
-    return { kind: "install", label: fix.button, title: fix.title, ...(fix.method !== undefined ? { method: fix.method } : {}), ...(fix.choice !== undefined ? { choice: fix.choice } : {}), ...(fix.path !== undefined ? { path: fix.path } : {}) };
-  }
-  if (probe.accounts?.some((account) => account.refused !== undefined) === true) return { kind: "sign-in", label: "Sign in again", title: "opens the sign-in page" };
-  if (state === "needs-sign-in" && probe.accounts !== undefined) return { kind: "sign-in", label: probe.lapsed === true ? "Sign in again" : "Sign in", title: "opens the sign-in page" };
-  if ((state === "unavailable" || state === "unconfigured") && spec.credential === "required" && probe.credential === undefined && probe.accounts === undefined) {
-    const { plusTitle, plusSub } = keyBoxWords(spec, merged);
-    return { kind: "add-key", label: plusTitle, title: `store ${plusSub}` };
-  }
-  return undefined;
-}
-
-/**
- * Whether an agent row offers Check again beside its button: it is signed out, its sign-in was refused,
- * or the check found it not working — what a sign-in from a terminal, or an install done elsewhere,
- * fixes without this app seeing it (the person, 2026-11-18: "the settings / connections pane should
- * also have check again / sign in (if not signed in or an error)"). The conversation's error and the
- * composer's line offer the same pair (`RouteFixes`).
- */
-export function agentChecksAgain(probe: ProbeResult | undefined, state: ProviderState): boolean {
-  return probe !== undefined && (state === "needs-sign-in" || state === "unavailable");
+  return frameworkAgentActionOf(probe, state, install, keyNeedOf(spec, merged), JAIRA_PANEL_WORDS);
 }
 
 /** Who a closed agent row runs as, in a chip: the login in use, or the key it names and where that was found. */
-export type AgentChip = { kind: "login"; who: string; fact: string | undefined; more: number } | { kind: "key"; name: string; where: string | undefined; missing: boolean };
-
 export function agentChipOf(probe: ProbeResult | undefined, state: ProviderState, merged: Record<string, unknown>): AgentChip | undefined {
-  if (probe === undefined || state === "off") return undefined;
-  const accounts = probe.accounts ?? [];
-  const account = accounts.find((one) => one.active) ?? accounts[0];
-  if (account !== undefined) return { kind: "login", who: account.label, fact: loginFacts(account)[0], more: accounts.length - 1 };
   const named = typeof merged["credential"] === "string" ? merged["credential"] : undefined;
-  if (named === undefined) return undefined;
-  const missing = probe.credentialMissing !== undefined;
-  return { kind: "key", name: named, where: probe.credential !== undefined ? `in ${SECRET_SOURCE_LABELS[probe.credential.source]}` : missing ? "not found anywhere" : undefined, missing };
+  const key = named !== undefined ? { name: named, ...(probe?.credential !== undefined ? { where: `in ${SECRET_SOURCE_LABELS[probe.credential.source]}` } : {}), ...(probe?.credentialMissing !== undefined ? { missing: true } : {}) } : undefined;
+  return frameworkAgentChipOf(probe, state, key);
 }
 
 /** What an agent's folded settings hold, for the line that opens them: its first fields, by label. */
@@ -514,26 +222,6 @@ export function routeChipOf(spec: ProviderSpec, probe: ProbeResult | undefined, 
   const named = typeof merged["credential"] === "string" ? merged["credential"] : spec.credential === "required" ? spec.suggestedCredential : undefined;
   if (named === undefined) return undefined;
   return { kind: "key", name: named, where: probe.credential !== undefined ? `in ${SECRET_SOURCE_LABELS[probe.credential.source]}` : undefined, missing: false };
-}
-
-/**
- * The words of an agent's + box: "Sign in" when there is nobody, "Sign in again" when the sign-in on file
- * stopped working (`lapsed`), "Switch account" when there is somebody.
- */
-export function loginAddWords(accounts: readonly AgentAccount[], lapsed = false): { title: string; sub: string } {
-  return {
-    title: accounts.length === 0 ? (lapsed ? "Sign in again" : "Sign in") : "Switch account",
-    sub: accounts.length === 0 ? "opens the sign-in page" : "signs in as someone else",
-  };
-}
-
-/**
- * The login's plan, in the agent's own word. Only the plan: how it signed in ("via claude.ai") and a
- * personal organization named after its owner say nothing a person needs on the card (the person's
- * ruling, 2026-09-23), and the card is a fixed width.
- */
-export function loginFacts(account: AgentAccount): string[] {
-  return account.plan !== undefined ? [`${account.plan.charAt(0).toUpperCase()}${account.plan.slice(1)} plan`] : [];
 }
 
 /** This layer's own block for a provider, and the merged one — values and placeholders respectively. */
@@ -680,23 +368,11 @@ export function useProviderRow({
 }
 
 /**
- * The sentence's first word: "sign-in expired" over the state's own when a login's call was refused, or
- * when the sign-in on file still names its account and no longer works (`lapsed`).
- */
-export function providerSayState(probe: ProbeResult | undefined, state: ProviderState): string {
-  if (state === "needs-sign-in" && probe?.lapsed === true) return "sign-in expired";
-  return probe?.accounts?.some((account) => account.refused !== undefined) === true ? "sign-in expired" : stateWord(state);
-}
-
-/**
  * A provider's key boxes (`KeyBoxes`): the key it names, if any, and the + box's words. Nothing for a
  * runtime that uses no key.
  */
 export function keyBoxWords(spec: ProviderSpec, merged: Record<string, unknown>): { named: string | undefined; plusTitle: string; plusSub: string } {
-  const named = typeof merged["credential"] === "string" ? merged["credential"] : undefined;
-  const plusTitle = named !== undefined ? "Replace the key" : "Add a key";
-  const plusSub = named ?? spec.suggestedCredential ?? (spec.credential === "optional" ? "usually none" : "name it, then paste it");
-  return { named, plusTitle, plusSub };
+  return frameworkKeyBoxWords(keyNeedOf(spec, merged));
 }
 
 /**

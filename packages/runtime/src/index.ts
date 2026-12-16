@@ -104,7 +104,7 @@ export * from "./sshAccess";
 export * from "./setupRun";
 // A workspace's container (decision 0027): made, kept up, and where its commands go.
 export * from "./container";
-export * from "./gitClis";
+
 export * from "./agentOutcome";
 export * from "./executorStack";
 export * from "./executorTree";

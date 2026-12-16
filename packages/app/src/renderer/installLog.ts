@@ -24,6 +24,8 @@ export interface InstallLog {
   running: boolean;
   /** Was it an update — no way named — rather than an install. */
   update: boolean;
+  /** A sign-in's output rather than an install's: the agent's login, as it printed it. */
+  signIn?: boolean;
   /** The way it was asked for, so one that failed can be tried again the same way. */
   way?: InstallWay | undefined;
   /** Once it answered: whether it worked, and if not, why — "the install was cancelled" for a Cancel. */
@@ -36,6 +38,11 @@ export const INSTALL_LOG_KEEP = 64 * 1024;
 /** An install just pressed: nothing printed yet. */
 export function startedInstallLog(way: InstallWay | undefined): InstallLog {
   return { blocks: [], running: true, update: way === undefined, ...(way !== undefined ? { way } : {}) };
+}
+
+/** A sign-in just pressed: nothing printed yet. Shown where an install's output is, under the agent's row. */
+export function startedSignInLog(): InstallLog {
+  return { blocks: [], running: true, update: false, signIn: true };
 }
 
 /** The store's key for an install: `agent:claude-cli`, `gitCli:gh` — an agent may be called `git`. */
@@ -81,15 +88,16 @@ export function installLogPlain(log: InstallLog, plainOf: (raw: string) => strin
 
 /** The words at the head of the box: what it is doing, or how it went. */
 export function installLogHeadOf(log: InstallLog): { tone: "running" | "ok" | "failed" | "cancelled"; words: string } {
-  if (log.running) return { tone: "running", words: log.update ? "updating…" : "installing…" };
+  const what = log.signIn === true ? "sign-in" : log.update ? "update" : "install";
+  if (log.running) return { tone: "running", words: log.signIn === true ? "signing in…" : log.update ? "updating…" : "installing…" };
   const outcome = log.outcome;
-  if (outcome === undefined || outcome.ok) return { tone: "ok", words: log.update ? "updated" : "installed" };
-  if (/cancelled$/.test(outcome.reason)) return { tone: "cancelled", words: log.update ? "update cancelled" : "install cancelled" };
+  if (outcome === undefined || outcome.ok) return { tone: "ok", words: log.signIn === true ? "signed in" : log.update ? "updated" : "installed" };
+  if (/cancelled$/.test(outcome.reason)) return { tone: "cancelled", words: `${what} cancelled` };
   // An installer that exited with an error said why in the output under the head: the head says where.
   const exited = /^(?:(step \d+ of \d+), ([^:]+): )?'[^']*' exited (\S+?):?(?: |$)/.exec(outcome.reason);
   if (exited !== null && log.blocks.some((block) => block.text.length > 0)) {
     const [, step, title, code] = exited;
-    return { tone: "failed", words: `${log.update ? "update" : "install"} failed${step !== undefined ? ` at ${step}, ${title}` : ""} — exited ${code}` };
+    return { tone: "failed", words: `${what} failed${step !== undefined ? ` at ${step}, ${title}` : ""} — exited ${code}` };
   }
   return { tone: "failed", words: outcome.reason };
 }

@@ -11,7 +11,7 @@
  * Asking is cheap and spends nothing: two HTTP GETs, a `claude` started only to answer `initialize`,
  * `codex app-server` asked for `model/list`, a local server's `/models`, a GGUF's header.
  */
-import { claudeModelsSource, codexModelsSource } from "@declarative-ai/agents-cli";
+import { AGENT_CLI_ROUTE_KEYS, AGENT_CLI_ROUTES, agentCliModelSources, claudeModelsSource, type AgentCliRouteKey } from "@declarative-ai/agents-cli";
 import {
   acceptanceOf,
   canonicalIdFor,
@@ -93,8 +93,9 @@ export const fetchCatalogText: FetchText = async (url, init) => {
  *
  *  1. OpenRouter, and its mirrors of the native routes (which only fill, never overwrite);
  *  2. Anthropic's `/v1/models`, when the anthropic route has a key;
- *  3. each agent a check found working — `claude-cli` asks the configured binary, `claude-code` the SDK's
- *     bundled one, `codex-cli` its own;
+ *  3. each agent a check found working that lists its models (agents-cli's `agentCliModelSources`, the
+ *     same every app over declarative-ai lists: claude, codex, opencode), by the configured binary — and
+ *     `claude-code`, JaiRA's in-process route, by the SDK's bundled claude;
  *  4. the `local` server's `/models`, and the `embedded` route's GGUF headers.
  */
 export function catalogSources(inputs: CatalogInputs, deps: CatalogSourceDeps = {}): PlannedSource[] {
@@ -108,20 +109,22 @@ export function catalogSources(inputs: CatalogInputs, deps: CatalogSourceDeps = 
   const ok = new Map(inputs.executors.filter((p) => p.status === "ok").map((p) => [p.name, p]));
   const agentPrint = (probe: ProbeResult, command: string): string =>
     digest(JSON.stringify([command, probe.version ?? "", (probe.accounts ?? []).map((a) => [a.label, a.active])]));
-  const claudeCli = ok.get("claude-cli");
-  if (claudeCli !== undefined) {
-    const command = inputs.agents?.claudeCli?.command ?? "claude";
-    out.push({ source: claudeModelsSource({ command, route: "claude-cli" }), fingerprint: agentPrint(claudeCli, command) });
-  }
-  const claudeCode = ok.get("claude-code");
-  const bundled = (deps.sdkClaude ?? sdkClaudeBinary)();
-  if (claudeCode !== undefined && bundled !== undefined) {
-    out.push({ source: claudeModelsSource({ command: bundled, route: "claude-code" }), fingerprint: agentPrint(claudeCode, bundled) });
-  }
-  const codex = ok.get("codex-cli");
-  if (codex !== undefined) {
-    const command = inputs.agents?.codex?.command ?? "codex";
-    out.push({ source: codexModelsSource({ command, route: "codex-cli" }), fingerprint: agentPrint(codex, command) });
+  // The binary each agent route runs here: its own block's for claude and codex, a generic CLI's by its name.
+  const configured = (route: AgentCliRouteKey): string | undefined =>
+    route === "claude-cli" ? inputs.agents?.claudeCli?.command : route === "codex-cli" ? inputs.agents?.codex?.command : inputs.agents?.genericCli?.find((one) => one.name === route)?.command;
+  for (const route of AGENT_CLI_ROUTE_KEYS) {
+    const probe = ok.get(route);
+    if (probe !== undefined) {
+      const command = configured(route) ?? AGENT_CLI_ROUTES[route].command;
+      for (const source of agentCliModelSources({ include: [route], commands: { [route]: command } })) out.push({ source, fingerprint: agentPrint(probe, command) });
+    }
+    if (route !== "claude-cli") continue;
+    // JaiRA's in-process route runs the SDK's own claude, which lists as claude-cli does.
+    const claudeCode = ok.get("claude-code");
+    const bundled = (deps.sdkClaude ?? sdkClaudeBinary)();
+    if (claudeCode !== undefined && bundled !== undefined) {
+      out.push({ source: claudeModelsSource({ command: bundled, route: "claude-code" }), fingerprint: agentPrint(claudeCode, bundled) });
+    }
   }
 
   const local = routes["local"];

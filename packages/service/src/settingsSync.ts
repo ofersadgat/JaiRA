@@ -67,7 +67,7 @@ import {
   type SyncedFileLayer,
   type SyncedLayer,
 } from "@jaira/shared";
-import { loginStateOf, type AgentLoginStore } from "./agentLogins";
+import { loginStateOf, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import type { Fleet } from "./fleet";
 
 /** When and by which machine a piece was last changed. */

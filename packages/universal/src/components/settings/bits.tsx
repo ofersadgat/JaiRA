@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
-import { brandHex, brandMark, brandOf } from "@jaira/ui/brands";
+import { brandHex, brandMark, brandOf } from "@mist-weaver-framework/connections/brands";
 import { Txt, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Svg } from "@mist-weaver-framework/ui";

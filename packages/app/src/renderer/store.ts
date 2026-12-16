@@ -83,7 +83,7 @@ import type {
   RunTarget,
 } from "@jaira/shared/browser";
 import { withNoticeRead } from "./noticesModel";
-import { appendInstallLog, installLogKey, startedInstallLog, type InstallLog } from "./installLog";
+import { appendInstallLog, installLogKey, startedInstallLog, startedSignInLog, type InstallLog } from "./installLog";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
@@ -4547,16 +4547,25 @@ export function useApp() {
        */
       signIn: async (name: string) => {
         if (ref.current.signingIn.includes(name)) return;
-        patch({ signingIn: [...ref.current.signingIn, name], error: null });
+        // What the login prints is shown under the row, as an install's is: its link, its code.
+        const key = installLogKey({ kind: "agent", name });
+        patch({ signingIn: [...ref.current.signingIn, name], installLogs: { ...ref.current.installLogs, [key]: startedSignInLog() }, error: null });
+        let ended: InstallLog["outcome"];
         try {
           const outcome = await invoke("executor:signIn", { name });
+          ended = outcome.ok ? { ok: true } : { ok: false, reason: outcome.reason };
           // A cancel is the person's own doing, and says nothing they need told.
           if (!outcome.ok && !/cancelled$/.test(outcome.reason)) patch({ error: outcome.reason });
           applyAvailability(patch, await invoke("availability:read", undefined));
         } catch (e) {
+          ended = { ok: false, reason: e instanceof Error ? e.message : String(e) };
           fail(e);
         } finally {
-          patch({ signingIn: ref.current.signingIn.filter((waiting) => waiting !== name) });
+          const log = ref.current.installLogs[key];
+          patch({
+            signingIn: ref.current.signingIn.filter((waiting) => waiting !== name),
+            ...(log !== undefined ? { installLogs: { ...ref.current.installLogs, [key]: { ...log, running: false, outcome: ended } } } : {}),
+          });
         }
       },
       cancelSignIn: async (name: string) => {

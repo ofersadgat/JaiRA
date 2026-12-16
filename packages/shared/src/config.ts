@@ -11,6 +11,7 @@ import type { Scope } from "./scopes";
 import { CHAT_SESSION } from "./task";
 import { PERMISSION_MODES, type PermissionMode } from "./operationVocabulary";
 import type { JsonValue } from "@declarative-ai/json";
+import type { GenericCliMcp, GenericCliSpec } from "@declarative-ai/agents-cli";
 import type { CredentialUse } from "./executors";
 import {
   DEFAULT_PUBLISH_MODE,
@@ -185,26 +186,16 @@ export interface JairaClaudeCliConfig extends JairaExecutorConfig {
 /**
  * A non-Claude coding-agent CLI (DESIGN §8.1's `generic-cli`, §16).
  *
- * Registered by `@jaira/runtime`'s `registerGenericAgents` and driven through
- * JaiRA's Exec layer, so a WSL project runs it inside the distro. It is
+ * Registered by `@jaira/runtime`'s `registerGenericAgents` and driven by
+ * `@declarative-ai/agents-cli`'s generic CLI query ({@link GenericCliSpec}, whose fields
+ * these are) through JaiRA's agent spawn, so a WSL project runs it inside the distro. It is
  * **policy-weak by design**: a generic binary has no permission callback, so §8.2's
  * capability gate refuses it under a policy that can require approval rather than
  * letting it run unguarded.
  */
-export interface JairaGenericCliAgent extends JairaExecutorConfig {
+export interface JairaGenericCliAgent extends JairaExecutorConfig, GenericCliSpec {
   /** Registry name a state's `functionRef` uses. Default `generic-cli`. */
   name?: string;
-  /** The executable. */
-  command: string;
-  /**
-   * argv template. A literal `{prompt}` element is replaced by the instruction;
-   * with no placeholder the prompt is appended after `--`.
-   */
-  args?: string[];
-  /** How the instruction reaches the binary. Default: as an argument. */
-  prompt?: "argument" | "stdin";
-  /** Extra environment for the child process. */
-  env?: Record<string, string>;
   /**
    * How this binary is handed JaiRA's tools over MCP, as codex is (decision 0007 §3). Absent, the binary
    * can be served nothing and keeps its own tools, so a permission set that refuses anything refuses it.
@@ -216,26 +207,16 @@ export interface JairaGenericCliAgent extends JairaExecutorConfig {
  * How a generic CLI is pointed at JaiRA's tool bridge for a run. The bridge's address exists only once
  * the run starts, so the binary is told it through placeholders: `{mcpUrl}` is the bridge's URL (it
  * carries the run's secret), `{mcpConfig}` the path of the file JaiRA writes from {@link config} for the
- * run. Either may stand anywhere inside a string of `args`, `env` or `config`.
+ * run. Either may stand anywhere inside a string of `args`, `env` or `config`. `@declarative-ai/agents-cli`'s
+ * {@link GenericCliMcp}; the file's name defaults to `jaira-mcp.json` here.
  */
-export interface JairaGenericCliMcp {
-  /** Arguments added for the run, after the configured `args` and before an appended prompt. */
-  args?: string[];
-  /** Variables set for the run, over the agent's own `env`. */
-  env?: Record<string, string>;
-  /** A config file written for the run, removed after it: this value as JSON, placeholders filled. */
-  config?: JsonValue;
-  /** The file's name, for a binary that reads it by extension. Default `jaira-mcp.json`. */
-  configName?: string;
-  /**
-   * The person's statement that, started so, the binary has none of its own tools: it reads, writes and
-   * runs commands only through the ones served. JaiRA cannot check it. Stated, the agent is held to a
-   * permission set as codex is, every call put to the gate at the bridge.
-   */
-  builtinsOff?: boolean;
-}
+export interface JairaGenericCliMcp extends GenericCliMcp {}
 
-/** The two placeholders a generic CLI's {@link JairaGenericCliMcp} is filled with. */
+/**
+ * The two placeholders a generic CLI's {@link JairaGenericCliMcp} is filled with — agents-cli's
+ * `MCP_URL_PLACEHOLDER` and `MCP_CONFIG_PLACEHOLDER`, spelled here too because this module reaches the
+ * renderer and that package is Node's.
+ */
 export const MCP_URL_PLACEHOLDER = "{mcpUrl}";
 export const MCP_CONFIG_PLACEHOLDER = "{mcpConfig}";
 

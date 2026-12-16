@@ -21,7 +21,7 @@ describe("catalogSources — what this machine asks, in merge order", () => {
     const planned = catalogSources(
       {
         secrets: secrets({ ANTHROPIC_API_KEY: "sk-ant" }),
-        executors: [ok("claude-cli"), ok("claude-code"), ok("codex-cli"), { ...ok("generic"), status: "failed" }],
+        executors: [ok("claude-cli"), ok("claude-code"), ok("codex-cli"), ok("gemini-cli"), ok("opencode"), { ...ok("generic"), status: "failed" }],
         models: { routes: { local: { baseURL: "http://localhost:1234/v1" }, embedded: { weights: { "qwen3-8b-q4": { modelPath: "C:/w/qwen.gguf" } } } } },
       },
       { sdkClaude: () => "C:/sdk/claude.exe" },
@@ -33,6 +33,8 @@ describe("catalogSources — what this machine asks, in merge order", () => {
       "claude-cli-models",
       "claude-code-models",
       "codex-cli-models",
+      // gemini lists none; opencode does, as in every app.
+      "opencode-models",
       "local-models",
       "embedded-models",
     ]);

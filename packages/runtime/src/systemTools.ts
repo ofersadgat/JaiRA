@@ -56,6 +56,7 @@ import {
 import { WindowsSystem } from "./system/windows";
 import { SessionProcessError, PROCESS_WAIT_DEFAULT_MS, PROCESS_WAIT_MAX_MS, type SessionProcesses, type SessionProcessSummary } from "./sessionProcesses";
 import { isAlive } from "./leftRunning";
+import { agentOfCommand } from "@mist-weaver-framework/connections/agent-catalog";
 import { MacSystem } from "./system/macos";
 import { ProcessOutputRefusal, ProcessOutputs, outputSourceFor, procOwner } from "./processOutput";
 
@@ -157,8 +158,11 @@ const CRITICAL = new Set([
   "loginwindow",
 ]);
 
-/** An agent JaiRA runs, wherever it sits under the engine (a shim makes the real one a grandchild). */
-const AGENT_NAMES = /^(claude|codex)(\.exe)?$/i;
+/**
+ * An agent JaiRA runs, wherever it sits under the engine (a shim makes the real one a grandchild): any
+ * coding agent the framework's catalog knows, by its program (`claude`, `codex.exe`, `opencode`).
+ */
+const isAgentProgram = (name: string): boolean => agentOfCommand(name) !== undefined;
 
 /** Runtimes many programs share — an ancestor running one does not make every one of them JaiRA's. */
 const SHARED_RUNTIMES = /^(node|bun|deno|python[0-9.]*|powershell|pwsh|cmd|bash|zsh|sh|wsl|conhost|explorer|windowsterminal|terminal|iterm2|code)(\.exe)?$/i;
@@ -210,7 +214,7 @@ export function protectedProcesses(rows: readonly ProcessRow[], enginePid: numbe
     for (const child of children.get(row.pid) ?? []) {
       if (child.pid === row.pid || !isChildOf(child, row)) continue;
       if (depth === 0) out.set(child.pid, "JaiRA started it, to run an agent or a tool");
-      else if (AGENT_NAMES.test(child.name)) out.set(child.pid, "it is an agent JaiRA is running");
+      else if (isAgentProgram(child.name)) out.set(child.pid, "it is an agent JaiRA is running");
       queue.push({ row: child, depth: depth + 1 });
     }
   }

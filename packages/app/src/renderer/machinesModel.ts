@@ -5,6 +5,7 @@
  * run by run (`Words.tsx`).
  */
 import { LAN_PAIRING_PORT, MACHINE_PIECE_WORDS, PAIRING_CODE_MS, parseRemoteProjectKey, type CopyChoice, type MachineForm, type MachinesView, type NearbyEvent, type PeerView, type SettingsSyncView } from "@jaira/shared/browser";
+import { agentOf } from "@mist-weaver-framework/connections/agent-catalog";
 import { dotOf, faceOf, machineKindOf, type MachineFace } from "./environmentModel";
 import type { MachineMark } from "./machineIcons";
 import { syncCache } from "./store";
@@ -35,8 +36,8 @@ export const COPY_CHOICES: ReadonlyArray<readonly [string, CopyChoice["mode"]]> 
   ["Nothing", "nothing"],
 ];
 
-/** What an agent is called in Settings → Machines' sign-ins row. */
-const AGENT_NAMES: Record<string, string> = { "claude-cli": "Claude Code", "codex-cli": "Codex" };
+/** What an agent is called in Settings → Machines' sign-ins row, by its route: the framework's catalog's name for it. */
+const agentName = (route: string): string => agentOf(route)?.title ?? route;
 
 /**
  * Settings → Machines' settings section (decision 0026): what the switch's row says, what stays on this
@@ -55,14 +56,14 @@ export function settingsSyncWords(sync: SettingsSyncView | undefined, now = Date
     ? `Your Shared and Just you settings with their permission sets and workflows, the keys in JaiRA's keychain, your forge sign-ins and your agents' sign-ins follow you to every paired machine; the latest change to each wins. ${when}`
     : "This machine keeps its own settings: it neither sends its changes nor takes the other machines'.";
   const following = sync.logins.filter((l) => l.synced);
-  const followed = following.map((l) => AGENT_NAMES[l.agent] ?? l.agent);
+  const followed = following.map((l) => agentName(l.agent));
   const where = following.find((l) => l.where !== undefined)?.where;
   const not = sync.logins.filter((l) => !l.synced);
   const logins = [
     followed.length > 0
       ? `${followed.join(" and ")} ${followed.length === 1 ? "follows" : "follow"}${where !== undefined ? `, kept ${where}` : ""}: signed in or out on one machine, signed in or out on all.`
       : "",
-    ...not.map((l) => `${AGENT_NAMES[l.agent] ?? l.agent} does not here: ${l.why ?? "it cannot be reached"}.`),
+    ...not.map((l) => `${agentName(l.agent)} does not here: ${l.why ?? "it cannot be reached"}.`),
   ]
     .filter((line) => line !== "")
     .join(" ");

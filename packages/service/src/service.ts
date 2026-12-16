@@ -286,8 +286,7 @@ import {
   probeExecutor,
   withSignInRefusal,
   installAgent,
-  installGitCli,
-  probeGitCli,
+  placedOnMachine,
   machineInstallDeps,
   freshMachineInstallDeps,
   agentPackageOf,
@@ -951,7 +950,8 @@ import { WorkspaceMaker } from "./workspaces";
 import { setupToolPort } from "./setupTools";
 import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
-import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "./agentLogins";
+import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
+import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
 import { machineTags } from "./machine";
 import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
@@ -1833,6 +1833,7 @@ export class AppService {
     this.agentLogins =
       options.agentLogins ??
       nativeAgentLogins({
+        app: "JaiRA",
         // Agents in WSL keep their sign-ins inside the distro: read and written there.
         wsl: () => {
           try {
@@ -7633,7 +7634,8 @@ export class AppService {
       // default binary.
       registerGenericAgents(registry, {
         execEnv: config.execEnvironment,
-        exec,
+        // Recorded as every process the run's Exec starts is.
+        observer,
         agents: enabledGenericAgents(config.agents),
         // A CLI's key, looked up as each run starts — the chain the probe reads.
         secret: (name) => this.secretResolver(open).lookup(name)?.value,
@@ -14581,11 +14583,17 @@ export class AppService {
     const config = this.effectiveConfig();
     const controller = new AbortController();
     this.signIns.set(name, controller);
+    // What the login prints goes to the row that started it, as an install's does (`install:output`).
+    const output = this.installOutput({ kind: "agent", name });
     try {
       const outcome = await signInAgent(info, {
         exec: new NodeExec({ execEnv: config.execEnvironment }),
         execEnv: config.execEnvironment,
         abortSignal: controller.signal,
+        onCommand: output.command,
+        onOutput: (_stream, chunk) => output.say(chunk),
+        // Where it could not open a browser itself (a remote machine, WSL), the page it printed is the way in.
+        onUrl: (url) => output.say(`\r\nIf no browser window opened, open ${url} to sign in.\r\n`),
       });
       if (outcome.ok) {
         this.signInRefusals.delete(name);
@@ -14596,6 +14604,7 @@ export class AppService {
       }
       return outcome;
     } finally {
+      output.end();
       this.signIns.delete(name);
       // Awaited, so the caller's next read is the check that saw the new login.
       await this.refreshAvailability().catch(() => undefined);
@@ -14809,7 +14818,8 @@ export class AppService {
     const deps = await this.installDeps();
     const results = await Promise.all(
       GIT_CLI_NAMES.map((name) =>
-        probeGitCli(name, { exec, execEnv: config.execEnvironment, deps, ...reach }).catch(
+        // git is the machine's: a workspace's container (decision 0027) is not where it is looked for.
+        probeGitCli(name, { ...placedOnMachine({ exec, execEnv: config.execEnvironment }), deps, app: "JaiRA", ...reach }).catch(
           (e: unknown): ProbeResult => ({ name, status: "not-checked", detail: `could not be checked: ${(e as Error).message}` }),
         ),
       ),
@@ -14836,15 +14846,20 @@ export class AppService {
     this.gitCliInstalls.set(name, controller);
     const output = this.installOutput({ kind: "gitCli", name });
     try {
-      const outcome = await installGitCli(name, request, {
-        exec: new NodeExec({ execEnv: config.execEnvironment }),
-        execEnv: config.execEnvironment,
-        deps: await this.installDeps(),
-        ...this.installRefresh(),
-        abortSignal: controller.signal,
-        onOutput: output.say,
-        onCommand: output.command,
-      });
+      // Installed on the machine, never into a workspace's container (decision 0027).
+      const outcome = await installGitCli(
+        name,
+        request,
+        placedOnMachine({
+          exec: new NodeExec({ execEnv: config.execEnvironment }),
+          execEnv: config.execEnvironment,
+          deps: await this.installDeps(),
+          ...this.installRefresh(),
+          abortSignal: controller.signal,
+          onOutput: output.say,
+          onCommand: output.command,
+        }),
+      );
       if (outcome.ok) output.say(INSTALLED_CHECKING);
       return outcome;
     } finally {
