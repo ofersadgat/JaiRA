@@ -6,7 +6,9 @@
  *
  * Scripted answers (`fake`), so nothing is spent. Passes when the rail shows both buttons on the opening
  * message, the banner says the conversation is deleted, and after Rewind the conversation is gone from
- * the list and the start page's box holds the opening message.
+ * the list and the start page's box holds the opening message — also in a window that typed in that
+ * box before, as one that sent the message from it has (2026-12-18: the box held what the window last
+ * typed there, nothing, and the message handed to it after it opened never reached it).
  *
  *   npm --workspace @jaira/app run build
  *   npx tsx packages/app/shots/rewind-opening.mts
@@ -37,6 +39,16 @@ async function main(): Promise<void> {
   try {
     await app.until(drawn, "the window to draw");
     await app.resize(1180, 760);
+    // This window has typed in the start page's box, and left it empty — as sending from it does.
+    await app.clickText("Chat");
+    await app.until("document.querySelector('textarea') !== null", "the start page's box", 200);
+    const box = await app.evaluate<{ x: number; y: number }>("(() => { const b = document.querySelector('textarea').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()");
+    await app.clickAt(box.x, box.y);
+    await app.type("x");
+    await app.until("document.querySelector('textarea').value === 'x'", "the box to take what is typed", 50);
+    await app.press("Backspace", 8);
+    await app.until("document.querySelector('textarea').value === ''", "the box to be empty again", 50);
+    await settle(900);
     const made = await app.ipc<{ taskId: string }>("task:create", { title: TITLE, workflow: "session", conversation: true, inputs: { message: OPENING } });
     await app.ipc("task:start", { taskId: made.taskId, fake: [{ output: "Here is a rota: Monday, Tuesday, Wednesday." }] });
     await app.clickText("Chat");

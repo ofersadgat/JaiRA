@@ -43,10 +43,34 @@ function write(key: string, text: string, now = false): void {
   else pending.set(key, setTimeout(go, WRITE_AFTER_MS));
 }
 
-/** Keep `text` under `key` now — a composer's words handed to another (a message taken back). "" forgets it. */
+/** The composers open on each key: told the words handed to it ({@link keepDraft}). */
+const open = new Map<string, Set<(text: string) => void>>();
+
+/**
+ * Keep `text` under `key` now — a composer's words handed to another (a message taken back). "" forgets it.
+ *
+ * A composer already OPEN on the key takes them too ({@link onDraftKept}). Its own text is the truth
+ * while it is open, so words kept after it opened never reached it: a conversation rewound to before
+ * its opening message is deleted and the start page opened while the rewind was still being answered,
+ * its box holding what this window last typed there — nothing, the message having been sent from it —
+ * and the message handed over a moment later was not in it (2026-12-18, the person: "it took me back
+ * to the new conversation screen and didnt populate the composer with the message").
+ */
 export function keepDraft(key: string, text: string): void {
   typed.set(key, text);
   write(key, text, true);
+  for (const tell of [...(open.get(key) ?? [])]) tell(text);
+}
+
+/** Hear the words handed to `key` ({@link keepDraft}) until the function returned is called. */
+export function onDraftKept(key: string, tell: (text: string) => void): () => void {
+  const told = open.get(key) ?? new Set();
+  open.set(key, told);
+  told.add(tell);
+  return () => {
+    told.delete(tell);
+    if (told.size === 0 && open.get(key) === told) open.delete(key);
+  };
 }
 
 /** The words `localStorage` kept for `key` before drafts lived in the engine, taken out as they are read. */
@@ -77,6 +101,8 @@ export function useKeptDraft(key: string | undefined): [string, (next: string) =
     current = { key, text: key !== undefined ? typed.get(key) : undefined };
     setOwn(current);
   }
+  // Words handed to this key while it is open are its text now (`keepDraft`).
+  useEffect(() => (key === undefined ? undefined : onDraftKept(key, (text) => setOwn({ key, text }))), [key]);
   // Nothing in the engine yet, and words from before it kept them: those, written on.
   const answered = !kept.loading && kept.error === undefined && kept.value === null;
   useEffect(() => {
