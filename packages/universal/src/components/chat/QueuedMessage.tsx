@@ -31,11 +31,21 @@ import { StartNow } from "./StartNow";
  *
  * The same bubble is a message QUEUED for a program's next `input()` (decision 0033 §9, `about: "reply"`):
  * sent while a reply was being written, waiting for it to end — or, with "Send now", joined to it.
+ *
+ * And a message the conversation DID NOT TAKE (`about: "unsent"`, `ChatThreadView.unsent`): its call
+ * failed with nothing said back, whatever the failure was. The same bubble in --bad where a waiting one
+ * is --warn; the pill an alert 11 and "not sent" (its title the failure, which the line over the box
+ * says in full); the rail "Send again" (`onSendNow`), "Edit" and "Delete" (2026-12-18, the person: "if
+ * a message wasnt sent (for whatever reason) it should essentially share the queued ui which allows me
+ * to resend the message manually").
  */
-export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, sendingNow, about = "opening", at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** A Send now on its way, or one the reply could not take. */ sendingNow?: "sending" | "waits" | undefined; /** What it waits for: the conversation to start, or the reply being written to end. */ about?: "opening" | "reply"; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
+export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, sendingNow, about = "opening", why, at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** A Send now on its way, or one the reply could not take. */ sendingNow?: "sending" | "waits" | undefined; /** What it waits for: the conversation to start, or the reply being written to end — or, `unsent`, nothing: it was not taken, and is sent again by hand. */ about?: "opening" | "reply" | "unsent"; /** Why it was not taken, for `unsent`. */ why?: string | undefined; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
   const t = useTokens();
-  const ticking = useNow(waiting && at === undefined);
+  const unsent = about === "unsent";
+  const ticking = useNow(waiting && !unsent && at === undefined);
   const now = at ?? ticking;
+  /** The ink of what holds it: a failure for one not taken, a wait otherwise. */
+  const tone = unsent ? "bad" : "warn";
   const act = (label: string, title: string, onPress: () => void): JSX.Element => (
     <Press onPress={onPress} title={title} padding={4} borderRadius={lengthToken(t, "control-radius-sm", 6)} box={({ hovered }) => ({ backgroundColor: hovered ? t.v("fill-ghost-hover") : "transparent" })}>
       {({ hovered }) => (
@@ -46,7 +56,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
     </Press>
   );
   return (
-    <View testID="queued-message" alignSelf="flex-end" alignItems="flex-end" maxWidth="78%" minWidth={0} marginTop={14} marginBottom={10}>
+    <View testID={unsent ? "unsent-message" : "queued-message"} alignSelf="flex-end" alignItems="flex-end" maxWidth="78%" minWidth={0} marginTop={14} marginBottom={10}>
       <View
         paddingVertical={8}
         paddingHorizontal={13}
@@ -56,8 +66,8 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
         borderBottomRightRadius={5}
         borderWidth={1}
         borderStyle="dashed"
-        borderColor={(waiting ? t.mix(t.v("warn"), 50, t.v("line")) : t.mix(t.v("accent"), 24, t.v("line"))) as never}
-        backgroundColor={(waiting ? t.mix(t.v("warn"), 8, t.v("panel")) : t.mix(t.v("accent"), 13, t.v("panel"))) as never}
+        borderColor={(waiting ? t.mix(t.v(tone), 50, t.v("line")) : t.mix(t.v("accent"), 24, t.v("line"))) as never}
+        backgroundColor={(waiting ? t.mix(t.v(tone), 8, t.v("panel")) : t.mix(t.v("accent"), 13, t.v("panel"))) as never}
         {...(waiting ? {} : { opacity: 0.7 })}
       >
         <Txt spec={{ voice: "app", scale: 13 / 12.5, lineHeight: 1.6, color: "text" }} whiteSpace="pre-wrap">
@@ -66,10 +76,10 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
       </View>
       {waiting ? (
         <>
-          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={startNow !== undefined ? 0 : 1} paddingLeft={8} paddingRight={startNow !== undefined ? 0 : 8} borderRadius={999} overflow="hidden" backgroundColor={t.mix(t.v("warn"), 13, t.v("panel")) as never}>
-            <Icon name="clock" size={11} color={String(t.v("warn"))} />
-            <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "warn", tabular: true }} numberOfLines={1}>
-              {`${about === "opening" ? "waiting for workspaces" : "queued"} · ${secondsOf(Math.max(0, now - since))}`}
+          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={startNow !== undefined ? 0 : 1} paddingLeft={8} paddingRight={startNow !== undefined ? 0 : 8} borderRadius={999} overflow="hidden" backgroundColor={t.mix(t.v(tone), 13, t.v("panel")) as never} {...(unsent && why !== undefined ? ({ title: why } as object) : {})}>
+            <Icon name={unsent ? "alert" : "clock"} size={11} color={String(t.v(tone))} />
+            <Txt spec={{ voice: "app", scale: 11 / 12.5, color: tone, tabular: true }} numberOfLines={1}>
+              {unsent ? "not sent" : `${about === "opening" ? "waiting for workspaces" : "queued"} · ${secondsOf(Math.max(0, now - since))}`}
             </Txt>
             {startNow !== undefined ? <StartNow variant="pill" offer={startNow.offer} onStart={startNow.onStart} faces={startNow.faces} /> : null}
           </View>
@@ -88,10 +98,10 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
                   </Txt>
                 </View>
               ) : onSendNow !== undefined ? (
-                act("Send now", "Send this into the reply being written now, rather than after it", onSendNow)
+                unsent ? act("Send again", "Send this message again, as it is", onSendNow) : act("Send now", "Send this into the reply being written now, rather than after it", onSendNow)
               ) : null}
-              {onEdit !== undefined ? act("Edit", about === "reply" ? "Take this message back to change it — it has not been sent" : "Take this message back to change it — the conversation has not started", onEdit) : null}
-              {onDelete !== undefined ? act("Delete", about === "reply" ? "Delete this message — it will not be sent" : "Delete this message — the conversation has not started, and will not", onDelete) : null}
+              {onEdit !== undefined ? act("Edit", unsent ? "Put this message in the box to change it, and send it from there" : about === "reply" ? "Take this message back to change it — it has not been sent" : "Take this message back to change it — the conversation has not started", onEdit) : null}
+              {onDelete !== undefined ? act("Delete", unsent ? "Delete this message from the conversation — it was not answered" : about === "reply" ? "Delete this message — it will not be sent" : "Delete this message — the conversation has not started, and will not", onDelete) : null}
             </View>
           ) : null}
         </>

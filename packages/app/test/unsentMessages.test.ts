@@ -8,7 +8,9 @@
 import { describe, expect, it } from "vitest";
 import type { RecordedCall } from "@jaira/persistence";
 import { AppService } from "@jaira/service";
-import { unsentErrorOf, unsentText } from "../src/renderer/chatThreadModel";
+import type { ChatUnsent } from "@jaira/shared";
+import { unsentErrorOf, unsentShownOf, unsentText, withoutUnsentTurns } from "../src/renderer/chatThreadModel";
+import type { TranscriptEntry } from "../src/renderer/transcript";
 
 const prompt = (id: string, status: string, user: string, extra: Partial<RecordedCall> = {}): RecordedCall => ({
   recordId: id,
@@ -21,7 +23,7 @@ const WHY = "Claude (cli) is signed out. Sign in to it (Settings → Connections
 describe("the messages that never reached a conversation", () => {
   it("is the opening message whose call failed before anything landed, with why", () => {
     const records = [prompt("a", "failed", "make 16 mockups", { error: { classification: "permanent", reason: WHY }, endedAt: 5 })];
-    expect(AppService.unsentOf(records, new Set())).toEqual([{ message: "make 16 mockups", reason: WHY, model: "claude-cli/default", at: 5 }]);
+    expect(AppService.unsentOf(records, new Set())).toEqual([{ id: "a", message: "make 16 mockups", reason: WHY, model: "claude-cli/default", at: 5 }]);
   });
 
   it("is only what failed AFTER the last message that landed — one answered since is history the thread tells", () => {
@@ -57,6 +59,40 @@ describe("the messages that never reached a conversation", () => {
     const refused = { classification: "permanent", reason: "claude-cli: Failed to authenticate: OAuth session expired", code: "authentication_failed" };
     const records = [prompt("a", "failed", "make 16 mockups", { error: refused, endedAt: 5 }), prompt("b", "failed", "and then", { error: { reason: "no model" } })];
     expect(AppService.unsentOf(records, new Set()).map((u) => u.signIn)).toEqual([true, undefined]);
+  });
+
+  it("is the message the thread ends on too, where its call failed with nothing said back — with its turn", () => {
+    const records = [prompt("a", "succeeded", "one"), prompt("b", "failed", "two", { error: { reason: "the model is overloaded" }, endedAt: 9 })];
+    // Both landed in the thread; the second is where it ends, and was not answered.
+    expect(AppService.unsentOf(records, new Set(["a", "b"]), { recordId: "b", turn: 2 })).toEqual([
+      { id: "b", message: "two", reason: "the model is overloaded", model: "claude-cli/default", at: 9, turn: 2 },
+    ]);
+    // Stopped by the person there: it reached the agent, and is no message unsent.
+    const stopped = [prompt("a", "failed", "one", { error: { reason: "interrupted", interrupted: {} } })];
+    expect(AppService.unsentOf(stopped, new Set(["a"]), { recordId: "a", turn: 0 })).toEqual([]);
+  });
+
+  it("is drawn under the thread as not sent — not while a message is being taken, sent again, or held for the allowance", () => {
+    const held: ChatUnsent = { id: "b", message: "two", reason: "overloaded", turn: 2 };
+    const never: ChatUnsent = { id: "c", message: "three", reason: WHY };
+    expect(unsentShownOf([held, never], false, [], [])).toEqual([held, never]);
+    expect(unsentShownOf([held, never], true, [], [])).toEqual([]);
+    expect(unsentShownOf([held, never], false, ["b"], [])).toEqual([never]);
+    // Refused for the allowance: its own line says when it is tried again.
+    expect(unsentShownOf([held, never], false, [], ["two"])).toEqual([never]);
+    expect(unsentShownOf(undefined, false, [], [])).toEqual([]);
+  });
+
+  it("is said once: the turn that holds it is not drawn above its not-sent bubble", () => {
+    const entries: TranscriptEntry[] = [
+      { kind: "message", role: "user", text: "one", turn: 0 },
+      { kind: "message", role: "assistant", text: "first answer", turn: 1 },
+      { kind: "message", role: "user", text: "two", turn: 2 },
+    ];
+    expect(withoutUnsentTurns(entries, [{ id: "b", message: "two", reason: "overloaded", turn: 2 }]).map((e) => (e.kind === "message" ? e.text : e.kind))).toEqual(["one", "first answer"]);
+    // One the conversation never held has no turn to leave out, and nothing unsent changes nothing.
+    expect(withoutUnsentTurns(entries, [{ id: "c", message: "three", reason: WHY }])).toBe(entries);
+    expect(withoutUnsentTurns(entries, [])).toBe(entries);
   });
 
   it("is not said over a reply being made: the message is being answered after all (2026-12-18)", () => {

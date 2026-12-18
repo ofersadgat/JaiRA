@@ -258,6 +258,15 @@ export function ChatThread({
                     {...doomed}
                   />
                 )}
+                {m.unsentHere.length > 0 ? (
+                  // Not taken by the conversation (`ChatThreadView.unsent`): the queued message's bubble,
+                  // with Send again — above what is queued, which was sent after it.
+                  <View paddingHorizontal={16} paddingBottom={m.queuedMessages.length > 0 ? 0 : 12} minWidth={0}>
+                    {m.unsentHere.map((one) => (
+                      <QueuedMessage key={one.id} about="unsent" message={one.message} why={one.reason} since={one.at ?? 0} waiting onSendNow={() => m.resendUnsent(one)} onEdit={() => m.editUnsent(one)} onDelete={m.deleteUnsentOf(one)} />
+                    ))}
+                  </View>
+                ) : null}
                 {m.queuedMessages.length > 0 ? (
                   // Queued for the program's next `input()` (decision 0033 §9), in the transcript's column.
                   <View paddingHorizontal={16} paddingBottom={12} minWidth={0}>

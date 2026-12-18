@@ -5,7 +5,7 @@
  * host's, reached through `jump`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, SessionTurn, SessionView, TaskStatus } from "@jaira/shared/browser";
+import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, ChatUnsent, SessionTurn, SessionView, TaskStatus } from "@jaira/shared/browser";
 import { keepDraft, useKeptDraft } from "./composerDrafts";
 import { openingOf, titleOf } from "./chatWorkflow";
 import type { ChatSurface, RewindOutcome } from "./chatSurface";
@@ -13,7 +13,7 @@ import type { ApprovalAnswerExtras } from "./approvalSurfaceTypes";
 import { useWaiting } from "./limitsStore";
 import { invoke, syncCache } from "./store";
 import { useView, useViews } from "./useView";
-import { agentTitleOf, entriesOf, journalFor, liveStatusOf, type LiveTail } from "./transcript";
+import { agentTitleOf, entriesOf, journalFor, liveStatusOf, type LiveTail, type TranscriptEntry } from "./transcript";
 import { contextNowOf, contextTotalOf } from "./runConversationModel";
 import { conversationAnswering, isProgramConversation, openingRunAnswering, stillRunningIn } from "./childRunModel";
 import { askDrawnAtItsCall } from "./approvalCall";
@@ -37,7 +37,7 @@ import { yourCommandsNote } from "./terminalModel";
  */
 export type Arming =
   | { kind: "edit"; at: string; was: string }
-  | { kind: "rewind"; seq: number; from: number; was: string; side: CutSide; waiting?: true; busy?: true }
+  | { kind: "rewind"; seq: number; from: number; was: string; side: CutSide; waiting?: true; busy?: true; /** Its message is deleted, not taken back into the box. */ drop?: true }
   | { kind: "fork"; seq: number; from: number; was: string; side: CutSide };
 
 /**
@@ -421,13 +421,21 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       void started.finally(() => setSending((n) => Math.max(0, n - 1)));
       return true;
     }
-    setSending((n) => n + 1);
     // The person's own commands since the last message go with this one (decision 0028, ruling 8) —
     // in its text, so what the agent is told is what the person sees sent.
     const yours = armed?.kind === "edit" ? [] : terminals.takeYours(taskId);
     if (yours.length > 0) message = `${message}\n\n${yourCommandsNote(yours)}`;
+    deliver(instanceId, message, armed?.kind === "edit" ? armed.at : undefined);
+    return true;
+  };
+  /**
+   * A message on its way to the conversation — typed, or one it did not take, sent again
+   * ({@link resendUnsent}) — in another message's place where `at` names one. `refused`: the engine
+   * would not take it at all, which is said under the box.
+   */
+  const deliver = (instanceId: string, message: string, at: string | undefined, refused?: () => void): void => {
+    setSending((n) => n + 1);
     setSent((was) => [...was, message]);
-    const at = armed?.kind === "edit" ? armed.at : undefined;
     // Sending re-pins. Typing into the box is the clearest possible statement that the live edge is
     // where you are, whatever you had scrolled up to read while composing.
     jump.current();
@@ -455,7 +463,12 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         }
         setError(result.failure ?? null);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        // Never taken: not a message on its way any more.
+        setSent((was) => was.filter((m, k) => k !== was.lastIndexOf(message)));
+        refused?.();
+        setError(e instanceof Error ? e.message : String(e));
+      })
       .finally(() => {
         setSending((n) => Math.max(0, n - 1));
         // Re-read through the same reader as everything else — including its rule about never
@@ -466,7 +479,6 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         // would blink off the screen and come back a minute later.
         read();
       });
-    return true;
   };
 
   /**
@@ -591,6 +603,17 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   const recordsHeld = useView("run:records", program ? recordsRequest : null);
   const records = useMemo<Record<string, OperationRecordView>>(() => Object.fromEntries((recordsHeld.value ?? []).map((row) => [row.recordId, row])), [recordsHeld.value]);
   const programCalls = useMemo(() => (program ? programCallsOf(surface.detail?.instances[0], records) : []), [program, surface.detail?.instances, records]);
+  /**
+   * The messages the conversation did not take (`ChatThreadView.unsent`), drawn under the thread as
+   * not sent — each with Send again, Edit and Delete, as a queued message is drawn ({@link unsentShownOf}).
+   * `resent`: the ones a Send again is on its way for, which are messages being sent, not unsent ones.
+   */
+  const [resent, setResent] = useState<readonly string[]>([]);
+  const waitingSaid = waitingHere.map((item) => item.message ?? "").join("\u0000");
+  const unsentHere = useMemo(
+    () => unsentShownOf(thread?.unsent, answering || sending > 0, resent, waitingSaid === "" ? [] : waitingSaid.split("\u0000")),
+    [thread, answering, sending, resent, waitingSaid],
+  );
   const threadEntries = useMemo(() => {
     /**
      * The messages that have been sent and are not in the record yet, shown as the turns they are
@@ -607,9 +630,10 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     const opening = surface.opening ?? (thread === null && surface.detail?.status === "running" ? openingMessage : null);
     const outstanding = opening === null ? sent : [opening, ...sent];
     const turns = thread?.session.turns ?? [];
-    // The messages that never reached the conversation, said where they were sent — the failure under
-    // them is `error`'s. One sent here and failing is the same message, said once.
-    const unsent = (thread?.unsent ?? []).map((u) => u.message);
+    // The messages that never reached the conversation and are on their way to it again, said where
+    // they were sent. One not on its way is drawn under the thread as not sent (`unsentHere`), and one
+    // the conversation holds is its own turn. One sent here and failing is the same message, said once.
+    const unsent = (thread?.unsent ?? []).filter((u) => u.turn === undefined && !unsentHere.includes(u)).map((u) => u.message);
     // "Holds", not "equals": the engine adds what ended among the task's background processes to the
     // message it delivers, so the conversation's copy can be the sent one with that after it.
     const pending = [...unsent, ...outstanding.filter((text) => !unsent.some((u) => holdsSentMessage(u, text)))].filter(
@@ -623,7 +647,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       surface.live ?? afterglow,
       pending,
     );
-  }, [thread, surface.journal, surface.live, afterglow, surface.opening, surface.detail?.status, openingMessage, sent]);
+  }, [thread, surface.journal, surface.live, afterglow, surface.opening, surface.detail?.status, openingMessage, sent, unsentHere]);
   /** "Every step" — the task view's offer of the program at the level of its calls (decision 0033 §1). */
   const [everyStep, setEveryStep] = useState(false);
   /**
@@ -642,15 +666,18 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   }, [programCalls, heldFirst, thread, callPlaces]);
   const entries = useMemo(
     () =>
-      weaveProgramCalls(
-        threadEntries,
-        heldCalls,
-        surface.density ?? "chat",
-        undefined,
-        surface.density === "task" && everyStep,
-        callPlaces !== undefined ? { of: callPlaces, first: heldFirst } : undefined,
+      withoutUnsentTurns(
+        weaveProgramCalls(
+          threadEntries,
+          heldCalls,
+          surface.density ?? "chat",
+          undefined,
+          surface.density === "task" && everyStep,
+          callPlaces !== undefined ? { of: callPlaces, first: heldFirst } : undefined,
+        ),
+        unsentHere,
       ),
-    [threadEntries, heldCalls, surface.density, everyStep, callPlaces, heldFirst],
+    [threadEntries, heldCalls, surface.density, everyStep, callPlaces, heldFirst, unsentHere],
   );
 
   /**
@@ -731,8 +758,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     else interrupt(runningCalls[0] ?? null, true);
   };
 
-  /** The last message that never reached the conversation, and why — said under the thread until one does. */
-  const unsent = thread?.unsent?.at(-1);
+  /** The last message the conversation did not take, and why — said over the box while it is drawn as not sent. */
+  const unsent = unsentHere.at(-1);
 
   /**
    * What the model is doing right now — read off exactly what is being rendered.
@@ -888,6 +915,40 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     }),
     [points, cutAt],
   );
+  /**
+   * "Send again" on a message the conversation did not take: as it was, in its own place where the
+   * conversation holds it at an edit point — the wait that took it is answered again, as an edit of it
+   * would be — and as a message typed again otherwise.
+   */
+  const resendUnsent = (one: ChatUnsent): void => {
+    const instanceId = thread?.instanceId;
+    if (instanceId === undefined || resent.includes(one.id)) return;
+    setArming(null);
+    setError(null);
+    setResent((was) => [...was, one.id]);
+    const at = one.turn !== undefined ? placeOfMessage(thread, { turn: one.turn }).branchAt : undefined;
+    deliver(instanceId, one.message, at, () => setResent((was) => was.filter((id) => id !== one.id)));
+  };
+  /** Back into the box to be changed: in its own place where it has one (an edit), else as the next message. */
+  const editUnsent = (one: ChatUnsent): void => {
+    const at = one.turn !== undefined ? placeOfMessage(thread, { turn: one.turn }).branchAt : undefined;
+    setError(null);
+    if (at !== undefined) setArming({ kind: "edit", at, was: one.message });
+    setDraft(one.message);
+  };
+  /**
+   * "Delete" on one the conversation holds: ARMS the rewind that takes it out (the banner asks, as for
+   * any message) — before the message the conversation opened with, that is the conversation itself.
+   * `undefined` where there is no cut to make: one the conversation never held is only its failed call.
+   */
+  const deleteUnsentOf = (one: ChatUnsent): (() => void) | undefined => {
+    const cut = one.turn !== undefined ? cutOfTurn(thread, one.turn) : undefined;
+    if (cut === undefined || cut.side === "after") return undefined;
+    return () => {
+      setError(null);
+      setArming({ kind: "rewind", seq: cut.seq, from: cut.from, was: one.message, side: cut.side, drop: true });
+    };
+  };
   /** What the transcript fades: everything from the cut an armed rewind would take. */
   const doomedFrom = arming?.kind === "rewind" ? arming.from : undefined;
   /** What still runs here, as far as this window has heard — what the banner offers to wait for or stop. */
@@ -907,12 +968,13 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     }
     if (outcome === "deleted") {
       // Cut before the message it opened with: the conversation is gone and the window is on the start
-      // page, whose box takes the words — as a conversation taken back does (`takeBack`).
-      keepDraft(`chat:new:${project ?? ""}`, armed.was);
+      // page, whose box takes the words — as a conversation taken back does (`takeBack`) — unless the
+      // message was deleted, not taken back.
+      if (armed.drop !== true) keepDraft(`chat:new:${project ?? ""}`, armed.was);
       return;
     }
     if (outcome !== "done") setError(outcome.failure);
-    else if (armed.side === "before") setDraft(armed.was);
+    else if (armed.side === "before" && armed.drop !== true) setDraft(armed.was);
     setArming((now) => (now === armed ? null : now));
     read();
   };
@@ -1052,6 +1114,11 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     actOnQueued,
     queueActs,
     editQueued,
+    /** The messages drawn as not sent, and their verbs. */
+    unsentHere,
+    resendUnsent,
+    editUnsent,
+    deleteUnsentOf,
     status,
     askValue,
     approvalInThread,
@@ -1081,6 +1148,31 @@ export function unsentText(reason: string): string {
  */
 export function unsentErrorOf(unsent: { reason: string } | undefined, answering: boolean): string | null {
   return unsent === undefined || answering ? null : unsentText(unsent.reason);
+}
+
+const NO_UNSENT: readonly ChatUnsent[] = [];
+
+/**
+ * Of the messages a conversation did not take, the ones drawn under the thread as NOT SENT. None while
+ * a reply is being made or a message is on its way (`busy`): the conversation is taking a message
+ * after all, and what fails then says so when it has. Not one a Send again is on its way for
+ * (`resent`, by id), and not one the allowance holds (`waiting`, by its words): that one has its own
+ * line, with when it is tried again.
+ */
+export function unsentShownOf(unsent: readonly ChatUnsent[] | undefined, busy: boolean, resent: readonly string[], waiting: readonly string[]): readonly ChatUnsent[] {
+  if (unsent === undefined || busy) return NO_UNSENT;
+  const shown = unsent.filter((one) => !resent.includes(one.id) && !waiting.includes(one.message));
+  return shown.length === 0 ? NO_UNSENT : shown.length === unsent.length ? unsent : shown;
+}
+
+/**
+ * The thread's entries without the turns drawn under it as not sent (`ChatUnsent.turn`): such a
+ * message is said once, by its dashed bubble, and not above it as a message the conversation took.
+ */
+export function withoutUnsentTurns(entries: TranscriptEntry[], unsent: readonly ChatUnsent[]): TranscriptEntry[] {
+  const held = new Set(unsent.flatMap((one) => (one.turn !== undefined ? [one.turn] : [])));
+  if (held.size === 0) return entries;
+  return entries.filter((entry) => !(entry.kind === "message" && entry.role === "user" && entry.turn !== undefined && held.has(entry.turn)));
 }
 
 /** Who answers a model id: the half before its first slash, or `undefined` when it names no route. */

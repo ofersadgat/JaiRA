@@ -10333,14 +10333,37 @@ export class AppService {
     const begins = new Map<string, number>();
     /** Each record, where its turns begin: what the program's calls are placed among. */
     const recordsAt: Array<{ turn: number; recordId: string; opensWithMessage: boolean }> = [];
+    const saidBy = rows.map((row) => turnsSaidBy(row));
+    /** The message of a call that failed having said nothing else: the person's words, and no answer. */
+    const unansweredAt = (i: number): string | undefined => {
+      const said = saidBy[i];
+      const only = said?.length === 1 ? said[0] : undefined;
+      return rows[i]?.status === "failed" && only?.role === "user" && typeof only.text === "string" && only.text.trim() !== "" ? only.text : undefined;
+    };
+    /**
+     * A message that was not answered and then SENT AGAIN as it was — by the person, or by the engine
+     * once the sign-in that refused it worked (`signedInAgain`) — is one message: said by the call that
+     * took it again, and not a second time above it. Only the same words: one the person changed, or
+     * left for another, stays as they sent it.
+     */
+    const sentAgain = (i: number): boolean => {
+      const text = unansweredAt(i);
+      const next = saidBy[i + 1]?.[0];
+      return text !== undefined && next?.role === "user" && typeof next.text === "string" && next.text.startsWith(text);
+    };
     for (const [i, row] of rows.entries()) {
       const at = turns.length;
       if (!begins.has(row.sessionId)) begins.set(row.sessionId, at);
+      if (sentAgain(i)) {
+        // Placed where the message that replaced it stands, so the wait that took it reads as said there.
+        if (program) recordsAt.push({ turn: at, recordId: row.recordId, opensWithMessage: true });
+        continue;
+      }
       // Concatenated, not subtracted. A record holds the messages its call contributed — the store's
       // own `materialize` adds records up exactly this way to build the history a provider is
       // replayed, and a reader that disagreed with it would be describing a different conversation
       // from the one the model is having.
-      const said = turnsSaidBy(row);
+      const said = saidBy[i]!;
       turns.push(...said);
       if (program) recordsAt.push({ turn: at, recordId: row.recordId, opensWithMessage: said[0]?.role === "user" });
       // The run's own call is not a message somebody typed — editing it means running the task
@@ -10410,7 +10433,10 @@ export class AppService {
     }
     // What the conversation has cost, summed from its journal — the figure an API key's composer shows.
     const costUsd = runCostUsd(project, request.taskId);
-    const unsent = AppService.unsentOf(store.records(), new Set(rows.map((row) => row.recordId)));
+    // The conversation's last message, where its call failed with nothing said back: held, and not sent.
+    const last = rows.length - 1;
+    const held = unansweredAt(last) !== undefined ? { recordId: rows[last]!.recordId, turn: turns.length - 1 } : undefined;
+    const unsent = AppService.unsentOf(store.records(), new Set(rows.map((row) => row.recordId)), held);
     return {
       taskId: request.taskId,
       instanceId: host,
@@ -10453,34 +10479,47 @@ export class AppService {
   }
 
   /**
-   * The messages that never reached a conversation (`ChatThreadView.unsent`): of a task's calls, oldest
-   * first, the prompts after the last one that landed in the thread that failed without landing.
+   * The messages a conversation did not take (`ChatThreadView.unsent`), oldest first: of a task's calls,
    *
-   * Only those AFTER it: a message that failed and was then sent again, and answered, is history the
-   * thread already tells. Only prompts: a gate or a function is not a message somebody typed.
+   * - the one the thread ENDS on (`held`), where it failed with nothing said back — the conversation
+   *   holds the message, at `turn`, and no answer to it;
+   * - the prompts after the last one that landed in the thread that failed without landing.
+   *
+   * Only those: a message that failed and was then sent again, and answered, is history the thread
+   * already tells. Only prompts: a gate or a function is not a message somebody typed.
    */
-  static unsentOf(records: readonly RecordedCall[], landed: ReadonlySet<string>): ChatUnsent[] {
+  static unsentOf(records: readonly RecordedCall[], landed: ReadonlySet<string>, held?: { recordId: string; turn: number }): ChatUnsent[] {
     let from = 0;
     records.forEach((record, i) => {
       if (landed.has(record.recordId)) from = i + 1;
     });
     const unsent: ChatUnsent[] = [];
+    const last = held !== undefined ? records.find((record) => record.recordId === held.recordId) : undefined;
+    const kept = last !== undefined ? AppService.unsentCallOf(last) : undefined;
+    if (kept !== undefined) unsent.push({ ...kept, turn: held!.turn });
     for (const record of records.slice(from)) {
-      if (record.status !== "failed" || landed.has(record.recordId)) continue;
-      // Interrupted (decision 0033 §6): it reached the agent, and was stopped there — no message went unsent.
-      if ((record.error as { interrupted?: unknown } | undefined)?.interrupted !== undefined) continue;
-      const call = (record.request ?? {}) as { kind?: unknown; user?: unknown; config?: { model?: unknown } };
-      if (call.kind !== "prompt" || typeof call.user !== "string" || call.user.trim() === "") continue;
-      const reason = (record.error as { reason?: unknown } | undefined)?.reason;
-      unsent.push({
-        message: call.user,
-        reason: typeof reason === "string" && reason !== "" ? reason : "the call failed before it reached the agent",
-        ...(typeof call.config?.model === "string" ? { model: call.config.model } : {}),
-        ...(record.endedAt !== undefined ? { at: record.endedAt } : {}),
-        ...(isSignInRefused(record.error as { code?: string } | undefined) ? { signIn: true as const } : {}),
-      });
+      const one = landed.has(record.recordId) ? undefined : AppService.unsentCallOf(record);
+      if (one !== undefined) unsent.push(one);
     }
     return unsent;
+  }
+
+  /** A failed call as the message it did not send — `undefined` for one that is no such thing. */
+  private static unsentCallOf(record: RecordedCall): ChatUnsent | undefined {
+    if (record.status !== "failed") return undefined;
+    // Interrupted (decision 0033 §6): it reached the agent, and was stopped there — no message went unsent.
+    if ((record.error as { interrupted?: unknown } | undefined)?.interrupted !== undefined) return undefined;
+    const call = (record.request ?? {}) as { kind?: unknown; user?: unknown; config?: { model?: unknown } };
+    if (call.kind !== "prompt" || typeof call.user !== "string" || call.user.trim() === "") return undefined;
+    const reason = (record.error as { reason?: unknown } | undefined)?.reason;
+    return {
+      id: record.recordId,
+      message: call.user,
+      reason: typeof reason === "string" && reason !== "" ? reason : "the call failed before it reached the agent",
+      ...(typeof call.config?.model === "string" ? { model: call.config.model } : {}),
+      ...(record.endedAt !== undefined ? { at: record.endedAt } : {}),
+      ...(isSignInRefused(record.error as { code?: string } | undefined) ? { signIn: true as const } : {}),
+    };
   }
 
   /**
@@ -14619,39 +14658,16 @@ export class AppService {
 
   /**
    * The message a conversation's agent refused for its sign-in since `since`, when that is where the
-   * conversation still stands — what {@link sendRefusedAgain} sends again:
-   *
-   * - one that never reached the conversation: its last unsent message (`ChatThreadView.unsent`);
-   * - one the conversation holds: its last turn, a message with no reply, whose call (`calls`: the
-   *   prompt record that begins at that turn) failed on the sign-in. `branchAt` is its edit point, where
-   *   it has one — every message but the one the conversation opened with.
+   * conversation still stands — what {@link sendRefusedAgain} sends again: the last message it did not
+   * take (`ChatThreadView.unsent`). `branchAt` is its edit point, where the conversation holds it and
+   * it has one — every message but the one the conversation opened with.
    */
   private refusedMessageOf(open: ProjectSession, taskId: string, since: number): { message: string; model?: string; branchAt?: string } | undefined {
     const thread = this.chatThread({ taskId, project: this.refOfSession(open) });
-    if (thread === null) return undefined;
-    const unsent = thread.unsent?.at(-1);
-    if (unsent !== undefined) {
-      if (unsent.signIn !== true || unsent.at === undefined || unsent.at < since) return undefined;
-      return { message: unsent.message, ...(unsent.model !== undefined ? { model: unsent.model } : {}) };
-    }
-    const turns = thread.session.turns;
-    const at = turns.length - 1;
-    const last = turns[at];
-    if (last?.role !== "user" || typeof last.text !== "string" || last.text.trim() === "") return undefined;
-    const store = sessionStoreFor(open.project, { taskId });
-    const call = Object.entries(thread.calls ?? {})
-      .filter(([, place]) => place.turn === at && place.said === true)
-      .map(([recordId]) => store.record(recordId))
-      .find((record) => (record?.request as { kind?: unknown } | undefined)?.kind === "prompt");
-    if (call === undefined || call.status !== "failed" || !isSignInRefused(call.error as { code?: string } | undefined)) return undefined;
-    if (call.endedAt === undefined || call.endedAt < since) return undefined;
-    const model = (call.request as { config?: { model?: unknown } }).config?.model;
-    const point = thread.points.at(-1);
-    return {
-      message: last.text,
-      ...(typeof model === "string" ? { model } : {}),
-      ...(point !== undefined && point.turn === at && point.seq !== undefined ? { branchAt: point.at } : {}),
-    };
+    const unsent = thread?.unsent?.at(-1);
+    if (thread === null || unsent === undefined || unsent.signIn !== true || unsent.at === undefined || unsent.at < since) return undefined;
+    const point = unsent.turn !== undefined ? thread.points.find((p) => p.turn === unsent.turn && p.seq !== undefined) : undefined;
+    return { message: unsent.message, ...(unsent.model !== undefined ? { model: unsent.model } : {}), ...(point !== undefined ? { branchAt: point.at } : {}) };
   }
 
   /**
@@ -14664,7 +14680,7 @@ export class AppService {
    * message refused for the allowance is tried again (`keepRefusedMessage`), and the refused call goes
    * with the rewind. The message a conversation OPENED with has no such point — cut before it, the
    * conversation is gone — so it is sent as the answer to the wait the refusal left, as typing it
-   * again would be, and the conversation holds it twice: refused, then answered.
+   * again would be, and the thread says it once: by the call that took it again (`wholeThread`).
    */
   private sendRefusedAgain(open: ProjectSession, taskId: string, agent: string, since: number): void {
     if (!this.isProgramConversation(open, taskId)) return;

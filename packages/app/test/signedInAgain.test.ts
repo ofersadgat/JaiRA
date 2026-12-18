@@ -112,14 +112,16 @@ describe("a sign-in that works again", { timeout: 60_000 }, () => {
     internals.signedInAgain("claude-cli");
 
     await eventually(() => said(taskId).at(-1) === "assistant: first answer" && parked(taskId), "the message to be answered", 20_000);
-    // The opening message has no place to go back to, so the conversation holds it refused, then answered.
-    expect(said(taskId)).toEqual([`user: ${MESSAGE}`, `user: ${MESSAGE}`, "assistant: first answer"]);
+    // The opening message has no place to go back to, so it was sent as typing it again would be —
+    // and the thread says it once, by the call that took it again.
+    expect(said(taskId)).toEqual([`user: ${MESSAGE}`, "assistant: first answer"]);
+    expect(service.chatThread({ taskId })!.unsent).toBeUndefined();
     await eventually(() => titleOfTask(taskId) === "Song display options", "the conversation to be named");
     expect(service.taskDetail(taskId).titleFailed).toBeUndefined();
     // Once: a second look finds nothing refused.
     internals.signedInAgain("claude-cli");
     await new Promise((r) => setTimeout(r, 150));
-    expect(said(taskId)).toHaveLength(3);
+    expect(said(taskId)).toHaveLength(2);
     service.cancelTask(taskId);
   });
 
@@ -173,6 +175,74 @@ describe("a sign-in that works again", { timeout: 60_000 }, () => {
     internals.sendRefusedAgain(internals.session(), taskId, "claude-cli", 0);
     await new Promise((r) => setTimeout(r, 150));
     expect(said(taskId)).toEqual([`user: ${MESSAGE}`]);
+    service.cancelTask(taskId);
+  });
+});
+
+/**
+ * A message its conversation did not take, WHATEVER the failure (`ChatThreadView.unsent`): the thread
+ * says it is not sent, and where — what the view draws as the queued message's bubble with "Send again".
+ * The person, 2026-12-18: "if a message wasnt sent (for whatever reason) it should essentially share the
+ * queued ui which allows me to resend the message manually".
+ */
+describe("a message the conversation did not take", { timeout: 60_000 }, () => {
+  const OVERLOADED = "the model is overloaded";
+
+  it("is the opening message whose reply failed — and, sent again as it was, is said once", async () => {
+    const reply: FakeRule = { promptIncludes: "one", error: OVERLOADED };
+    const { taskId } = service.createTask({ title: "Mine", workflow: CHAT_SESSION, conversation: true, inputs: { message: MESSAGE, improve: false } });
+    await service.startTask({ taskId, fake: [reply] });
+    await eventually(() => parked(taskId) && said(taskId).length === 1, "the failed opening", 20_000);
+    const thread = service.chatThread({ taskId })!;
+    // Held by the conversation, at its only turn — which has no edit point: it is what the conversation opened with.
+    expect(thread.unsent).toMatchObject([{ message: MESSAGE, reason: expect.stringContaining(OVERLOADED), turn: 0 }]);
+    expect(thread.unsent![0]!.signIn).toBeUndefined();
+    expect(thread.points).toEqual([]);
+
+    // "Send again": the message as it was, to the wait the failure left.
+    delete reply.error;
+    reply.output = "first answer";
+    await service.sendChatMessage({ taskId, instanceId: thread.instanceId, message: MESSAGE });
+    await eventually(() => said(taskId).at(-1) === "assistant: first answer" && parked(taskId), "the message to be answered", 20_000);
+    const after = service.chatThread({ taskId })!;
+    expect(said(taskId)).toEqual([`user: ${MESSAGE}`, "assistant: first answer"]);
+    expect(after.unsent).toBeUndefined();
+    // Taken by a wait now, so it can be edited where it stands, as any message typed can.
+    expect(after.points.map((p) => p.turn)).toEqual([0]);
+    service.cancelTask(taskId);
+  });
+
+  it("is a later message whose reply failed, at its own edit point — where sending it again answers it", async () => {
+    const { taskId } = service.createTask({ title: "Mine", workflow: CHAT_SESSION, conversation: true, inputs: { message: "one", improve: false } });
+    await service.startTask({ taskId, fake: [{ promptIncludes: "two", error: OVERLOADED }, { promptIncludes: "one", output: "first answer" }] });
+    await eventually(() => said(taskId).length === 2 && parked(taskId), "the opening reply", 20_000);
+    await service.sendChatMessage({ taskId, instanceId: service.chatThread({ taskId })!.instanceId, message: "two" });
+    await eventually(() => said(taskId).length === 3 && parked(taskId), "the failed message", 20_000);
+    const thread = service.chatThread({ taskId })!;
+    expect(thread.unsent).toMatchObject([{ message: "two", turn: 2 }]);
+    const point = thread.points.find((p) => p.turn === 2);
+    expect(point?.seq).toBeDefined();
+
+    // "Send again" answers the wait that took it again, which starts the run on the script the task keeps.
+    const tasks = internals.session().project.tasks;
+    tasks.write({ ...tasks.read(taskId), scripted: [{ promptIncludes: "two", output: "second answer" }, { promptIncludes: "one", output: "first answer" }] });
+    await service.sendChatMessage({ taskId, instanceId: thread.instanceId, message: "two", branchAt: point!.at });
+    await eventually(() => said(taskId).at(-1) === "assistant: second answer" && parked(taskId), "the message to be answered", 20_000);
+    expect(said(taskId)).toEqual(["user: one", "assistant: first answer", "user: two", "assistant: second answer"]);
+    expect(service.chatThread({ taskId })!.unsent).toBeUndefined();
+    service.cancelTask(taskId);
+  });
+
+  it("stays as it was sent when the person says something else after it", async () => {
+    const reply: FakeRule = { promptIncludes: "one", error: OVERLOADED };
+    const { taskId } = service.createTask({ title: "Mine", workflow: CHAT_SESSION, conversation: true, inputs: { message: MESSAGE, improve: false } });
+    await service.startTask({ taskId, fake: [reply, { promptIncludes: "instead", output: "another answer" }] });
+    await eventually(() => parked(taskId) && said(taskId).length === 1, "the failed opening", 20_000);
+    await service.sendChatMessage({ taskId, instanceId: service.chatThread({ taskId })!.instanceId, message: "do this instead" });
+    await eventually(() => said(taskId).at(-1) === "assistant: another answer" && parked(taskId), "the other message to be answered", 20_000);
+    // Their words are not taken out of the conversation because they went unanswered; nothing is unsent now.
+    expect(said(taskId)).toEqual([`user: ${MESSAGE}`, "user: do this instead", "assistant: another answer"]);
+    expect(service.chatThread({ taskId })!.unsent).toBeUndefined();
     service.cancelTask(taskId);
   });
 });

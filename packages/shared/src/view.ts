@@ -1833,12 +1833,15 @@ export interface ChatThreadView {
   /** What this conversation has cost so far (USD), summed from its journal; absent when nothing was priced. */
   costUsd?: number;
   /**
-   * Messages that never reached the conversation: calls after the last one that landed, which failed
-   * before they wrote anything (a signed-out agent refuses before it starts). Oldest first.
+   * Messages the conversation did not take, oldest first — drawn under the thread as not sent, each
+   * with "Send again", as a queued message is drawn with "Send now":
    *
-   * Nothing else holds them. The thread is the records that landed, so a message whose call failed
-   * first was on the screen while it ran and gone the moment the run failed, with the failure nowhere
-   * (2026-11-12, the person: "i sent a message and no error showed up on screen").
+   * - the message the thread ENDS on, where its call failed with nothing said back (`turn`): the
+   *   conversation holds the words and no answer to them, whatever the failure was;
+   * - calls after the last one that landed, which failed before they wrote anything (a signed-out agent
+   *   refuses before it starts). Nothing else holds these: the thread is the records that landed, so
+   *   such a message was on the screen while it ran and gone the moment the run failed, with the
+   *   failure nowhere (2026-11-12, the person: "i sent a message and no error showed up on screen").
    */
   unsent?: ChatUnsent[];
   /**
@@ -1874,10 +1877,17 @@ export interface ChatCallPlace {
   seq?: number;
 }
 
-/** One message that never reached its conversation — see {@link ChatThreadView.unsent}. */
+/** One message its conversation did not take — see {@link ChatThreadView.unsent}. */
 export interface ChatUnsent {
+  /** The call that failed, by its record: what tells one such message from another. */
+  id: string;
   /** What the person said. */
   message: string;
+  /**
+   * The thread's turn that holds it, where the conversation does: its last. Drawn as not sent in place
+   * of that turn; its edit point and its cut are that turn's ({@link ChatThreadView.points}, `opening`).
+   */
+  turn?: number;
   /** Why the call failed, as the call's failure says it. */
   reason: string;
   /** The model the call asked for, when it named one — whose route a sign-in would fix. */
