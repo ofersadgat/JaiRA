@@ -1884,6 +1884,8 @@ export interface ChatUnsent {
   model?: string;
   /** When it failed, epoch ms. */
   at?: number;
+  /** The agent's sign-in was refused: the engine sends it again when that sign-in works again. */
+  signIn?: true;
 }
 
 /**

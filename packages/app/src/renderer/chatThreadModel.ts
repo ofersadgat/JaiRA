@@ -1012,7 +1012,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     overrides,
     setOverrides: changeOverrides,
     sending,
-    error: error ?? unreadable ?? (unsent !== undefined ? unsentText(unsent.reason) : null) ?? startError,
+    error: error ?? unreadable ?? unsentErrorOf(unsent, answering) ?? startError,
     /** The route the failing message went to — where the error offers a sign-in while that route is down. */
     errorRoute: routeOfModel(unsent?.model ?? plan?.effective.model),
     draft,
@@ -1071,6 +1071,16 @@ export type ChatThreadModel = ReturnType<typeof useChatThread>;
 /** What is said under a message that never reached its conversation. */
 export function unsentText(reason: string): string {
   return `Not sent — ${reason}`;
+}
+
+/**
+ * What the conversation says of its last message that never reached it ({@link unsentText}) — and
+ * nothing while a reply is being made: the message is being answered after all, sent again by the
+ * person or by the engine once the sign-in that refused it worked (`signedInAgain`), and a reply that
+ * fails too says so itself. Before, "Not sent — … sign in again" stood over a reply being written.
+ */
+export function unsentErrorOf(unsent: { reason: string } | undefined, answering: boolean): string | null {
+  return unsent === undefined || answering ? null : unsentText(unsent.reason);
 }
 
 /** Who answers a model id: the half before its first slash, or `undefined` when it names no route. */

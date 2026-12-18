@@ -217,6 +217,8 @@ import {
   policyAuditRow,
   placedNoteOf,
   titleFailureOf,
+  tasksWithTitleFailures,
+  tasksWithCallsFailedSince,
   recordHostRow,
   modelStoreAt,
   type ModelStore,
@@ -299,6 +301,7 @@ import {
   CLAUDE_TOKEN_VARIABLE,
   signInCommand,
   isSignInRefused,
+  SIGN_IN_REFUSED,
   type AgentOutcomeObserver,
   checkForges,
   checkSshKeys,
@@ -1465,6 +1468,15 @@ function chatTurnOf(request: JsonValue | undefined, store: SqliteSessionStore): 
     ...(settings !== null && typeof settings === "object" && !Array.isArray(settings) ? { overrides: settings as ChatSettings } : {}),
   };
 }
+
+/**
+ * How long after an agent refused a message for its sign-in the message is still sent again when that
+ * sign-in works again (`signedInAgain`): the time it takes to sign in and come back, with room. Past
+ * it the message stays "Not sent", for the person to send.
+ */
+const SIGN_IN_RESEND_MS = 60 * 60_000;
+/** How many conversations a sign-in that works again names — the newest whose naming it had refused. */
+const SIGN_IN_RENAMES = 12;
 
 /**
  * Where a chat message comes from, when that is not simply the person typing it — never an IPC field.
@@ -3351,6 +3363,13 @@ export class AppService {
    */
   private readonly signInRefusals = new Map<string, string>();
 
+  /**
+   * Agents whose sign-in is known NOT to work: a run's call was refused, or a check found the agent
+   * signed out. The first check after that to find the agent ready is its sign-in working again, and
+   * what stopped on it is taken up ({@link AppService.signedInAgain}).
+   */
+  private readonly signInLost = new Set<string>();
+
   /** The binary each agent was last checked with — what a refusal's fix names before the next check (`layRefusalOver`). */
   private readonly probedCommands = new Map<string, string | undefined>();
 
@@ -4713,6 +4732,7 @@ export class AppService {
   /** Hears every agent call — handed to both places agents are registered (functions and routes). */
   private readonly onAgentOutcome: AgentOutcomeObserver = (agent, error) => {
     if (isSignInRefused(error)) {
+      this.signInLost.add(agent);
       if (this.signInRefusals.get(agent) === error!.reason) return;
       this.signInRefusals.set(agent, error!.reason);
       this.layRefusalOver(agent);
@@ -10457,6 +10477,7 @@ export class AppService {
         reason: typeof reason === "string" && reason !== "" ? reason : "the call failed before it reached the agent",
         ...(typeof call.config?.model === "string" ? { model: call.config.model } : {}),
         ...(record.endedAt !== undefined ? { at: record.endedAt } : {}),
+        ...(isSignInRefused(record.error as { code?: string } | undefined) ? { signIn: true as const } : {}),
       });
     }
     return unsent;
@@ -13892,7 +13913,7 @@ export class AppService {
     this.titling.add(key);
     const fake = rules !== undefined;
     /** The agent whose call failed, and whether its sign-in was refused — what the failure row names. */
-    let failedAgent: { agent: string; signIn: boolean } | undefined;
+    let failedAgent: { agent: string | undefined; signIn: boolean } | undefined;
     const onOutcome: AgentOutcomeObserver = (agent, error) => {
       if (error !== undefined) failedAgent = { agent, signIn: isSignInRefused(error) };
     };
@@ -13906,7 +13927,11 @@ export class AppService {
           tree: this.defaultTree(config, { rootId: "conversation_title", states: {} }, fake, secrets, false).prompt,
         });
         const result = await prompt.start(conversationTitleOperation(opening), conversationTitleServices()).result;
-        if ("error" in result) throw new Error(result.error.reason);
+        if ("error" in result) {
+          // The failure says a refused sign-in itself, where no agent's observer did (a scripted run has none).
+          if (isSignInRefused(result.error)) failedAgent = { agent: failedAgent?.agent, signIn: true };
+          throw new Error(result.error.reason);
+        }
         const title = conversationTitleFrom(result.value as JsonValue | undefined);
         if (title === undefined || title === born) return;
         if (this.closed || open.closing || this.sessions.get(open.key) !== open) return;
@@ -13936,14 +13961,14 @@ export class AppService {
    * has the name it was born with, and is still this session's. Never throws: it is the end of a call
    * nothing waits on, and a write that fails is a line in the log beside the one already there.
    */
-  private noteTitleFailed(open: ProjectSession, taskId: string, born: string, reason: string, failed: { agent: string; signIn: boolean } | undefined): void {
+  private noteTitleFailed(open: ProjectSession, taskId: string, born: string, reason: string, failed: { agent: string | undefined; signIn: boolean } | undefined): void {
     if (this.closed || open.closing || this.sessions.get(open.key) !== open) return;
     if (open.project.tasks.tryRead(taskId)?.title !== born) return;
     try {
       recordHostRow(open.project, taskId, {
         type: TITLE_FAILED_EVENT,
         reason,
-        ...(failed !== undefined ? { agent: failed.agent } : {}),
+        ...(failed?.agent !== undefined ? { agent: failed.agent } : {}),
         ...(failed?.signIn === true ? { signIn: true as const } : {}),
       });
       this.publishFor(open, { type: "store:invalidate", scope: "task", taskId });
@@ -14482,6 +14507,8 @@ export class AppService {
     // reason to re-lint the authoring surface.
     for (const result of results) this.lastProbes.set(result.name, result);
     for (const info of wanted) this.probedCommands.set(info.name, info.command);
+    // An agent whose sign-in did not work and now does: what stopped on it is taken up again.
+    for (const agent of this.signInsBack(results)) this.signedInAgain(agent);
     // An agent that worked and now does not — a token that expired — is one of Settings' errors.
     this.health.observe("executor", where, results, (name) => ({
       title: EXECUTOR_TITLES[name] ?? name,
@@ -14540,6 +14567,127 @@ export class AppService {
     if (this.closed) return;
     if (usable && this.signInRefusals.delete(agent)) this.log({ level: "info", source: "config", message: `${agent}'s sign-in changed here: checking it again` });
     if (this.options.probeOnStart === true) this.kickAvailability();
+  }
+
+  /**
+   * Of a check's results, the agents whose sign-in did not work and now does — each said once: an agent a
+   * run's call was refused by or a check found signed out ({@link signInLost}) that this check finds ready.
+   * One the check finds signed out is remembered for the check that finds it back.
+   */
+  private signInsBack(results: readonly ProbeResult[]): string[] {
+    const back: string[] = [];
+    for (const result of results) {
+      if (result.status === "needs-sign-in") this.signInLost.add(result.name);
+      else if (result.status === "ok" && this.signInLost.delete(result.name)) back.push(result.name);
+    }
+    return back;
+  }
+
+  /**
+   * An agent's sign-in works again — signed in here or in a terminal, a long-lived token saved, another
+   * machine's sign-in taken: what stopped on it is taken up, in every open project.
+   *
+   * - A conversation it could not NAME is named: the newest {@link SIGN_IN_RENAMES} whose naming last
+   *   failed on a refused sign-in and that still carry the name they were born with.
+   * - The message it REFUSED is sent again, as the person sent it ({@link sendRefusedAgain}): the last
+   *   one of a conversation still waiting for its next message, refused less than
+   *   {@link SIGN_IN_RESEND_MS} ago. An older one is left for the person: they have moved on, and an
+   *   agent starting on it now would be a surprise.
+   *
+   * 2026-12-18: a first message was refused ("OAuth session expired"), the person signed in from the
+   * conversation, and nothing ran — the message stayed unanswered and the conversation "could not be
+   * named", for the reason the sign-in had just fixed.
+   */
+  private signedInAgain(agent: string): void {
+    if (this.closed) return;
+    const since = Date.now() - SIGN_IN_RESEND_MS;
+    for (const open of this.sessions.values()) {
+      if (open.closing) continue;
+      try {
+        for (const taskId of tasksWithTitleFailures(open.project, SIGN_IN_RENAMES)) {
+          const failed = titleFailureOf(open.project, taskId);
+          if (failed?.signIn !== true || (failed.agent !== undefined && failed.agent !== agent) || !this.hasBirthTitle(open, taskId)) continue;
+          const scripted = open.fakeRules.get(taskId) ?? open.project.tasks.tryRead(taskId)?.scripted;
+          this.titleConversation(open, taskId, scripted !== undefined ? parseFakeRules(scripted) : undefined);
+        }
+        for (const taskId of tasksWithCallsFailedSince(open.project, SIGN_IN_REFUSED, since)) this.sendRefusedAgain(open, taskId, agent, since);
+      } catch (e) {
+        this.log({ level: "warn", source: "run", message: `${agent} is signed in again, and what it had refused could not be looked at: ${(e as Error).message}`, project: open.key });
+      }
+    }
+  }
+
+  /**
+   * The message a conversation's agent refused for its sign-in since `since`, when that is where the
+   * conversation still stands — what {@link sendRefusedAgain} sends again:
+   *
+   * - one that never reached the conversation: its last unsent message (`ChatThreadView.unsent`);
+   * - one the conversation holds: its last turn, a message with no reply, whose call (`calls`: the
+   *   prompt record that begins at that turn) failed on the sign-in. `branchAt` is its edit point, where
+   *   it has one — every message but the one the conversation opened with.
+   */
+  private refusedMessageOf(open: ProjectSession, taskId: string, since: number): { message: string; model?: string; branchAt?: string } | undefined {
+    const thread = this.chatThread({ taskId, project: this.refOfSession(open) });
+    if (thread === null) return undefined;
+    const unsent = thread.unsent?.at(-1);
+    if (unsent !== undefined) {
+      if (unsent.signIn !== true || unsent.at === undefined || unsent.at < since) return undefined;
+      return { message: unsent.message, ...(unsent.model !== undefined ? { model: unsent.model } : {}) };
+    }
+    const turns = thread.session.turns;
+    const at = turns.length - 1;
+    const last = turns[at];
+    if (last?.role !== "user" || typeof last.text !== "string" || last.text.trim() === "") return undefined;
+    const store = sessionStoreFor(open.project, { taskId });
+    const call = Object.entries(thread.calls ?? {})
+      .filter(([, place]) => place.turn === at && place.said === true)
+      .map(([recordId]) => store.record(recordId))
+      .find((record) => (record?.request as { kind?: unknown } | undefined)?.kind === "prompt");
+    if (call === undefined || call.status !== "failed" || !isSignInRefused(call.error as { code?: string } | undefined)) return undefined;
+    if (call.endedAt === undefined || call.endedAt < since) return undefined;
+    const model = (call.request as { config?: { model?: unknown } }).config?.model;
+    const point = thread.points.at(-1);
+    return {
+      message: last.text,
+      ...(typeof model === "string" ? { model } : {}),
+      ...(point !== undefined && point.turn === at && point.seq !== undefined ? { branchAt: point.at } : {}),
+    };
+  }
+
+  /**
+   * Send again the message a conversation's agent refused for its sign-in, now that the sign-in works
+   * ({@link signedInAgain}, {@link refusedMessageOf}): only this agent's, where the call's model names a
+   * route, and only where the conversation waits for its next message — so nothing the person sent
+   * after it is overtaken, and nothing they stopped starts again.
+   *
+   * At the message's own edit point where it has one: the wait that took it is answered again, as a
+   * message refused for the allowance is tried again (`keepRefusedMessage`), and the refused call goes
+   * with the rewind. The message a conversation OPENED with has no such point — cut before it, the
+   * conversation is gone — so it is sent as the answer to the wait the refusal left, as typing it
+   * again would be, and the conversation holds it twice: refused, then answered.
+   */
+  private sendRefusedAgain(open: ProjectSession, taskId: string, agent: string, since: number): void {
+    if (!this.isProgramConversation(open, taskId)) return;
+    const refused = (() => {
+      try {
+        return this.refusedMessageOf(open, taskId, since);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (refused === undefined) return;
+    const route = routeOfModel(refused.model);
+    if (route !== undefined && route !== agent) return;
+    const asked = (r: { component: string; taskId?: string | undefined; requestId: string }): boolean => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taskId;
+    // Waiting now, or left waiting by an engine that closed on it — never a conversation that was stopped.
+    const status = open.project.runtime.get(taskId)?.status;
+    const left = !open.live.has(taskId) && status !== undefined && !isTerminalStatus(status) && open.project.interactions.forTask(taskId).some((row) => row.component === INPUT_FUNCTION);
+    if (!open.hub.list().some(asked) && !left) return;
+    this.log({ level: "info", source: "run", message: `${agent} is signed in again: sending the message it refused to ${taskId} again`, project: open.key, taskId });
+    const request = { taskId, instanceId: "", message: refused.message, project: this.refOfSession(open), ...(refused.branchAt !== undefined ? { branchAt: refused.branchAt } : {}) };
+    void this.sendChatMessage(request, { by: "host" }).catch((e: unknown) => {
+      this.log({ level: "warn", source: "run", message: `the message ${agent} refused could not be sent to ${taskId} again: ${e instanceof Error ? e.message : String(e)}`, project: open.key, taskId });
+    });
   }
 
   /** When each agent's sign-in was last asked of the other machines (`recoverSignIn`). */

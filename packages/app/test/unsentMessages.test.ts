@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import type { RecordedCall } from "@jaira/persistence";
 import { AppService } from "@jaira/service";
-import { unsentText } from "../src/renderer/chatThreadModel";
+import { unsentErrorOf, unsentText } from "../src/renderer/chatThreadModel";
 
 const prompt = (id: string, status: string, user: string, extra: Partial<RecordedCall> = {}): RecordedCall => ({
   recordId: id,
@@ -51,5 +51,17 @@ describe("the messages that never reached a conversation", () => {
 
   it("is said under the thread as not sent, with the reason", () => {
     expect(unsentText(WHY)).toBe(`Not sent — ${WHY}`);
+  });
+
+  it("says which were refused for a sign-in — the ones sent again when that sign-in works again", () => {
+    const refused = { classification: "permanent", reason: "claude-cli: Failed to authenticate: OAuth session expired", code: "authentication_failed" };
+    const records = [prompt("a", "failed", "make 16 mockups", { error: refused, endedAt: 5 }), prompt("b", "failed", "and then", { error: { reason: "no model" } })];
+    expect(AppService.unsentOf(records, new Set()).map((u) => u.signIn)).toEqual([true, undefined]);
+  });
+
+  it("is not said over a reply being made: the message is being answered after all (2026-12-18)", () => {
+    expect(unsentErrorOf({ reason: WHY }, false)).toBe(`Not sent — ${WHY}`);
+    expect(unsentErrorOf({ reason: WHY }, true)).toBeNull();
+    expect(unsentErrorOf(undefined, false)).toBeNull();
   });
 });
