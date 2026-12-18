@@ -4,9 +4,11 @@
  *
  * This package stands beside `packages/client`, not inside it: the client is on React Native 0.86, and
  * react-native-windows' newest release is 0.85, so this package carries its own React Native (0.85.3)
- * and react-native-windows (0.85.2) in its own `node_modules`. The framework resolves everything the
- * universal tree imports from `react` and `react-native` from HERE, and brings React Native for
- * Windows' own fixes and the stand-ins for packages with no Windows implementation. JaiRA's own:
+ * and react-native-windows (0.85.4) in its own `node_modules`, and the React that React Native was built
+ * from (19.2.3, exactly: its old renderer, which answers `findNodeHandle`, loads beside no other). The
+ * framework resolves everything the universal tree imports from `react` and `react-native` from HERE,
+ * and brings React Native for Windows' own fixes and the stand-ins for packages with no Windows
+ * implementation. JaiRA's own:
  *
  * - The aliases the client's Metro config carries (`@jaira/ui` is the renderer where it stands).
  * - `shims/`: JaiRA's stand-ins that reach its own code (the clipboard through the host, the file
