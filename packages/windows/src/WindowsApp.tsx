@@ -12,6 +12,7 @@ import { IslandsTab } from "../../client/src/native/IslandsTab";
 import { OverlayHost } from "@mist-weaver-framework/ui";
 import { host } from "./host";
 import { SvgTest } from "./SvgTest";
+import { ImageTest } from "./ImageTest";
 import { BorderTest } from "./BorderTest";
 import { FloatsTest } from "./FloatsTest";
 import { SelfTest } from "./SelfTest";
@@ -53,6 +54,7 @@ export function WindowsApp(): JSX.Element {
   if (test === "scrolltest:launch") return <ScrollTest launch />;
   if (test === "scrolltest:wheel") return <ScrollTest launch wheel />;
   if (test === "svg") return <SvgTest />;
+  if (test?.startsWith("images:") === true) return <ImageTest uri={test.slice("images:".length)} />;
   if (test === "selftest") return <SelfTest />;
   if (test === "select") return <SelectTest />;
   if (test?.startsWith("transcript") === true) {
