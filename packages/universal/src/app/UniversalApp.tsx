@@ -42,6 +42,7 @@ import { AppContext, useShell, useShellHub } from "./shell";
 import { useColumnsFit } from "./columnsFit";
 import { PhoneContext } from "./phone";
 import { PhoneFrame, RemoteLine } from "./PhoneFrame";
+import { ProjectIcons } from "../components/ProjectIcon";
 import { ShellSidebar } from "./SidebarRegion";
 import { ShellTitleBar } from "./TitleBar";
 import { pageGround, useLayoutRest, usePageRules, useWindowTitle } from "./windowPage";
@@ -143,7 +144,7 @@ export function UniversalApp({ phone = false }: { phone?: boolean } = {}): JSX.E
 
 /** The frame for this layout — drawn when its regions' own readings move, not with `UniversalApp`. */
 const Body = memo(function Body({ layout }: { layout: boolean }): JSX.Element {
-  return layout ? <PhoneFrame /> : <Frame />;
+  return <ProjectIcons>{layout ? <PhoneFrame /> : <Frame />}</ProjectIcons>;
 });
 
 const Floats = memo(function Floats(): JSX.Element {

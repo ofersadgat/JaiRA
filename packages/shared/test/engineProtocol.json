@@ -150,6 +150,7 @@
     "project:close",
     "project:current",
     "project:init",
+    "project:icon",
     "project:inspect",
     "project:list",
     "project:open",

@@ -35,6 +35,8 @@ export interface Crumb {
    * what ties three surfaces to one project without any of them repeating a path.
    */
   hue?: string;
+  /** The workspace a `project` crumb names, by its key — whose icon stands before its name, where it has one. */
+  project?: string;
   /** The full story, for the tooltip: which instance, which state it ran, where on disk. */
   title?: string;
   /**

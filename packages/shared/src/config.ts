@@ -348,6 +348,31 @@ export interface JairaConfig {
   events: JairaEventsConfig;
   /** What stands over every permission set of a bucket — see {@link JairaPermissionsConfig}. */
   permissions: JairaPermissionsConfig;
+  /** How the project itself is shown — see {@link JairaProjectConfig}. Absent: nothing said. */
+  project?: JairaProjectConfig;
+}
+
+/**
+ * The `project` block: what a project says of ITSELF, as against how it runs.
+ *
+ * `icon` is the picture that stands for it wherever it is named (its tile, its chip, the head of the
+ * address): a file in the project, as a path from its root, or `false` for none — its two letters.
+ * Absent, the engine looks for one in the places an icon conventionally lives (`projectIcon.ts`).
+ * Layered like every setting: in the project's own `settings.json` it is the project's for everybody
+ * who clones it, and in a person's layer for the project it is theirs alone.
+ */
+export interface JairaProjectConfig {
+  icon?: string | false;
+}
+
+function parseProjectBlock(raw: unknown): JairaProjectConfig {
+  const block = plainObject(raw, "config.project");
+  allowedFields(block, ["icon"], "config.project");
+  const icon = block["icon"];
+  if (icon === undefined) return {};
+  if (icon === false) return { icon: false };
+  if (typeof icon !== "string" || icon.trim().length === 0) throw new Error("config.project.icon must be a picture's path from the project's root, or false for none");
+  return { icon: icon.trim() };
 }
 
 /**
@@ -1417,6 +1442,7 @@ export function parseConfig(raw: unknown): JairaConfig {
     appearance: parseAppearanceConfig(cfg["appearance"]),
     events: parseEvents(cfg["events"]),
     permissions: parsePermissions(cfg["permissions"]),
+    ...(cfg["project"] !== undefined ? { project: parseProjectBlock(cfg["project"]) } : {}),
   };
 }
 

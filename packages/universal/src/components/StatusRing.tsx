@@ -8,6 +8,13 @@ import { useTokens } from "@mist-weaver-framework/ui";
 import { Breathe } from "@mist-weaver-framework/ui";
 import { Svg, type Shape } from "@mist-weaver-framework/ui";
 import { tip } from "@mist-weaver-framework/ui";
+import { ProjectIconPlate, type ProjectIconPicture } from "./ProjectIcon";
+
+/**
+ * A project's icon as its tile's face: the tile is 34 square, and 2 of it shows round the icon — the
+ * open project's hue, or the state's colour — so the icon is framed by what the tile says, not over it.
+ */
+const TILE_ICON = 30;
 
 /** Each kind's colour, as the pills and the rail's badge colour it. */
 export const RING_INK: Record<PillKind, string> = { running: "accent", waiting: "warn", error: "bad", warning: "warn", success: "ok" };
@@ -96,16 +103,35 @@ function Middle({ children }: { children: ReactNode }): JSX.Element {
  * it, and in the tile its two letters over what the ring's middle says — the oldest wait the person owes,
  * or how long the work has run. With nothing to say the tile is its letters alone, as it was.
  */
-export function TileRing({ items, size, tile, letters, on }: { items: readonly RingItem[]; size: number; tile: (body: ReactNode, tint: string | null) => JSX.Element; letters: string; on: boolean }): JSX.Element {
+export function TileRing({
+  items,
+  size,
+  tile,
+  letters,
+  on,
+  icon,
+}: {
+  items: readonly RingItem[];
+  size: number;
+  tile: (body: ReactNode, tint: string | null) => JSX.Element;
+  letters: string;
+  on: boolean;
+  /** The project's own icon (`ProjectIcon.tsx`), in the letters' place: the tile's whole face, or small over what the middle says. */
+  icon?: ProjectIconPicture | undefined;
+}): JSX.Element {
   const t = useTokens();
   const now = useRingClock(items);
   const ring = useMemo(() => ringOf(items, now), [items, now]);
   const body =
     ring.center === null ? (
-      <Txt spec={{ voice: "data", scale: 0.875, weight: 600, color: on ? "text" : "dim" }}>{letters}</Txt>
+      icon !== undefined ? (
+        <ProjectIconPlate icon={icon} size={TILE_ICON} radius={8} />
+      ) : (
+        <Txt spec={{ voice: "data", scale: 0.875, weight: 600, color: on ? "text" : "dim" }}>{letters}</Txt>
+      )
     ) : (
-      <View alignItems="center" gap={1}>
-        <Txt spec={{ voice: "data", scale: 0.62, weight: 600, color: "dim", lineHeight: { px: 9 } }}>{letters}</Txt>
+      <View alignItems="center" gap={icon !== undefined ? 2 : 1}>
+        {icon !== undefined ? <ProjectIconPlate icon={icon} size={14} radius={4} /> : <Txt spec={{ voice: "data", scale: 0.62, weight: 600, color: "dim", lineHeight: { px: 9 } }}>{letters}</Txt>}
         <Txt spec={{ voice: "data", scale: 0.8, weight: 700, color: RING_INK[ring.center.kind] as never, lineHeight: { px: 11 }, tabular: true }}>{ring.center.text}</Txt>
       </View>
     );

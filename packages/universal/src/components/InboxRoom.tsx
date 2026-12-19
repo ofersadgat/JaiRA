@@ -34,10 +34,10 @@ export function InboxRoom({
   onOpen: (item: InboxItem) => void;
 }): JSX.Element {
   const t = useTokens();
-  const chipOf = (project: string): { label: string; hue: string } => {
+  const chipOf = (project: string): { label: string; hue: string; project?: string } => {
     const found = project === SHARED_SESSION ? projects.find((p) => p.kind === "shared") : projects.find((p) => p.project === project);
     if (project === SHARED_SESSION) return { label: found?.label ?? "Shared", hue: (found !== undefined ? hues[found.project] : undefined) ?? "var(--p0)" };
-    return { label: found?.label ?? projectName(project), hue: hues[project] ?? "var(--p0)" };
+    return { label: found?.label ?? projectName(project), hue: hues[project] ?? "var(--p0)", project };
   };
   return (
     <ScrollView {...(scrollbarProps(t) as object)} style={{ flex: 1, backgroundColor: t.v("bg") as string, ...PLAIN_SCROLLER } as never} contentContainerStyle={{ padding: 12, gap: 10, ...PLAIN_SCROLLER } as never} testID="inbox-room">

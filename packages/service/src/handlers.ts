@@ -194,6 +194,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "task:conversation": ((request: { taskId: string; project?: string }) => service.conversation(request.taskId, request.project)) as Handler,
     "task:system": (() => service.listSystemTasks()) as Handler,
     "project:list": (() => service.listProjects()) as Handler,
+    "project:icon": ((request: { project: string }) => service.projectIcon(request.project)) as Handler,
     "task:all": ((request: { workflows?: string[] } | undefined) => service.listAllTasks(request ?? {})) as Handler,
     "sync:since": ((request: { since: number }) => service.syncSince(request.since)) as Handler,
     "lazy:value": ((request: { hash: string }) => service.lazy.value(request.hash)) as Handler,

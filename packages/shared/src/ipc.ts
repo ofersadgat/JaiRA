@@ -2112,6 +2112,12 @@ export interface IpcContract {
   "task:system": { request: void; response: TaskSummary[] };
   /** Every project this window can draw a board for — the user's, and JaiRA's own. */
   "project:list": { request: void; response: ProjectSummary[] };
+  /**
+   * A workspace's icon as an `<img>`'s `src` (a `data:` URI), or `null` when it has none. `version` is
+   * the one its summary carries (`ProjectSummary.icon`): it makes one picture one view, kept and never
+   * read again, and a changed icon another. Answered where the workspace is (`Federation.route`).
+   */
+  "project:icon": { request: { project: string; version: string }; response: { src: string } | null };
   /** Every state a task went through, with the conversation each ran in (§11.3). */
   "session:history": { request: { taskId: string; project?: string }; response: SessionRef[] };
   /**
@@ -3116,6 +3122,7 @@ export const IPC_CHANNELS = [
   "task:conversation",
   "task:system",
   "project:list",
+  "project:icon",
   "session:history",
   "run:records",
   "task:events",

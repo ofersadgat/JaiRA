@@ -1331,6 +1331,13 @@ export interface ProjectSummary {
   machine?: { id: string; label: string; state: "online" | "offline" | "connecting" | "mismatch"; self?: true; os?: MachineOsTag; form?: MachineForm };
   /** What to call it in a group header. */
   label: string;
+  /**
+   * Which version of its icon the workspace has — the picture itself is asked for once per version
+   * (`project:icon`), so this list, read on every change, stays small. `false`: its settings say none
+   * (`project.icon`), which its menu can take back. Absent: none was found (or its engine predates
+   * icons). Without one it is drawn as its two letters.
+   */
+  icon?: string | false;
   /** `shared` is the selected root as a project — the machine's, not a checkout. See `SHARED_SESSION`. */
   kind: "user" | "shared";
   tasks: number;

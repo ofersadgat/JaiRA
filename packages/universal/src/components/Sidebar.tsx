@@ -17,6 +17,7 @@ import { usePhone } from "../app/phone";
 import { Pills } from "./Pills";
 import { Icon } from "./panel/Icon";
 import { TileRing } from "./StatusRing";
+import { ProjectIconPlate, useProjectIcon } from "./ProjectIcon";
 import { contextMenuProps, pressWasLift, tip } from "@mist-weaver-framework/ui";
 
 /**
@@ -803,19 +804,21 @@ function RoomTile({ ring, glyph, on }: { ring: SidebarProject["ring"]; glyph: st
 }
 
 /**
- * A project in the rail: two letters of its name on a tile, in its hue when the address is on it, inside
- * the ring of what it has working, asking and stopped (`StatusRing.tsx`) — which stands out 5 past the
- * tile on every side, over the item's padding rather than adding to its height.
+ * A project in the rail: its icon, or two letters of its name, on a tile, in its hue when the address
+ * is on it, inside the ring of what it has working, asking and stopped (`StatusRing.tsx`) — which stands
+ * out 5 past the tile on every side, over the item's padding rather than adding to its height.
  */
 function ProjectTile({ p, on }: { p: SidebarProject; on: boolean }): JSX.Element {
   const t = useTokens();
   const hue = colorOf(t, p.hue);
+  const icon = useProjectIcon(p.project);
   return (
     <View marginHorizontal={-5} marginTop={-5} marginBottom={-2}>
       <TileRing
         items={p.ring}
         size={44}
         on={on}
+        icon={icon}
         letters={p.label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toLowerCase() || "·"}
         tile={(body, tint) => (
           <View
@@ -1123,6 +1126,9 @@ function RoomBar({ acts, room }: { acts: readonly SidebarAct[]; room: string }):
 /** "This machine", as {@link Crumb} names it to whoever adds a workspace: the region knows its id. */
 export const SELF_ADD = "@self";
 
+/** A project's icon before its name in the panel's title. */
+const NAME_ICON = 16;
+
 function Crumb({
   project,
   scope,
@@ -1141,6 +1147,9 @@ function Crumb({
 }): JSX.Element {
   const t = useTokens();
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  // Its icon stands before its name, 16 square, where it has one — and is its whole mark where the
+  // name has given way to one (`crumbFit`'s "icon").
+  const icon = useProjectIcon(project.project);
   // Another workspace of the project (decision 0027): every machine's row has Add under the pointer —
   // one that has a workspace already takes a second, one that has none (this machine among them) its
   // first — and the last item opens the full form.
@@ -1163,8 +1172,9 @@ function Crumb({
         ];
   if (scope === undefined) {
     return (
-      <View flexShrink={1} minWidth={0} {...(menuProps(onMenu) as object)}>
-        <Txt register="data-title" ellip {...({ title: project.project } as object)}>
+      <View flexShrink={1} minWidth={0} flexDirection="row" alignItems="center" gap={6} {...(menuProps(onMenu) as object)}>
+        {icon !== undefined ? <ProjectIconPlate icon={icon} size={16} radius={4} /> : null}
+        <Txt register="data-title" ellip flexShrink={1} minWidth={0} {...({ title: project.project } as object)}>
           {project.label}
         </Txt>
       </View>
@@ -1174,7 +1184,7 @@ function Crumb({
   const machine = machines.find((m) => m.id === now.machine);
   const workspace = machine?.workspaces.find((w) => w.project === now.workspace);
   const narrowed = machine !== undefined;
-  const fit = crumbFit({ project: project.label, ...(machine !== undefined ? { machine: machine.label } : {}), ...(workspace !== undefined ? { workspace: workspace.label } : {}) }, width - (narrowed ? 20 : 0));
+  const fit = crumbFit({ project: project.label, ...(machine !== undefined ? { machine: machine.label } : {}), ...(workspace !== undefined ? { workspace: workspace.label } : {}) }, width - (narrowed ? 20 : 0) - (icon !== undefined ? NAME_ICON + 6 : 0));
   const hue = colorOf(t, project.hue);
   const anchor = (e: unknown): { x: number; y: number } => {
     const box = isWeb ? (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
@@ -1282,17 +1292,26 @@ function Crumb({
         box={({ hovered }) => ({ backgroundColor: hovered && narrowed ? t.v("fill-ghost-hover") : "transparent" })}
       >
         {fit.project === "icon" ? (
-          <View width={20} height={20} borderRadius={6} alignItems="center" justifyContent="center" backgroundColor={t.mix(hue, 22, "transparent") as never} {...(edge(t, { top: 1.5, right: 1.5, bottom: 1.5, left: 1.5 }, hue) as object)}>
-            <Txt spec={{ voice: "data", scale: 9 / 12.5, weight: 600, color: "text" }}>{project.label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toLowerCase() || "·"}</Txt>
-          </View>
-        ) : fit.current === "project" ? (
-          <Txt register="data-title" ellip>
-            {project.label}
-          </Txt>
+          icon !== undefined ? (
+            <ProjectIconPlate icon={icon} size={20} radius={6} />
+          ) : (
+            <View width={20} height={20} borderRadius={6} alignItems="center" justifyContent="center" backgroundColor={t.mix(hue, 22, "transparent") as never} {...(edge(t, { top: 1.5, right: 1.5, bottom: 1.5, left: 1.5 }, hue) as object)}>
+              <Txt spec={{ voice: "data", scale: 9 / 12.5, weight: 600, color: "text" }}>{project.label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toLowerCase() || "·"}</Txt>
+            </View>
+          )
         ) : (
-          <Txt spec={smallSpec} whiteSpace="nowrap">
-            {project.label}
-          </Txt>
+          <View flexDirection="row" alignItems="center" gap={6} minWidth={0}>
+            {icon !== undefined ? <ProjectIconPlate icon={icon} size={NAME_ICON} radius={4} /> : null}
+            {fit.current === "project" ? (
+              <Txt register="data-title" ellip flexShrink={1} minWidth={0}>
+                {project.label}
+              </Txt>
+            ) : (
+              <Txt spec={smallSpec} whiteSpace="nowrap">
+                {project.label}
+              </Txt>
+            )}
+          </View>
         )}
       </Press>
       <Txt spec={{ voice: "app", scale: 1, color: "faint" }}>›</Txt>

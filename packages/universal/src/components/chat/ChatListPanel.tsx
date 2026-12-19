@@ -320,7 +320,7 @@ function Row({
         ) : null}
         {task.title}
       </Txt>
-      {task.project !== undefined && surface.spans !== false ? <ProjectChip label={surface.names?.[task.project] ?? projectName(task.project)} hue={surface.hues?.[task.project] ?? "var(--p0)"} /> : null}
+      {task.project !== undefined && surface.spans !== false ? <ProjectChip label={surface.names?.[task.project] ?? projectName(task.project)} hue={surface.hues?.[task.project] ?? "var(--p0)"} project={task.project} /> : null}
       {task.project !== undefined && surface.spans === false && surface.places?.[task.project] !== undefined ? (
         <Txt spec={{ voice: "data", scale: 10 / 12.5, color: "dim" }} flexShrink={0} whiteSpace="nowrap">
           {surface.places[task.project]}

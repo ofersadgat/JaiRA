@@ -179,6 +179,7 @@ import { lookOf, lookWith, rendererWrites, rendererWritten, targetLayerOf } from
 import { applyEditors } from "./editorLook";
 import { publishRenderChoices } from "./renderChoice";
 import { unseenTasks } from "./pillModel";
+import { withIconSetting } from "./projectIconModel";
 import { windowClockOf } from "./boardModel";
 import { sessionKey } from "./sessionCache";
 import { SyncCache, type SyncOptions } from "./syncCache";
@@ -3192,6 +3193,20 @@ export function useApp() {
         // `refreshAll` sets the address to the engine's last-opened project: put it back where it goes.
         actionsRef.current.standOn(to);
         if (failed.length > 0) fail(failed[0]);
+      },
+      /**
+       * Draw a project as its letters, or as its icon again (its menu): `project.icon` of the person's
+       * own settings for the project, which follow them to their other machines — `false` for letters,
+       * and nothing said for the icon the engine finds.
+       */
+      setProjectIcon: async (project: string, shown: boolean) => {
+        try {
+          const read = await invoke("config:read", { project });
+          await invoke("config:write", { layer: "projectYou", project, config: withIconSetting(read.projectYou, shown ? undefined : false) as never });
+          await refreshConfig();
+        } catch (e) {
+          fail(e);
+        }
       },
       /** Send a task waiting for a workspace to one, by hand (decision 0013 §5, ruled "4a"). */
       runQueuedOn: async (taskId: string, project: string, target: string) => {

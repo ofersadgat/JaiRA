@@ -9,6 +9,7 @@
  */
 import type { ProjectSummary } from "@jaira/shared/browser";
 import type { AskSpec, MenuItem } from "./menuTypes";
+import { iconChoiceOf } from "./projectIconModel";
 import { SELF_MACHINE, machineOf } from "./scopeModel";
 import { dirOf, type ProjectGroup } from "./workspaceGroups";
 
@@ -21,6 +22,11 @@ export interface ProjectMenuVerbs {
   reveal?: ((dir: string) => void) | undefined;
   copy: (text: string) => void;
   markSeen?: (() => void) | undefined;
+  /**
+   * Draw the workspace named as its icon (`true`) or as its letters (`false`) — offered where it has an
+   * icon to hide, or one its settings hid (`iconChoiceOf`).
+   */
+  setIcon?: ((workspace: string, shown: boolean) => void) | undefined;
   /** Asks first (`removeAsk`). Absent for the shared root, which every window stands on. */
   remove?: (() => void) | undefined;
 }
@@ -43,6 +49,10 @@ export function projectMenuItems(group: ProjectGroup, at: string | null, verbs: 
     { label: "Settings", separator: true, onSelect: verbs.settings },
     ...(verbs.markSeen !== undefined ? [{ label: "Mark all as seen", onSelect: verbs.markSeen }] : []),
   ];
+  const choice = iconChoiceOf(folder);
+  if (folder !== undefined && choice !== undefined && verbs.setIcon !== undefined) {
+    items.push({ label: choice === "hide" ? "Show letters, not its icon" : "Show its icon", onSelect: () => verbs.setIcon!(folder.project, choice === "show") });
+  }
   if (folder !== undefined) {
     const dir = dirOf(folder.project);
     const which = several ? folder.label : undefined;

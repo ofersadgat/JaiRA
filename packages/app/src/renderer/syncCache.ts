@@ -231,7 +231,8 @@ function stableJson(value: unknown): string {
  * bring for it to be read again. A view not listed here and naming no task is read on every page.
  */
 const SHOWS: Partial<Record<string, readonly string[]>> = {
-  "project:list": ["task", "event", "gate", "approval", "question", "userEvent", "placement", "workspace", "remote", "wait"],
+  // `config`: a project's icon is in its settings (`project.icon`), and the list says which it has.
+  "project:list": ["task", "event", "gate", "approval", "question", "userEvent", "placement", "workspace", "remote", "wait", "config"],
   "board:roots": ["task", "event", "gate", "approval", "question", "userEvent", "remote", "wait"],
   "board:view": ["task", "event", "gate", "approval", "question", "userEvent", "remote", "wait"],
   "placement:queue": ["placement", "task"],
@@ -267,8 +268,11 @@ const SHOWS: Partial<Record<string, readonly string[]>> = {
  */
 const FROM_FILES = new Set<string>(["board:roots", "board:view"]);
 
-/** Views whose answer never changes once had — a placeholder's string, by its hash: never read again. */
-const IMMUTABLE = new Set<string>(["lazy:value"]);
+/**
+ * Views whose answer never changes once had — a placeholder's string, by its hash, and a project's icon,
+ * by its version: never read again.
+ */
+const IMMUTABLE = new Set<string>(["lazy:value", "project:icon"]);
 
 const projectOf = (request: unknown): string | null => {
   const project = (request as { project?: unknown } | null)?.project;

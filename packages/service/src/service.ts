@@ -31,6 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createImproveHost } from "./improveHost";
+import { ICON_LOOK_GAP_MS, findProjectIcon, iconSrcOf, type FoundIcon } from "./projectIcon";
 import { callPlacesOf, type DispatchedCall } from "./chatCallPlaces";
 import { versionSourceFor } from "./versionSource";
 import { passTurnsOf, sandboxedPermissionSet, SIMULATION_SET } from "./simulation";
@@ -7156,8 +7157,10 @@ export class AppService {
       const statuses: Partial<Record<TaskStatus, number>> = {};
       for (const task of counted) statuses[task.status] = (statuses[task.status] ?? 0) + 1;
       const identity = session.kind === "user" ? this.repositoryOf(session.dir) : undefined;
+      const icon = this.iconOf(session);
       out.push({
         ...(identity !== undefined ? { identity } : {}),
+        ...(icon !== undefined ? { icon: icon.version } : session.kind === "user" && session.project.config.project?.icon === false ? { icon: false as const } : {}),
         machine: { id: this.fleet.identity().id, label: this.fleet.identity().label, state: "online", self: true, os: this.fleet.identity().os, form: this.fleet.identity().form },
         project: session.dir,
         // The shared group is named for the root it IS, not "shared": repointing the root is the one
@@ -7200,6 +7203,35 @@ export class AppService {
     out.push(...this.federation.remoteProjects());
     const rank = (kind: ProjectSummary["kind"]): number => (kind === "user" ? 0 : 1);
     return out.sort((a, b) => (rank(a.kind) === rank(b.kind) ? a.label.localeCompare(b.label) : rank(a.kind) - rank(b.kind)));
+  }
+
+  /**
+   * Each open project's icon as last looked for, and when. `listProjects` is read on every change a
+   * window hears of, and looking is a few dozen directory listings: it is done again at most this often.
+   */
+  private readonly icons = new Map<string, { at: number; setting: string | false | undefined; icon: FoundIcon | undefined }>();
+
+  /**
+   * The picture that stands for a project (`projectIcon.ts`): the one its settings name, else the one
+   * found in it. A checkout's only — the shared root is the machine's, and has no icon of its own.
+   */
+  private iconOf(session: ProjectSession): FoundIcon | undefined {
+    if (session.kind !== "user" || parseRemoteProjectKey(session.key) !== undefined) return undefined;
+    const setting = session.project.config.project?.icon;
+    const kept = this.icons.get(session.dir);
+    const now = Date.now();
+    if (kept !== undefined && kept.setting === setting && now - kept.at < ICON_LOOK_GAP_MS) return kept.icon;
+    const icon = findProjectIcon(session.dir, setting);
+    this.icons.set(session.dir, { at: now, setting, icon });
+    return icon;
+  }
+
+  /** A workspace's icon as an `<img>`'s `src` — see "project:icon". `null`: it has none. */
+  projectIcon(project: string): { src: string } | null {
+    const session = this.sessionOf(project);
+    const icon = session === undefined ? undefined : this.iconOf(session);
+    const src = icon === undefined ? undefined : iconSrcOf(icon);
+    return src === undefined ? null : { src };
   }
 
   /**

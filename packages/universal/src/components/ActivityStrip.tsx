@@ -57,10 +57,10 @@ export function ActivityStrip({
   const [open, setOpen] = useState(startOpen);
   const { height } = useWindowDimensions();
   const { rows, targets } = useMemo(() => activityRowsOf({ pending, approvals, questions, tasks, projects, now }), [pending, approvals, questions, tasks, projects, now]);
-  const chipOf = (project: string): { label: string; hue: string } => {
+  const chipOf = (project: string): { label: string; hue: string; project?: string } => {
     const found = project === SHARED_SESSION ? projects.find((p) => p.kind === "shared") : projects.find((p) => p.project === project);
     if (project === SHARED_SESSION) return { label: found?.label ?? "Shared", hue: (found !== undefined ? hues[found.project] : undefined) ?? "var(--p0)" };
-    return { label: found?.label ?? projectName(project), hue: hues[project] ?? "var(--p0)" };
+    return { label: found?.label ?? projectName(project), hue: hues[project] ?? "var(--p0)", project };
   };
   return (
     <View {...(landmark("contentinfo") as object)} flexShrink={0}>
@@ -93,7 +93,7 @@ function NoticeItem({
   onDismiss,
 }: {
   shown: ShownNotice;
-  chip: { label: string; hue: string };
+  chip: { label: string; hue: string; project?: string };
   now: number;
   onOpen?: ((notice: ShownNotice["notice"]) => void) | undefined;
   onDismiss?: ((notice: ShownNotice["notice"]) => void) | undefined;

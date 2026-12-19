@@ -7,6 +7,7 @@ import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "./Menu";
 import { Pills } from "./Pills";
 import { colorOf } from "./Sidebar";
+import { ProjectIconPlate, useProjectIcon } from "./ProjectIcon";
 
 /** How wide a crumb's pills may run — two of them, as a sidebar row's narrowest. */
 const CRUMB_PILL_BUDGET = 90;
@@ -152,6 +153,8 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
   const run = crumb.kind === "run";
   const pending = crumb.pending === true;
   const hue = crumb.hue === undefined ? t.v("p0") : colorOf(t, crumb.hue);
+  // The project's own icon in its dot's place, where it has one (`ProjectIcon.tsx`).
+  const icon = useProjectIcon(crumb.kind === "project" ? crumb.project : undefined);
   // A phone has no `white-space: nowrap`: a text is laid out no wider than its box, and wraps. The
   // project crumb's name is measured on one line apart (`natural`) and given that width, so a long path
   // overflows the button on both sides and is clipped there, as on web.
@@ -190,7 +193,7 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
   const mark = { ...spec, color: "dim" } as const;
   const words = (hovered: boolean, button: boolean): JSX.Element => (
     <>
-      {project && !all ? <View width={5} height={5} borderRadius={999} flexShrink={0} backgroundColor={hue as never} /> : null}
+      {project && !all ? icon !== undefined ? <ProjectIconPlate icon={icon} size={12} radius={3} /> : <View width={5} height={5} borderRadius={999} flexShrink={0} backgroundColor={hue as never} /> : null}
       {run && button ? (
         <Txt spec={mark} flexShrink={0} marginRight={5}>
           ▸

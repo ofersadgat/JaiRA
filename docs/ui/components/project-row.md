@@ -25,7 +25,7 @@ A project's line in the sidebar: a 7px dot in the project's colour, the folder's
 
 ## The name reads first, the colour ties it to the rest of the window, and the counts follow
 
-- **Dot.** A 7px circle in the project's hue, the only colour on the row. Projects take `--p1` blue, `--p2` amber and `--p3` violet in turn by their place among the open projects; the shared root takes the grey `--p0`. The same hue marks the project's tile in the collapsed sidebar, the head of the address bar, its chip on the inbox strip and its chip on a conversation row.
+- **Dot.** A 7px circle in the project's hue, the only colour on the row. Projects take `--p1` blue, `--p2` amber and `--p3` violet in turn by their place among the open projects; the shared root takes the grey `--p0`. The same hue marks the project's tile in the collapsed sidebar, the head of the address bar, its chip on the inbox strip and its chip on a conversation row. In those places a project with an icon of its own shows it beside the hue, in its letters' or its dot's place (12px in a chip and the address, 16px before its name at the head of the panel); the hue stays, because most projects have no icon.
 - **Name.** The folder's own name, or `~/.jaira` for the shared root. Closed it is `.data-secondary` in `--dim`; open it is `.data-title`, bold in `--text`. It never changes case or face.
 - **Parent folder.** On the open row only, the name of the folder the project sits in, in `.data-faint`, right-aligned against the pills. It tells two checkouts of the same repository apart.
 - **Counts.** A row of [status-pill](status-pill.md)s for everything in the project: 96px of room closed, 62px open.

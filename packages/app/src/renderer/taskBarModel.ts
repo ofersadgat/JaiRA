@@ -132,6 +132,7 @@ export function taskAddressOf({
     // "All projects" takes no hue: it is the one APP crumb in an otherwise data-voiced address bar
     // (§3.2), naming a level rather than a directory, so there is no project for a colour to be of.
     ...(project !== null && hueAt >= 0 ? { hue: hueOf(project.kind, hueAt) } : {}),
+    ...(project !== null ? { project: project.project } : {}),
     title: project?.project ?? "every project this window can see",
     // Never empty — "Open another project…" is always somewhere else to go — but asked through the
     // same gate as every other level, so the rule stays one rule.

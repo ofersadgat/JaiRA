@@ -223,6 +223,7 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
         reveal: (dir) => void actions.revealFile(dir),
         copy: (text) => void copyText(text),
         ...(unseen !== undefined && Object.values(unseen.counts).some((n) => typeof n === "number" && n > 0) ? { markSeen: () => unseen.onSeen?.() } : {}),
+        setIcon: (workspace, shown) => void actions.setProjectIcon(workspace, shown),
         ...(g.kind === "user" ? { remove: () => setProjectAsk(removeAsk(g, () => {
           setProjectAsk(null);
           void actions.removeProject(g.members.map((m) => m.project));
