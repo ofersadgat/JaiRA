@@ -2,7 +2,8 @@
  * Making a workspace through the engine's maker, with real git and two stand-in machines: a folder
  * copied from another machine as it is (packed there, handed over in pieces), opened, its ignored
  * files brought, its setup run and approved; the plan said beforehand; a clone from a "forge"; and
- * the projects folder's numbering when the name is taken.
+ * the projects folder's numbering when the name is taken; and a setup's bring of a repository
+ * without its history, the commit fetched from this machine's own checkout of it when there is one.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -270,5 +271,55 @@ describe("a workspace that runs in its container", () => {
     expect(run.execEnv).toBe("windows");
     expect(calls.at(-1)).toMatchObject({ file: "sh", args: ["-lc", "pnpm install"], execEnv: { container: name.container, from: "docker" }, cwd: runIn });
     expect(toolsAsked[0]).toBe("windows");
+  });
+});
+
+describe("a setup's bring from a repository without its history", { timeout: 90_000 }, () => {
+  /** A project whose `environment` brings `from` into `lib` without its history, approved here. */
+  async function project(maker: WorkspaceMaker, from: string): Promise<string> {
+    const dir = scratch();
+    mkdirSync(join(dir, ".jaira"), { recursive: true });
+    writeFileSync(join(dir, ".jaira", "setup.json"), JSON.stringify({ version: 1, default: [], environment: [{ bring: "lib", from, history: "none" }] }));
+    await maker.approveCurrent(dir);
+    return dir;
+  }
+
+  it("makes the folder a new repository of the files at the commit, one commit and no remote, and says so", async () => {
+    const { bare } = sourceCheckout();
+    const first = git(bare, "rev-parse", "main");
+    const maker = new WorkspaceMaker(host("build-01", scratch(), []));
+    const runIn = scratch();
+    const outcome = await maker.runEnvironment({ projectDir: await project(maker, `${bare}#${first}`), runIn });
+    expect(outcome.result?.ok).toBe(true);
+    const lib = join(runIn, "lib");
+    const base = git(lib, "rev-parse", "HEAD");
+    expect(outcome.result?.steps[0]?.detail).toBe(`fresh at ${base.slice(0, 12)}, from ${first.slice(0, 12)}, without history`);
+    expect(readFileSync(join(lib, "app.js"), "utf8")).toBe("1\n");
+    expect(git(lib, "rev-list", "--count", "HEAD")).toBe("1");
+    expect(git(lib, "remote")).toBe("");
+  });
+
+  it("fetches the commit from this machine's own checkout of the repository before the network", async () => {
+    const { bare, work } = sourceCheckout();
+    const first = git(bare, "rev-parse", "main");
+    const asked: string[] = [];
+    const maker = new WorkspaceMaker({
+      ...host("build-01", scratch(), []),
+      // This machine's workspace of the project, and one on another machine that is no use here.
+      workspacesOf: (identity) => {
+        asked.push(identity);
+        return [
+          { machineId: "studio-mini", dir: join(scratch(), "elsewhere") },
+          { machineId: "build-01", dir: work },
+        ];
+      },
+    });
+    const runIn = scratch();
+    // A forge that cannot be reached: the commit comes from `work`, or not at all.
+    const outcome = await maker.runEnvironment({ projectDir: await project(maker, `https://forge.invalid/org/atlas.git#${first}`), runIn });
+    expect(asked).toEqual(["forge.invalid/org/atlas"]);
+    expect(outcome.result?.ok).toBe(true);
+    expect(outcome.result?.steps[0]?.detail).toMatch(new RegExp(`^fresh at [0-9a-f]{12}, from ${first.slice(0, 12)}, without history$`));
+    expect(readFileSync(join(runIn, "lib", "app.js"), "utf8")).toBe("1\n");
   });
 });

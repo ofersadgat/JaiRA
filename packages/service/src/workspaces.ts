@@ -527,33 +527,59 @@ export class WorkspaceMaker {
   /**
    * A repository put at a ref in a folder relative to the workspace: a setup's `bring` from a
    * repository, or a CI part's second checkout (`../lib`). Signed in through this machine's connection
-   * for its host when one serves it; a public repository needs none. A checkout made inside the
-   * workspace is kept out of the workspace's own changes on this machine.
+   * for its host when one serves it; a public repository needs none. A clone made inside the
+   * workspace is kept out of the workspace's own changes on this machine; a folder made a new
+   * repository of the files (`history: "none"`) or written into is the workspace's own, and is not.
+   *
+   * `history: "none"` brings the files at the ref and none of the history; the commit is fetched first
+   * from a checkout of the same repository this machine already has, when it has one ({@link mirrorFor}).
    */
-  private async checkoutInto(dir: string, step: { url: string; ref?: string; path: string }, say: (text: string) => void, signal: AbortSignal | undefined): Promise<string> {
+  private async checkoutInto(
+    dir: string,
+    step: { url: string; ref?: string; path: string; history?: "none" },
+    say: (text: string) => void,
+    signal: AbortSignal | undefined,
+  ): Promise<string> {
     const target = resolve(dir, step.path);
     const wanted = repositoryIdentity(step.url);
+    const mirror = step.history === "none" ? this.mirrorFor(wanted, target) : undefined;
     const done = await checkoutRepository(
       {
         url: step.url,
         dir: target,
         ...(step.ref !== undefined ? { ref: step.ref } : {}),
         sameRepository: (remote) => (wanted !== undefined ? repositoryIdentity(remote) === wanted : remote === step.url),
+        ...(step.history !== undefined ? { history: step.history } : {}),
+        ...(mirror !== undefined ? { mirror } : {}),
       },
       { exec: this.exec(), onOutput: say, ...(signal !== undefined ? { abortSignal: signal } : {}), ...(await this.credentialsFor(step.url)) },
     );
     if (done.made === "cloned") await excludeFromWorkspace(dir, step.path, { exec: this.exec() }).catch(() => undefined);
     const at = done.head.slice(0, 12);
+    const from = done.source !== undefined && done.source !== done.head ? `, from ${done.source.slice(0, 12)}` : "";
     switch (done.made) {
       case "cloned":
         return `cloned at ${at}`;
       case "moved":
         return `moved to ${at}`;
       case "already":
-        return `already at ${at}`;
+        return `already at ${at}${from}`;
       case "written":
-        return `${done.files ?? 0} files written, at ${at}`;
+        return `${done.files ?? 0} files written, at ${at}${from}${step.history === "none" ? ", without history" : ""}`;
+      case "fresh":
+        return `fresh at ${at}${from}, without history`;
     }
+  }
+
+  /**
+   * A checkout of the repository `identity` names that this machine already has, for a bring without
+   * history to fetch its commit from before the network: this machine's workspace of that project (the
+   * project's own checkout, whose origin has that identity), a git checkout, and not the folder being made.
+   */
+  private mirrorFor(identity: string | undefined, target: string): string | undefined {
+    if (identity === undefined) return undefined;
+    const self = this.host.selfId();
+    return this.host.workspacesOf(identity).find((w) => w.machineId === self && !samePath(w.dir, target) && existsSync(join(w.dir, ".git")))?.dir;
   }
 
   private async fetchPack(source: Extract<WorkspaceSource, { kind: "machine" }>, say: (text: string) => void): Promise<CheckoutPack> {
