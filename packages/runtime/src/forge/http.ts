@@ -1,6 +1,5 @@
 /**
- * The one way a provider talks to a forge (decision 0004 §1): the framework's transport, shared with
- * topodiff (`@mist-weaver-framework/git`).
+ * The one way a provider talks to a forge (decision 0004 §1): `@declarative-ai/connectors`' transport.
  */
 export {
   FORGE_TIMEOUT_MS,
@@ -18,4 +17,4 @@ export {
   type ForgeProviderOptions,
   type ForgeRequest,
   type ForgeResponse,
-} from "@mist-weaver-framework/git";
+} from "@declarative-ai/connectors";

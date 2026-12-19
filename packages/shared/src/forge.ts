@@ -9,11 +9,11 @@
  * The word is **merge request** throughout. On GitHub it is a pull request; that difference is the
  * provider's business and nothing above the provider says it.
  */
-import type { SecretOrigin } from "./executors";
-import { FORGE_PROVIDERS, normalizeHost, remoteHandleId, type ForgeProviderKind, type RemoteHandle, type ForgeIdentity, type ProbeCursor } from "@mist-weaver-framework/git/model";
+import type { SecretSource } from "./executors";
+import { FORGE_PROVIDERS, normalizeHost, remoteHandleId, type ForgeCheck as ConnectorForgeCheck, type ForgeConnection, type ForgeGithubApp, type ForgeProviderKind, type RemoteHandle, type ProbeCursor } from "@declarative-ai/connectors/model";
 
-// The forge vocabulary (providers, requests, pipelines) is the framework's, shared with topodiff.
-export * from "@mist-weaver-framework/git/model";
+// The forge vocabulary (providers, requests, pipelines, a connection and its check) is `@declarative-ai/connectors`'s.
+export * from "@declarative-ai/connectors/model";
 
 // --- configuration ------------------------------------------------------------------------------
 
@@ -25,34 +25,7 @@ export * from "@mist-weaver-framework/git/model";
  * Nothing here is an identity: commits are authored by `git config`, and the request and every
  * comment belong to whoever owns the token.
  */
-export interface JairaForgeConnection {
-  provider: ForgeProviderKind;
-  /** The host as a git remote spells it — `gitlab.com`, `git.example.org`. Lower-cased, no scheme. */
-  host: string;
-  /** The secret's NAME. Absent ⇒ the connection cannot call the API (GitLab can still push-to-open). */
-  credential?: string;
-  /** `false` turns the connection off without deleting it. Absent means on. */
-  enabled?: boolean;
-  /**
-   * Where the API is, when it is not where the provider's convention puts it.
-   *
-   * Absent is right for gitlab.com, github.com, a self-hosted GitLab (`https://<host>/api/v4`) and a
-   * GitHub Enterprise Server (`https://<host>/api/v3`). It exists for a host behind a path prefix or
-   * a different port, which the git remote's host alone cannot say.
-   */
-  apiUrl?: string;
-  /**
-   * The client ID of the OAuth app a sign-in through the browser goes through (RFC 8628's device
-   * flow) — an app registered on THIS host, which is why it is the connection's and not the
-   * provider's: an app on a self-hosted GitLab means nothing to gitlab.com.
-   *
-   * Only the ID: a device flow is a PUBLIC client — one that cannot keep a secret, which a desktop
-   * app is — so there is no secret to name. On GitHub the app has "Enable Device Flow" ticked; on
-   * GitLab it is not confidential and allows `api`. Absent, gitlab.com and github.com use JaiRA's own
-   * apps ({@link BUILTIN_OAUTH_APPS}) and any other host cannot sign in through the browser —
-   * {@link oauthClientIdFor} says which is used.
-   */
-  oauthClientId?: string;
+export interface JairaForgeConnection extends ForgeConnection {
   /**
    * `false`: JaiRA never makes an ssh key on this machine and adds it to the account this connection
    * signs in as. Absent means it may: when no key here lets the machine in to the host over ssh, the
@@ -103,11 +76,6 @@ export function githubAppOf(connection: Pick<JairaForgeConnection, "provider" | 
   const builtIn = BUILTIN_OAUTH_APPS.github;
   if (connection.provider !== "github" || connection.oauthClientId !== undefined || connection.host !== builtIn.host) return undefined;
   return builtIn.githubApp;
-}
-
-/** The page where a GitHub App is installed on an account, and an install's repositories are chosen. */
-export function githubAppInstallUrl(app: string, host = "github.com"): string {
-  return `https://${host}/apps/${app}/installations/new`;
 }
 
 /** The window the decision names; what `functions.review_artifacts.settleAfter` is when nobody set it. */
@@ -263,18 +231,6 @@ export function parseDuration(text: string): number | undefined {
   return Math.round(amount * scale);
 }
 
-/** The connection a host picks — the enabled one naming it, else none. */
-export function connectionForHost(
-  integrations: JairaIntegrationsConfig,
-  host: string,
-): { name: string; connection: JairaForgeConnection } | undefined {
-  const wanted = normalizeHost(host);
-  for (const [name, connection] of Object.entries(integrations.forges)) {
-    if (connection.host === wanted && connection.enabled !== false) return { name, connection };
-  }
-  return undefined;
-}
-
 /** The key of a request the workflow did not name — one per task. */
 export const DEFAULT_REMOTE_KEY = "review";
 
@@ -294,38 +250,9 @@ export function remoteBranchName(taskId: string, key: string): string {
 }
 
 /** What a connection's check found — a {@link ProbeResult}'s sibling, with who the token is. */
-export interface ForgeCheck {
-  /** The connection's name in `integrations.forges`. */
-  name: string;
-  provider: ForgeProviderKind;
-  host: string;
-  status: "ok" | "failed" | "unconfigured" | "disabled";
-  /** One line, addressed to the user: what was found, or why it could not be. */
-  detail: string;
-  /** What would fix a `failed` or `unconfigured` connection, in one imperative line. */
-  fix?: string;
-  identity?: ForgeIdentity;
-  /** Where the named token resolved from — never the value. */
-  credential?: SecretOrigin;
-  /** Set when the connection names a token and nothing in the chain supplies it. */
-  credentialMissing?: string;
-  /**
-   * How the token in use got there: `oauth` when a sign-in through the browser stored it — and it is
-   * still the one the chain finds — `token` for one pasted, or put in a file by hand. Absent while no
-   * token resolves — except `cli`: no token is stored, and the forge's own command line (`gh`, `glab`)
-   * is signed in, so the connection goes through it (decision 0004, amended 2026-11-20).
-   */
-  via?: "oauth" | "token" | "cli";
+export interface ForgeCheck extends ConnectorForgeCheck<SecretSource> {
   /** Which of this machine's ssh keys let it in to the host — checked once the connection is `ok`. */
   ssh?: ForgeSshKeys;
-  /**
-   * A sign-in through JaiRA's GitHub App ({@link githubAppOf}): the app, and whether its install on the
-   * signed-in account covers every repository. The token sees only what the app is installed on, so a
-   * repository the install leaves out answers 404 though the sign-in works. An install on ALL
-   * repositories covers each one created later too (the person, 2026-12-04: "I want this app to be able
-   * to access the users repos without having to do anything special whenever they add a new repo").
-   */
-  githubApp?: ForgeGithubApp;
   /**
    * Repositories this connection was REFUSED at though it signs in fine: a project's remote whose look
    * the forge answered 401, 403 or 404 (the repository watcher), or a push it would not take
@@ -335,29 +262,6 @@ export interface ForgeCheck {
    * a look or a push there succeeds.
    */
   unreachable?: ForgeRepoProblem[];
-  /**
-   * The connection goes through the forge's command line (`gh`, `glab`), which is installed and no
-   * longer signed in to the host — what it said. The check is `unconfigured` (there is no way in), and
-   * one that worked before is a sign-in LOST: Settings says to sign in again (the person, 2026-11-25:
-   * "whenever any git command fails using the oauth or the command line tool, we should check the tool
-   * and properly show the user that they need to login in again").
-   */
-  signedOut?: string;
-}
-
-/** A GitHub App sign-in's install on the signed-in account — see {@link ForgeCheck.githubApp}. */
-export interface ForgeGithubApp {
-  /** The app, by the name in its URL. */
-  app: string;
-  /**
-   * `all`: installed on the account for every repository, new ones included. `selected`: installed on
-   * the repositories picked, so one created later is not seen until it is picked too. `missing`: not
-   * installed on the account, so none of its repositories is seen. `unknown`: the installs could not be
-   * read, so nothing is said about them.
-   */
-  install: "all" | "selected" | "missing" | "unknown";
-  /** Where the install is made, or its repositories chosen: the install's own settings when there is one. */
-  url: string;
 }
 
 /** Whether a GitHub App install leaves repositories out that the person would expect it to see. */
