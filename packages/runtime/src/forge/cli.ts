@@ -1,16 +1,14 @@
 /**
- * A forge reached through its own command line — `gh` for GitHub, `glab` for GitLab — as the account
- * that command line is signed in as (decision 0004, amended 2026-11-20). The transport is the
- * framework's (`@mist-weaver-framework/git`); here it is run through JaiRA's {@link Exec}, the seam
- * every child process goes through, so it is recorded like any other.
+ * A forge reached through its own command line - `gh` for GitHub, `glab` for GitLab - as the account
+ * that command line is signed in as (decision 0004, amended 2026-11-20). The transport is
+ * `@declarative-ai/connectors`'; here it is run through JaiRA's {@link Exec}, the seam every child
+ * process goes through, so it is recorded like any other.
  */
-import { cliForgeHttp as frameworkCliForgeHttp, type CliRun } from "@mist-weaver-framework/git";
-import type { ForgeProviderKind } from "@jaira/shared";
+import { cliForgeHttp as connectorCliForgeHttp, type CliRun, type ForgeCliOptions as ConnectorCliOptions, type ForgeHttp, type ForgeProviderKind } from "@declarative-ai/connectors";
 import type { Exec } from "../exec";
 import type { ExecEnv } from "../paths";
-import type { ForgeHttp } from "./http";
 
-export { ForgeCliUnavailable, cliEndpointOf, parseIncluded } from "@mist-weaver-framework/git";
+export { ForgeCliUnavailable, cliEndpointOf, parseIncluded } from "@declarative-ai/connectors";
 
 /** What a forge's command line is run with: the same seam every child process goes through. */
 export interface ForgeCliOptions {
@@ -18,7 +16,7 @@ export interface ForgeCliOptions {
   execEnv?: ExecEnv;
 }
 
-/** The framework's command-line runner, as JaiRA's {@link Exec} runs it. */
+/** The connectors' command-line runner, as JaiRA's {@link Exec} runs it. */
 function runThrough(options: ForgeCliOptions): CliRun {
   return async (command, args, run) => {
     const result = await options.exec.run(command, args, {
@@ -33,7 +31,12 @@ function runThrough(options: ForgeCliOptions): CliRun {
   };
 }
 
+/** JaiRA's command-line options as the connectors take them: a runner. */
+export function connectorCli(options: ForgeCliOptions): ConnectorCliOptions {
+  return { run: runThrough(options) };
+}
+
 /** The transport that sends a provider's requests through `gh` or `glab`. */
 export function cliForgeHttp(provider: ForgeProviderKind, host: string, options: ForgeCliOptions): ForgeHttp {
-  return frameworkCliForgeHttp(provider, host, { run: runThrough(options) });
+  return connectorCliForgeHttp(provider, host, connectorCli(options));
 }

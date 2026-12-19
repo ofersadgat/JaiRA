@@ -32,7 +32,7 @@
  */
 import type { ExecServices, Tool } from "@declarative-ai/exec";
 import type { JsonValue } from "@declarative-ai/json";
-import { cliGitEnv, tokenGitEnv } from "@mist-weaver-framework/git";
+import { cliGitEnv, tokenGitEnv } from "@declarative-ai/connectors";
 import {
   EVENT_NAMES,
   EVENT_SPECS,

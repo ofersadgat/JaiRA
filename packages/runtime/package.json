@@ -21,6 +21,7 @@
   "dependencies": {
     "@declarative-ai/agents-api": "file:../../../declarative-ai/packages/agents-api",
     "@declarative-ai/agents-cli": "file:../../../declarative-ai/packages/agents-cli",
+    "@declarative-ai/connectors": "file:../../../declarative-ai/packages/connectors",
     "@declarative-ai/exec": "file:../../../declarative-ai/packages/exec",
     "@declarative-ai/hw": "file:../../../declarative-ai/packages/hw",
     "@declarative-ai/json": "file:../../../declarative-ai/packages/json",
@@ -34,7 +35,6 @@
     "@declarative-ai/workspace-setup": "file:../../../declarative-ai/packages/workspace-setup",
     "@jaira/shared": "*",
     "@mist-weaver-framework/connections": "file:../../../mist-weaver-framework/packages/connections",
-    "@mist-weaver-framework/git": "file:../../../mist-weaver-framework/packages/git",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "picomatch": "^4.0.7",
     "tar": "^7.5.22",
