@@ -1,5 +1,5 @@
 /**
- * A forge reached through its command line (decision 0004, amended 2026-11-20), as JaiRA runs it: through\n * its `Exec` seam. The transport itself is `@declarative-ai/connectors`' and tested there. The same provider, its
+ * A forge reached through its command line (decision 0004, amended 2026-11-20), as JaiRA runs it: through\n * its `Exec` seam. The transport itself is `@declarative-ai/connectors/git`' and tested there. The same provider, its
  * requests sent by `gh api` / `glab api`. The command lines here are stand-ins that print what the real
  * ones print (measured 2026-11-20, gh 2.104 and glab 1.126): `--include` gives the status line, the
  * headers, a blank line and the body, a 4xx and a 304 included, and both exit 1 on those.

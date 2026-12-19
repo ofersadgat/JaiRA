@@ -1,6 +1,6 @@
 /**
  * Signing in to a forge through the browser, as JaiRA does it. The flow itself - codes, polling,
- * refresh, every way it ends - is `@declarative-ai/connectors`' and tested there; what is JaiRA's is
+ * refresh, every way it ends - is `@declarative-ai/connectors/git`' and tested there; what is JaiRA's is
  * where a refusal points (its settings path), its `User-Agent`, and what it says when a self-hosted
  * forge has no app of JaiRA's.
  */

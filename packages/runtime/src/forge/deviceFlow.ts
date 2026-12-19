@@ -1,6 +1,6 @@
 /**
  * Signing in to a forge through the browser (RFC 8628's device flow), as JaiRA does it: the flow is
- * `@declarative-ai/connectors`'; JaiRA's part is its `User-Agent`, the settings path a refusal names
+ * `@declarative-ai/connectors/git`'; JaiRA's part is its `User-Agent`, the settings path a refusal names
  * (`integrations.forges.<name>.oauthClientId`), and what to say when a self-hosted forge has no app.
  */
 import {
@@ -12,11 +12,11 @@ import {
   type DeviceFlowEndpoints,
   type DeviceFlowOptions,
   type DeviceToken,
-} from "@declarative-ai/connectors";
+} from "@declarative-ai/connectors/git";
 import type { ForgeProviderKind, JairaForgeConnection } from "@jaira/shared";
 
-export { DEVICE_CODE_GRANT, DEVICE_FLOW_SCOPES, DeviceFlowError } from "@declarative-ai/connectors";
-export type { DeviceAuthorization, DeviceFlowEndpoints, DeviceFlowOptions, DeviceToken } from "@declarative-ai/connectors";
+export { DEVICE_CODE_GRANT, DEVICE_FLOW_SCOPES, DeviceFlowError } from "@declarative-ai/connectors/git";
+export type { DeviceAuthorization, DeviceFlowEndpoints, DeviceFlowOptions, DeviceToken } from "@declarative-ai/connectors/git";
 
 const USER_AGENT = "jaira";
 

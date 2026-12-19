@@ -1,7 +1,7 @@
 /**
  * Integrations: a connection becomes a provider, and a connection is CHECKED (decision 0004 §1).
  *
- * The providers, the transport and the check are `@declarative-ai/connectors`'. What is JaiRA's is
+ * The providers, the transport and the check are `@declarative-ai/connectors/git`'. What is JaiRA's is
  * bound here, once, so every caller gets it without saying so: its secret chain ({@link SecretResolver})
  * and `gh`/`glab` through its {@link Exec} seam, its comment marker (`isJairaComment`), its `User-Agent`,
  * its GitHub App (`githubAppOf`), and where its Settings put a connection and look for a token.
@@ -14,7 +14,7 @@ import {
   type ForgeProvider,
   type ForgeProviderSettings,
   type ForgeWay as ConnectorForgeWay,
-} from "@declarative-ai/connectors";
+} from "@declarative-ai/connectors/git";
 import { githubAppOf, isJairaComment, type ForgeCheck, type JairaForgeConnection, type JairaIntegrationsConfig, type SecretSource } from "@jaira/shared";
 import type { SecretResolver } from "../secrets";
 import { connectorCli, type ForgeCliOptions } from "./cli";
@@ -23,7 +23,7 @@ import type { ForgeHttp } from "./http";
 export * from "./http";
 export * from "./deviceFlow";
 export * from "./cli";
-export { GitHubProvider, GitLabProvider, GITHUB_READ_QUERY, GITHUB_REPLY_MUTATION, GITHUB_RESOLVE_MUTATION } from "@declarative-ai/connectors";
+export { GitHubProvider, GitLabProvider, GITHUB_READ_QUERY, GITHUB_REPLY_MUTATION, GITHUB_RESOLVE_MUTATION } from "@declarative-ai/connectors/git";
 
 export interface ForgeOptions {
   secrets: SecretResolver;

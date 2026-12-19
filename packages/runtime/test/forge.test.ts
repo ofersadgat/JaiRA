@@ -1,5 +1,5 @@
 /**
- * JaiRA's forges, as bound to `@declarative-ai/connectors` (decision 0004). The providers, the
+ * JaiRA's forges, as bound to `@declarative-ai/connectors/git` (decision 0004). The providers, the
  * transport and the check are the package's and are tested there, against the same fixtures; what is
  * tested here is what JaiRA hands it: its secret chain, its comment marker, its `User-Agent`, its
  * GitHub App, and where its refusals point.

@@ -32,7 +32,7 @@
  */
 import type { ExecServices, Tool } from "@declarative-ai/exec";
 import type { JsonValue } from "@declarative-ai/json";
-import { cliGitEnv, tokenGitEnv } from "@declarative-ai/connectors";
+import { cliGitEnv, tokenGitEnv } from "@declarative-ai/connectors/git";
 import {
   EVENT_NAMES,
   EVENT_SPECS,

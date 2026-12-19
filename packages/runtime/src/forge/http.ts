@@ -1,5 +1,5 @@
 /**
- * The one way a provider talks to a forge (decision 0004 §1): `@declarative-ai/connectors`' transport.
+ * The one way a provider talks to a forge (decision 0004 §1): `@declarative-ai/connectors/git`' transport.
  */
 export {
   FORGE_TIMEOUT_MS,
@@ -17,4 +17,4 @@ export {
   type ForgeProviderOptions,
   type ForgeRequest,
   type ForgeResponse,
-} from "@declarative-ai/connectors";
+} from "@declarative-ai/connectors/git";

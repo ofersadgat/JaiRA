@@ -10,10 +10,10 @@
  * provider's business and nothing above the provider says it.
  */
 import type { SecretSource } from "./executors";
-import { FORGE_PROVIDERS, normalizeHost, remoteHandleId, type ForgeCheck as ConnectorForgeCheck, type ForgeConnection, type ForgeGithubApp, type ForgeProviderKind, type RemoteHandle, type ProbeCursor } from "@declarative-ai/connectors/model";
+import { FORGE_PROVIDERS, normalizeHost, remoteHandleId, type ForgeCheck as ConnectorForgeCheck, type ForgeConnection, type ForgeGithubApp, type ForgeProviderKind, type RemoteHandle, type ProbeCursor } from "@declarative-ai/connectors/git/model";
 
-// The forge vocabulary (providers, requests, pipelines, a connection and its check) is `@declarative-ai/connectors`'s.
-export * from "@declarative-ai/connectors/model";
+// The forge vocabulary (providers, requests, pipelines, a connection and its check) is `@declarative-ai/connectors/git`'s.
+export * from "@declarative-ai/connectors/git/model";
 
 // --- configuration ------------------------------------------------------------------------------
 

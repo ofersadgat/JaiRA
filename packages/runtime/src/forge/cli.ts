@@ -1,14 +1,14 @@
 /**
  * A forge reached through its own command line - `gh` for GitHub, `glab` for GitLab - as the account
  * that command line is signed in as (decision 0004, amended 2026-11-20). The transport is
- * `@declarative-ai/connectors`'; here it is run through JaiRA's {@link Exec}, the seam every child
+ * `@declarative-ai/connectors/git`'; here it is run through JaiRA's {@link Exec}, the seam every child
  * process goes through, so it is recorded like any other.
  */
-import { cliForgeHttp as connectorCliForgeHttp, type CliRun, type ForgeCliOptions as ConnectorCliOptions, type ForgeHttp, type ForgeProviderKind } from "@declarative-ai/connectors";
+import { cliForgeHttp as connectorCliForgeHttp, type CliRun, type ForgeCliOptions as ConnectorCliOptions, type ForgeHttp, type ForgeProviderKind } from "@declarative-ai/connectors/git";
 import type { Exec } from "../exec";
 import type { ExecEnv } from "../paths";
 
-export { ForgeCliUnavailable, cliEndpointOf, parseIncluded } from "@declarative-ai/connectors";
+export { ForgeCliUnavailable, cliEndpointOf, parseIncluded } from "@declarative-ai/connectors/git";
 
 /** What a forge's command line is run with: the same seam every child process goes through. */
 export interface ForgeCliOptions {
