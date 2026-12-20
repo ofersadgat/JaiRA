@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
-import { checkedAgo, providerGroups, useLocalModels } from "@jaira/ui/connectionsModel";
+import { checkedAgo, engineJobFor, providerGroups, useLocalEngines, useLocalModels } from "@jaira/ui/connectionsModel";
 import { installLogsOf } from "@jaira/ui/installLog";
 import { useMcpData } from "@jaira/ui/mcpData";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
@@ -13,7 +13,7 @@ import { ForgeRows } from "./connections/ForgeRows";
 import { GitRows } from "./connections/GitRows";
 import { McpServerRows } from "./connections/McpServerRows";
 import { NeedsAttention, useSettingsShell } from "./NeedsAttention";
-import { SettingsSection } from "@mist-weaver-framework/settings-ui";
+import { Body, Card, EnginesSection, Group, SettingsAppContext, SettingsSection, type ConnectRequest } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Connections: what JaiRA can reach, and as whom — the agents, the model APIs, the local
@@ -103,6 +103,7 @@ export function ConnectionsPage(): JSX.Element {
       >
         <ProviderRows {...rows} specs={groups.local} />
       </SettingsSection>
+      <LocalEngines />
       <SettingsSection
         id="mcp-servers"
         title="MCP servers"
@@ -153,6 +154,64 @@ export function ConnectionsPage(): JSX.Element {
         />
       </SettingsSection>
     </>
+  );
+}
+
+/** What the shared parts call JaiRA ("JaiRA installs one…"). */
+const JAIRA_APP = { name: "JaiRA" } as const;
+
+/**
+ * Settings → Connections → Local engines, under Local models (the same `local` route): llama.cpp's
+ * `llama-server`s here, the builds to install, and the GGUFs in Hugging Face's cache with Serve. Drawn
+ * whole by settings-ui's `EnginesSection` — its own heading, which the sidebar's accordion lists — from
+ * the framework's view the engine hands over (`localEngines:look`); JaiRA only carries its presses out:
+ * an install is one of its install jobs (its log is the part's terminal), and use and serve are settings
+ * writes in the layer Settings is editing.
+ */
+function LocalEngines(): JSX.Element {
+  const { state, actions } = useShell();
+  const engines = useLocalEngines(true, state.availability.checkedAt);
+  const view = engines.view;
+  const onConnect = async (request: ConnectRequest): Promise<void> => {
+    const layer = state.configLayer;
+    const next =
+      request.type === "engine-install"
+        ? await actions.installEngine(request.build)
+        : request.type === "engine-use"
+          ? await actions.engineAct({ type: "use", engine: request.engine }, layer)
+          : request.type === "engine-remove"
+            ? await actions.engineAct({ type: "remove", engine: request.engine }, layer)
+            : request.type === "engine-serve"
+              ? await actions.engineAct({ type: "serve", model: request.model }, layer)
+              : request.type === "cancel"
+                ? void (await actions.cancelEngineInstall(request.job))
+                : undefined;
+    if (next !== undefined) engines.set(next);
+  };
+  return (
+    <View flexDirection="column" maxWidth={740}>
+      <SettingsAppContext.Provider value={JAIRA_APP}>
+        {view !== undefined ? (
+          <EnginesSection
+            engines={view}
+            jobFor={engineJobFor(state.installLogs, view)}
+            hide={(build) => actions.hideInstallLog({ kind: "engine", name: build })}
+            onConnect={onConnect}
+            busy={state.busy || engines.checking}
+          />
+        ) : (
+          // Before the first look answers: the part's own heading, and what it is doing.
+          <>
+            <Group title="Local engines" note="llama.cpp's llama-server runs a downloaded GGUF model on this machine's GPU and memory." />
+            <Card>
+              <Body soft style={{ fontSize: 13, paddingHorizontal: 14, paddingVertical: 10 }}>
+                {engines.problem !== undefined ? `This machine could not be looked at: ${engines.problem}` : "Looking at this machine…"}
+              </Body>
+            </Card>
+          </>
+        )}
+      </SettingsAppContext.Provider>
+    </View>
   );
 }
 

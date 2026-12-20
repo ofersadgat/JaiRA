@@ -41,7 +41,7 @@ import {
   type RuntimeCapabilities,
 } from "@declarative-ai/exec";
 import { createPromptExecutor, PromptRouterExecutor } from "@declarative-ai/promptop";
-import { createModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
+import { createModelRouter, type ModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
 import { emptyWorkflowMetrics, mergeWorkflowMetrics, type WorkflowMetrics } from "@declarative-ai/hw";
 import {
   isRoutePrefixed,
@@ -62,6 +62,12 @@ import { functionAllowed } from "@jaira/shared";
 export interface TreeDeps {
   /** How each provider route is reached, credentials already resolved. */
   router?: ModelRouterOptions;
+  /**
+   * Told of each model router the tree builds. A router over a `local` route with a `serve` block
+   * starts `llama-server` on its first call and is the only one that can stop it, so the caller keeps
+   * it (`@declarative-ai/llm`'s `ServedRouters`) until what it serves is no longer served.
+   */
+  onRouter?: (router: ModelRouter) => void;
   /** One executor per agent runtime, keyed by its registry name — `agentPromptRoutes`. */
   agents?: Record<string, StackedExecutor>;
   /** The run's capability registry; the function half of the operation node. */
@@ -120,7 +126,11 @@ function buildBarePromptNode(
 function buildProviderNode(node: JairaProviderNode, deps: TreeDeps): StackedExecutor {
   // No `configs`: a preset is expanded in front of the whole tree (`withPresetModels`), so nothing
   // reaching a leaf still names one.
-  const provider = createPromptExecutor({ router: createModelRouter(deps.router ?? {}) });
+  const router = createModelRouter(deps.router ?? {});
+  // Handed to whoever built the tree: a router over a `local` route with a `serve` block may start a
+  // `llama-server`, and only it can stop it (the service keeps it, `ServedRouters`).
+  deps.onRouter?.(router);
+  const provider = createPromptExecutor({ router });
   return constrained(node, node.provider, provider);
 }
 

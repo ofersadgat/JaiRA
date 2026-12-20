@@ -2,13 +2,13 @@
 id: engineering/units/model-routing
 type: engineering-unit
 status: shipped
-updated: 2026-09-23
+updated: 2026-12-19
 implements: [product/bring-your-own-models-and-agents, ui/surfaces/settings-connections, ui/components/provider-row, ui/components/model-cascade, ux/patterns/checked-status-with-the-fix, ux/patterns/refuse-with-the-reason-and-the-fix]
 layer: core
 owns_contracts: []
 requires: [engineering/units/executor-tree, engineering/units/secret-chain, engineering/units/agent-executors]
 implemented_by: [packages/runtime/src/modelRoutes.ts, packages/runtime/src/localServers.ts, packages/runtime/src/wiring.ts, packages/runtime/src/presetModels.ts, packages/shared/src/presetModels.ts]
-verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/runtime/test/presetModels.test.ts, packages/shared/test/presetModels.test.ts]
+verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/app/test/localEngines.test.ts, packages/runtime/test/presetModels.test.ts, packages/shared/test/presetModels.test.ts]
 siblings: [engineering/units/executor-tree, engineering/units/agent-executors, engineering/units/secret-chain, engineering/units/engine-wiring]
 ---
 
@@ -23,6 +23,8 @@ siblings: [engineering/units/executor-tree, engineering/units/agent-executors, e
 - `agentPromptRoutes(agents, options)`: one prompt executor per enabled agent, keyed by its registry name, each wrapped in `normaliseAgentModel` so `""`, `default` and `<agent>/default` all reach the transport as `<agent>/default`. `agentPromptRouteNames` lists them with `claude-cli` first; `agentRouteVendors` says `claude-cli` and `claude-code` serve `anthropic`, `codex-cli` serves `openai`, and a generic CLI serves no vendor.
 - `probeModelRoutes(models, options)`: a no-cost check of every route in `MODEL_ROUTE_KEYS`, reported as `ProbeResult`. The embedded route's line is decided from `checkWeightsFiles` (one row per model: stat'd, with its size, a split GGUF named by its first part and its parts summed) and `checkEmbeddedLoader` (does `node-llama-cpp` resolve), which `checkEmbeddedWeights` also answers IPC `model:checkWeights` with, so the list and the line cannot disagree.
 - `discoverLocalServers(options)` in `localServers.ts`: IPC `model:probeLocal`, on demand only. `GET {base}/models` at Ollama `:11434/v1`, LM Studio `:1234/v1`, llama.cpp `:8080/v1`, vLLM `:8000/v1` and Jan `:1337/v1` in parallel, 800 ms each; `up` only for an OpenAI `{data: [{id}]}` list, so another program on the port is not a server; `inUse` on the row the `local` route's `baseURL` names (`sameServerUrl`: case, trailing slash and `localhost`/`127.0.0.1`/`[::1]`/`0.0.0.0` do not matter), and that URL asked too as a `Configured` row when it is none of them.
+- Local engines (Settings → Connections → Local engines, 2026-12-19): llama.cpp's `llama-server`s on this machine, the prebuilt builds that run here and the GGUFs in Hugging Face's cache are the framework's (`@mist-weaver-framework/connections/engines` over `@declarative-ai/llm/engines`), drawn by settings-ui's `EnginesSection`. JaiRA's side is `AppService.probeEngines`, `installEngine`, `useEngine`, `removeEngine` and `serveEngine` behind IPC `localEngines:*`: its own builds go to `<base>/system/engines`, an install is an install job (`install:output` of target `{ kind: "engine" }`), and Serve writes `models.routes.local = { baseURL, serve }` into the layer Settings is editing through `writeConfig`, on the port the route already serves on, else a free one; Stop unsets only a route with a `serve` block.
+- The router lifetime a `serve` block needs: a router built with one may start `llama-server` on its first `local/…` call, only that router stops it, and a later router finds the port answering and adopts it. A prompt tree hands every router it builds to `TreeDeps.onRouter` (`PromptExecutorOptions.onRouter`); `AppService.promptWiring` keeps each one whose settings start a server in `@declarative-ai/llm`'s shared `ServedRouters`, under `servedKeyOf` of those settings (a route turned off starts nothing). `writeConfig` lets go of every key no open project's settings serve any more, which stops the routers kept for it, and `AppService.close` stops the rest (`stopAll`). Without this the server outlived the app, and a switch of model on the same port went on answering with the old one. The CLI's in-process runs hand their routers to no one yet.
 - `knownModels()`: the upstream `ModelInfo` catalog as `{route}/{model}` ids with their input and output modalities, for the model picker, plus `AHEAD_OF_CATALOG`: the ids the built-in presets name that the catalog snapshot lacks (`anthropic/claude-opus-5-5`, `anthropic/claude-fable-5-1`, `openai/gpt-5.6-luna`, `openai/gpt-5.6-terra`, `openai/gpt-5.6-sol`), each dropped once the catalog lists it.
 - `withPresetModels(options, defaults, prompt)` in `presetModels.ts`: presets expanded in front of the prompt tree, and a preset's model chosen, below. The executor and the choices are `@declarative-ai/promptop` and `@declarative-ai/llm/presets`; JaiRA supplies the presets, the availability over its routes and probes (`modelAvailability`, in `@jaira/shared`), the record and the limits board.
 - `defaultExecutorTree(config, bundle, opts)`: the resolved default tree, and the start-time refusal.
@@ -48,6 +50,8 @@ It deliberately does not own:
 | `models.routes`, `models.presets`, `agents`, `executors.default` | read | layered `settings.json` | [project-config](project-config.md) parses and writes it |
 | Credential values | read through `SecretResolver.lookup` | the keychain, `.env` files and the environment | [secret-chain](secret-chain.md) |
 | A local server's answer | one bounded `GET` per probe | the server | none |
+| The llama.cpp builds JaiRA installed, and which engine serves | written by the framework's `EngineStore` on Install, Use and Remove | `<base>/system/engines` | Settings → Connections → Local engines |
+| The routers that may have started a `llama-server` | kept in memory until what they serve is not served (`@declarative-ai/llm`'s `ServedRouters`, held by `AppService`) | the process | `writeConfig` and `AppService.close` let them go |
 | Weights files and the `node-llama-cpp` package | `existsSync` and module resolution | the filesystem | none |
 | Route probe results | written into `AvailabilitySnapshot.routes` | in memory in the app | Settings reads it; executor probes fill `executors` beside it |
 | The model catalog | read | the `ModelInfo` snapshot upstream ships | none |

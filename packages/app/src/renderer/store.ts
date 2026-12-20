@@ -84,6 +84,7 @@ import type {
 } from "@jaira/shared/browser";
 import { withNoticeRead } from "./noticesModel";
 import { appendInstallLog, installLogKey, startedInstallLog, startedSignInLog, type InstallLog } from "./installLog";
+import type { EnginesView } from "@mist-weaver-framework/connections/engines";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
@@ -4712,6 +4713,64 @@ export function useApp() {
           await invoke("gitCli:cancelInstall", { name });
         } catch (e) {
           fail(e);
+        }
+      },
+      /**
+       * Install a llama.cpp build (Settings → Connections → Local engines) into JaiRA's engines folder: its
+       * log is the build's (`engine:<build>`), kept as an agent's is, until Hide. Answers with the
+       * machine looked at again once the install ends, for the page to draw.
+       */
+      installEngine: async (build: string): Promise<EnginesView | undefined> => {
+        const key = installLogKey({ kind: "engine", name: build });
+        if (ref.current.installLogs[key]?.running === true) return undefined;
+        // An install, never an update: no way is named, and the head says "installing…".
+        patch({ installLogs: { ...ref.current.installLogs, [key]: { ...startedInstallLog(undefined), update: false } }, error: null });
+        let outcome: InstallLog["outcome"];
+        let view: EnginesView | undefined;
+        try {
+          const answered = await invoke("localEngines:install", { build });
+          outcome = answered.ok ? { ok: true } : { ok: false, reason: answered.reason };
+          view = answered.view;
+        } catch (e) {
+          outcome = { ok: false, reason: e instanceof Error ? e.message : String(e) };
+          fail(e);
+        } finally {
+          const log = ref.current.installLogs[key];
+          if (log !== undefined) patch({ installLogs: { ...ref.current.installLogs, [key]: { ...log, running: false, outcome } } });
+        }
+        return view;
+      },
+      cancelEngineInstall: async (build: string) => {
+        try {
+          await invoke("localEngines:cancelInstall", { build });
+        } catch (e) {
+          fail(e);
+        }
+      },
+      /**
+       * Use, remove or serve on the page's Local engines: each answers with the page's view as it now
+       * stands. A serve (and a use, which serves again what is served with the engine now in use) is a
+       * settings write in `layer`, the one Settings is editing — this machine's engines, so refused while
+       * Settings' path names another machine.
+       */
+      engineAct: async (act: { type: "use"; engine: string } | { type: "remove"; engine: string } | { type: "serve"; model: string | null }, layer: ConfigLayer): Promise<EnginesView | undefined> => {
+        patch({ busy: true, error: null });
+        try {
+          const target = settingsTarget();
+          if (act.type !== "remove" && target?.machine !== undefined) throw new Error("Local engines are this machine's: serve a model from Settings on the machine it is on");
+          const project = target?.project !== undefined ? { project: target.project } : {};
+          const view =
+            act.type === "remove"
+              ? await invoke("localEngines:remove", { engine: act.engine })
+              : act.type === "use"
+                ? await invoke("localEngines:use", { engine: act.engine, layer, ...project })
+                : await invoke("localEngines:serve", { model: act.model, layer, ...project });
+          patch({ busy: false });
+          if (act.type !== "remove") await refreshConfig();
+          return view;
+        } catch (e) {
+          fail(e);
+          return undefined;
         }
       },
       /** Run an agent from this path — installed where the PATH does not reach. The person's own layer: the path is this machine's. */

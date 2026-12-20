@@ -47,7 +47,7 @@ import { register, signalsOf, type LiveCalls } from "./liveHandles";
 import { forgetSeenFiles } from "./fileTools";
 import { withContinuation, type ContinuationPorts } from "./continuation";
 import { createPromptExecutor, PromptRouterExecutor } from "@declarative-ai/promptop";
-import { createModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
+import { createModelRouter, type ModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
 import { SchemaValidator } from "@declarative-ai/validate";
 import {
   createOperationExecutor,
@@ -222,6 +222,8 @@ export interface PromptExecutorOptions {
   presets?: PresetModelOptions;
   /** How each provider route is reached (`config.models.routes`), credentials already resolved. */
   router?: ModelRouterOptions;
+  /** Told of each model router the tree builds (`TreeDeps.onRouter`): one that may start a `llama-server` is the caller's to stop. */
+  onRouter?: (router: ModelRouter) => void;
   /**
    * Prompt executors reachable by model PREFIX — the configured agents.
    *
@@ -260,6 +262,7 @@ export function buildPromptExecutor(options: PromptExecutorOptions = {}): Execut
   const tree = options.tree ?? { kind: "router" as const };
   const prompt = buildPromptTree(fake === undefined ? tree : { kind: "router" }, {
     ...(options.router !== undefined ? { router: options.router } : {}),
+    ...(options.onRouter !== undefined ? { onRouter: options.onRouter } : {}),
     ...(options.routes !== undefined ? { agents: options.routes as Record<string, StackedExecutor> } : {}),
     ...(options.memoCache !== undefined ? { memoCache: options.memoCache } : {}),
     ...(fake !== undefined ? { fakePrompt: fake } : {}),

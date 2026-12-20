@@ -40,6 +40,8 @@ import { executorBlock, type ExecutorPatch, type ExecutorTarget } from "./execut
 import { routeBlock, type ModelPatch } from "./modelsConfig";
 import type { Schema } from "./schemaForm/types";
 import { invoke } from "./store";
+import { installLogHeadOf, installLogKey, type InstallLog } from "./installLog";
+import type { EnginesView } from "@mist-weaver-framework/connections/engines";
 import {
   agentActionOf as frameworkAgentActionOf,
   agentChipOf as frameworkAgentChipOf,
@@ -440,6 +442,87 @@ export function useLocalModels(active: boolean, checkedAt: number, config: unkno
     };
   }, [active, checkedAt, config, localScan]);
   return { localServers, weights, scanning, scan: () => setLocalScan((n) => n + 1) };
+}
+
+// --- local engines --------------------------------------------------------------------------------
+
+/**
+ * The Local engines part's view (`localEngines:look`, the framework's `EnginesView`), asked while
+ * Connections is open: when it opens and after every availability check (Re-check among them). A press
+ * on the part answers with the view as it then stands, handed to `set`. Looking runs the engines and
+ * reads their releases, so it takes seconds: `checking` says so, and the part's buttons wait.
+ */
+export function useLocalEngines(active: boolean, checkedAt: number): {
+  view: EnginesView | undefined;
+  problem: string | undefined;
+  checking: boolean;
+  check: (refresh?: boolean) => void;
+  set: (view: EnginesView) => void;
+} {
+  const [view, setView] = useState<EnginesView | undefined>(undefined);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  const [asked, setAsked] = useState<{ n: number; refresh: boolean }>({ n: 0, refresh: false });
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    setChecking(true);
+    void invoke("localEngines:look", asked.refresh ? { refresh: true } : undefined)
+      .then(
+        (found) => {
+          if (!live) return;
+          setView(found);
+          setProblem(undefined);
+        },
+        (e: unknown) => live && setProblem(e instanceof Error ? e.message : String(e)),
+      )
+      .finally(() => live && setChecking(false));
+    return () => {
+      live = false;
+    };
+  }, [active, checkedAt, asked]);
+  return { view, problem, checking, check: (refresh = false) => setAsked((was) => ({ n: was.n + 1, refresh })), set: setView };
+}
+
+/**
+ * A job as settings-ui's parts show one (its `JobView`, written out here: that package's root brings
+ * React Native's globals into this Node-and-DOM package's types).
+ */
+export interface EngineJob {
+  id: string;
+  subject: string;
+  title: string;
+  output: string;
+  state: "running" | "done" | "failed" | "cancelled";
+  error?: string;
+  startedAt: string;
+}
+
+/**
+ * A build's install, as the shared Local engines part shows a job (by subject `engine:<build>`): from
+ * the store's install log of target `{ kind: "engine", name: build }`, so the output the service sends
+ * as `install:output` is what the part's terminal shows. Its id is the build, which is what Cancel and
+ * Hide name.
+ */
+export function engineJobFor(logs: Readonly<Record<string, InstallLog>>, view: EnginesView | undefined): (subject: string) => EngineJob | undefined {
+  return (subject) => {
+    if (!subject.startsWith("engine:")) return undefined;
+    const build = subject.slice("engine:".length);
+    const log = logs[installLogKey({ kind: "engine", name: build })];
+    if (log === undefined) return undefined;
+    const head = installLogHeadOf(log);
+    const label = view?.install.find((choice) => choice.build === build)?.label ?? build;
+    const state: EngineJob["state"] = log.running ? "running" : head.tone === "ok" ? "done" : head.tone === "cancelled" ? "cancelled" : "failed";
+    return {
+      id: build,
+      subject,
+      title: `Installing ${label}`,
+      output: log.blocks.map((block) => block.text).join(""),
+      state,
+      ...(state === "failed" && log.outcome?.ok === false ? { error: log.outcome.reason } : {}),
+      startedAt: "",
+    };
+  };
 }
 
 // --- forges -------------------------------------------------------------------------------------

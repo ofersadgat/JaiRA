@@ -956,6 +956,11 @@ import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
+import { EngineStore, freePort } from "@declarative-ai/llm/engines";
+import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
+import { isRouteEnabled } from "@declarative-ai/llm/models-config";
+import { engineInUseOfKey, engineProgressSayer, enginesViewOf, localRouteForModel, lookAtEngines, servingOf, type EnginesFound, type EnginesView } from "@mist-weaver-framework/connections/engines";
+import type { JairaModelRoute, LocalEngineOutcome } from "@jaira/shared";
 import { machineTags } from "./machine";
 import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
@@ -5341,6 +5346,12 @@ export class AppService {
     // same reason: a run that ends after its service has is a run nobody is watching.
     await this.bridgeHost?.close();
     this.bridgeHost = undefined;
+    // A `llama-server` a run's router started stops with the engine: nothing else would stop it, and it
+    // holds its model's memory for as long as it runs (`ServedRouters`). After the sessions, whose runs
+    // have ended. A build still downloading stops too.
+    for (const install of this.engineInstalls.values()) install.abort();
+    this.servedKeys.clear();
+    await this.servedRouters.stopAll();
     // Last: a command a run or a look started and the close did not wait on ends before the engine says
     // it is closed — it holds its folder as its working directory for as long as it runs.
     await processesSettled();
@@ -14238,6 +14249,10 @@ export class AppService {
     // next reopen — the settings screen would otherwise answer a save by re-reporting the old
     // configuration, which reads as a write that did not happen.
     for (const open of this.sessions.values()) open.project.config = loadLayeredConfig(open.project.paths);
+    // The `local` route may serve another model now, or none: a `llama-server` a run's router started
+    // for what it served before stops, so the next router finds the port free rather than adopting the
+    // old model on it (`ServedRouters`).
+    this.letGoOfUnserved();
     this.publish({ type: "store:invalidate", scope: "config" });
     this.publish({ type: "store:invalidate", scope: "workflows" });
     // The write may have named a credential, moved a server, or turned a route on. Whatever the
@@ -15168,6 +15183,205 @@ export class AppService {
     // is re-asked when a file's size or time moved (its fingerprint), so a pass now reads its header.
     this.kickCatalog();
     return checkEmbeddedWeights(request?.weights ?? this.effectiveConfig().models.routes?.embedded?.weights);
+  }
+
+  // --- local engines: llama.cpp on this machine (Settings → Connections → Local engines) -------------
+  //
+  // What is here, what to install, which engine serves and the route that serves a model are all the
+  // framework's (`@mist-weaver-framework/connections/engines`, over `@declarative-ai/llm/engines`), the
+  // same as Inklings' page. JaiRA says only where its own builds go, runs an install as one of its
+  // jobs, and writes the `local` route through its own settings write.
+
+  /** What the last look at the engines found: what an install, a use or a serve names a build, an engine or a model from. */
+  private enginesFound: EnginesFound | undefined;
+  /** Builds still installing, by build id — what Cancel aborts. */
+  private readonly engineInstalls = new Map<string, AbortController>();
+
+  /** Where JaiRA keeps the llama.cpp builds it installs: this machine's, generated, under `<base>/system/engines`. */
+  private enginesDirectory(): string {
+    return join(jairaBasePaths(this.baseDir).systemDir, "engines");
+  }
+
+  /** The `local` route a project's settings say (the focused project's when none is named). */
+  private localRouteOf(project?: string): JairaModelRoute | undefined {
+    const config = project === undefined ? this.effectiveConfig() : (this.readConfig(project).effective as unknown as JairaConfigOf);
+    return config.models.routes?.["local"];
+  }
+
+  /** The page's view of what was found: what the `local` route serves is a project's settings'. */
+  private enginesViewFor(found: EnginesFound, project?: string): EnginesView {
+    return enginesViewOf(found, { serving: servingOf(this.localRouteOf(project)), app: "JaiRA" });
+  }
+
+  /**
+   * Look at the machine's engines: the machine, the builds that run here (their releases kept an hour;
+   * `refresh` reads them again), the `llama-server`s here and the GGUFs in Hugging Face's cache. On
+   * demand — the page opening, Re-check — and never refused: what could not be asked is in the view.
+   */
+  async probeEngines(request?: { refresh?: boolean; project?: string }): Promise<EnginesView> {
+    let found: EnginesFound;
+    try {
+      found = await lookAtEngines({ directory: this.enginesDirectory(), home: homedir(), env: process.env, ...(request?.refresh === true ? { refreshBuilds: true } : {}) });
+    } catch (e) {
+      // It says what it could not ask rather than throwing; should it throw, the last look stands.
+      if (this.enginesFound === undefined) throw e;
+      found = this.enginesFound;
+    }
+    this.enginesFound = found;
+    return this.enginesViewFor(found, request?.project);
+  }
+
+  /**
+   * Install one of the builds the last look offered, into JaiRA's engines folder, as an install job:
+   * what it says as it goes is `install:output` of target `{ kind: "engine", name: build }` — a line as
+   * each file starts and about every tenth of it, and one for each check and unpacking. One at a time
+   * per build; the machine is looked at again once it ends.
+   */
+  async installEngine(build: string): Promise<LocalEngineOutcome> {
+    const choice = this.enginesFound?.choices.find((one) => one.build.id === build);
+    if (choice === undefined) throw this.refusal("config", `${build} is not among the builds that run here: check again`);
+    if (this.engineInstalls.has(build)) return { ok: false, reason: `${build} is already being installed` };
+    const controller = new AbortController();
+    this.engineInstalls.set(build, controller);
+    const output = this.installOutput({ kind: "engine", name: build });
+    let outcome: LocalEngineOutcome;
+    try {
+      const store = new EngineStore({ directory: this.enginesDirectory(), onProgress: engineProgressSayer(output.say) });
+      const installed = await store.install(choice.build, controller.signal);
+      output.say(`Installed at ${installed.server}.\n`);
+      outcome = { ok: true, server: installed.server };
+    } catch (e) {
+      outcome = { ok: false, reason: controller.signal.aborted ? "the install was cancelled" : e instanceof Error ? e.message : String(e) };
+    } finally {
+      output.end();
+      this.engineInstalls.delete(build);
+    }
+    try {
+      return { ...outcome, view: await this.probeEngines() };
+    } catch {
+      return outcome;
+    }
+  }
+
+  /** Give up on a build's install still running. */
+  cancelEngineInstall(build: string): void {
+    this.engineInstalls.get(build)?.abort();
+  }
+
+  /**
+   * Serve local models with this engine (`store:<id>` or `path:<absolute path>`, as the page names it)
+   * from now on. A model the `local` route serves from here is served again with it, in `layer`.
+   */
+  async useEngine(request: { engine: string; layer: ConfigLayer; project?: string }): Promise<EnginesView> {
+    const inUse = this.enginesFound !== undefined ? engineInUseOfKey(this.enginesFound, request.engine) : undefined;
+    if (inUse === undefined) throw this.refusal("config", `${request.engine} is not an engine found here: check again`);
+    await new EngineStore({ directory: this.enginesDirectory() }).use(inUse);
+    const view = await this.probeEngines(request.project !== undefined ? { project: request.project } : {});
+    const serving = servingOf(this.localRouteOf(request.project))?.model;
+    if (serving !== undefined && this.enginesFound?.models.some((one) => one.path === serving)) return this.serveEngine({ model: serving, layer: request.layer, ...(request.project !== undefined ? { project: request.project } : {}) });
+    return view;
+  }
+
+  /** Remove a build JaiRA installed. Only JaiRA's own: another program's engine is that program's to remove. */
+  async removeEngine(engine: string): Promise<EnginesView> {
+    if (!engine.startsWith("store:") || engine.length === "store:".length) throw this.refusal("config", `${engine} was not installed by JaiRA, so it is not removed from here`);
+    await new EngineStore({ directory: this.enginesDirectory() }).remove(engine.slice("store:".length));
+    return this.probeEngines();
+  }
+
+  /**
+   * Serve one model found here on the `local` route, or (`null`) stop: `models.routes.local` is set to a
+   * loopback URL and a `serve` block the router starts on the first `local/…` call, written into `layer`
+   * through {@link writeConfig} as any other setting is. The port is kept when the route already serves
+   * one, so a switch of model keeps its URL; otherwise it is one nothing holds. Stopping unsets only a
+   * route with a `serve` block: a server set by its URL is somebody else's. A `llama-server` a router
+   * started for what is no longer served stops with the write (`ServedRouters`).
+   */
+  async serveEngine(request: { model: string | null; layer: ConfigLayer; project?: string }): Promise<EnginesView> {
+    const route = this.localRouteOf(request.project);
+    let local: { baseURL: string; serve: JsonValue } | undefined;
+    if (request.model === null || request.model === "") {
+      if (route?.serve === undefined) return this.enginesViewFor(this.enginesFound ?? (await this.lookedAtEngines()), request.project);
+    } else {
+      const found = this.enginesFound;
+      if (found === undefined) throw this.refusal("config", "the models here have not been looked at yet: check again");
+      const port = (route?.serve !== undefined ? portOfUrl(route.baseURL) : undefined) ?? (await freePort());
+      try {
+        const served = await localRouteForModel(found, request.model, { port });
+        local = { baseURL: served.baseURL, serve: served.serve as unknown as JsonValue };
+      } catch (e) {
+        throw this.refusal("config", e instanceof Error ? e.message : String(e));
+      }
+    }
+    const doc = this.readConfig(request.project)[request.layer];
+    this.writeConfig({ layer: request.layer, ...(request.project !== undefined ? { project: request.project } : {}), config: withLocalServe(doc, local) });
+    return this.enginesViewFor(this.enginesFound ?? (await this.lookedAtEngines()), request.project);
+  }
+
+  /** A look at the engines, for a view asked for before any was taken. */
+  private async lookedAtEngines(): Promise<EnginesFound> {
+    await this.probeEngines();
+    return this.enginesFound!;
+  }
+
+  // --- the routers that may have started a llama-server ----------------------------------------
+  //
+  // A `local` route with a `serve` block starts `llama-server` on a router's first `local/…` call, only
+  // that router can stop it, and a later router finds the port answering and ADOPTS it. JaiRA builds a
+  // router per prompt tree — per run — and stopped none of them, so the server outlived the app, and
+  // Serve on another model (same port) went on answering with the old one. The routers are handed over
+  // as they are built (`promptWiring`'s `onRouter`) to the shared `ServedRouters`, kept while their
+  // settings serve the same thing, stopped once no open project's do, and stopped with the engine.
+
+  /** The routers kept, by what each one's `local` route starts (`@declarative-ai/llm`'s `ServedRouters`). */
+  private readonly servedRouters = new ServedRouters();
+  /** What the kept routers were built to serve (`servedKeyOf`): the keys a settings write may have ended. */
+  private readonly servedKeys = new Set<string>();
+
+  /** What a project's `models` start on the `local` route; nothing for a route turned off. */
+  private servedKeyIn(config: JairaConfigOf): string | undefined {
+    return isRouteEnabled(config.models.routes?.["local"]) ? servedKeyOf(config.models) : undefined;
+  }
+
+  /**
+   * A router a prompt tree was built with, over `config`: kept (`ServedRouters.letGo` with what it
+   * serves as both what it was and what is served) while its settings serve that, since a run that
+   * ended leaves its server for the next run's router to adopt. A router that starts nothing is not kept.
+   */
+  private keepRouter(router: ModelRouter, config: JairaConfigOf): void {
+    const key = this.servedKeyIn(config);
+    if (key === undefined) return;
+    this.servedKeys.add(key);
+    void this.servedRouters.letGo(router, key, key);
+  }
+
+  /**
+   * After a settings write: every server started for what no open project's settings serve any more
+   * stops (`ServedRouters.letGo` from `was` to what is served now, with no router of its own to add).
+   */
+  private letGoOfUnserved(): void {
+    const served = this.servedNow();
+    for (const was of [...this.servedKeys]) {
+      if (served.has(was)) continue;
+      this.servedKeys.delete(was);
+      void this.servedRouters.letGo(NO_ROUTER, was, undefined).catch(() => undefined);
+    }
+  }
+
+  /** What every open project's settings serve on the `local` route now — the focused one's, or the shared root's with none open. */
+  private servedNow(): Set<string> {
+    const served = new Set<string>();
+    const add = (config: JairaConfigOf): void => {
+      const key = this.servedKeyIn(config);
+      if (key !== undefined) served.add(key);
+    };
+    for (const open of this.sessions.values()) add(open.project.config);
+    try {
+      add(this.effectiveConfig());
+    } catch {
+      // Settings that do not parse serve nothing a router could be built from.
+    }
+    return served;
   }
 
   // --- forge sign-in through the browser (RFC 8628) -------------------------
@@ -18446,6 +18660,7 @@ export class AppService {
     } = {},
   ): {
     router?: ReturnType<typeof modelRouterOptions>;
+    onRouter?: (router: ModelRouter) => void;
     routes?: ReturnType<typeof agentPromptRoutes>;
     presets?: PresetModelOptions;
     definitions?: JairaConfigOf["executors"];
@@ -18455,6 +18670,8 @@ export class AppService {
     const presets = config.models.presets;
     return {
       router: modelRouterOptions(config.models, opts.secrets ?? this.secretResolver()),
+      // A router that may start a `llama-server` is kept until what it serves is not served (`keepRouter`).
+      onRouter: (router) => this.keepRouter(router, config),
       routes: agentPromptRoutes(config.agents, {
         execEnv: config.execEnvironment,
         // The job observer, so an agent a PROMPT op starts is recorded exactly like one an agent
@@ -19227,6 +19444,49 @@ const HEAD_LOOK_MS = 20_000;
 
 /** The installer's output's last line once it exits 0: the check that follows takes a few seconds of its own. */
 const INSTALLED_CHECKING = "\nDone — checking what it installed…\n";
+
+/**
+ * No router: what `ServedRouters.letGo` is handed when a settings write, not a router let go of, ends
+ * what a key served — it stops every router kept for that key, and this one has nothing to close.
+ */
+const NO_ROUTER = {} as unknown as ModelRouter;
+
+/** The port a URL names, if it names one. */
+function portOfUrl(url: string | undefined): number | undefined {
+  try {
+    const port = url === undefined ? "" : new URL(url).port;
+    return port === "" ? undefined : Number(port);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A layer's document with its `models.routes.local` serving `local` (its URL and `serve` block set, the
+ * rest of the route kept), or with neither (`undefined`): a block emptied by that is taken out, as a
+ * cleared field in Settings is. The document handed in is not changed.
+ */
+export function withLocalServe(doc: JsonValue | null | undefined, local: { baseURL: string; serve: JsonValue } | undefined): JsonValue {
+  const isObject = (value: unknown): value is Record<string, JsonValue> => value !== null && typeof value === "object" && !Array.isArray(value);
+  const next: Record<string, JsonValue> = isObject(doc) ? structuredClone(doc) : {};
+  const models: Record<string, JsonValue> = isObject(next["models"]) ? next["models"] : {};
+  const routes: Record<string, JsonValue> = isObject(models["routes"]) ? models["routes"] : {};
+  const route: Record<string, JsonValue> = isObject(routes["local"]) ? routes["local"] : {};
+  if (local !== undefined) {
+    route["baseURL"] = local.baseURL;
+    route["serve"] = local.serve;
+  } else {
+    delete route["baseURL"];
+    delete route["serve"];
+  }
+  if (Object.keys(route).length > 0) routes["local"] = route;
+  else delete routes["local"];
+  if (Object.keys(routes).length > 0) models["routes"] = routes;
+  else delete models["routes"];
+  if (Object.keys(models).length > 0) next["models"] = models;
+  else delete next["models"];
+  return next;
+}
 
 function taskOutputOf(row: TaskRuntimeRow, output: string | undefined): JsonValue | undefined {
   if (output === undefined || row.status !== "completed" || row.outputsJson === undefined) return undefined;

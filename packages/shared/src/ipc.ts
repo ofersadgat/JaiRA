@@ -13,6 +13,7 @@
  * and no agent process can reach this surface.
  */
 import type { JsonValue } from "@declarative-ai/json";
+import type { EnginesView } from "@mist-weaver-framework/connections/engines";
 import type { BaselineFile, Changeset } from "./changeset";
 import type { TaskChangeLog } from "./changeLog";
 import type { Choice, ComponentConfig } from "./components";
@@ -2575,6 +2576,38 @@ export interface IpcContract {
   /** Give up on a git program's install still running: the installer is killed, or the wait for Apple's ends. */
   "gitCli:cancelInstall": { request: { name: GitCliName }; response: void };
   /**
+   * Settings → Connections → Local engines: llama.cpp's `llama-server`s on this machine (JaiRA's own
+   * installs in `<base>/system/engines`, Unsloth Studio's, the PATH's), the prebuilt builds that run
+   * here, and the GGUFs in Hugging Face's cache — looked at with the framework's
+   * `@mist-weaver-framework/connections/engines` and drawn by settings-ui's `EnginesSection`. `refresh`
+   * reads the releases again even within the hour they are kept. Never refused: what could not be asked
+   * is said in the view. This machine's.
+   */
+  "localEngines:look": { request: { refresh?: boolean } | void; response: EnginesView };
+  /**
+   * Install one of the builds the last look offered (`EngineInstallView.build`), into JaiRA's engines
+   * folder. What it says as it goes is `install:output` of target `{ kind: "engine", name: build }`;
+   * answers when it is installed (or failed, or was cancelled), with the machine looked at again.
+   */
+  "localEngines:install": { request: { build: string }; response: LocalEngineOutcome };
+  /** Give up on a build's install still running: its download stops and what it left is removed. */
+  "localEngines:cancelInstall": { request: { build: string }; response: void };
+  /**
+   * Serve local models with this engine (`EngineRowView.key`) from now on; a model the `local` route
+   * serves from here is served with it, written into `layer` as `localEngines:serve` writes.
+   */
+  "localEngines:use": { request: { engine: string; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
+  /** Remove a build JaiRA installed (`store:<id>` keys only): another program's engine is that program's. */
+  "localEngines:remove": { request: { engine: string }; response: EnginesView };
+  /**
+   * Serve a model found here (`EngineModelView.path`) on the `local` route — `models.routes.local` set to
+   * a loopback URL and a `serve` block the router starts on the first `local/…` call — in `layer` (and
+   * `project`, as `config:write`); its port kept when the route already serves one, else one nothing
+   * holds. `null` stops: a route with a `serve` block is unset, one set by its URL alone is left. A
+   * server started for what is no longer served stops (`@declarative-ai/llm`'s `ServedRouters`).
+   */
+  "localEngines:serve": { request: { model: string | null; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
+  /**
    * Sign in to a forge connection through the browser (RFC 8628's device flow), beside pasting a token.
    *
    * Answers as soon as the forge hands out a code — with the code, the page to type it on (already
@@ -3263,6 +3296,12 @@ export const IPC_CHANNELS = [
   "executor:cancelInstall",
   "gitCli:install",
   "gitCli:cancelInstall",
+  "localEngines:look",
+  "localEngines:install",
+  "localEngines:cancelInstall",
+  "localEngines:use",
+  "localEngines:remove",
+  "localEngines:serve",
   "forge:signIn",
   "forge:cancelSignIn",
   "forge:installApp",
@@ -3747,11 +3786,14 @@ export type PushMessage =
   /** The engine let a process go (its task was deleted, archived or moved; it was unwatched; a command ended). */
   | { type: "process:gone"; project?: string; key: string; processTaskId?: string }
 
-/** Whose install an `install:output` is: an agent, by its executor's name, or a git program. */
+/** Whose install an `install:output` is: an agent, by its executor's name, a git program, or a llama.cpp build (`localEngines:install`), by its build id. */
 export interface InstallTarget {
-  kind: "agent" | "gitCli";
+  kind: "agent" | "gitCli" | "engine";
   name: string;
 }
+
+/** How a build's install (`localEngines:install`) ended, and the machine looked at again after it. */
+export type LocalEngineOutcome = ({ ok: true; server: string } | { ok: false; reason: string }) & { view?: EnginesView };
 
 /** An agent using the mouse and keyboard: which task, and since when (epoch ms). What the app's band names. */
 export interface DesktopDriving {
