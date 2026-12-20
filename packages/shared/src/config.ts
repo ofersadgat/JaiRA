@@ -29,6 +29,7 @@ import { defaultMcp, parseMcp, type JairaMcpConfig } from "./mcp";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
 import { mergeDocuments, mergeLayers, type MergeRules } from "@mist-weaver-framework/settings";
 import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
+import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
 import { EVENT_NAMES, EVENT_SPECS, isEventName, type EventName } from "./events";
@@ -73,6 +74,14 @@ export interface JairaModelConfig {
    * model id can be (`presetNameRefusal`), so a model field may name one.
    */
   presets?: Record<string, Record<string, JsonValue>>;
+  /**
+   * Speech on this machine (Settings → Connections → Local engines' Speech part): the server that turns
+   * speech into text (`transcribe`, dictation) and the one that reads text aloud (`speak`), each a
+   * `SpeechRoute` as the framework's `speechRouteForModel` writes it. Read by declarative-ai's
+   * `parseModelsConfig`, field by field; called through its `createSpeechRouter` (`speech:transcribe`,
+   * `speech:speak`).
+   */
+  speech?: SpeechConfig;
 }
 
 /**

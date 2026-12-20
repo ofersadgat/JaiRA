@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
-import { checkedAgo, engineJobFor, isModelDownloadJob, providerGroups, useLocalEngines, useLocalModels } from "@jaira/ui/connectionsModel";
+import { checkedAgo, engineJobFor, isModelDownloadJob, isSpeechJob, providerGroups, useLocalEngines, useLocalModels, useSpeech } from "@jaira/ui/connectionsModel";
+import { canPlaySound } from "@jaira/ui/speechPlayback";
 import { installLogsOf } from "@jaira/ui/installLog";
 import { useMcpData } from "@jaira/ui/mcpData";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
@@ -13,7 +14,7 @@ import { ForgeRows } from "./connections/ForgeRows";
 import { GitRows } from "./connections/GitRows";
 import { McpServerRows } from "./connections/McpServerRows";
 import { NeedsAttention, useSettingsShell } from "./NeedsAttention";
-import { Body, Card, EnginesSection, Group, modelDownloadSubject, SettingsAppContext, SettingsSection, type ConnectRequest } from "@mist-weaver-framework/settings-ui";
+import { Body, Card, EnginesSection, Group, modelDownloadSubject, SettingsAppContext, SettingsSection, speechEngineSubject, speechModelSubject, type ConnectRequest } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Connections: what JaiRA can reach, and as whom — the agents, the model APIs, the local
@@ -170,12 +171,46 @@ const JAIRA_APP = { name: "JaiRA" } as const;
  * download is an install job too, under its subject, and a model's Remove is the engine's to refuse.
  * A model's Options Apply (`localEngines:options`) remembers its launch options and, when it is the one
  * served, writes the route again with them; the view it answers shows the new options and command.
+ *
+ * Under them, the Speech part (settings-ui's `SpeechSection`, drawn by `EnginesSection` from the
+ * framework's view, `speech:look`): whisper.cpp and audio.cpp here, their builds and the speech models,
+ * and what serves dictation and reading aloud. Its installs and downloads are install jobs under their
+ * subjects (`speech-engine:<kind>`, `speech-model:<entry>`); a use writes `models.speech.<task>` in the
+ * layer Settings is editing (`speech:use`). "Try it" reads a line aloud (`speech:speak`) and plays it
+ * where this window can play sound (`speechPlayback.ts`); where it cannot, it is not offered, and the
+ * part says so.
  */
 function LocalEngines(): JSX.Element {
   const { state, actions } = useShell();
   const engines = useLocalEngines(true, state.availability.checkedAt);
+  const speech = useSpeech(true, state.availability.checkedAt);
   const view = engines.view;
+  const sound = canPlaySound();
+  const onSpeech = async (request: ConnectRequest): Promise<void> => {
+    const layer = state.configLayer;
+    const next =
+      request.type === "speech-install"
+        ? // A speech build's id begins with its kind (`whisper:ggml-org:…`, `audiocpp:…`): its job's subject is the kind's.
+          await actions.speechJob({ type: "install", build: request.build, subject: speechEngineSubject(request.build.startsWith("audiocpp:") ? "audiocpp" : "whisper") })
+        : request.type === "speech-cancel-install"
+          ? void (await actions.cancelSpeechJob({ type: "install", kind: request.kind }))
+          : request.type === "speech-engine-use"
+            ? await actions.speechAct({ type: "use-engine", engine: request.engine }, layer)
+            : request.type === "speech-engine-remove"
+              ? await actions.speechAct({ type: "remove-engine", engine: request.engine }, layer)
+              : request.type === "speech-model-download"
+                ? await actions.speechJob({ type: "download", entry: request.entry, subject: speechModelSubject(request.entry) })
+                : request.type === "speech-model-cancel"
+                  ? void (await actions.cancelSpeechJob({ type: "download", entry: request.entry }))
+                  : request.type === "speech-model-remove"
+                    ? await actions.speechAct({ type: "remove-model", model: request.model }, layer)
+                    : request.type === "speech-use"
+                      ? await actions.speechAct({ type: "use", task: request.task, model: request.model, ...(request.voice !== undefined ? { voice: request.voice } : {}) }, layer)
+                      : undefined;
+    if (next !== undefined) speech.set(next);
+  };
   const onConnect = async (request: ConnectRequest): Promise<void> => {
+    if (request.type.startsWith("speech-")) return onSpeech(request);
     const layer = state.configLayer;
     const next =
       request.type === "engine-install"
@@ -203,11 +238,13 @@ function LocalEngines(): JSX.Element {
         {view !== undefined ? (
           <EnginesSection
             engines={view}
-            jobFor={engineJobFor(state.installLogs, view)}
-            hide={(id) => actions.hideInstallLog({ kind: isModelDownloadJob(state.installLogs, id) ? "model" : "engine", name: id })}
+            jobFor={engineJobFor(state.installLogs, view, speech.view)}
+            hide={(id) => actions.hideInstallLog({ kind: isSpeechJob(state.installLogs, id) ? "speech" : isModelDownloadJob(state.installLogs, id) ? "model" : "engine", name: id })}
             onConnect={onConnect}
             onHub={actions.askHub}
-            busy={state.busy || engines.checking}
+            busy={state.busy || engines.checking || speech.checking}
+            {...(speech.view !== undefined ? { speech: speech.view } : {})}
+            {...(sound ? { onTrySpeak: actions.trySpeak } : {})}
           />
         ) : (
           // Before the first look answers: the part's own heading, and what it is doing.
@@ -220,6 +257,13 @@ function LocalEngines(): JSX.Element {
             </Card>
           </>
         )}
+        {view !== undefined && speech.problem !== undefined && speech.view === undefined ? (
+          <Body soft style={{ fontSize: 12, marginTop: 8 }}>{`The speech engines could not be looked at: ${speech.problem}`}</Body>
+        ) : null}
+        {view !== undefined && speech.view !== undefined && !sound ? (
+          // JaiRA for Windows has no way to play sound yet: reading aloud is set here, but not tried.
+          <Body soft style={{ fontSize: 12, marginTop: 8 }}>This window cannot play sound, so reading aloud is not tried from here.</Body>
+        ) : null}
       </SettingsAppContext.Provider>
     </View>
   );

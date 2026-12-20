@@ -84,8 +84,9 @@ import type {
 } from "@jaira/shared/browser";
 import { withNoticeRead } from "./noticesModel";
 import { appendInstallLog, installLogKey, startedInstallLog, startedSignInLog, type InstallLog } from "./installLog";
-import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
-import type { ServeProfile } from "@declarative-ai/llm/engines";
+import type { EnginesView, HubAnswer, HubRequest, SpeechView } from "@mist-weaver-framework/connections/engines";
+import type { ServeProfile, SpeechEngineKind, SpeechTask } from "@declarative-ai/llm/engines";
+import { playWav } from "./speechPlayback";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
@@ -4821,6 +4822,82 @@ export function useApp() {
           fail(e);
           return undefined;
         }
+      },
+      /**
+       * A speech engine's install or a speech model's download (Local engines' Speech part), as an install
+       * job under its subject (`speech-engine:<kind>`, `speech-model:<entry>`): its log is kept until Hide
+       * as an install's is. Answers with the speech part looked at again once it ends.
+       */
+      speechJob: async (act: { type: "install"; build: string; subject: string } | { type: "download"; entry: string; subject: string }): Promise<SpeechView | undefined> => {
+        const key = installLogKey({ kind: "speech", name: act.subject });
+        if (ref.current.installLogs[key]?.running === true) return undefined;
+        patch({ installLogs: { ...ref.current.installLogs, [key]: { ...startedInstallLog(undefined), update: false } }, error: null });
+        let outcome: InstallLog["outcome"];
+        let view: SpeechView | undefined;
+        try {
+          const answered = act.type === "install" ? await invoke("speech:install", { build: act.build }) : await invoke("speech:download", { entry: act.entry });
+          outcome = answered.ok ? { ok: true } : { ok: false, reason: answered.reason };
+          view = answered.view;
+        } catch (e) {
+          outcome = { ok: false, reason: e instanceof Error ? e.message : String(e) };
+          fail(e);
+        } finally {
+          const log = ref.current.installLogs[key];
+          if (log !== undefined) patch({ installLogs: { ...ref.current.installLogs, [key]: { ...log, running: false, outcome } } });
+        }
+        return view;
+      },
+      /** Give up on a speech install (by its kind) or a speech model's download (by its entry) still running. */
+      cancelSpeechJob: async (act: { type: "install"; kind: SpeechEngineKind } | { type: "download"; entry: string }) => {
+        try {
+          if (act.type === "install") await invoke("speech:cancelInstall", { kind: act.kind });
+          else await invoke("speech:cancelDownload", { entry: act.entry });
+        } catch (e) {
+          fail(e);
+        }
+      },
+      /**
+       * Use or remove a speech engine, remove a speech model, or serve dictation or reading aloud with a
+       * model (`null` stops it), on Local engines' Speech part: each answers with the part as it now stands.
+       * A use is a settings write (`models.speech.<task>`) in `layer`, the one Settings is editing — this
+       * machine's speech, so refused while Settings' path names another machine.
+       */
+      speechAct: async (
+        act: { type: "use-engine"; engine: string } | { type: "remove-engine"; engine: string } | { type: "remove-model"; model: string } | { type: "use"; task: SpeechTask; model: string | null; voice?: string },
+        layer: ConfigLayer,
+      ): Promise<SpeechView | undefined> => {
+        patch({ busy: true, error: null });
+        try {
+          const target = settingsTarget();
+          const writes = act.type === "use-engine" || act.type === "use";
+          if (writes && target?.machine !== undefined) throw new Error("Speech is this machine's: choose what serves it from Settings on the machine it is on");
+          const project = target?.project !== undefined && target.machine === undefined ? { project: target.project } : {};
+          const view =
+            act.type === "use-engine"
+              ? await invoke("speech:useEngine", { engine: act.engine, layer, ...project })
+              : act.type === "remove-engine"
+                ? await invoke("speech:removeEngine", { engine: act.engine, ...project })
+                : act.type === "remove-model"
+                  ? await invoke("speech:removeModel", { model: act.model, ...project })
+                  : await invoke("speech:use", { task: act.task, model: act.model, ...(act.voice !== undefined ? { voice: act.voice } : {}), layer, ...project });
+          patch({ busy: false });
+          if (writes) await refreshConfig();
+          return view;
+        } catch (e) {
+          fail(e);
+          return undefined;
+        }
+      },
+      /**
+       * Read a line aloud through the reading-aloud route (the Speech part's "Try it") and play it here,
+       * resolving once it has been played. Rejects — the part says why — when there is no route, the
+       * engine failed, or this window cannot play sound.
+       */
+      trySpeak: async (text: string, voice: string | undefined): Promise<void> => {
+        const target = settingsTarget();
+        const project = target?.project !== undefined && target.machine === undefined ? { project: target.project } : {};
+        const { wav } = await invoke("speech:speak", { text, ...(voice !== undefined ? { voice } : {}), ...project });
+        await playWav(wav);
       },
       /** Run an agent from this path — installed where the PATH does not reach. The person's own layer: the path is this machine's. */
       useAgentCommand: async (name: string, path: string) => {

@@ -41,7 +41,7 @@ import { routeBlock, type ModelPatch } from "./modelsConfig";
 import type { Schema } from "./schemaForm/types";
 import { invoke } from "./store";
 import { installLogHeadOf, installLogKey, type InstallLog } from "./installLog";
-import type { EnginesView } from "@mist-weaver-framework/connections/engines";
+import type { EnginesView, SpeechView } from "@mist-weaver-framework/connections/engines";
 import {
   agentActionOf as frameworkAgentActionOf,
   agentChipOf as frameworkAgentChipOf,
@@ -505,8 +505,11 @@ export interface EngineJob {
  * Hide name. A model's download is the same, by its subject (`model:<repo>:<quant>`), from the log of
  * target `{ kind: "model", name: subject }`; its id is the subject ({@link isModelDownloadJob}).
  */
-export function engineJobFor(logs: Readonly<Record<string, InstallLog>>, view: EnginesView | undefined): (subject: string) => EngineJob | undefined {
+export function engineJobFor(logs: Readonly<Record<string, InstallLog>>, view: EnginesView | undefined, speech?: SpeechView): (subject: string) => EngineJob | undefined {
   return (subject) => {
+    // The Speech part's: a speech engine's install or a speech model's download, by its subject.
+    const spoken = logs[installLogKey({ kind: "speech", name: subject })];
+    if (spoken !== undefined) return jobOfLog(spoken, subject, subject, speechJobTitleOf(subject, speech));
     const download = logs[installLogKey({ kind: "model", name: subject })];
     if (download !== undefined) return jobOfLog(download, subject, subject, `Downloading ${downloadLabelOf(subject)}`);
     if (!subject.startsWith("engine:")) return undefined;
@@ -521,6 +524,59 @@ export function engineJobFor(logs: Readonly<Record<string, InstallLog>>, view: E
 /** Is a job the part names (by its id) a model's download, rather than a build's install: what Cancel and Hide go by. */
 export function isModelDownloadJob(logs: Readonly<Record<string, InstallLog>>, id: string): boolean {
   return logs[installLogKey({ kind: "model", name: id })] !== undefined;
+}
+
+/** Is a job the part names (by its id) the Speech part's — a speech engine's install or a speech model's download: what Hide goes by. */
+export function isSpeechJob(logs: Readonly<Record<string, InstallLog>>, id: string): boolean {
+  return logs[installLogKey({ kind: "speech", name: id })] !== undefined;
+}
+
+/** A speech job's title: `Installing whisper.cpp`, `Downloading Whisper base.en (q8_0)`. */
+function speechJobTitleOf(subject: string, speech: SpeechView | undefined): string {
+  if (subject.startsWith("speech-engine:")) {
+    const kind = subject.slice("speech-engine:".length);
+    return `Installing ${speech?.engines.find((engine) => engine.kind === kind)?.label ?? (kind === "whisper" ? "whisper.cpp" : kind === "audiocpp" ? "audio.cpp" : kind)}`;
+  }
+  const entry = subject.replace(/^speech-model:/, "");
+  const model = speech?.models.flatMap((group) => group.models).find((one) => one.entry === entry);
+  return `Downloading ${model?.label ?? entry}`;
+}
+
+/**
+ * The Speech part's view (`speech:look`, the framework's `SpeechView`), asked while Connections is open,
+ * as {@link useLocalEngines} asks the llama.cpp part's: when it opens and after every availability
+ * check. A press answers with the part as it then stands, handed to `set`.
+ */
+export function useSpeech(active: boolean, checkedAt: number): {
+  view: SpeechView | undefined;
+  problem: string | undefined;
+  checking: boolean;
+  check: (refresh?: boolean) => void;
+  set: (view: SpeechView) => void;
+} {
+  const [view, setView] = useState<SpeechView | undefined>(undefined);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  const [asked, setAsked] = useState<{ n: number; refresh: boolean }>({ n: 0, refresh: false });
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    setChecking(true);
+    void invoke("speech:look", asked.refresh ? { refresh: true } : undefined)
+      .then(
+        (found) => {
+          if (!live) return;
+          setView(found);
+          setProblem(undefined);
+        },
+        (e: unknown) => live && setProblem(e instanceof Error ? e.message : String(e)),
+      )
+      .finally(() => live && setChecking(false));
+    return () => {
+      live = false;
+    };
+  }, [active, checkedAt, asked]);
+  return { view, problem, checking, check: (refresh = false) => setAsked((was) => ({ n: was.n + 1, refresh })), set: setView };
 }
 
 /** A download's subject as its job's title says it: `unsloth/Qwen3-0.6B-GGUF UD-IQ1_S` of `model:unsloth/Qwen3-0.6B-GGUF:UD-IQ1_S`. */

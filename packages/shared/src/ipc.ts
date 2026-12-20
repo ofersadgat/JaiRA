@@ -13,8 +13,8 @@
  * and no agent process can reach this surface.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
-import type { ServeProfile } from "@declarative-ai/llm/engines";
+import type { EnginesView, HubAnswer, HubRequest, SpeechView } from "@mist-weaver-framework/connections/engines";
+import type { ServeProfile, SpeechEngineKind, SpeechTask } from "@declarative-ai/llm/engines";
 import type { BaselineFile, Changeset } from "./changeset";
 import type { TaskChangeLog } from "./changeLog";
 import type { Choice, ComponentConfig } from "./components";
@@ -2643,6 +2643,58 @@ export interface IpcContract {
    */
   "localEngines:removeModel": { request: { model: string; project?: ProjectRef }; response: EnginesView };
   /**
+   * Settings → Connections → Local engines' Speech part (phase 4): whisper.cpp's `whisper-server` and
+   * audio.cpp's `audiocpp_server` on this machine (JaiRA's own installs in `<base>/system/engines/speech`,
+   * Unsloth Studio's, the PATH's), the builds that run here, the curated speech models with what of each
+   * Hugging Face's cache holds, and what serves dictation and reading aloud (`models.speech` in
+   * `project`'s settings, else the focused one's) — the framework's `lookAtSpeech` and `speechViewOf`,
+   * drawn by settings-ui's `SpeechSection`. `refresh` reads the releases again even within the hour they
+   * are kept. Never refused: what could not be asked is said in the view. This machine's.
+   */
+  "speech:look": { request: { refresh?: boolean; project?: ProjectRef } | void; response: SpeechView };
+  /**
+   * Install one of the speech builds the last look offered (`SpeechInstallView.build`) into JaiRA's
+   * speech store, the framework's `installSpeechEngine`. What it says as it goes is `install:output` of
+   * target `{ kind: "speech", name: "speech-engine:<kind>" }`; answers when it is installed (or failed,
+   * or was cancelled), with the speech part looked at again. One at a time per kind.
+   */
+  "speech:install": { request: { build: string }; response: SpeechJobOutcome };
+  /** Give up on a kind's speech install still running (settings-ui's `speech-cancel-install`). */
+  "speech:cancelInstall": { request: { kind: SpeechEngineKind }; response: void };
+  /**
+   * Serve a kind with this speech engine (`SpeechEngineRowView.key`) from now on; a speech route of its
+   * kind is written again with it, in `layer` (and `project`), as `speech:use` writes it.
+   */
+  "speech:useEngine": { request: { engine: string; layer: ConfigLayer; project?: ProjectRef }; response: SpeechView };
+  /** Remove a speech engine JaiRA installed (`store:<id>` keys only), refused while a speech route serves with it. */
+  "speech:removeEngine": { request: { engine: string; project?: ProjectRef }; response: SpeechView };
+  /**
+   * Download a catalog speech model (`SpeechModelView.entry`) into Hugging Face's cache, the framework's
+   * `downloadSpeechModelJob`. What it says as it goes is `install:output` of target `{ kind: "speech",
+   * name: "speech-model:<entry>" }`; answers when it is whole (or failed, or was cancelled), with the
+   * speech part looked at again. One at a time per model.
+   */
+  "speech:download": { request: { entry: string }; response: SpeechJobOutcome };
+  /** Give up on a speech model's download still running (by its entry): what it fetched stays, for the next to resume. */
+  "speech:cancelDownload": { request: { entry: string }; response: void };
+  /** Delete a speech model (by its entry) from Hugging Face's cache, whole or in part; refused, in the framework's sentence, while a route of `project`'s settings serves it. */
+  "speech:removeModel": { request: { model: string; project?: ProjectRef }; response: SpeechView };
+  /**
+   * Serve dictation (`transcribe`) or reading aloud (`speak`) with a model found here (its path) and the
+   * engine in use for its kind: `models.speech.<task>` written into `layer` (and `project`) as
+   * `config:write` writes, on the port the route already used, else one nothing holds; `voice` (reading
+   * aloud) is one of the model's. `null` unsets it. The speech server started for the route before stops.
+   */
+  "speech:use": { request: { task: SpeechTask; model: string | null; voice?: string; layer: ConfigLayer; project?: ProjectRef }; response: SpeechView };
+  /**
+   * Dictation: a WAV (16-bit PCM, any rate, mono or stereo; base64) turned into text through
+   * `models.speech.transcribe` (`project`'s settings, else the focused one's), its server started on the
+   * first call and stopped after a few idle minutes. Refused when no dictation route is set. This machine's.
+   */
+  "speech:transcribe": { request: { wav: string; language?: string; project?: ProjectRef }; response: { text: string; language?: string } };
+  /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). Refused when no reading-aloud route is set. This machine's. */
+  "speech:speak": { request: { text: string; voice?: string; project?: ProjectRef }; response: { wav: string } };
+  /**
    * Sign in to a forge connection through the browser (RFC 8628's device flow), beside pasting a token.
    *
    * Answers as soon as the forge hands out a code — with the code, the page to type it on (already
@@ -3342,6 +3394,17 @@ export const IPC_CHANNELS = [
   "localEngines:download",
   "localEngines:cancelDownload",
   "localEngines:removeModel",
+  "speech:look",
+  "speech:install",
+  "speech:cancelInstall",
+  "speech:useEngine",
+  "speech:removeEngine",
+  "speech:download",
+  "speech:cancelDownload",
+  "speech:removeModel",
+  "speech:use",
+  "speech:transcribe",
+  "speech:speak",
   "forge:signIn",
   "forge:cancelSignIn",
   "forge:installApp",
@@ -3828,11 +3891,13 @@ export type PushMessage =
 
 /**
  * Whose install an `install:output` is: an agent, by its executor's name, a git program, a llama.cpp
- * build (`localEngines:install`), by its build id, or a model's download (`localEngines:download`), by
- * its download subject (`model:<repo>:<quant>`).
+ * build (`localEngines:install`), by its build id, a model's download (`localEngines:download`), by
+ * its download subject (`model:<repo>:<quant>`), or a speech engine's install or a speech model's
+ * download (`speech:install`, `speech:download`), by its subject (`speech-engine:<kind>`,
+ * `speech-model:<entry>`).
  */
 export interface InstallTarget {
-  kind: "agent" | "gitCli" | "engine" | "model";
+  kind: "agent" | "gitCli" | "engine" | "model" | "speech";
   name: string;
 }
 
@@ -3841,6 +3906,9 @@ export type LocalEngineOutcome = ({ ok: true; server: string } | { ok: false; re
 
 /** How a model's download (`localEngines:download`) ended — the model's path, or why not — and the machine looked at again after it. */
 export type LocalModelDownloadOutcome = ({ ok: true; model: string } | { ok: false; reason: string }) & { view?: EnginesView };
+
+/** How a speech engine's install or a speech model's download (`speech:install`, `speech:download`) ended, and the speech part looked at again after it. */
+export type SpeechJobOutcome = ({ ok: true } | { ok: false; reason: string }) & { view?: SpeechView };
 
 /** An agent using the mouse and keyboard: which task, and since when (epoch ms). What the app's band names. */
 export interface DesktopDriving {

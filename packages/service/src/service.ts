@@ -956,7 +956,7 @@ import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
-import { EngineStore, freePort, type ServeProfile } from "@declarative-ai/llm/engines";
+import { EngineStore, freePort, SpeechEngineStore, createSpeechRouter, type ServeProfile, type SpeechConfig, type SpeechEngineKind, type SpeechRoute, type SpeechRouter, type SpeechTask } from "@declarative-ai/llm/engines";
 import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
 import { isRouteEnabled } from "@declarative-ai/llm/models-config";
 import {
@@ -971,12 +971,23 @@ import {
   rememberProfile,
   removeModel,
   servingOf,
+  downloadSpeechModelJob,
+  installSpeechEngine,
+  lookAtSpeech,
+  removeSpeechModelOf,
+  speechEngineInUseOfKey,
+  speechEngineSubjectOf,
+  speechModelSubjectOf,
+  speechRouteForModel,
+  speechViewOf,
   type EnginesFound,
   type EnginesView,
   type HubAnswer,
   type HubRequest as EnginesHubRequest,
+  type SpeechFound,
+  type SpeechView,
 } from "@mist-weaver-framework/connections/engines";
-import type { JairaModelRoute, LocalEngineOutcome, LocalModelDownloadOutcome } from "@jaira/shared";
+import type { JairaModelRoute, LocalEngineOutcome, LocalModelDownloadOutcome, SpeechJobOutcome } from "@jaira/shared";
 import { machineTags } from "./machine";
 import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
@@ -5369,6 +5380,10 @@ export class AppService {
     for (const download of this.modelDownloads.values()) download.abort();
     this.servedKeys.clear();
     await this.servedRouters.stopAll();
+    // So does a speech server the kept speech router started (dictation, reading aloud), and a speech
+    // engine's install or a speech model's download still running.
+    for (const job of this.speechJobs.values()) job.abort();
+    await this.stopSpeech();
     // Last: a command a run or a look started and the close did not wait on ends before the engine says
     // it is closed — it holds its folder as its working directory for as long as it runs.
     await processesSettled();
@@ -14270,6 +14285,8 @@ export class AppService {
     // for what it served before stops, so the next router finds the port free rather than adopting the
     // old model on it (`ServedRouters`).
     this.letGoOfUnserved();
+    // So do the speech servers when what dictation or reading aloud is served by changed.
+    this.letGoOfChangedSpeech();
     this.publish({ type: "store:invalidate", scope: "config" });
     this.publish({ type: "store:invalidate", scope: "workflows" });
     // The write may have named a credential, moved a server, or turned a route on. Whatever the
@@ -15437,6 +15454,267 @@ export class AppService {
   private async lookedAtEngines(): Promise<EnginesFound> {
     await this.probeEngines();
     return this.enginesFound!;
+  }
+
+  // --- speech: dictation and reading aloud (Local engines' Speech part, phase 4) ----------------------
+  //
+  // whisper.cpp's and audio.cpp's servers here, the builds to install, the curated speech models in
+  // Hugging Face's cache and the routes that serve each task are the framework's (`lookAtSpeech`,
+  // `speechViewOf`, `speechRouteForModel`, over `@declarative-ai/llm/engines`), the same as Inklings'
+  // page. JaiRA says where its own speech builds go, runs an install or a download as one of its jobs,
+  // writes `models.speech.<task>` through its own settings write, and keeps ONE speech router — which
+  // starts each route's server on its first call and stops it when idle — closed when the speech routes
+  // change and when the engine closes.
+
+  /** What the last look at the speech engines found: what an install, a use or a download names a build, an engine or a model from. */
+  private speechFound: SpeechFound | undefined;
+  /** Speech installs and downloads still running, by their subject (`speech-engine:<kind>`, `speech-model:<entry>`) — what Cancel aborts. */
+  private readonly speechJobs = new Map<string, AbortController>();
+  /** The speech router kept, and the speech routes it was built over (as JSON). */
+  private speech: { key: string; router: SpeechRouter } | undefined;
+
+  /** Where JaiRA keeps the speech engines it installs, and audio.cpp's model links and home: `<base>/system/engines/speech`. */
+  private speechDirectory(): string {
+    return join(this.enginesDirectory(), "speech");
+  }
+
+  /** The speech routes a project's settings say (the focused project's when none is named). */
+  private speechConfigOf(project?: string): SpeechConfig {
+    const config = project === undefined ? this.effectiveConfig() : (this.readConfig(project).effective as unknown as JairaConfigOf);
+    return config.models.speech ?? {};
+  }
+
+  /** The page's speech part from what was found: what serves each task is a project's settings'. */
+  private speechViewFor(found: SpeechFound, project?: string): SpeechView {
+    return speechViewOf(found, this.speechConfigOf(project), { app: "JaiRA" });
+  }
+
+  /** What the last speech look found, or a refusal to act on a look not yet taken. */
+  private lookedAtSpeech(): SpeechFound {
+    if (this.speechFound === undefined) throw this.refusal("speech", "the speech engines here have not been looked at yet: check again");
+    return this.speechFound;
+  }
+
+  /**
+   * Look at the speech engines: the builds that run here (their releases kept an hour; `refresh` reads
+   * them again), whisper.cpp's and audio.cpp's servers here, the speech catalog and what Hugging Face's
+   * cache holds of it. On demand, and never refused: what could not be asked is in the view.
+   */
+  async probeSpeech(request?: { refresh?: boolean; project?: string }): Promise<SpeechView> {
+    let found: SpeechFound;
+    try {
+      found = await lookAtSpeech({
+        directory: this.speechDirectory(),
+        home: homedir(),
+        env: process.env,
+        ...(this.enginesFound !== undefined ? { machine: this.enginesFound.machine } : {}),
+        ...(request?.refresh === true ? { refreshBuilds: true } : {}),
+      });
+    } catch (e) {
+      if (this.speechFound === undefined) throw e;
+      found = this.speechFound;
+    }
+    this.speechFound = found;
+    return this.speechViewFor(found, request?.project);
+  }
+
+  /**
+   * A speech install or download as one of JaiRA's install jobs, under `subject`: what it says is
+   * `install:output` of target `{ kind: "speech", name: subject }`. One at a time per subject; the speech
+   * engines are looked at again once it ends.
+   */
+  private async speechJob(subject: string, already: string, cancelled: string, run: (say: (text: string) => void, signal: AbortSignal) => Promise<unknown>): Promise<SpeechJobOutcome> {
+    if (this.speechJobs.has(subject)) return { ok: false, reason: already };
+    const controller = new AbortController();
+    this.speechJobs.set(subject, controller);
+    const output = this.installOutput({ kind: "speech", name: subject });
+    let outcome: SpeechJobOutcome;
+    try {
+      await run(output.say, controller.signal);
+      outcome = { ok: true };
+    } catch (e) {
+      outcome = { ok: false, reason: controller.signal.aborted ? cancelled : e instanceof Error ? e.message : String(e) };
+    } finally {
+      output.end();
+      this.speechJobs.delete(subject);
+    }
+    try {
+      return { ...outcome, view: await this.probeSpeech() };
+    } catch {
+      return outcome;
+    }
+  }
+
+  /** Install one of the speech builds the last look offered into JaiRA's speech store (`speech-engine:<kind>`'s job). */
+  async installSpeech(build: string): Promise<SpeechJobOutcome> {
+    const found = this.lookedAtSpeech();
+    const choice = found.choices.find((one) => one.build.id === build);
+    if (choice === undefined) throw this.refusal("speech", `${build} is not among the speech builds that run here: check again`);
+    const name = choice.build.kind === "whisper" ? "whisper.cpp" : "audio.cpp";
+    return this.speechJob(speechEngineSubjectOf(choice.build.kind), `${name} is already being installed`, "the install was cancelled", (say, signal) =>
+      installSpeechEngine({ found, build, directory: this.speechDirectory(), say, signal }),
+    );
+  }
+
+  /** Give up on a kind's speech install still running. */
+  cancelSpeechInstall(kind: SpeechEngineKind): void {
+    this.speechJobs.get(speechEngineSubjectOf(kind))?.abort();
+  }
+
+  /** Download a catalog speech model into Hugging Face's cache (`speech-model:<entry>`'s job); a download cancelled leaves what it fetched, to resume from. */
+  async downloadSpeech(entry: string): Promise<SpeechJobOutcome> {
+    if (typeof entry !== "string" || entry.trim() === "") throw this.refusal("speech", "a speech model's download names its entry");
+    const found = this.lookedAtSpeech();
+    const model = found.catalog.find((one) => one.id === entry);
+    if (model === undefined) throw this.refusal("speech", `${entry} is not a speech model JaiRA offers`);
+    return this.speechJob(speechModelSubjectOf(entry), `${model.label} is already being downloaded`, "the download was cancelled", (say, signal) =>
+      downloadSpeechModelJob({ entry, found, env: process.env, home: homedir(), say, signal }),
+    );
+  }
+
+  /** Give up on a speech model's download still running, by its entry. */
+  cancelSpeechDownload(entry: string): void {
+    this.speechJobs.get(speechModelSubjectOf(entry))?.abort();
+  }
+
+  /**
+   * Delete a speech model found here (by its entry) from Hugging Face's cache, whole or in part. The
+   * framework refuses, in a sentence, one not here and one a route of `project`'s settings serves; JaiRA
+   * says it as its refusal. The speech engines are looked at again after.
+   */
+  async removeSpeechModel(request: { model: string; project?: string }): Promise<SpeechView> {
+    const found = this.lookedAtSpeech();
+    try {
+      await removeSpeechModelOf(found, request.model, { speech: this.speechConfigOf(request.project) });
+    } catch (e) {
+      throw this.refusal("speech", e instanceof Error ? e.message : String(e));
+    }
+    return this.probeSpeech(request.project !== undefined ? { project: request.project } : {});
+  }
+
+  /**
+   * Serve dictation (`transcribe`) or reading aloud (`speak`) with a model found here, by its path, and
+   * the engine in use for its kind, or (`null`) stop: `models.speech.<task>` written into `layer` through
+   * {@link writeConfig} as any other setting is, on the port the route already used, else one nothing
+   * holds. The speech server started for the route before stops with the write (`letGoOfChangedSpeech`).
+   */
+  async useSpeech(request: { task: SpeechTask; model: string | null; voice?: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
+    if (request.task !== "transcribe" && request.task !== "speak") throw this.refusal("speech", "`task` is transcribe or speak");
+    const found = this.lookedAtSpeech();
+    let route: SpeechRoute | undefined;
+    if (request.model !== null && request.model !== "") {
+      if (typeof request.model !== "string") throw this.refusal("speech", "a speech route names its model by its path");
+      const was = this.speechConfigOf(request.project)[request.task];
+      const port = (was !== undefined ? portOfUrl(was.baseURL) : undefined) ?? (await freePort());
+      try {
+        route = await speechRouteForModel(found, request.model, request.task, { port, directory: this.speechDirectory(), ...(typeof request.voice === "string" && request.voice !== "" ? { voice: request.voice } : {}) });
+      } catch (e) {
+        throw this.refusal("speech", e instanceof Error ? e.message : String(e));
+      }
+    }
+    const project = request.project !== undefined ? { project: request.project } : {};
+    const doc = this.readConfig(request.project)[request.layer];
+    const next = withSpeechRoute(doc, request.task, route);
+    if (JSON.stringify(next) !== JSON.stringify(doc ?? {})) this.writeConfig({ layer: request.layer, ...project, config: next });
+    return this.speechViewFor(found, request.project);
+  }
+
+  /**
+   * Serve a kind with this speech engine (`store:<id>` or `path:<absolute path>`, as the page names it)
+   * from now on: the store records it, and a speech route of that kind is written again with it, in
+   * `layer`, so its next call starts the engine chosen.
+   */
+  async useSpeechEngine(request: { engine: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
+    const chosen = speechEngineInUseOfKey(this.lookedAtSpeech(), request.engine);
+    if (chosen === undefined) throw this.refusal("speech", `${request.engine} is not among the speech engines found here: check again`);
+    await new SpeechEngineStore({ directory: this.speechDirectory() }).use(chosen.kind, chosen.inUse);
+    const project = request.project !== undefined ? { project: request.project } : {};
+    let view = await this.probeSpeech(project);
+    const routes = this.speechConfigOf(request.project);
+    for (const task of ["transcribe", "speak"] as const) {
+      const route = routes[task];
+      if (route?.kind !== chosen.kind) continue;
+      view = await this.useSpeech({ task, model: route.model, ...(route.voice !== undefined ? { voice: route.voice } : {}), layer: request.layer, ...project });
+    }
+    return view;
+  }
+
+  /** Remove a speech engine JaiRA installed. Only JaiRA's own, and not while a speech route serves with it. */
+  async removeSpeechEngine(request: { engine: string; project?: string }): Promise<SpeechView> {
+    const key = request.engine;
+    if (typeof key !== "string" || !key.startsWith("store:") || key.length === "store:".length) throw this.refusal("speech", `${key} was not installed by JaiRA, so it is not removed from here`);
+    const id = key.slice("store:".length);
+    const kind = this.lookedAtSpeech().installed?.find((one) => one.id === id)?.build.kind;
+    const folder = join(this.speechDirectory(), id);
+    const serving = Object.values(this.speechConfigOf(request.project)).some((route) => route !== undefined && route.kind === kind && route.serve.command.startsWith(folder));
+    if (serving) throw this.refusal("speech", "it serves dictation or reading aloud: stop that first");
+    await new SpeechEngineStore({ directory: this.speechDirectory() }).remove(id);
+    return this.probeSpeech(request.project !== undefined ? { project: request.project } : {});
+  }
+
+  /** The speech router for these routes: the one kept when they are the same, else a new one, the old one closed. */
+  private async speechRouterFor(config: SpeechConfig): Promise<SpeechRouter | undefined> {
+    const key = JSON.stringify(config);
+    if (this.speech?.key === key) return this.speech.router;
+    await this.stopSpeech();
+    if (config.transcribe === undefined && config.speak === undefined) return undefined;
+    this.speech = { key, router: createSpeechRouter(config) };
+    return this.speech.router;
+  }
+
+  /** Stop the speech servers the kept router started (the routes changed, or the engine closes). */
+  private async stopSpeech(): Promise<void> {
+    const was = this.speech;
+    this.speech = undefined;
+    await was?.router.close().catch(() => undefined);
+  }
+
+  /**
+   * After a settings write: the kept speech router is closed (its servers stop) when no open project's
+   * settings, nor the focused ones, have the speech routes it was built over any more — the next call
+   * starts what is chosen now.
+   */
+  private letGoOfChangedSpeech(): void {
+    const kept = this.speech;
+    if (kept === undefined) return;
+    const now = new Set<string>();
+    for (const open of this.sessions.values()) now.add(JSON.stringify(open.project.config.models.speech ?? {}));
+    try {
+      now.add(JSON.stringify(this.speechConfigOf()));
+    } catch {
+      // Settings that do not parse have no routes a router could be built over.
+    }
+    if (!now.has(kept.key)) void this.stopSpeech();
+  }
+
+  /**
+   * Dictation: a WAV (base64) turned into text through `models.speech.transcribe` (`project`'s settings,
+   * else the focused one's), the kept router starting its server on the first call.
+   */
+  async transcribe(request: { wav: string; language?: string; project?: string }): Promise<{ text: string; language?: string }> {
+    if (typeof request.wav !== "string" || request.wav === "") throw this.refusal("speech", "dictation is given a WAV, as base64");
+    const audio = new Uint8Array(Buffer.from(request.wav, "base64"));
+    const router = await this.speechRouterFor(this.speechConfigOf(request.project));
+    if (router === undefined || !router.tasks.includes("transcribe")) throw this.refusal("speech", "no dictation model is set: choose one in Settings → Connections → Local engines");
+    try {
+      const said = await router.transcribe(audio, typeof request.language === "string" && request.language !== "" ? { language: request.language } : {});
+      return { text: said.text, ...(said.language !== undefined ? { language: said.language } : {}) };
+    } catch (e) {
+      throw this.refusal("speech", `dictation failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). */
+  async speak(request: { text: string; voice?: string; project?: string }): Promise<{ wav: string }> {
+    if (typeof request.text !== "string" || request.text.trim() === "") throw this.refusal("speech", "reading aloud is given the text to read");
+    const router = await this.speechRouterFor(this.speechConfigOf(request.project));
+    if (router === undefined || !router.tasks.includes("speak")) throw this.refusal("speech", "no reading-aloud voice is set: choose one in Settings → Connections → Local engines");
+    try {
+      const wav = await router.speak(request.text, typeof request.voice === "string" && request.voice !== "" ? { voice: request.voice } : {});
+      return { wav: Buffer.from(wav).toString("base64") };
+    } catch (e) {
+      throw this.refusal("speech", `reading aloud failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   // --- the routers that may have started a llama-server ----------------------------------------
@@ -19598,6 +19876,24 @@ export function withLocalServe(doc: JsonValue | null | undefined, local: { baseU
   else delete routes["local"];
   if (Object.keys(routes).length > 0) models["routes"] = routes;
   else delete models["routes"];
+  if (Object.keys(models).length > 0) next["models"] = models;
+  else delete next["models"];
+  return next;
+}
+
+/**
+ * A settings layer with `models.speech.<task>` set to `route`, or (`undefined`) unset — the layer's other
+ * settings as they were, and the `speech` and `models` blocks dropped when nothing is left in them.
+ */
+export function withSpeechRoute(doc: JsonValue | null | undefined, task: "transcribe" | "speak", route: SpeechRoute | undefined): JsonValue {
+  const isObject = (value: unknown): value is Record<string, JsonValue> => value !== null && typeof value === "object" && !Array.isArray(value);
+  const next: Record<string, JsonValue> = isObject(doc) ? structuredClone(doc) : {};
+  const models: Record<string, JsonValue> = isObject(next["models"]) ? next["models"] : {};
+  const speech: Record<string, JsonValue> = isObject(models["speech"]) ? models["speech"] : {};
+  if (route !== undefined) speech[task] = route as unknown as JsonValue;
+  else delete speech[task];
+  if (Object.keys(speech).length > 0) models["speech"] = speech;
+  else delete models["speech"];
   if (Object.keys(models).length > 0) next["models"] = models;
   else delete next["models"];
   return next;

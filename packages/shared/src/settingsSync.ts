@@ -136,6 +136,8 @@ export function isMachinePiece(path: readonly string[], value: JsonValue | undef
   if (MACHINE_BLOCKS.has(block)) return true;
   if (block === "models" && key === "routes" && entry !== undefined && MACHINE_ROUTES.has(entry)) return true;
   if (block === "models" && key === "routes" && entry === undefined) return false;
+  // Dictation and reading aloud (`models.speech`) are servers on this machine, named by its paths.
+  if (block === "models" && key === "speech") return true;
   if (block === "mcp" && key === "servers" && entry !== undefined && isObject(value)) return value["command"] !== undefined || isLoopbackUrl(value["url"]);
   if (block === "workflows" && (key === undefined || key === "path")) {
     const list = key === undefined && isObject(value) ? value["path"] : value;

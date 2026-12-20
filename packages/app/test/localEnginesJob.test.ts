@@ -60,3 +60,34 @@ describe("a model's download, as a job", () => {
     expect(ended).toMatchObject({ state: "cancelled" });
   });
 });
+
+describe("a speech engine's install or a speech model's download, as a job", () => {
+  const speech = {
+    engines: [{ kind: "whisper", label: "whisper.cpp", subject: "speech-engine:whisper" }],
+    models: [{ task: "transcribe", title: "For dictation", models: [{ entry: "whisper:base.en-q8_0", label: "Whisper base.en (q8_0)" }] }],
+  } as unknown as import("@mist-weaver-framework/connections/engines").SpeechView;
+
+  it("is the log of kind speech under its subject, which is its id, titled from the speech part", async () => {
+    const { isSpeechJob, isModelDownloadJob } = await import("../src/renderer/connectionsModel");
+    const logs = {
+      "speech:speech-engine:whisper": appendInstallLog(started, "Downloading whisper-bin-x64.zip: 0 B of 9.4 MB\n"),
+      "speech:speech-model:whisper:base.en-q8_0": { ...started, running: false, outcome: { ok: true as const } },
+    };
+    expect(engineJobFor(logs, view, speech)("speech-engine:whisper")).toEqual({
+      id: "speech-engine:whisper",
+      subject: "speech-engine:whisper",
+      title: "Installing whisper.cpp",
+      output: "Downloading whisper-bin-x64.zip: 0 B of 9.4 MB\n",
+      state: "running",
+      startedAt: "",
+    });
+    expect(engineJobFor(logs, view, speech)("speech-model:whisper:base.en-q8_0")).toMatchObject({ title: "Downloading Whisper base.en (q8_0)", state: "done" });
+    // Before the speech part has been looked at: the kind's name, and the entry.
+    expect(engineJobFor(logs, view)("speech-model:whisper:base.en-q8_0")?.title).toBe("Downloading whisper:base.en-q8_0");
+    expect(engineJobFor({ "speech:speech-engine:audiocpp": started }, view)("speech-engine:audiocpp")?.title).toBe("Installing audio.cpp");
+    expect(engineJobFor(logs, view, speech)("speech-engine:audiocpp")).toBeUndefined();
+    expect(isSpeechJob(logs, "speech-engine:whisper")).toBe(true);
+    expect(isSpeechJob(logs, BUILD)).toBe(false);
+    expect(isModelDownloadJob(logs, "speech-engine:whisper")).toBe(false);
+  });
+});

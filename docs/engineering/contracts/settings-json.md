@@ -95,7 +95,7 @@ No default model: `executors.default.prompt.defaults.model` stays unset.
 
 ### A route block's allowed fields follow from its key
 
-`models` holds `routes`, `presets` and nothing else that is read; another key is ignored.
+`models` holds `routes`, `presets`, `speech` and nothing else that is read; another key is ignored.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -117,6 +117,11 @@ No default model: `executors.default.prompt.defaults.model` stays unset.
 | `….modelPath` | non-empty string | yes | the GGUF path, or a split model's first part |
 | `….contextSize`, `….sequences` | number | no | dropped silently when not a number |
 | `….gpuLayers` | number, `"auto"` or `"max"` | no | carried through unchecked |
+| `models.speech.<task>` | object | no | dictation (`transcribe`) or reading aloud (`speak`) on this machine, as Settings → Connections → Local engines' Speech part writes it (`speech:use`, the framework's `speechRouteForModel`); a task other than these two, or a field not listed, is refused. This machine's own: never sent to another machine (`isMachinePiece`) |
+| `….kind` | `"whisper"` or `"audiocpp"` | yes | the engine that serves it; `speak` is `audiocpp` only |
+| `….model`, `….baseURL` | non-empty string | yes | the model's path in Hugging Face's cache, and the loopback URL its server answers on |
+| `….entry`, `….modelId`, `….voice` | non-empty string | no (`modelId` yes for `audiocpp`) | the catalog entry, the id audio.cpp serves it as, and the voice read in when none is named |
+| `….serve` | object | yes | `command` (required), `args`, `path`, `cwd`, `env`, `config` (required for `audiocpp`, with `--config` in `args`), `readyTimeoutMs`, `idleStopMs` |
 
 ### An executor is a tree of nodes, strict about every field that is present
 
