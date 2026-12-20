@@ -431,8 +431,9 @@ async function closeBridgeHost(): Promise<void> {
 
 /**
  * The model routers this invocation's runs built. One whose `local` route starts a `llama-server`
- * owns it, and nothing else stops it: in a real invocation the process exits and takes it along, but
- * a run driven in-process (a test, the CLI as a library) would leave it holding its model's memory.
+ * owns it, and nothing else stops it: left running, it kept a real `jaira run` from exiting at all (seen
+ * on Windows, 2026-12-20: the report printed, then the CLI and its server stayed up), and a run driven
+ * in-process (a test, the CLI as a library) would leave it holding its model's memory.
  * Closed with the invocation, as the engine closes its own (`ServedRouters`).
  */
 const cliRouters = new Set<{ close?(): Promise<void> }>();
