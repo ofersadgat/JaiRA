@@ -54,7 +54,7 @@ import { Icon, type IconName } from "../panel/Icon";
 import { PermissionSetCard } from "../settings/permissions/PermissionSetCard";
 import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { arriveMotion, columnMotion, morphMotion, turnMotion } from "./stackMotion";
-import { PermissionBoard } from "./PermissionBoard";
+import { boardWidthAtOpen, PermissionBoard } from "./PermissionBoard";
 import type { PermissionBoardHost } from "@jaira/ui/permissionBoardHost";
 import { TITLE_BAND, onWindowKey } from "@mist-weaver-framework/ui";
 
@@ -255,7 +255,9 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
   // Where it is drawn, for a page beside the composer (a design in the split) to cut out of itself.
   useFloatHole(placed !== null && height !== null ? { x: placed.left, y: placed.top, w: width, h: placed.maxHeight ?? height } : null);
   useEffect(() => {
-    if (!shown || settled) return;
+    // Only the web eases (`stackMotion.web.ts`): elsewhere there is nothing to settle into, and the
+    // timer was one more draw of the float 200 ms after every opening.
+    if (!isWeb || !shown || settled) return;
     const timer = setTimeout(() => setSettled(true), 200);
     return () => clearTimeout(timer);
   }, [shown, settled]);
@@ -442,8 +444,15 @@ export function StackPanel({
   const unfolded = shown !== undefined;
   const room = Math.max(280, win.width - 32);
   const panelCols = panelColumnsOf(nav.view, unfolded, room, phone);
-  // The board is as wide as it needs to be (it says), never wider than the window lets it.
-  const [boardWidth, setBoardWidth] = useState<number | undefined>(undefined);
+  // The board is as wide as it needs to be, never wider than the window lets it: as it opens, what its
+  // columns come to (`boardWidthAtOpen`), so the panel is drawn once at the right width; afterwards what
+  // the board says (a layer folded, a chip in the inspector), kept with the order it was said in — the
+  // shield's board and the Tools card's are two boards.
+  const boardOrder = nav.order ?? "shield";
+  const [boardSaid, setBoardSaid] = useState<{ order: "shield" | "tools"; width: number } | undefined>(undefined);
+  const boardAtOpen = useMemo(() => (nav.view === "board" && board.board !== undefined ? boardWidthAtOpen(board.board, boardOrder, board.by) : undefined), [nav.view, board.board, boardOrder, board.by]);
+  const boardWidth = boardSaid !== undefined && boardSaid.order === boardOrder ? boardSaid.width : boardAtOpen;
+  const onBoardWidth = (width: number): void => setBoardSaid((was) => ((was !== undefined && was.order === boardOrder ? was.width : boardAtOpen) === width ? was : { order: boardOrder, width }));
   const cols = nav.view === "board" && boardWidth !== undefined ? { ...panelCols, left: Math.min(boardWidth, room) } : panelCols;
   const unfoldedHeight = Math.max(UNFOLDED_HEIGHT.min, Math.min(UNFOLDED_HEIGHT.max, anchor.top - TITLE_BAND - 7 - 16));
   // The rows a list shows before it scrolls: as many as the room over the bar leaves for them.
@@ -608,7 +617,7 @@ export function StackPanel({
           by={board.by}
           onBy={board.onBy}
           maxHeight={Math.max(220, anchor.top - TITLE_BAND - 7 - 16 - 150)}
-          onWidth={setBoardWidth}
+          onWidth={onBoardWidth}
           layers={board.layers}
           {...(nav.order !== "tools" ? { onLayers: () => update({ view: "whole", shown: undefined }) } : onToolList !== undefined ? { onList: onToolList } : {})}
         />

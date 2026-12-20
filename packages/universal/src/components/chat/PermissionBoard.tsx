@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
 import { ScrollView, View as RNView, type HostInstance } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { isWeb } from "@tamagui/core";
 import {
   addOf,
   BOARD_ANSWERS,
@@ -20,12 +20,13 @@ import type { WritableSetLayer } from "@jaira/shared/browser";
 import { TextInput } from "react-native";
 import { font } from "@mist-weaver-framework/ui";
 import { SubMenu, useAnchorRect } from "./ComposerCards";
-import { Press, Txt } from "@mist-weaver-framework/ui";
+import { Box, Dense, Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../panel/Icon";
 import { Lift } from "@mist-weaver-framework/ui";
 import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "@mist-weaver-framework/ui";
 import { pressWasLift } from "@mist-weaver-framework/ui";
+import { useSteadyHandlers } from "@mist-weaver-framework/ui";
 
 /**
  * The permission board (decision 0034): a conversation's permissions as a grid of places, a row per
@@ -62,6 +63,9 @@ import { pressWasLift } from "@mist-weaver-framework/ui";
  *                     the Result's has a 3px left edge in the hue of the layer that answered; one a newer layer
  *                     overrules is at 42% and struck through; MIXED is --warn; a place set is app 11/600
  *   the inspector     300 wide beside the grid, a --panel-2 line left of it; sections padding 10 14
+ *
+ * Its boxes are `Box`es (2026-12-19): a board is some 800 of them, and off the DOM Tamagui's work on
+ * each was over half the time the board took to open (`primitives.tsx`).
  */
 
 const LABEL_W = 240;
@@ -104,6 +108,56 @@ interface Column {
   stick?: { side: "left" | "right"; at: number };
 }
 
+/** Frozen in place while the grid scrolls: on web, `position: sticky`; off the DOM nothing is. */
+function sticky(stick: Column["stick"] | "label", z = 2): Record<string, unknown> {
+  if (!isWeb || stick === undefined) return {};
+  if (stick === "label") return { style: { position: "sticky", left: 0, zIndex: z + 1 } };
+  return { style: { position: "sticky", [stick.side]: stick.at, zIndex: z } };
+}
+
+/** The answers each column group has a chip in, over every row. */
+function usedAnswersOf(board: Board): Map<string, Set<BoardAnswer>> {
+  const out = new Map<string, Set<BoardAnswer>>();
+  for (const row of board.rows) for (const [group, chips] of Object.entries(row.cells)) for (const chip of chips) (out.get(group) ?? out.set(group, new Set()).get(group)!).add(chip.answer);
+  return out;
+}
+
+/** The grid's columns, in the order the board was opened in: the layers shown, each folded or by its answers, and the Result. */
+function columnsOf(board: Board, used: ReadonlyMap<string, ReadonlySet<BoardAnswer>>, folded: ReadonlySet<string>, sources: boolean, order: "shield" | "tools", labelW: number): Column[] {
+  // A column no chip is in is not drawn; This conversation's and an unsaved layer's always are — a move lands there.
+  const answersOf = (group: string, always: boolean): BoardAnswer[] => (always ? [...BOARD_ANSWERS] : BOARD_ANSWERS.filter((answer) => used.get(group)?.has(answer)));
+  const layerGroup = (layer: BoardLayer): Column[] => {
+    if (folded.has(layer.key)) return [{ group: layer.key, answer: "*", width: FOLDED_W, first: true, last: true, result: false }];
+    const list = answersOf(layer.key, layer.writes === "conversation" || layer.writes === "unsaved");
+    return list.map((answer, at) => ({ group: layer.key, answer, width: list.length === 1 ? LONE_W : LAYER_W, first: at === 0, last: at === list.length - 1, result: false }));
+  };
+  const resultAnswers = answersOf(RESULT, false);
+  const result: Column[] = resultAnswers.map((answer, at) => ({ group: RESULT, answer, width: RESULT_W, first: at === 0, last: at === resultAnswers.length - 1, result: true }));
+  const shown = sources ? board.layers : [];
+  const groups = order === "shield" ? [...shown.flatMap(layerGroup), ...result] : [...result, ...[...shown].reverse().flatMap(layerGroup)];
+  // Frozen: the Result beside the labels (Tools) or at the right end (shield).
+  const resultCols = groups.filter((column) => column.result);
+  resultCols.forEach((column, at) => {
+    column.stick = order === "shield" ? { side: "right", at: resultCols.slice(at + 1).reduce((sum, each) => sum + each.width, 0) } : { side: "left", at: labelW + resultCols.slice(0, at).reduce((sum, each) => sum + each.width, 0) };
+  });
+  return groups;
+}
+
+const labelWidthOf = (by: "resources" | "tools"): number => (by === "tools" ? TOOL_LABEL_W : LABEL_W);
+const gridWidthOf = (labelW: number, columns: readonly Column[]): number => labelW + columns.reduce((sum, column) => sum + column.width + (column.first ? 2 : 1), 0);
+/** The layers a board opens folded: from the Tools card, the root set. */
+const foldedAtOpen = (board: Board, order: "shield" | "tools"): Set<string> => new Set(order === "tools" ? board.layers.filter((layer) => layer.role === "bottom").map((layer) => layer.key) : []);
+
+/**
+ * How wide the board is as it opens — nothing folded by hand, no chip in the inspector. Its panel is drawn
+ * that wide from its first draw: told only afterwards (`onWidth`), the panel drew the whole board twice,
+ * at a width that was then wrong (2026-12-19).
+ */
+export function boardWidthAtOpen(board: Board, order: "shield" | "tools", by: "resources" | "tools" = "resources"): number {
+  const labelW = labelWidthOf(by);
+  return gridWidthOf(labelW, columnsOf(board, usedAnswersOf(board), foldedAtOpen(board, order), order === "shield", order, labelW)) + 2;
+}
+
 export interface PermissionBoardProps {
   board: Board;
   order: "shield" | "tools";
@@ -138,13 +192,48 @@ type Cell = { row: string; group: string; answer: BoardAnswer | "*" };
 /** A drop being previewed: the cell, whether the chip can land there, and what letting go would do. */
 type Preview = { cell: string; ok: boolean; says: string };
 /** How a chip is picked up off the DOM (`Lift`). */
-type LiftOf = (held: Held) => Omit<React.ComponentProps<typeof Lift>, "children" | "style">;
+type LiftOf = (held: Held) => Omit<React.ComponentProps<typeof Lift>, "children" | "style" | "enabled">;
 type Pending = { says: string; ask: string; edits: LineEdit[] };
+
+/**
+ * Off the DOM the board opens with the rows that show, and draws the ones under the fold after, a
+ * stretch at a time: a board is some 1,700 views in JaiRA for Windows, two thirds of them under the fold
+ * of the float it opens in, and drawing them all before the first was shown is what its opening waited
+ * for (2026-12-19). `FOLD_SLACK` past the fold at first, since a row's height is only reckoned
+ * ({@link tallOf}); then `STAGE` more each time the last stretch has been laid out.
+ */
+const FOLD_SLACK = 80;
+const STAGE = 900;
+
+/** A row's height, about: its own least, or the chips of its fullest cell one under another. */
+function tallOf(row: Board["rows"][number], columns: readonly Column[]): number {
+  let most = 0;
+  for (const column of columns) {
+    let count = 0;
+    for (const chip of row.cells[column.group] ?? []) if (column.answer === "*" || chip.answer === column.answer) count += 1;
+    if (count > most) most = count;
+  }
+  return Math.max(row.level === 1 ? 52 : row.level === 2 ? 40 : 28, most * 28 + 6) + (row.level === 1 ? 2 : 1);
+}
+
+/** How many of the rows are drawn at a stage: to the fold, then a stretch more for each stage after. */
+function rowsAtStage(rows: Board["rows"], columns: readonly Column[], fold: number, stage: number): number {
+  let count = 0;
+  let tall = 0;
+  let limit = fold;
+  for (let at = 0; at <= stage && count < rows.length; at++) {
+    while (count < rows.length && tall < limit) tall += tallOf(rows[count++]!, columns);
+    limit = tall + STAGE;
+  }
+  // Not between a row and the first of what is under it: alone, it would be drawn again as its section's head.
+  while (count > 0 && count < rows.length && rows[count]!.level > rows[count - 1]!.level) count += 1;
+  return count;
+}
 
 export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, onList, by = "resources", onBy, maxHeight, onWidth, layers }: PermissionBoardProps): JSX.Element {
   const t = useTokens();
-  const labelW = by === "tools" ? TOOL_LABEL_W : LABEL_W;
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(order === "tools" ? board.layers.filter((layer) => layer.role === "bottom").map((layer) => layer.key) : []));
+  const labelW = labelWidthOf(by);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => foldedAtOpen(board, order));
   const [sources, setSources] = useState(order === "shield");
   const [dragged, setDragged] = useState<Held | undefined>(undefined);
   const [inspected, setInspected] = useState<Held | undefined>(undefined);
@@ -171,37 +260,32 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
   const [headHeight, setHeadHeight] = useState(56);
   const [sectionHeights, setSectionHeights] = useState<Readonly<Record<string, number>>>({});
 
-  // The answers each column group has a chip in, over every row.
-  const usedOf = useMemo(() => {
-    const out = new Map<string, Set<BoardAnswer>>();
-    for (const row of board.rows) for (const [group, chips] of Object.entries(row.cells)) for (const chip of chips) (out.get(group) ?? out.set(group, new Set()).get(group)!).add(chip.answer);
-    return out;
-  }, [board]);
-
-  const columns = useMemo((): Column[] => {
-    // A column no chip is in is not drawn; This conversation's and an unsaved layer's always are — a move lands there.
-    const answersOf = (group: string, always: boolean): BoardAnswer[] => (always ? [...BOARD_ANSWERS] : BOARD_ANSWERS.filter((answer) => usedOf.get(group)?.has(answer)));
-    const layerGroup = (layer: BoardLayer): Column[] => {
-      if (folded.has(layer.key)) return [{ group: layer.key, answer: "*", width: FOLDED_W, first: true, last: true, result: false }];
-      const list = answersOf(layer.key, layer.writes === "conversation" || layer.writes === "unsaved");
-      return list.map((answer, at) => ({ group: layer.key, answer, width: list.length === 1 ? LONE_W : LAYER_W, first: at === 0, last: at === list.length - 1, result: false }));
-    };
-    const resultAnswers = answersOf(RESULT, false);
-    const result: Column[] = resultAnswers.map((answer, at) => ({ group: RESULT, answer, width: RESULT_W, first: at === 0, last: at === resultAnswers.length - 1, result: true }));
-    const shown = sources ? board.layers : [];
-    const groups = order === "shield" ? [...shown.flatMap(layerGroup), ...result] : [...result, ...[...shown].reverse().flatMap(layerGroup)];
-    // Frozen: the Result beside the labels (Tools) or at the right end (shield).
-    const resultCols = groups.filter((column) => column.result);
-    resultCols.forEach((column, at) => {
-      column.stick = order === "shield" ? { side: "right", at: resultCols.slice(at + 1).reduce((sum, each) => sum + each.width, 0) } : { side: "left", at: labelW + resultCols.slice(0, at).reduce((sum, each) => sum + each.width, 0) };
-    });
-    return groups;
-  }, [board.layers, folded, usedOf, sources, order, labelW]);
+  const usedOf = useMemo(() => usedAnswersOf(board), [board]);
+  const columns = useMemo(() => columnsOf(board, usedOf, folded, sources, order, labelW), [board, folded, usedOf, sources, order, labelW]);
 
   // The Result alone (the Tools view, sources hidden): no head over it — there is nothing else to name.
   const alone = !columns.some((column) => !column.result);
   const layerOf = (key: string | undefined): BoardLayer | undefined => board.layers.find((layer) => layer.key === key);
-  const gridWidth = labelW + columns.reduce((sum, column) => sum + column.width + (column.first ? 2 : 1), 0);
+  const gridWidth = gridWidthOf(labelW, columns);
+  // The rows drawn so far ({@link FOLD_SLACK}); once all of them are, all of them stay.
+  const [stage, setStage] = useState(0);
+  const whole = useRef(isWeb || maxHeight === undefined);
+  const drawn = whole.current ? board.rows.length : rowsAtStage(board.rows, columns, (maxHeight ?? 0) + FOLD_SLACK, stage);
+  if (drawn >= board.rows.length) whole.current = true;
+  const cut = drawn < board.rows.length;
+  const further = (): void => setStage((was) => (was === stage ? was + 1 : was));
+  // The next stretch once this one is laid out (the grid's `onLayout`), so the float is placed and shown
+  // first; and in any case, should no layout be said.
+  const laidOut = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    if (!cut) return undefined;
+    const late = setTimeout(further, 300);
+    return () => {
+      clearTimeout(late);
+      clearTimeout(laidOut.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cut, stage]);
   const width = gridWidth + (inspected !== undefined ? INSPECTOR_W + 1 : 0) + 2;
   useEffect(() => onWidth?.(width), [width, onWidth]);
 
@@ -239,28 +323,40 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
     setDragged(undefined);
     setOver(undefined);
   };
-  const liftOf: LiftOf = (held) => ({
-    enabled: !busy,
-    onLift: (node, x, y) => {
+  // A lift's handlers as they are now: a row is not drawn again for a new one (`liftOf`, below).
+  const lifting = {
+    onLift: (held: Held, node: HostInstance | null, x: number, y: number): void => {
       setDragged(held);
       setNotice(undefined);
       targets.measure((key) => cells.current.get(key)?.row === held.row);
       ghostOf(node, grid.current, gridWidth, x, y, (at) => setGhost({ ...at, held }));
     },
-    onMove: (x, y) => {
+    onMove: (held: Held, x: number, y: number): void => {
       const key = cellUnder(held, x);
       setOver((was) => (was === key ? was : key));
       setGhost((was) => (was === undefined ? was : { ...ghostAt(was, x, y), held: was.held }));
     },
-    onLand: (x) => {
+    onLand: (held: Held, x: number): void => {
       const key = cellUnder(held, x);
       const cell = key !== undefined ? cells.current.get(key) : undefined;
       setGhost(undefined);
       if (cell === undefined) return dropped();
       tryMove(held, { group: cell.group, answer: cell.answer });
     },
-    onCancel: dropped,
-  });
+  };
+  const latestLift = useRef(lifting);
+  latestLift.current = lifting;
+  const latestDropped = useRef(dropped);
+  latestDropped.current = dropped;
+  const liftOf = useCallback<LiftOf>(
+    (held) => ({
+      onLift: (node, x, y) => latestLift.current.onLift(held, node, x, y),
+      onMove: (x, y) => latestLift.current.onMove(held, x, y),
+      onLand: (x) => latestLift.current.onLand(held, x),
+      onCancel: () => latestDropped.current(),
+    }),
+    [],
+  );
   /** An empty cell pressed: the row's line given that answer of its own, in that column's layer. */
   const addLine = (subject: string, to: { group: string; answer: BoardAnswer }): void => {
     const move = addOf(board, subject, { column: to.group, answer: to.answer });
@@ -290,17 +386,13 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
     return out;
   };
 
-  const sticky = (stick: Column["stick"] | "label", z = 2): Record<string, unknown> => {
-    if (!isWeb || stick === undefined) return {};
-    if (stick === "label") return { style: { position: "sticky", left: 0, zIndex: z + 1 } };
-    return { style: { position: "sticky", [stick.side]: stick.at, zIndex: z } };
-  };
-
   const head = (
-    <View flexDirection="column" onLayout={(e: { nativeEvent: { layout: { height: number } } }) => setHeadHeight(Math.round(e.nativeEvent.layout.height))} {...(isWeb ? { style: { position: "sticky", top: 0, zIndex: 6 } } : {})}>
+    // Its height is read only to freeze an open section's row under it, which only the web does: off the
+    // DOM, hearing it drew the whole board a second time for nothing.
+    <Box flexDirection="column" {...(isWeb ? { onLayout: (e: { nativeEvent: { layout: { height: number } } }) => setHeadHeight(Math.round(e.nativeEvent.layout.height)), style: { position: "sticky", top: 0, zIndex: 6 } } : {})}>
       {alone ? null : (
-      <View flexDirection="row">
-        <View width={labelW} flexShrink={0} backgroundColor={t.v("panel") as never} {...(sticky("label") as object)} />
+      <Box flexDirection="row">
+        <Box width={labelW} flexShrink={0} backgroundColor={t.v("panel") as never} {...(sticky("label") as object)} />
         {groupsOf(columns).map((group) => {
           const result = group.group === RESULT;
           const layer = layerOf(group.group);
@@ -351,7 +443,7 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
               box={() => ({ paddingTop: 7, paddingBottom: 3, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: t.v("panel"), borderTopWidth: 3, borderTopColor: t.v(hue), borderLeftWidth: 2, borderLeftColor: t.v(hue), ...((sticky(stick, 4) as { style?: object }).style ?? {}) })}
             >
               {!result ? <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={isFolded ? { transform: [{ rotate: "-90deg" }] } : undefined} /> : null}
-              <View width={10} height={10} borderRadius={3} backgroundColor={t.v(hue) as never} />
+              <Box width={10} height={10} borderRadius={3} backgroundColor={t.v(hue) as never} />
               <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 650 }} ellip flexShrink={1}>
                 {result ? "Result" : (layer?.label ?? group.group)}
               </Txt>
@@ -363,14 +455,14 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
             </Press>
           );
         })}
-      </View>
+      </Box>
       )}
-      <View flexDirection="row" borderBottomWidth={1} borderBottomColor={t.v("line") as never}>
-        <View width={labelW} flexShrink={0} paddingHorizontal={12} paddingBottom={5} justifyContent="flex-end" backgroundColor={t.v("panel") as never} {...(sticky("label") as object)}>
+      <Box flexDirection="row" borderBottomWidth={1} borderBottomColor={t.v("line") as never}>
+        <Box width={labelW} flexShrink={0} paddingHorizontal={12} paddingBottom={5} justifyContent="flex-end" backgroundColor={t.v("panel") as never} {...(sticky("label") as object)}>
           <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600 }}>{by === "tools" ? "Tool" : "Resource"}</Txt>
-        </View>
+        </Box>
         {columns.map((column) => (
-          <View
+          <Box
             key={`${column.group}:${column.answer}`}
             width={column.width}
             flexShrink={0}
@@ -384,82 +476,100 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
             borderLeftColor={t.v(column.result ? "text" : layerHue(layerOf(column.group))) as never}
             {...(sticky(column.stick, 3) as object)}
           >
-            <View width={7} height={7} borderRadius={4} backgroundColor={t.v(column.answer === "*" ? layerHue(layerOf(column.group)) : ANSWER_HUE[column.answer]) as never} />
+            <Box width={7} height={7} borderRadius={4} backgroundColor={t.v(column.answer === "*" ? layerHue(layerOf(column.group)) : ANSWER_HUE[column.answer]) as never} />
             <Txt spec={{ voice: "app", scale: 10.5 / 12.5, weight: 600, color: column.answer === "*" ? "dim" : ANSWER_HUE[column.answer] }} ellip>
               {column.answer === "*" ? "every answer" : ANSWER_WORD[column.answer]}
             </Txt>
-          </View>
+          </Box>
         ))}
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 
   const bar = (
-    <View flexDirection="row" alignItems="center" gap={10} paddingVertical={8} paddingHorizontal={12} flexWrap="wrap" borderBottomWidth={1} borderBottomColor={t.v("panel-2") as never}>
+    <Box flexDirection="row" alignItems="center" gap={10} paddingVertical={8} paddingHorizontal={12} flexWrap="wrap" borderBottomWidth={1} borderBottomColor={t.v("panel-2") as never}>
       <Icon name={order === "shield" ? "shield" : "tool"} size={14} color={String(t.v("dim"))} />
       <Txt spec={{ voice: "app", scale: 12.5 / 12.5, weight: 600 }}>{order === "shield" ? "Permissions" : "Tools"}</Txt>
       <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "tok-hint" }} flexShrink={1} ellip>
         {order === "shield" ? "the root set, each layer on top of it, then what the conversation has" : "what this conversation may do"}
       </Txt>
-      <View flex={1} />
+      <Box flex={1} />
       {onBy !== undefined ? (
-        <View flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
+        <Box flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
           {(["resources", "tools"] as const).map((each) => (
             <Press key={each} onPress={() => onBy(each)} label={each === "resources" ? "By resource" : "By tool"} role="radio" aria-checked={by === each} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 10, backgroundColor: by === each ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
               <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: by === each ? 600 : 500, color: by === each ? "text" : "dim" }}>{each === "resources" ? "Resources" : "Tools"}</Txt>
             </Press>
           ))}
-        </View>
+        </Box>
       ) : null}
       {order === "tools" ? <BarButton t={t} words={sources ? "Hide the source permission sets" : "Show the source permission sets"} onPress={() => setSources((was) => !was)} /> : null}
       {onList !== undefined ? <BarButton t={t} words="Tool list…" onPress={onList} /> : null}
       {onLayers !== undefined ? <BarButton t={t} words="Layers and sets…" onPress={onLayers} /> : null}
-    </View>
+    </Box>
   );
 
   // An open section's row stays under the heads while its rows scroll past, until the next section's
   // pushes it away (2026-11-23): each open section is a block of its own, its row sticky inside it — an
   // access's under its resource's.
-  const rowOf = (row: Board["rows"][number], stickTop?: number, onHeight?: (height: number) => void): JSX.Element => (
+  //
+  // A row is drawn again only when something of its own moves (2026-12-19): it is handed the chip
+  // held, inspected or previewed only while that is in it, and handlers that stay one function each.
+  // Before, every draw of the board — a pointer's move during a drag, the panel told its width, a reply
+  // coming in under the composer — drew every row, cell and chip again: a third of a second each time.
+  const acts = useSteadyHandlers({
+    onToggle,
+    onDrag: (held: Held | undefined) => (held === undefined ? dropped() : setDragged(held)),
+    onInspect: (held: Held) => setInspected((was) => (was !== undefined && was.row === held.row && was.column === held.column && was.chip.id === held.chip.id ? undefined : held)),
+    onOver: setOver,
+    onDrop: tryMove,
+    onAdd: addLine,
+    onHeight: (key: string, height: number) => setSectionHeights((was) => (was[key] === height ? was : { ...was, [key]: height })),
+  });
+  const rowOfCell = (key: string | undefined): string | undefined => (key !== undefined ? cells.current.get(key)?.row : undefined);
+  const overRow = rowOfCell(over);
+  const previewRow = rowOfCell(preview?.cell);
+  const rowOf = (row: Board["rows"][number], stickTop?: number, tall = false): JSX.Element => (
     <Row
       key={row.key}
       t={t}
       row={row}
-      {...(stickTop !== undefined ? { stickTop } : {})}
-      {...(onHeight !== undefined ? { onHeight } : {})}
+      {...(isWeb && stickTop !== undefined ? { stickTop } : {})}
+      // Its height is read only to freeze the rows under it below it: web.
+      {...(isWeb && tall ? { onHeight: acts.onHeight } : {})}
       columns={columns}
-      alone={alone}
       board={board}
       labelW={labelW}
-      dragged={dragged}
-      inspected={inspected}
-      over={over}
-      preview={preview}
+      dragged={dragged !== undefined && dragged.row === row.key ? dragged : undefined}
+      inspected={inspected !== undefined && inspected.row === row.key ? inspected : undefined}
+      over={overRow === row.key ? over : undefined}
+      preview={previewRow === row.key ? preview : undefined}
       cells={cells.current}
       liftOf={liftOf}
+      liftable={!busy}
       host={targets.host}
-      sticky={sticky}
-      onToggle={onToggle}
-      onDrag={(held) => (held === undefined ? dropped() : setDragged(held))}
-      onInspect={(held) => setInspected((was) => (was !== undefined && was.row === held.row && was.column === held.column && was.chip.id === held.chip.id ? undefined : held))}
-      onOver={setOver}
-      onDrop={tryMove}
-      onAdd={busy ? undefined : addLine}
+      onToggle={acts.onToggle}
+      onDrag={acts.onDrag}
+      onInspect={acts.onInspect}
+      onOver={acts.onOver}
+      onDrop={acts.onDrop}
+      onAdd={busy ? undefined : acts.onAdd}
     />
   );
   const rows: JSX.Element[] = [];
-  for (let at = 0; at < board.rows.length; ) {
-    const top = board.rows[at]!;
+  const boardRows = cut ? board.rows.slice(0, drawn) : board.rows;
+  for (let at = 0; at < boardRows.length; ) {
+    const top = boardRows[at]!;
     let end = at + 1;
-    while (end < board.rows.length && board.rows[end]!.level > top.level) end += 1;
-    const under = board.rows.slice(at + 1, end);
+    while (end < boardRows.length && boardRows[end]!.level > top.level) end += 1;
+    const under = boardRows.slice(at + 1, end);
     at = end;
     if (!top.open || under.length === 0) {
       rows.push(rowOf(top), ...under.map((each) => rowOf(each)));
       continue;
     }
     const topHeight = sectionHeights[top.key] ?? 52;
-    const parts: JSX.Element[] = [rowOf(top, headHeight, (height) => setSectionHeights((was) => (was[top.key] === height ? was : { ...was, [top.key]: height })))];
+    const parts: JSX.Element[] = [rowOf(top, headHeight, true)];
     for (let i = 0; i < under.length; ) {
       const sub = under[i]!;
       let stop = i + 1;
@@ -468,62 +578,78 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
       i = stop;
       if (sub.open && tools.length > 0)
         parts.push(
-          <View key={`section:${sub.key}`} flexDirection="column">
+          <Box key={`section:${sub.key}`} flexDirection="column">
             {rowOf(sub, headHeight + topHeight)}
             {tools.map((each) => rowOf(each))}
-          </View>,
+          </Box>,
         );
       else parts.push(rowOf(sub), ...tools.map((each) => rowOf(each)));
     }
     rows.push(
-      <View key={`section:${top.key}`} flexDirection="column">
+      <Box key={`section:${top.key}`} flexDirection="column">
         {parts}
-      </View>,
+      </Box>,
     );
   }
 
-  return (
-    <View flexDirection="column" minWidth={0}>
+  const all = (
+    <Box flexDirection="column" minWidth={0}>
       {bar}
       {layerAsk !== undefined && layers !== undefined ? <LayerAskStrip t={t} ask={layerAsk} host={layers} onAsk={setLayerAsk} run={runLayer} /> : null}
       {pending !== undefined ? (
-        <View flexDirection="row" alignItems="center" gap={10} paddingVertical={8} paddingHorizontal={12} backgroundColor={t.mix(t.v("warn"), 9, t.v("panel")) as never}>
+        <Box flexDirection="row" alignItems="center" gap={10} paddingVertical={8} paddingHorizontal={12} backgroundColor={t.mix(t.v("warn"), 9, t.v("panel")) as never}>
           <Txt spec={{ voice: "app", scale: 11.5 / 12.5 }} flexShrink={1}>
             {pending.says} {pending.ask}
           </Txt>
-          <View flex={1} />
+          <Box flex={1} />
           <BarButton t={t} words="Cancel" onPress={() => setPending(undefined)} />
           <BarButton t={t} words="Change it" strong onPress={() => commit(pending.edits, pending.says)} />
-        </View>
+        </Box>
       ) : null}
-      <View flexDirection="row" alignItems="stretch" minWidth={0}>
-        <View flex={1} minWidth={0}>
+      <Box flexDirection="row" alignItems="stretch" minWidth={0}>
+        <Box flex={1} minWidth={0}>
           {isWeb ? (
-            <View {...({ style: { overflow: "auto", ...(maxHeight !== undefined ? { maxHeight } : {}) } } as object)}>
-              <View flexDirection="column" width={gridWidth} {...(busy ? { opacity: 0.6 } : {})}>
+            <Box {...({ style: { overflow: "auto", ...(maxHeight !== undefined ? { maxHeight } : {}) } } as object)}>
+              <Box flexDirection="column" width={gridWidth} {...(busy ? { opacity: 0.6 } : {})}>
                 {head}
                 {rows}
-              </View>
-            </View>
+              </Box>
+            </Box>
           ) : (
             <ScrollView {...(maxHeight !== undefined ? { style: { maxHeight } } : {})}>
               <ScrollView horizontal showsHorizontalScrollIndicator>
-                <View ref={grid as never} collapsable={false} flexDirection="column" width={gridWidth} {...(busy ? { opacity: 0.6 } : {})}>
+                <Box
+                  ref={grid as never}
+                  collapsable={false}
+                  flexDirection="column"
+                  width={gridWidth}
+                  {...(busy ? { opacity: 0.6 } : {})}
+                  {...(cut
+                    ? {
+                        onLayout: () => {
+                          clearTimeout(laidOut.current);
+                          laidOut.current = setTimeout(further, 0);
+                        },
+                      }
+                    : {})}
+                >
                   {head}
                   {rows}
                   {ghost !== undefined ? <ChipGhost t={t} ghost={ghost} board={board} /> : null}
-                </View>
+                </Box>
               </ScrollView>
             </ScrollView>
           )}
-        </View>
+        </Box>
         {inspected !== undefined ? <Inspector t={t} board={board} held={inspected} onClose={() => setInspected(undefined)} onMove={(to) => tryMove(inspected, to)} onInspect={(chip) => setInspected({ ...inspected, chip })} /> : null}
-      </View>
-      <View paddingVertical={7} paddingHorizontal={12} minHeight={30} borderTopWidth={1} borderTopColor={t.v("panel-2") as never}>
+      </Box>
+      <Box paddingVertical={7} paddingHorizontal={12} minHeight={30} borderTopWidth={1} borderTopColor={t.v("panel-2") as never}>
         <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: preview !== undefined && !preview.ok ? "bad" : "dim" }}>{preview !== undefined ? preview.says : dragged !== undefined ? "Drag it to another column in its row." : notice ?? "Press a chip to see where it comes from and change it, or drag it to another column in its row. A move on the Result is kept with this conversation; a move into a set changes the set."}</Txt>
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
+  // Plain texts and buttons under it: a board is hundreds of each.
+  return <Dense>{all}</Dense>;
 }
 
 function toggled(set: ReadonlySet<string>, key: string): Set<string> {
@@ -549,11 +675,10 @@ function rowGround(t: Tokens, row: BoardRow): string {
   return String(t.v("panel"));
 }
 
-function Row({
+const Row = memo(function Row({
   t,
   row,
   columns,
-  alone,
   board,
   labelW,
   dragged,
@@ -562,8 +687,8 @@ function Row({
   preview,
   cells,
   liftOf,
+  liftable,
   host,
-  sticky,
   onToggle,
   onDrag,
   onInspect,
@@ -577,18 +702,19 @@ function Row({
   /** Where each cell is told what it is, for a lift to find (written as the cells are drawn). */
   cells: Map<string, Cell>;
   liftOf: LiftOf;
+  /** Whether a chip can be picked up now: not while a move is being written. */
+  liftable: boolean;
   /** A cell's box, measured as a chip of its row is lifted (`liftTargets.ts`). */
   host: (key: string) => (node: HostInstance | null) => void;
   t: Tokens;
   row: Board["rows"][number];
   columns: readonly Column[];
-  alone: boolean;
   board: Board;
   labelW: number;
+  /** The chip being dragged, inspected, the cell under it and the drop previewed — each only while it is in this row. */
   dragged: Held | undefined;
   inspected: Held | undefined;
   over: string | undefined;
-  sticky: (stick: Column["stick"] | "label", z?: number) => Record<string, unknown>;
   onToggle: (ref: BoardRowRef) => void;
   onDrag: (held: Held | undefined) => void;
   onInspect: (held: Held) => void;
@@ -598,7 +724,7 @@ function Row({
   onAdd?: ((subject: string, to: { group: string; answer: BoardAnswer }) => void) | undefined;
   /** Open, its section's row stays this far from the top while the section scrolls past (web). */
   stickTop?: number;
-  onHeight?: (height: number) => void;
+  onHeight?: (key: string, height: number) => void;
 }): JSX.Element {
   const hue = String(t.v(RESOURCE_HUE[row.resource] ?? "dim"));
   const ground = rowGround(t, row);
@@ -624,58 +750,58 @@ function Row({
         ...((sticky("label") as { style?: object }).style ?? {}),
       })}
     >
-      {row.level >= 2 ? <View position="absolute" left={28} top={0} width={2} {...(row.level === 2 && row.last && !row.open ? { height: "50%" } : { bottom: 0 })} backgroundColor={thread as never} /> : null}
-      {row.level === 2 ? <View position="absolute" left={28} top="50%" width={12} height={2} backgroundColor={thread as never} /> : null}
+      {row.level >= 2 ? <Box position="absolute" left={28} top={0} width={2} {...(row.level === 2 && row.last && !row.open ? { height: "50%" } : { bottom: 0 })} backgroundColor={thread as never} /> : null}
+      {row.level === 2 ? <Box position="absolute" left={28} top="50%" width={12} height={2} backgroundColor={thread as never} /> : null}
       {row.level === 3 ? (
         <>
-          <View position="absolute" left={54} top={0} width={1.5} {...(row.last ? { height: "50%" } : { bottom: 0 })} backgroundColor={thread as never} />
-          <View position="absolute" left={54} top="50%" width={10} height={1.5} backgroundColor={thread as never} />
+          <Box position="absolute" left={54} top={0} width={1.5} {...(row.last ? { height: "50%" } : { bottom: 0 })} backgroundColor={thread as never} />
+          <Box position="absolute" left={54} top="50%" width={10} height={1.5} backgroundColor={thread as never} />
         </>
       ) : null}
-      {row.opens ? <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={row.open ? undefined : { transform: [{ rotate: "-90deg" }] }} /> : row.level >= 2 ? <View width={10} /> : null}
+      {row.opens ? <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={row.open ? undefined : { transform: [{ rotate: "-90deg" }] }} /> : row.level >= 2 ? <Box width={10} /> : null}
       {row.level === 1 ? (
-        <View width={28} height={28} borderRadius={8} backgroundColor={hue as never} alignItems="center" justifyContent="center">
+        <Box width={28} height={28} borderRadius={8} backgroundColor={hue as never} alignItems="center" justifyContent="center">
           <Icon name={icon(row.icon)} size={15} color={String(t.v("panel"))} />
-        </View>
+        </Box>
       ) : null}
       {row.level === 2 ? (
-        <View flexDirection="row" alignItems="center" gap={5} paddingVertical={3} paddingHorizontal={9} borderRadius={7} borderWidth={1} borderColor={t.mix(hue, 50, "transparent") as never} backgroundColor={t.mix(hue, 15, t.v("panel")) as never} {...(row.resource === "other" || row.resource.startsWith("cat:") ? { flexShrink: 1, minWidth: 0 } : { flexShrink: 0 })}>
+        <Box flexDirection="row" alignItems="center" gap={5} paddingVertical={3} paddingHorizontal={9} borderRadius={7} borderWidth={1} borderColor={t.mix(hue, 50, "transparent") as never} backgroundColor={t.mix(hue, 15, t.v("panel")) as never} {...(row.resource === "other" || row.resource.startsWith("cat:") ? { flexShrink: 1, minWidth: 0 } : { flexShrink: 0 })}>
           <Icon name={icon(row.icon)} size={12} color={hue} />
           <Txt spec={{ voice: row.resource === "other" || row.resource.startsWith("cat:") ? "data" : "app", scale: 12 / 12.5, weight: 650, color: hue }} ellip>
             {row.label}
           </Txt>
-        </View>
+        </Box>
       ) : null}
       {row.level === 3 ? <Icon name={icon(row.icon)} size={11} color={String(t.v("tok-hint"))} /> : null}
-      <View flexDirection="column" minWidth={0} flexShrink={1}>
+      <Box flexDirection="column" minWidth={0} flexShrink={1}>
         {row.level === 1 ? <Txt spec={{ voice: "app", scale: 14.5 / 12.5, weight: 700 }}>{row.label}</Txt> : null}
         {row.level === 3 ? (
-          <View flexDirection="row" alignItems="center" gap={5}>
+          <Box flexDirection="row" alignItems="center" gap={5}>
             <Txt spec={{ voice: "data", scale: 10.5 / 12, weight: 500, color: "dim" }} ellip>
               {row.label}
             </Txt>
             {row.also.length > 0 ? (
-              <View paddingHorizontal={6} borderRadius={99} borderWidth={1} borderStyle="dashed" borderColor={t.tint("accent", 45) as never}>
+              <Box paddingHorizontal={6} borderRadius={99} borderWidth={1} borderStyle="dashed" borderColor={t.tint("accent", 45) as never}>
                 <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 500, color: "accent" }}>+ {row.also.join(", ")}</Txt>
-              </View>
+              </Box>
             ) : null}
-          </View>
+          </Box>
         ) : null}
         {row.sub !== "" && row.level !== 3 ? (
           <Txt spec={{ voice: "data", scale: 10 / 12, color: "tok-hint" }} ellip>
             {row.sub}
           </Txt>
         ) : null}
-      </View>
+      </Box>
     </Press>
   );
 
   return (
-    <View
+    <Box
       flexDirection="row"
       backgroundColor={ground as never}
       {...(row.level === 1 ? { borderTopWidth: 2, borderTopColor: t.mix(hue, 40, t.v("line")) as never } : row.level === 3 ? { borderTopWidth: 1, borderTopColor: t.v("panel-3") as never } : { borderTopWidth: 1, borderTopColor: t.v("panel-2") as never })}
-      {...(onHeight !== undefined ? { onLayout: (e: { nativeEvent: { layout: { height: number } } }) => onHeight(Math.round(e.nativeEvent.layout.height)) } : {})}
+      {...(onHeight !== undefined ? { onLayout: (e: { nativeEvent: { layout: { height: number } } }) => onHeight(row.key, Math.round(e.nativeEvent.layout.height)) } : {})}
       {...(isWeb && stickTop !== undefined ? { style: { position: "sticky", top: stickTop, zIndex: row.level === 1 ? 5 : 4 }, "data-stuck": row.key } : {})}
     >
       {label}
@@ -704,7 +830,7 @@ function Row({
             }
           : {};
         return (
-          <View
+          <Box
             key={cellKey}
             {...(!isWeb ? { ref: host(cellKey) as never, collapsable: false } : {})}
             width={column.width}
@@ -735,18 +861,18 @@ function Row({
               return isWeb ? (
                 drawn
               ) : (
-                <Lift key={chip.id} {...liftOf(held)} style={{ maxWidth: "100%" }}>
+                <Lift key={chip.id} {...liftOf(held)} enabled={liftable} style={{ maxWidth: "100%" }}>
                   {drawn}
                 </Lift>
               );
             })}
             {previewed !== undefined && previewed.ok && dragged !== undefined ? <Chip key="preview" t={t} chip={dragged.chip} column={column} board={board} open={false} preview onInspect={() => undefined} onDragStart={() => undefined} onDragEnd={() => undefined} /> : null}
-          </View>
+          </Box>
         );
       })}
-    </View>
+    </Box>
   );
-}
+});
 
 /**
  * An empty cell of a line's row: nothing until hovered, then a + — pressed, the line gets this answer of
@@ -779,9 +905,9 @@ function ChipGhost({ t, ghost, board }: { t: Tokens; ghost: Ghost & { held: Held
   const result = ghost.held.column === RESULT;
   const column: Column = { group: ghost.held.column, answer: ghost.held.chip.answer, width: ghost.width, first: false, last: false, result };
   return (
-    <View position="absolute" left={ghost.left} top={ghost.top} maxWidth={Math.max(ghost.width, 60)} opacity={0.92} pointerEvents="none" zIndex={20} transform={[{ translateX: ghost.dx }, { translateY: ghost.dy }] as never} {...({ boxShadow: "0px 6px 18px rgba(0, 0, 0, 0.28)", borderRadius: 6 } as object)}>
+    <Box position="absolute" left={ghost.left} top={ghost.top} maxWidth={Math.max(ghost.width, 60)} opacity={0.92} pointerEvents="none" zIndex={20} transform={[{ translateX: ghost.dx }, { translateY: ghost.dy }] as never} {...({ boxShadow: "0px 6px 18px rgba(0, 0, 0, 0.28)", borderRadius: 6 } as object)}>
       <Chip t={t} chip={ghost.held.chip} column={column} board={board} open={false} ghost onInspect={() => undefined} onDragStart={() => undefined} onDragEnd={() => undefined} />
-    </View>
+    </Box>
   );
 }
 
@@ -798,19 +924,19 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
   const isSet = chip.set !== undefined;
   const body: ReactNode = (
     <>
-      {column.answer === "*" ? <View width={7} height={7} borderRadius={4} backgroundColor={t.v(ANSWER_HUE[chip.answer]) as never} /> : null}
+      {column.answer === "*" ? <Box width={7} height={7} borderRadius={4} backgroundColor={t.v(ANSWER_HUE[chip.answer]) as never} /> : null}
       <Icon name={KIND_ICON[chip.kind] ?? "any"} size={11} color={hue} />
       <Txt spec={{ voice: isSet ? "app" : "data", scale: isSet ? 11 / 12.5 : 10.5 / 12, weight: isSet ? 600 : 500, ...(chip.overruled !== undefined ? { color: "dim" } : {}) }} ellip flexShrink={1} {...(chip.overruled !== undefined ? { textDecorationLine: "line-through" } : {})}>
         {chip.label}
       </Txt>
       {chip.tags !== undefined && chip.tags.length > 0 ? (
-        <View flexDirection="row" gap={1}>
+        <Box flexDirection="row" gap={1}>
           {chip.tags.map((tag) => (
-            <View key={tag.label} padding={2} borderRadius={3} backgroundColor={t.v("panel-3") as never}>
+            <Box key={tag.label} padding={2} borderRadius={3} backgroundColor={t.v("panel-3") as never}>
               <Icon name={icon(tag.icon)} size={9} color={String(t.v("dim"))} />
-            </View>
+            </Box>
           ))}
-        </View>
+        </Box>
       ) : null}
       {chip.part !== undefined ? (
         <Txt spec={{ voice: "app", scale: 9 / 12.5, color: "tok-hint" }} flexShrink={0} numberOfLines={1}>
@@ -818,14 +944,14 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
         </Txt>
       ) : null}
       {chip.mixed === true ? (
-        <View paddingHorizontal={3} borderRadius={3} borderWidth={1} borderColor={t.tint("warn", 50) as never}>
+        <Box paddingHorizontal={3} borderRadius={3} borderWidth={1} borderColor={t.tint("warn", 50) as never}>
           <Txt spec={{ voice: "app", scale: 8.5 / 12.5, weight: 700, color: "warn" }}>MIXED</Txt>
-        </View>
+        </Box>
       ) : null}
       {column.result && from?.writes === "conversation" ? (
-        <View width={14} height={14} borderRadius={4} backgroundColor={t.v("fill-accent") as never} alignItems="center" justifyContent="center">
+        <Box width={14} height={14} borderRadius={4} backgroundColor={t.v("fill-accent") as never} alignItems="center" justifyContent="center">
           <Icon name="pin" size={9} color={String(t.v("on-accent"))} />
-        </View>
+        </Box>
       ) : null}
     </>
   );
@@ -851,9 +977,9 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
   };
   if (preview || ghost) {
     return (
-      <View pointerEvents="none" {...(box as object)}>
+      <Box pointerEvents="none" {...(box as object)}>
         {body}
-      </View>
+      </Box>
     );
   }
   if (isWeb) {
@@ -877,9 +1003,9 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
       },
     };
     return (
-      <View {...(web as object)} {...(box as object)}>
+      <Box {...(web as object)} {...(box as object)}>
         {body}
-      </View>
+      </Box>
     );
   }
   return (
@@ -905,29 +1031,29 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
   const hue = String(t.v(KIND_HUE[chip.kind] ?? "dim"));
   const readOnly = !result && layer?.writes === "none";
   const section = (title: string, children: ReactNode): JSX.Element => (
-    <View paddingVertical={10} paddingHorizontal={14} borderTopWidth={1} borderTopColor={t.v("panel-2") as never} gap={6}>
+    <Box paddingVertical={10} paddingHorizontal={14} borderTopWidth={1} borderTopColor={t.v("panel-2") as never} gap={6}>
       <Txt spec={{ voice: "app", scale: 9.5 / 12.5, weight: 600, upper: true, ls: 0.06, color: "tok-hint" }}>{title}</Txt>
       {children}
-    </View>
+    </Box>
   );
   const word = (words: string, color = "dim"): JSX.Element => <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color, lineHeight: 1.4 }}>{words}</Txt>;
   const targets = board.layers.filter((each) => each.writes !== "none" && each.key !== held.column && !(result && each.writes === "conversation"));
   return (
-    <View width={INSPECTOR_W} flexShrink={0} borderLeftWidth={1} borderLeftColor={t.v("panel-2") as never} backgroundColor={t.v("panel") as never} {...(isWeb ? { "data-inspector": "" } : {})}>
-      <View flexDirection="row" alignItems="center" gap={8} paddingTop={12} paddingHorizontal={14} paddingBottom={8}>
+    <Box width={INSPECTOR_W} flexShrink={0} borderLeftWidth={1} borderLeftColor={t.v("panel-2") as never} backgroundColor={t.v("panel") as never} {...(isWeb ? { "data-inspector": "" } : {})}>
+      <Box flexDirection="row" alignItems="center" gap={8} paddingTop={12} paddingHorizontal={14} paddingBottom={8}>
         <Icon name={KIND_ICON[chip.kind] ?? "any"} size={14} color={hue} />
         <Txt spec={{ voice: chip.set !== undefined ? "app" : "data", scale: 12.5 / 12.5, weight: 650 }} ellip flexShrink={1}>
           {chip.label}
         </Txt>
-        <View paddingHorizontal={6} paddingVertical={2} borderRadius={5} backgroundColor={t.tint(ANSWER_HUE[chip.answer], 14) as never}>
+        <Box paddingHorizontal={6} paddingVertical={2} borderRadius={5} backgroundColor={t.tint(ANSWER_HUE[chip.answer], 14) as never}>
           <Txt spec={{ voice: "data", scale: 10 / 12, weight: 600, color: ANSWER_HUE[chip.answer] }}>{chip.decision}</Txt>
-        </View>
-        <View flex={1} />
+        </Box>
+        <Box flex={1} />
         <Press onPress={onClose} label="Close the inspector" title="Close" fill={false} box={({ hovered }) => ({ width: 22, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: hovered ? t.v("panel-3") : "transparent" })}>
           <Icon name="cross" size={11} color={String(t.v("tok-hint"))} />
         </Press>
-      </View>
-      <View paddingHorizontal={14} paddingBottom={10} gap={3}>
+      </Box>
+      <Box paddingHorizontal={14} paddingBottom={10} gap={3}>
         {word(`${held.rowLabel} · ${result ? "Result" : (layer?.label ?? "")}`)}
         {result
           ? chip.mixed === true
@@ -936,10 +1062,10 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
           : overruledBy !== undefined
             ? word(`Overruled by ${overruledBy.label}, which says otherwise here.`, "warn")
             : word(readOnly ? `Read-only: ${layer?.readOnly ?? ""}.` : layer?.writes === "set" ? "A change here changes the set for every conversation that uses it." : "Kept with this conversation.")}
-      </View>
+      </Box>
       {section(
         result ? "Answer, for this conversation" : "Answer, in this layer",
-        <View flexDirection="row" borderRadius={8} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
+        <Box flexDirection="row" borderRadius={8} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
           {BOARD_ANSWERS.map((answer) => {
             const on = chip.answer === answer;
             return (
@@ -956,60 +1082,60 @@ function Inspector({ t, board, held, onClose, onMove, onInspect }: { t: Tokens; 
               </Press>
             );
           })}
-        </View>,
+        </Box>,
       )}
       {chip.mixed === true && chip.answers !== undefined
         ? section(
             "What each tool comes to",
-            <View gap={3}>
+            <Box gap={3}>
               {chip.answers.map((each) => (
-                <View key={each.subject} flexDirection="row" alignItems="center" gap={6}>
+                <Box key={each.subject} flexDirection="row" alignItems="center" gap={6}>
                   <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim" }} flexShrink={1} ellip>
                     {each.subject}
                   </Txt>
-                  <View flex={1} />
+                  <Box flex={1} />
                   <Txt spec={{ voice: "data", scale: 10 / 12, weight: 600, color: ANSWER_HUE[answerWordOf(each.decision)] }}>{each.decision}</Txt>
-                </View>
+                </Box>
               ))}
-            </View>,
+            </Box>,
           )
         : null}
       {chip.members !== undefined && chip.set !== undefined
         ? section(
             `${chip.set.label} · ${chip.members.length} place${chip.members.length === 1 ? "" : "s"}`,
-            <View flexDirection="row" flexWrap="wrap" gap={4}>
+            <Box flexDirection="row" flexWrap="wrap" gap={4}>
               {chip.members.map((member) => (
                 <Press key={member.id} onPress={() => onInspect(member)} label={`look at ${member.label} alone`} title="Look at it alone, to give it its own answer" fill={false} box={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2, paddingHorizontal: 6, borderRadius: 6, borderWidth: 1, borderColor: t.mix(t.v(KIND_HUE[member.kind] ?? "dim"), 30, "transparent"), backgroundColor: hovered ? t.v("panel-2") : t.v("panel") })}>
                   <Icon name={KIND_ICON[member.kind] ?? "any"} size={10} color={String(t.v(KIND_HUE[member.kind] ?? "dim"))} />
                   <Txt spec={{ voice: "data", scale: 10 / 12 }}>{member.label}</Txt>
                 </Press>
               ))}
-            </View>,
+            </Box>,
           )
         : null}
       {!readOnly && targets.length > 0
         ? section(
             result ? "Keep it in a set" : "Move it to",
-            <View flexDirection="row" flexWrap="wrap" gap={4}>
+            <Box flexDirection="row" flexWrap="wrap" gap={4}>
               {targets.map((each) => (
                 <Press key={each.key} onPress={() => onMove({ group: each.key, answer: "*" })} label={`to ${each.label}`} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: t.tint(layerHue(each), 40), backgroundColor: hovered ? t.tint(layerHue(each), 10) : "transparent" })}>
                   <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: 500 }}>{each.label}</Txt>
                 </Press>
               ))}
-            </View>,
+            </Box>,
           )
         : null}
       {section(
         `Sets ${subjects.length} tool${subjects.length === 1 ? "" : "s"}`,
-        <View flexDirection="row" flexWrap="wrap" gap={4}>
+        <Box flexDirection="row" flexWrap="wrap" gap={4}>
           {subjects.map((subject) => (
-            <View key={subject} paddingVertical={2} paddingHorizontal={6} borderRadius={5} backgroundColor={t.v("panel-2") as never}>
+            <Box key={subject} paddingVertical={2} paddingHorizontal={6} borderRadius={5} backgroundColor={t.v("panel-2") as never}>
               <Txt spec={{ voice: "data", scale: 10 / 12, color: "dim" }}>{subject}</Txt>
-            </View>
+            </Box>
           ))}
-        </View>,
+        </Box>,
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -1093,7 +1219,7 @@ function LayerHead({
     ...(acts.remove ? [{ act: "remove" as const, words: "Remove from this conversation", bad: true }] : []),
   ];
   return (
-    <View
+    <Box
       width={width}
       flexShrink={0}
       position="relative"
@@ -1119,7 +1245,7 @@ function LayerHead({
       <Press onPress={onFold} label={folded ? `Unfold ${layer.label}` : `Fold ${layer.label}`} title="Fold or unfold its columns" fill={false} box={() => ({ width: 12, alignItems: "center" })}>
         <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={folded ? { transform: [{ rotate: "-90deg" }] } : undefined} />
       </Press>
-      <View
+      <Box
         width={10}
         height={10}
         borderRadius={3}
@@ -1165,7 +1291,7 @@ function LayerHead({
           {layer.hint}
         </Txt>
       ) : null}
-      <View flex={1} />
+      <Box flex={1} />
       {items.length > 0 ? (
         <RNView ref={moreRef} collapsable={false}>
           <Press onPress={() => measureMore((at) => setMenu({ which: "more", at }))} label={`More for ${layer.label}`} title="More" fill={false} box={({ hovered: on }) => ({ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 5, backgroundColor: on || menu?.which === "more" ? t.v("panel-3") : "transparent" })}>
@@ -1196,7 +1322,7 @@ function LayerHead({
                 <Txt spec={{ voice: "data", scale: 11 / 12, weight: current ? 700 : 500 }} flexShrink={1} ellip>
                   {set.id}
                 </Txt>
-                <View flex={1} />
+                <Box flex={1} />
                 <Txt spec={{ voice: "app", scale: 10 / 12.5, color: "tok-hint" }}>{current ? "current" : set.where}</Txt>
               </Press>
             );
@@ -1226,21 +1352,21 @@ function LayerHead({
           ))}
         </SubMenu>
       ) : null}
-    </View>
+    </Box>
   );
 }
 
 /** What a layer act waits on: Replace or Merge, losing an unsaved layer's lines, a set's name and place. */
 function LayerAskStrip({ t, ask, host, onAsk, run }: { t: Tokens; ask: LayerAsk; host: LayerHost; onAsk: (ask: LayerAsk | undefined) => void; run: (act: () => void | Promise<void>, says: string) => void }): JSX.Element {
   const strip = (words: ReactNode, buttons: ReactNode): JSX.Element => (
-    <View flexDirection="row" alignItems="center" gap={10} flexWrap="wrap" paddingVertical={8} paddingHorizontal={12} backgroundColor={t.mix(t.v("accent"), 7, t.v("panel")) as never} {...((isWeb ? { "data-layer-ask": ask.kind } : {}) as object)}>
-      <View flexDirection="row" alignItems="center" gap={8} flexShrink={1} flexWrap="wrap">
+    <Box flexDirection="row" alignItems="center" gap={10} flexWrap="wrap" paddingVertical={8} paddingHorizontal={12} backgroundColor={t.mix(t.v("accent"), 7, t.v("panel")) as never} {...((isWeb ? { "data-layer-ask": ask.kind } : {}) as object)}>
+      <Box flexDirection="row" alignItems="center" gap={8} flexShrink={1} flexWrap="wrap">
         {words}
-      </View>
-      <View flex={1} />
+      </Box>
+      <Box flex={1} />
       <BarButton t={t} words="Cancel" onPress={() => onAsk(undefined)} />
       {buttons}
-    </View>
+    </Box>
   );
   const say = (words: string): JSX.Element => <Txt spec={{ voice: "app", scale: 11.5 / 12.5 }}>{words}</Txt>;
   if (ask.kind === "swap")
@@ -1260,13 +1386,13 @@ function LayerAskStrip({ t, ask, host, onAsk, run }: { t: Tokens; ask: LayerAsk;
       {say(`Save ${ask.layer.label} as a set named`)}
       <TextInput value={ask.name} onChangeText={(text) => onAsk({ ...ask, name: text })} placeholder="my-set" autoFocus style={{ ...(font(t, { voice: "data", scale: 11 / 12 }) as object), width: 180, paddingVertical: 3, paddingHorizontal: 7, borderWidth: 1, borderColor: String(t.v(problem !== undefined && name !== "" ? "warn" : "line")), borderRadius: 6, backgroundColor: String(t.v("panel")) }} />
       {say("in")}
-      <View flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
+      <Box flexDirection="row" borderRadius={7} borderWidth={1} borderColor={t.v("line") as never} overflow="hidden">
         {host.saveTo.map((each) => (
           <Press key={each.layer} onPress={() => onAsk({ ...ask, where: each.layer })} label={each.label} role="radio" aria-checked={ask.where === each.layer} fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, backgroundColor: ask.where === each.layer ? t.tint("accent", 12) : hovered ? t.v("panel-2") : "transparent" })}>
             <Txt spec={{ voice: "app", scale: 11 / 12.5, weight: ask.where === each.layer ? 600 : 500 }}>{each.label}</Txt>
           </Press>
         ))}
-      </View>
+      </Box>
       {problem !== undefined && name !== "" ? <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "warn" }}>{problem}</Txt> : null}
     </>,
     <BarButton t={t} words="Save" strong onPress={() => (problem === undefined && ask.where !== undefined ? run(() => host.save(ask.layer, name, ask.where!), `${ask.layer.label} saved as ${name}.`) : undefined)} />,

@@ -2,6 +2,8 @@ import type { EnvironmentView, RunTarget } from "@jaira/shared/browser";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
 import { stageOf, type EnvironmentStage } from "@jaira/ui/environmentModel";
 import { useEnvironment } from "@jaira/ui/environmentStore";
+import { sameContent, useSteadyHandlers } from "@mist-weaver-framework/ui";
+import { useRef } from "react";
 
 /**
  * The open conversation's shell environment, for whatever shows it — the bar under the composer, the
@@ -19,14 +21,21 @@ export function useChatEnvironment(surface: Pick<ChatSurface, "taskId" | "projec
 } {
   const project = surface.project ?? undefined;
   const view = useEnvironment(project);
-  const { stage, choosable } = stageOf({ taskId: surface.taskId, project, queued: surface.queued, runOn: surface.runOn, detail: surface.detail });
+  const now = stageOf({ taskId: surface.taskId, project, queued: surface.queued, runOn: surface.runOn, detail: surface.detail });
+  // The stage as one object while it says the same, and the verb as one function: this is read at every
+  // draw of the thread (a reply streaming is a draw per chunk), and what is under it (the bar's tray in the
+  // composer) is drawn again only for a stage or a verb that is new (2026-12-19).
+  const kept = useRef(now.stage);
+  if (!sameContent(kept.current, now.stage)) kept.current = now.stage;
+  const stage = kept.current;
   // A conversation that has started is MOVED (decision 0013 ruling 7, the person: "move it there").
   const { onMove, taskId } = surface;
-  const move =
-    stage.kind === "running" && taskId !== null && project !== undefined
-      ? (target: RunTarget | undefined): void => {
-          if (target !== undefined) onMove(taskId, project, target);
-        }
-      : undefined;
-  return { view, stage, onChoose: choosable ? surface.onRunOn : move, automatic: stage.kind !== "running" };
+  const acts = useSteadyHandlers({
+    onRunOn: surface.onRunOn,
+    move: (target: RunTarget | undefined): void => {
+      if (target !== undefined && taskId !== null && project !== undefined) onMove(taskId, project, target);
+    },
+  });
+  const moves = stage.kind === "running" && taskId !== null && project !== undefined;
+  return { view, stage, onChoose: now.choosable ? acts.onRunOn : moves ? acts.move : undefined, automatic: stage.kind !== "running" };
 }

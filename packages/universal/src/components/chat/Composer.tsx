@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from "react";
 import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
+import { Reads, steadyMemo, useHeld, useSteadyHandlers } from "@mist-weaver-framework/ui";
 import {
   REASONING_EFFORTS,
   contextFill,
@@ -131,7 +132,7 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *   the tray          what is tucked under the frame (`EnvironmentBar.tsx`): the frame's width, its top
  *                     22 under the frame's foot, behind it; with one, 10 under the composer, not 14
  */
-export function Composer({
+const ComposerDrawn = steadyMemo(function ComposerDrawn({
   plan,
   busy,
   joinable,
@@ -154,8 +155,8 @@ export function Composer({
   head,
 }: {
   plan: ChatPlanView | null;
-  busy?: boolean;
-  joinable?: boolean;
+  busy?: boolean | undefined;
+  joinable?: boolean | undefined;
   overrides: ChatSettings;
   onOverrides: (next: ChatSettings) => void;
   /** Send it: `false` when nothing took it, so the box keeps what was typed; anything else empties it. */
@@ -166,10 +167,10 @@ export function Composer({
    * and ends it. Absent: no Stop then. Enter on an empty box is not this — it sends nothing.
    */
   onEnd?: (() => void) | undefined;
-  disabled?: string;
-  placeholder?: string;
-  value?: string;
-  onValue?: (next: string) => void;
+  disabled?: string | undefined;
+  placeholder?: string | undefined;
+  value?: string | undefined;
+  onValue?: ((next: string) => void) | undefined;
   draftKey?: string | undefined;
   usage?: { context: ContextReading | null | undefined; total?: ContextTotal | undefined; onCompact?: ((focus?: string) => void) | undefined; cost?: number | undefined } | undefined;
   /** Project paths matching a query — what `@` completes against. Absent ⇒ `@` is an ordinary character. */
@@ -184,10 +185,9 @@ export function Composer({
   stack?: StackHost | undefined;
   /** Where "save this stack as a set" may write; `project` also lets a layer be pinned to the project. */
   saveLayers?: readonly WritableSetLayer[] | undefined;
-  /** What is tucked under the frame: the session's environment bar. */
-  tray?: ReactNode;
-  /** The shell's first line, over what is typed: what the agent is doing (`LiveStatusLine`). */
-  head?: ReactNode;
+  /** Whether there is a tray tucked under the frame, and a first line over what is typed: each is drawn by {@link ComposerSlot}. */
+  tray: boolean;
+  head: boolean;
 }): JSX.Element {
   const t = useTokens();
   const win = useWindowDimensions();
@@ -232,8 +232,11 @@ export function Composer({
   const fixWords = down !== undefined && shell !== null ? downFixWordsOf(down, shell.state.signingIn.includes(down.route), shell.state.rechecking) : undefined;
   /** Stop ends the conversation in Send's place: nothing typed or attached, nothing answering, not disabled. */
   const ending = onEnd !== undefined && !off && busy !== true && draft.trim() === "" && files.length === 0;
-  /** The card open, and the box it was opened from — for the stack, the segment's key and what its panel opens on (none: the tools segment's card). */
-  const [card, setCard] = useState<{ which: "Model" | "Thinking" | "Tools" | "account" | "context" | "stack"; at: FloatRect; key?: string; door?: StackDoor } | null>(null);
+  // The card open ({@link OpenCard}). Held, not state: opening or closing one draws the chip it opens from
+  // and the card, where as state it drew the whole composer again first — a pause before every card and
+  // after every close (2026-12-19).
+  const cards = useHeld<OpenCard | null>(null);
+  const setCard = cards.set;
   /** The Tools card on Everything (§7.4) rather than this conversation's lines. */
   const [everything, setEverything] = useState(false);
   // The `@` list stands over the box it completes into, at the box's width.
@@ -343,7 +346,7 @@ export function Composer({
     onOverrides(next);
   };
   const close = (): void => setCard(null);
-  const opener = (which: NonNullable<typeof card>["which"]) => (at: FloatRect) => setCard((was) => (was?.which === which ? null : { which, at }));
+  const opener = (which: OpenCard["which"]) => (at: FloatRect) => setCard((was) => (was?.which === which ? null : { which, at }));
   /** What a segment opens (2026-11-14): a layer its list, `+` the list to lay one on top, `⋯ n` the rows — the tools segment its card. */
   const doorOf = (segment: StackSegment): StackDoor | undefined =>
     segment.kind === "layer" ? { kind: "layer", layer: segment } : segment.kind === "fold" ? { kind: "rows" } : segment.kind === "add" ? { kind: "add" } : segment.kind === "tools" ? { kind: "board", order: "tools" } : undefined;
@@ -374,7 +377,7 @@ export function Composer({
   const phone = usePhone();
   const keyboard = useKeyboardShown();
   const folded = phone && keyboard;
-  const tucked = has(tray) && !folded;
+  const tucked = tray && !folded;
   const [full, setFull] = useState(false);
 
   // The foot on one line, the stack folding and the chips' words dropping in steps as the room narrows
@@ -433,7 +436,7 @@ export function Composer({
   const noteShown = live !== undefined && step <= 1;
   const bar = fit.look === "folded" && foldableOf(stack.layers) ? foldedBar : whole;
   /** The segment open, as the bar knows it — the fold's when a folded layer's card is open; any, collapsed. */
-  const openKey = card?.which !== "stack" ? undefined : fit.look === "collapsed" || card.key === "lead" || bar.some((segment) => segment.key === card.key) ? card.key : "fold";
+  const openKeyOf = (card: OpenCard | null): string | undefined => (card?.which !== "stack" ? undefined : fit.look === "collapsed" || card.key === "lead" || bar.some((segment) => segment.key === card.key) ? card.key : "fold");
 
   /** The Tools card's rows — this conversation's lines, or Everything — drawn in its card and in the shield's browser. */
   const toolsBody = (
@@ -464,13 +467,13 @@ export function Composer({
         // tray steps aside while the keyboard is up, and a box that gains or loses its stacking is flattened
         // or not, which makes its native views again — the text box among them, which lost its focus and
         // put the keyboard straight back down.
-        {...(has(tray) ? { position: "relative", zIndex: 1 } : {})}
+        {...(tray ? { position: "relative", zIndex: 1 } : {})}
         backgroundColor={(dropping ? t.v("accent") : focused && windowFocused ? t.mix(t.v("accent"), 55, t.v("line")) : t.v("line")) as never}
       >
         {/* Positioned: painted after the conversation above it, with what else is. */}
         <View position="relative" flexDirection="column" borderRadius={21} backgroundColor={t.v(off ? "panel-2" : "panel") as never}>
           {!off ? <SpentLine route={route} /> : null}
-          {head}
+          {head ? <ComposerSlot which="head" /> : null}
           {/* The ruler: each chip in each of its looks, and the live note's words, laid out where nothing
               shows them — a box of no size that clips — for the foot to be fitted by. */}
           <View position="absolute" left={0} top={0} width={0} height={0} overflow="hidden" pointerEvents="none" {...({ "aria-hidden": true, importantForAccessibility: "no-hide-descendants" } as object)}>
@@ -572,7 +575,7 @@ export function Composer({
               ...(font(t, { voice: "app", scale: 13.5 / 12.5, color: "text", lineHeight: 1.55 }) as object),
               ...BOX_FACE,
               // Under a first line, closer to it.
-              paddingTop: has(head) ? 6 : 13,
+              paddingTop: head ? 6 : 13,
               paddingHorizontal: 15,
               paddingBottom: 6,
               minHeight: 54,
@@ -601,7 +604,7 @@ export function Composer({
                 top: 0,
                 width: boxWidth,
                 opacity: 0,
-                paddingTop: has(head) ? 6 : 13,
+                paddingTop: head ? 6 : 13,
                 paddingHorizontal: 15,
                 paddingBottom: 6,
               } as never}
@@ -615,7 +618,9 @@ export function Composer({
             {down !== undefined && fixWords !== undefined && shell !== null ? (
               // The split chip: the model's (why, and the card with every fix) and its fix, one pill.
               <View flexDirection="row" alignItems="stretch" flexShrink={1} minWidth={0}>
-                <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={card?.which === "Model"} onOpen={opener("Model")} floor={ruler["icon"]} joined />
+                <Reads of={cards} as={(card) => card?.which === "Model"}>
+                  {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={opener("Model")} floor={ruler["icon"]} joined />}
+                </Reads>
                 <DownFix
                   t={t}
                   words={fixWords}
@@ -625,7 +630,9 @@ export function Composer({
                 />
               </View>
             ) : (
-              <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={card?.which === "Model"} onOpen={opener("Model")} floor={ruler["icon"]} />
+              <Reads of={cards} as={(card) => card?.which === "Model"}>
+                {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={opener("Model")} floor={ruler["icon"]} />}
+              </Reads>
             )}
             {folded ? (
               <Press onPress={() => Keyboard.dismiss()} label="Show every setting" title="show every setting" height={26} paddingHorizontal={8} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999} backgroundColor={t.v("panel-2") as never}>
@@ -633,19 +640,27 @@ export function Composer({
               </Press>
             ) : (
               <>
-                <Allowance t={t} route={route} model={effective.model} cost={usage?.cost} open={card?.which === "account"} onOpen={opener("account")} onWidth={setFigureWidth} />
-                <Chip t={t} {...chipLooks.thinking} label="Thinking" value={chips.thinking} words={shown.thinking} open={card?.which === "Thinking"} onOpen={opener("Thinking")} floor={ruler["icon"]} />
+                <Reads of={cards} as={(card) => card?.which === "account"}>
+                  {(open) => <Allowance t={t} route={route} model={effective.model} cost={usage?.cost} open={open} onOpen={opener("account")} onWidth={setFigureWidth} />}
+                </Reads>
+                <Reads of={cards} as={(card) => card?.which === "Thinking"}>
+                  {(open) => <Chip t={t} {...chipLooks.thinking} label="Thinking" value={chips.thinking} words={shown.thinking} open={open} onOpen={opener("Thinking")} floor={ruler["icon"]} />}
+                </Reads>
                 {/* A foot narrower than the icons alone: the bar's end is cut, under the controls' edge,
                     rather than anything being drawn over anything else. */}
                 <View flexShrink={1} minWidth={0} overflow="hidden" borderRadius={999}>
-                  <StackBar
-                    segments={bar}
-                    collapsed={fit.look === "collapsed" ? collapsed : undefined}
-                    open={openKey}
-                    onOpen={openSegment}
-                    // The shield: the whole picture. The stack collapsed: a row per layer, as `⋯ n` opens.
-                    onLead={(at) => setCard((was) => (was?.which === "stack" && was.key === "lead" ? null : { which: "stack", at, key: "lead", door: fit.look === "collapsed" ? { kind: "rows" } : { kind: "whole" } }))}
-                  />
+                  <Reads of={cards} as={openKeyOf}>
+                    {(openKey) => (
+                      <StackBar
+                        segments={bar}
+                        collapsed={fit.look === "collapsed" ? collapsed : undefined}
+                        open={openKey}
+                        onOpen={openSegment}
+                        // The shield: the whole picture. The stack collapsed: a row per layer, as `⋯ n` opens.
+                        onLead={(at) => setCard((was) => (was?.which === "stack" && was.key === "lead" ? null : { which: "stack", at, key: "lead", door: fit.look === "collapsed" ? { kind: "rows" } : { kind: "whole" } }))}
+                      />
+                    )}
+                  </Reads>
                 </View>
               </>
             )}
@@ -675,7 +690,11 @@ export function Composer({
                   ) : null}
                 </View>
               ) : null}
-              {usage !== undefined ? <ContextMeter t={t} context={usage.context} route={route} open={card?.which === "context"} onOpen={opener("context")} /> : null}
+              {usage !== undefined ? (
+                <Reads of={cards} as={(card) => card?.which === "context"}>
+                  {(open) => <ContextMeter t={t} context={usage.context} route={route} open={open} onOpen={opener("context")} />}
+                </Reads>
+              ) : null}
               {phone ? (
                 <Press onPress={() => setFull(true)} disabled={off} title="Write in a full screen" label="Write in a full screen" width={30} height={30} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999}>
                   <Txt spec={{ voice: "app", scale: 1.1, color: "dim" }}>⤢</Txt>
@@ -710,7 +729,7 @@ export function Composer({
       </View>
       {tucked ? (
         <View width="100%" maxWidth={900} alignSelf="center" marginTop={-22} position="relative" zIndex={0}>
-          {tray}
+          <ComposerSlot which="tray" />
         </View>
       ) : null}
       {phone && full ? (
@@ -740,78 +759,123 @@ export function Composer({
           </Float>
         </MenuLayer>
       ) : null}
-      {card?.which === "Model" ? (
-        <ChipCard anchor={card.at} label="Model" origin={origin.model} from={plan?.from} onReset={() => clear("model")} onClose={close}>
-          {down !== undefined ? <DownNote down={down} /> : null}
-          <RouteCascade routes={plan?.available.routes ?? []} models={plan?.available.models ?? []} current={current} onPick={(model) => set({ model })} />
-        </ChipCard>
-      ) : null}
-      {card?.which === "Thinking" ? (
-        <ChipCard anchor={card.at} label="Thinking" origin={origin.reasoning} from={plan?.from} onReset={() => clear("reasoning")} onClose={close}>
-          <ThinkingBody
-            takes={thinking?.reasoning !== false}
-            levels={thinking?.levels ?? REASONING_EFFORTS.map((level) => ({ level, description: undefined }))}
-            effort={settings.reasoning?.effort}
-            defaultLevel={thinking?.defaultLevel}
-            footer={levelsFooter(thinking)}
-            onPick={(level) => set({ reasoning: { effort: level as ReasoningEffort } })}
-          />
-        </ChipCard>
-      ) : null}
-      {card?.which === "stack" && card.key === "tools" && card.door === undefined ? (
-        // `tools`, the stack's last layer: today's Tools card over what the stack comes to, what this
-        // run answered marked on its lines — and its head's switch onto Everything, the same rows tagged
-        // with who decided each (§7.4).
-        <ChipCard
-          anchor={card.at}
-          label="Tools"
-          origin={toolsOrigin}
-          from={plan?.from}
-          onReset={resetPermissionSet}
-          onClose={close}
-          lead={
-            <View flexDirection="row" alignItems="center" gap={8}>
-              <ToolsSwitch everything={everything} onEverything={setEverything} />
-              {/* The board, from the Result (decision 0034): the source permission sets a press away. */}
-              <Press onPress={() => setCard({ which: "stack", at: card.at, key: "board", door: { kind: "board", order: "tools" } })} label="Open the permission board" title="Every tool by the resource it touches, with the layers each answer comes from" fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 7, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
-                <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "accent" }}>Board</Txt>
-              </Press>
-            </View>
-          }
-        >
-          {toolsBody}
-        </ChipCard>
-      ) : null}
-      {card?.which === "stack" && card.door !== undefined ? (
-        // ONE panel for a layer, `+`, `⋯ n` and the shield, in one place in the tree: pressing another of
-        // them while it is open carries the same float there (2026-11-14, round 3).
-        <StackPanel
-          anchor={card.at}
-          door={card.door}
-          doorKey={`${card.key ?? ""}:${card.door.kind}`}
-          host={cardHost}
-          layers={stack.layers}
-          bar={bar}
-          actionsOf={actionsOf}
-          onAdd={(reference) => stack.write(withLayerAdded(stack.form, reference))}
-          tools={toolsCount}
-          runtime={runtimeCount}
-          toolsBody={
-            <>
-              <View flexDirection="row" alignItems="center" marginBottom={6}>
-                <ToolsSwitch everything={everything} onEverything={setEverything} />
-              </View>
-              {toolsBody}
-            </>
-          }
-          board={permissionBoard}
-          onToolList={() => setCard((was) => (was === null ? null : { which: "stack", at: was.at, key: "tools" }))}
-          onClose={close}
-        />
-      ) : null}
-      {card?.which === "account" && account !== undefined ? <AccountCard anchor={card.at} account={account} cost={usage?.cost} others={limits.accounts.filter((a) => a.key !== account.key)} onClose={close} /> : null}
-      {card?.which === "context" && usage !== undefined ? <ContextCard anchor={card.at} context={usage.context} total={usage.total} route={route} busy={busy} onCompact={usage.onCompact} onClose={close} /> : null}
+      <Reads of={cards} as={(card) => card}>
+        {(card) => (
+          <>
+            {card?.which === "Model" ? (
+              <ChipCard anchor={card.at} label="Model" origin={origin.model} from={plan?.from} onReset={() => clear("model")} onClose={close}>
+                {down !== undefined ? <DownNote down={down} /> : null}
+                <RouteCascade routes={plan?.available.routes ?? []} models={plan?.available.models ?? []} current={current} onPick={(model) => set({ model })} />
+              </ChipCard>
+            ) : null}
+            {card?.which === "Thinking" ? (
+              <ChipCard anchor={card.at} label="Thinking" origin={origin.reasoning} from={plan?.from} onReset={() => clear("reasoning")} onClose={close}>
+                <ThinkingBody
+                  takes={thinking?.reasoning !== false}
+                  levels={thinking?.levels ?? REASONING_EFFORTS.map((level) => ({ level, description: undefined }))}
+                  effort={settings.reasoning?.effort}
+                  defaultLevel={thinking?.defaultLevel}
+                  footer={levelsFooter(thinking)}
+                  onPick={(level) => set({ reasoning: { effort: level as ReasoningEffort } })}
+                />
+              </ChipCard>
+            ) : null}
+            {card?.which === "stack" && card.key === "tools" && card.door === undefined ? (
+              // `tools`, the stack's last layer: today's Tools card over what the stack comes to, what this
+              // run answered marked on its lines — and its head's switch onto Everything, the same rows tagged
+              // with who decided each (§7.4).
+              <ChipCard
+                anchor={card.at}
+                label="Tools"
+                origin={toolsOrigin}
+                from={plan?.from}
+                onReset={resetPermissionSet}
+                onClose={close}
+                lead={
+                  <View flexDirection="row" alignItems="center" gap={8}>
+                    <ToolsSwitch everything={everything} onEverything={setEverything} />
+                    {/* The board, from the Result (decision 0034): the source permission sets a press away. */}
+                    <Press onPress={() => setCard({ which: "stack", at: card.at, key: "board", door: { kind: "board", order: "tools" } })} label="Open the permission board" title="Every tool by the resource it touches, with the layers each answer comes from" fill={false} box={({ hovered }) => ({ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 7, backgroundColor: hovered ? t.tint("accent", 9) : "transparent" })}>
+                      <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "accent" }}>Board</Txt>
+                    </Press>
+                  </View>
+                }
+              >
+                {toolsBody}
+              </ChipCard>
+            ) : null}
+            {card?.which === "stack" && card.door !== undefined ? (
+              // ONE panel for a layer, `+`, `⋯ n` and the shield, in one place in the tree: pressing another of
+              // them while it is open carries the same float there (2026-11-14, round 3).
+              <StackPanel
+                anchor={card.at}
+                door={card.door}
+                doorKey={`${card.key ?? ""}:${card.door.kind}`}
+                host={cardHost}
+                layers={stack.layers}
+                bar={bar}
+                actionsOf={actionsOf}
+                onAdd={(reference) => stack.write(withLayerAdded(stack.form, reference))}
+                tools={toolsCount}
+                runtime={runtimeCount}
+                toolsBody={
+                  <>
+                    <View flexDirection="row" alignItems="center" marginBottom={6}>
+                      <ToolsSwitch everything={everything} onEverything={setEverything} />
+                    </View>
+                    {toolsBody}
+                  </>
+                }
+                board={permissionBoard}
+                onToolList={() => setCard((was) => (was === null ? null : { which: "stack", at: was.at, key: "tools" }))}
+                onClose={close}
+              />
+            ) : null}
+            {card?.which === "account" && account !== undefined ? <AccountCard anchor={card.at} account={account} cost={usage?.cost} others={limits.accounts.filter((a) => a.key !== account.key)} onClose={close} /> : null}
+            {card?.which === "context" && usage !== undefined ? <ContextCard anchor={card.at} context={usage.context} total={usage.total} route={route} busy={busy} onCompact={usage.onCompact} onClose={close} /> : null}
+          </>
+        )}
+      </Reads>
     </View>
+  );
+}, ["stack", "saveLayers"]);
+
+/** The card open, and the box it was opened from — for the stack, the segment's key and what its panel opens on (none: the tools segment's card). */
+type OpenCard = { which: "Model" | "Thinking" | "Tools" | "account" | "context" | "stack"; at: FloatRect; key?: string; door?: StackDoor };
+
+type ComposerDrawnProps = ComponentProps<typeof ComposerDrawn>;
+export type ComposerProps = Omit<ComposerDrawnProps, "tray" | "head"> & {
+  /** What is tucked under the frame: the session's environment bar. */
+  tray?: ReactNode;
+  /** The shell's first line, over what is typed: what the agent is doing (`LiveStatusLine`). */
+  head?: ReactNode;
+};
+
+/** The tray and the first line as they are now, read where each is drawn. */
+const ComposerSlots = createContext<{ tray: ReactNode; head: ReactNode }>({ tray: undefined, head: undefined });
+function ComposerSlot({ which }: { which: "tray" | "head" }): JSX.Element {
+  return <>{useContext(ComposerSlots)[which]}</>;
+}
+
+/**
+ * The composer (`ComposerDrawn`), drawn again only when something it shows has moved (2026-12-19). The
+ * page a conversation is on draws again at every piece of a reply coming in, and hands the composer new
+ * handlers and new objects each time: it was drawn about seven times a second through a reply, with every
+ * chip in it — and with a card or the permission panel open, all of that too, so a press on them waited
+ * behind the reply. Here its handlers are kept one function each (calling the newest), what it is told is
+ * compared by what it says, and the tray and first line — elements, new at every draw — go round it
+ * through a context, to the one place each is drawn.
+ */
+export function Composer({ tray, head, usage, onOverrides, onSend, onStop, onEnd, onValue, mentions, readMention, ...rest }: ComposerProps): JSX.Element {
+  const acts = useSteadyHandlers({ onOverrides, onSend, onStop, onEnd, onValue, mentions, readMention });
+  const { onCompact } = useSteadyHandlers({ onCompact: usage?.onCompact });
+  const told = usage !== undefined;
+  const steadyUsage = useMemo(() => (told ? { context: usage.context, total: usage.total, onCompact, cost: usage.cost } : undefined), [told, usage?.context, usage?.total, usage?.cost, onCompact]);
+  const slots = useMemo(() => ({ tray, head }), [tray, head]);
+  return (
+    <ComposerSlots.Provider value={slots}>
+      <ComposerDrawn {...rest} {...acts} usage={steadyUsage} tray={has(tray)} head={has(head)} />
+    </ComposerSlots.Provider>
   );
 }
 

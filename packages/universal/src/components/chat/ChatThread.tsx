@@ -113,6 +113,9 @@ export function ChatThread({
   });
   const mentions = useMentions(surface.hasProject, m.project);
   const env = useChatEnvironment(surface);
+  // One element while what it shows is the same: made again at every piece of a reply, the bar under the
+  // composer was drawn again each time.
+  const tray = useMemo(() => <EnvironmentBar view={env.view} stage={env.stage} onChoose={env.onChoose} automatic={env.automatic} asking={surface.taskId ?? undefined} />, [env.view, env.stage, env.onChoose, env.automatic, surface.taskId]);
   const placement = placementSummaryOf({
     queued: m.queued,
     placed: surface.detail?.placed,
@@ -428,7 +431,7 @@ export function ChatThread({
             : m.ended
               ? { disabled: "This conversation has ended." }
               : {})}
-          tray={<EnvironmentBar view={env.view} stage={env.stage} onChoose={env.onChoose} automatic={env.automatic} asking={surface.taskId ?? undefined} />}
+          tray={tray}
           head={m.status !== null && place === "composer" && runs.walkedIn === null && runs.walkedSub === null ? <LiveStatusLine status={m.status} {...jumpIf} /> : undefined}
           usage={{ context: m.lastContext, total: m.contextTotal, onCompact: m.onCompact, cost: m.thread?.costUsd }}
           stack={{ project: m.project, ...(surface.taskId !== null ? { taskId: surface.taskId } : {}) }}
