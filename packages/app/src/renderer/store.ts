@@ -207,6 +207,7 @@ import { noteFold } from "./shellFit";
 import type { RewindOutcome } from "./chatSurface";
 import { ProcessTaskRefused, isProcessTaskRefusal, refusedProcessTask } from "./processTaskModel";
 import { filterTargetOf, narrows } from "./scopeModel";
+import { announceSpeechChanged } from "./speechOffer";
 
 /** A prune plan or result, as `history:prune` returns it. */
 export type PruneReport = Response<"history:prune">;
@@ -4882,6 +4883,8 @@ export function useApp() {
                   : await invoke("speech:use", { task: act.task, model: act.model, ...(act.voice !== undefined ? { voice: act.voice } : {}), layer, ...project });
           patch({ busy: false });
           if (writes) await refreshConfig();
+          // The composer asks again whether it may offer dictation (`speechOffer.ts`).
+          if (writes) announceSpeechChanged();
           return view;
         } catch (e) {
           fail(e);

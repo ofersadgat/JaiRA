@@ -2692,6 +2692,11 @@ export interface IpcContract {
    * first call and stopped after a few idle minutes. Refused when no dictation route is set. This machine's.
    */
   "speech:transcribe": { request: { wav: string; language?: string; project?: ProjectRef }; response: { text: string; language?: string } };
+  /**
+   * Which of dictation and reading aloud has a route in `project`'s settings (else the focused one's):
+   * what the composer may offer. Reads the settings alone — no release is looked up, no server started.
+   */
+  "speech:offer": { request: { project?: ProjectRef } | void; response: { transcribe: boolean; speak: boolean } };
   /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). Refused when no reading-aloud route is set. This machine's. */
   "speech:speak": { request: { text: string; voice?: string; project?: ProjectRef }; response: { wav: string } };
   /**
@@ -3404,6 +3409,7 @@ export const IPC_CHANNELS = [
   "speech:removeModel",
   "speech:use",
   "speech:transcribe",
+  "speech:offer",
   "speech:speak",
   "forge:signIn",
   "forge:cancelSignIn",

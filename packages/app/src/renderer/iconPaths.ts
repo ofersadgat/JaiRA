@@ -28,7 +28,7 @@ function mark(company: string): string {
  * runs in the direction that matters: the model decides what a row can BE, and this table fails to
  * compile if it cannot draw one of them. A view is allowed to know about the model. Not the reverse.
  */
-export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send" | "clip" | "model" | "shield" | "anthropic" | "openai" | "lock" | "unlocked" | "star" | "pencil" | "plan" | "columns" | "tabs" | "comment" | "choice" | "files" | "form"
+export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send" | "clip" | "mic" | "model" | "shield" | "anthropic" | "openai" | "lock" | "unlocked" | "star" | "pencil" | "plan" | "columns" | "tabs" | "comment" | "choice" | "files" | "form"
   | "sigma" | "clock" | "fold" | "unfold" | "logout" | "refresh"
   | "folder" | "folderAdd" | "diamond" | "home" | "drive" | "script"
   | "fileAdd" | "fileDel" | "fileEdit"
@@ -61,6 +61,8 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   // A paperclip, for what goes WITH a message. The one glyph everybody already reads as "attached",
   // which is worth more here than anything cleverer.
   clip: ["M21 11.5 12.5 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"],
+  // Dictation: a microphone's capsule, its cradle and stand.
+  mic: ["M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0Z", "M5.5 11a6.5 6.5 0 0 0 13 0", "M12 17.5V21", "M9 21h6"],
   // A model is a box of weights you pick between; a shield is the permission posture; a spark is how
   // hard it thinks. Each sits beside its own word, never alone — see the module header.
   model: ["m12 3 8 4.5v9L12 21l-8-4.5v-9Z", "M12 12l8-4.5", "M12 12v9", "M12 12 4 7.5"],

@@ -15704,6 +15704,18 @@ export class AppService {
     }
   }
 
+  /** Which of dictation and reading aloud has a route (`project`'s settings, else the focused one's): what the composer may offer. */
+  speechOffer(request: { project?: string }): { transcribe: boolean; speak: boolean } {
+    let config: SpeechConfig;
+    try {
+      config = this.speechConfigOf(request.project);
+    } catch {
+      // Settings that do not parse offer nothing.
+      return { transcribe: false, speak: false };
+    }
+    return { transcribe: config.transcribe !== undefined, speak: config.speak !== undefined };
+  }
+
   /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). */
   async speak(request: { text: string; voice?: string; project?: string }): Promise<{ wav: string }> {
     if (typeof request.text !== "string" || request.text.trim() === "") throw this.refusal("speech", "reading aloud is given the text to read");

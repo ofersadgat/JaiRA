@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from "react";
 import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { Reads, steadyMemo, useHeld, useSteadyHandlers } from "@mist-weaver-framework/ui";
+import { Reads, steadyMemo, useDictation, useHeld, useSteadyHandlers, withDictation } from "@mist-weaver-framework/ui";
+import { transcribeHere, useDictationOffer } from "@jaira/ui/speechOffer";
 import {
   REASONING_EFFORTS,
   contextFill,
@@ -124,6 +125,9 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *   the meter         the context ring: 26 tall, padding 0 5, radius 13, gap 6; the ring 16
  *   the live note     row, gap 6, app 11/12.5, --accent (waiting: --dim)
  *   the clip          26 round, the paperclip 15, --dim; hovered --panel-2 and --text
+ *   dictate           before the clip, where a dictation route is set and the window has a microphone:
+ *                     26 round, the microphone 15, --dim (failed: --bad, the title says why); recording
+ *                     --bad with a stop square of --panel; while it is written down, a pulse
  *   send              30 round, --accent, the arrow 16 in --panel; disabled --panel-2, --tok-hint, at
  *                     half opacity; stop --bad, a 10 square (radius 2) of --panel
  *   on a phone        16 → 8 either side. While the keyboard is up the chips fold to the
@@ -242,6 +246,24 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   // The `@` list stands over the box it completes into, at the box's width.
   const box = useRef<TextInputInstance | null>(null);
   const [boxAt, setBoxAt] = useState<FloatRect | null>(null);
+  // Dictation (the framework's `useDictation`): offered where a dictation route is set and this window
+  // has a microphone API; what was said goes in at the caret.
+  const dictationOffered = useDictationOffer();
+  const dictation = useDictation({
+    transcribe: transcribeHere,
+    onText: (said) => {
+      // At the caret once the box has said where it is; a draft put there by the app (restored, or set
+      // without a key, a click or a selection) has told nothing, and takes the words at its end.
+      const next = withDictation(draftRef.current, said, caretSeen.current ? caretRef.current : draftRef.current.length);
+      setDraft(next.value);
+      setCaret(next.caret);
+    },
+  });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const caretRef = useRef(caret);
+  caretRef.current = caret;
+  const caretSeen = useRef(false);
 
   const send = (): void => {
     const message = withFiles(draft.trim(), files);
@@ -539,6 +561,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
             }}
             onSelectionChange={(e) => {
               const at = e.nativeEvent.selection.end;
+              caretSeen.current = true;
               setCaret(at);
             }}
             onFocus={() => setFocused(true)}
@@ -698,6 +721,29 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               {phone ? (
                 <Press onPress={() => setFull(true)} disabled={off} title="Write in a full screen" label="Write in a full screen" width={30} height={30} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999}>
                   <Txt spec={{ voice: "app", scale: 1.1, color: "dim" }}>⤢</Txt>
+                </Press>
+              ) : null}
+              {dictationOffered && dictation.available ? (
+                <Press
+                  onPress={dictation.toggle}
+                  disabled={off || dictation.state === "transcribing"}
+                  title={dictation.error ?? (dictation.state === "recording" ? "Stop, and put what was said in the box" : dictation.state === "transcribing" ? "Writing down what was said…" : "Dictate")}
+                  label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
+                  width={26}
+                  height={26}
+                  flexShrink={0}
+                  alignItems="center"
+                  justifyContent="center"
+                  borderRadius={999}
+                  box={({ hovered }) => ({ backgroundColor: dictation.state === "recording" ? t.v("bad") : hovered ? t.v("panel-2") : "transparent" })}
+                >
+                  {({ hovered }) =>
+                    dictation.state === "transcribing" ? (
+                      <Pulse />
+                    ) : (
+                      <Icon name={dictation.state === "recording" ? "stop" : "mic"} size={15} color={String(t.v(dictation.state === "recording" ? "panel" : dictation.error !== undefined ? "bad" : hovered ? "text" : "dim"))} />
+                    )
+                  }
                 </Press>
               ) : null}
               <Press

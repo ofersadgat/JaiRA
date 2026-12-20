@@ -18,6 +18,7 @@ import { initProject } from "@jaira/persistence";
 import { testHome } from "@jaira/testing";
 import type { PushMessage } from "@jaira/shared";
 import { AppService, withSpeechRoute } from "@jaira/service";
+import { base64Of } from "../src/renderer/speechOffer";
 
 const fake = vi.hoisted(() => {
   const HUB = "C:/hf/hub";
@@ -319,6 +320,18 @@ describe("dictation and reading aloud through the kept speech router", () => {
     await expect(service.speak({ text: "hello" })).rejects.toThrow("no reading-aloud voice is set: choose one in Settings → Connections → Local engines");
     await expect(service.speak({ text: " " })).rejects.toThrow(/the text to read/);
     await expect(service.transcribe({ wav: "" })).rejects.toThrow(/a WAV, as base64/);
+    expect(service.speechOffer({})).toEqual({ transcribe: false, speak: false });
+    expect(fake.routers).toHaveLength(0);
+  });
+
+  it("offers dictation and reading aloud once each has a route, from the settings alone", async () => {
+    await service.probeSpeech();
+    await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
+    expect(service.speechOffer({})).toEqual({ transcribe: true, speak: false });
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "project" });
+    expect(service.speechOffer({})).toEqual({ transcribe: true, speak: true });
+    await service.useSpeech({ task: "transcribe", model: null, layer: "project" });
+    expect(service.speechOffer({})).toEqual({ transcribe: false, speak: true });
     expect(fake.routers).toHaveLength(0);
   });
 
@@ -367,6 +380,15 @@ describe("dictation and reading aloud through the kept speech router", () => {
     expect(third.close).toHaveBeenCalledTimes(1);
     // `afterEach` closes it again: a closed service closes nothing twice.
     service = new AppService({ baseDir: home, watchWorkflows: false });
+  });
+});
+
+describe("a dictation's WAV sent to the engine", () => {
+  it("goes as base64, in pieces, whatever its size", () => {
+    const small = new Uint8Array([82, 73, 70, 70, 0, 255]);
+    expect(base64Of(small)).toBe(Buffer.from(small).toString("base64"));
+    const large = new Uint8Array(100_000).map((_, i) => (i * 7) % 256);
+    expect(base64Of(large)).toBe(Buffer.from(large).toString("base64"));
   });
 });
 

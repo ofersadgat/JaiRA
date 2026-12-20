@@ -197,6 +197,7 @@
     "speech:install",
     "speech:look",
     "speech:removeEngine",
+    "speech:offer",
     "speech:removeModel",
     "speech:speak",
     "speech:transcribe",

@@ -368,6 +368,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "speech:removeModel": ((request: Parameters<typeof service.removeSpeechModel>[0]) => service.removeSpeechModel(request)) as Handler,
     "speech:use": ((request: Parameters<typeof service.useSpeech>[0]) => service.useSpeech(request)) as Handler,
     "speech:transcribe": ((request: Parameters<typeof service.transcribe>[0]) => service.transcribe(request)) as Handler,
+    "speech:offer": ((request: { project?: string } | undefined) => service.speechOffer(request ?? {})) as Handler,
     "speech:speak": ((request: Parameters<typeof service.speak>[0]) => service.speak(request)) as Handler,
     "forge:signIn": ((request: { connection: string }) => service.signInForge(request.connection)) as Handler,
     "forge:cancelSignIn": ((request: { connection: string }) => service.cancelForgeSignIn(request.connection)) as Handler,
