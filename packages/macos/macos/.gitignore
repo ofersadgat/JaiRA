@@ -1,0 +1,6 @@
+# CocoaPods
+Pods/
+# What Xcode builds (scripts/dev.mjs keeps its derived data here).
+build/
+# This machine's own Node, written by `pod install`.
+.xcode.env.local

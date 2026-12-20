@@ -1,13 +1,13 @@
 {
   "declarative-ai": {
-    "commit": "b7593d31328960ae3bbbd71f0b2a734c6c092e01",
+    "commit": "e147731277e1ae5c13e4f7ecbc10811821e219a5",
     "sources": [
       "https://gitlab.com/mistlabs/declarative-ai.git",
       "https://github.com/ofersadgat/declarative-ai.git"
     ]
   },
   "mist-weaver-framework": {
-    "commit": "41733f0ea9afb01946d2f201d1a4659cc01f9046",
+    "commit": "0a4c384e143a77bdaf43a238407a827b8b00dba8",
     "sources": [
       "https://gitlab.com/mistlabs/mist-weaver-framework.git",
       "https://github.com/ofersadgat/mist-weaver-framework.git"

@@ -55,8 +55,8 @@ export interface UpdatePorts {
   /** Stops the engine when it is this install's (the update replaces its Node); resolves once it has. */
   stopOwnEngine(): Promise<void>;
   push(message: PushMessage): void;
-  /** What runs once the window has closed, after the engine's own stop (the installer). */
-  setUpdateExit(commandLine: string): void;
+  /** What runs once the window has closed, after the engine's own stop (the installer); resolves once the window has it. */
+  setUpdateExit(commandLine: string): Promise<void>;
 }
 
 const CHECK_AFTER_MS = 15_000;
@@ -196,7 +196,7 @@ export function createUpdater(ports: UpdatePorts): {
       await host.stagePackage(++nextDownload, downloaded, channelOf(feed.version) !== channelOf(state.version), true);
       return;
     }
-    ports.setUpdateExit(`"${downloaded}" /S --relaunch`);
+    await ports.setUpdateExit(`"${downloaded}" /S --relaunch`);
     host.closeWindow();
   };
 
@@ -213,13 +213,16 @@ export function createUpdater(ports: UpdatePorts): {
       set({}, ["pending", "busy"]);
       return { installing: false };
     }
-    if (state.status !== "downloaded") return { installing: false };
+    // The Update button downloads what is available first, as Electron's does (`apply`): no screen asks
+    // for the download alone, and the choice is the restart's once it has finished.
+    const ready = state.status === "available" ? await download() : state;
+    if (ready.status !== "downloaded") return { installing: false };
     const work = await ports.runningWork().catch(() => [] as RunningWork[]);
     const busy = busyOf(work);
     if (when === "now" && work.length > 0) return { installing: false, busy };
     if (when === "later") {
       // The next close of the window installs it: the installer after the window, as a restart does.
-      if (build!.flavor !== "msix") ports.setUpdateExit(`"${downloaded}" /S`);
+      if (build!.flavor !== "msix") await ports.setUpdateExit(`"${downloaded}" /S`);
       set({ pending: "on-quit" });
       return { installing: false, pending: "on-quit" };
     }

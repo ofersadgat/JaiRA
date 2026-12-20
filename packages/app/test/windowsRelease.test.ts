@@ -1,6 +1,6 @@
 /**
- * JaiRA for Windows' release line beside Electron's (decision 0034 §4–§5): the tags each line sees, the
- * MSIX's numbers, and the order the app's updater puts versions in.
+ * JaiRA for Windows' release line beside Electron's (decision 0034 §4–§5), and JaiRA for Mac's beside
+ * both: the tags each line sees, the MSIX's numbers, and the order the app's updater puts versions in.
  */
 import { configure, line } from "@mist-weaver-framework/release/config";
 import { nextNightly, releasedVersions, versionOf } from "@mist-weaver-framework/release/versions";
@@ -10,7 +10,9 @@ import config from "../../../scripts/release/release.config.mjs";
 import { msixVersion } from "@mist-weaver-framework/windows/msix-version";
 import { channelOf, compareVersions } from "../../windows/src/updateVersions";
 
-const releases = ["v0.1.2", "v0.1.3-nightly.20261129.1", "windows-v0.1.2", "windows-v0.1.3-nightly.20261130.1", "windows-feed"].map((tag_name) => ({ tag_name }));
+const releases = ["v0.1.2", "v0.1.3-nightly.20261129.1", "windows-v0.1.2", "windows-v0.1.3-nightly.20261130.1", "windows-feed", "macos-v0.1.1", "macos-v0.1.2-nightly.20261219.1", "macos-feed"].map((tag_name) => ({
+  tag_name,
+}));
 
 configure(config);
 const tagPrefix = () => line().tagPrefix;
@@ -20,7 +22,7 @@ afterEach(() => {
   delete process.env.RELEASE_LINE;
 });
 
-describe("the two release lines", () => {
+describe("the release lines", () => {
   it("Electron's line sees only its own tags", () => {
     expect(tagPrefix()).toBe("v");
     expect(releases.map(versionOf).filter(Boolean)).toEqual(["0.1.2", "0.1.3-nightly.20261129.1"]);
@@ -32,6 +34,13 @@ describe("the two release lines", () => {
     expect(tagPrefix()).toBe("windows-v");
     expect(releases.map(versionOf).filter(Boolean)).toEqual(["0.1.2", "0.1.3-nightly.20261130.1"]);
     expect(productName()).toBe("JaiRA for Windows");
+  });
+
+  it("JaiRA for Mac's line (the native app) sees only its own, and never the feed", () => {
+    process.env.RELEASE_LINE = "macos";
+    expect(tagPrefix()).toBe("macos-v");
+    expect(releases.map(versionOf).filter(Boolean)).toEqual(["0.1.1", "0.1.2-nightly.20261219.1"]);
+    expect(productName()).toBe("JaiRA for Mac");
   });
 
   it("numbers a Windows nightly by its own line's nightlies of the day", () => {
