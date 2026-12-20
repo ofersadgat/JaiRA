@@ -59,10 +59,20 @@ function shell(): { connectionLost: (reason: string) => void; connectionRestored
   return require("@jaira/universal") as { connectionLost: (reason: string) => void; connectionRestored: () => void };
 }
 
+/** Until when no engine is looked for or started: set as an update stops this window's own. */
+let engineHeldUntil = 0;
+const UPDATE_HOLD_MS = 30_000;
+
 function connect(): void {
   const mine = engineBridge({
     url: "local",
-    resolveUrl: async () => (engine = await findOrStartEngine()).pipe,
+    resolveUrl: async () => {
+      // An update stopped the engine and is closing the window: no engine is started from the app about
+      // to be replaced. Past the hold the window is evidently staying, and gets its engine back.
+      const hold = engineHeldUntil - Date.now();
+      if (hold > 0) await new Promise((done) => setTimeout(done, hold));
+      return (engine = await findOrStartEngine()).pipe;
+    },
     token: () => engine?.token ?? "",
     client: "JaiRA for Windows",
     version: CLIENT_VERSION,
@@ -123,16 +133,18 @@ function connect(): void {
 /**
  * What runs once the window has closed: the stop of the server this window started (`settleQuit`), then
  * an update's installer (`updates.ts`). Two parts go through a script, so neither quotes the other.
+ * Resolves once the window has it: a window closed sooner would run what it was told before.
  */
 const exitParts = { server: "", update: "" };
-function applyExit(): void {
+async function applyExit(): Promise<void> {
   const parts = [exitParts.server, exitParts.update].filter((p) => p !== "");
   if (parts.length <= 1) {
     host.setExitCommand(parts[0] ?? "");
     return;
   }
   const script = `${host.env("TEMP")}\\jaira-windows-exit.cmd`;
-  void host.writeTextFile(script, `@echo off\r\n${parts.join("\r\n")}\r\n`).then((ok) => host.setExitCommand(ok ? `cmd.exe /d /c "${script}"` : parts[1]!));
+  const ok = await host.writeTextFile(script, `@echo off\r\n${parts.join("\r\n")}\r\n`);
+  host.setExitCommand(ok ? `cmd.exe /d /c "${script}"` : parts[1]!);
 }
 
 const updater = createUpdater({
@@ -147,12 +159,13 @@ const updater = createUpdater({
   stopOwnEngine: async () => {
     if (!startedServer || engine?.kind !== "server") return;
     log("updates: stopping the engine this window started, for the update");
+    engineHeldUntil = Date.now() + UPDATE_HOLD_MS;
     await host.runCommand(0, serverStopCommand(), await baseDir()).catch((e: unknown) => log("updates: the engine did not stop", e));
   },
   push: pushToWindow,
   setUpdateExit: (commandLine) => {
     exitParts.update = commandLine;
-    applyExit();
+    return applyExit();
   },
 });
 
@@ -243,14 +256,14 @@ async function settleQuit(): Promise<void> {
     const forWindow = engine?.kind === "server" && (startedServer || (await startedForWindow(engine.pid)));
     if (!forWindow || engine?.kind !== "server" || current === undefined) {
       exitParts.server = "";
-      applyExit();
+      await applyExit();
       stopsOnClose = false;
       return;
     }
     const config = (await current.invoke("config:read", undefined as never)) as { effective?: { engine?: { keepServerRunning?: boolean } } };
     const keep = config.effective?.engine?.keepServerRunning === true;
     exitParts.server = keep ? "" : serverStopCommand();
-    applyExit();
+    await applyExit();
     stopsOnClose = !keep;
     log(`engine: closing the window ${keep ? "keeps" : "stops"} the server ${startedServer ? "it started" : "started for a window"}`);
   } catch (e) {
