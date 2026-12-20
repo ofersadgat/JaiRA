@@ -400,6 +400,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     // not, and neither does anything else that drives the CLI as a library.
     resetUserModules();
     await closeBridgeHost();
+    await closeCliRouters();
   }
 }
 
@@ -426,6 +427,19 @@ async function closeBridgeHost(): Promise<void> {
   const host = bridgeHost;
   bridgeHost = undefined;
   await host?.close();
+}
+
+/**
+ * The model routers this invocation's runs built. One whose `local` route starts a `llama-server`
+ * owns it, and nothing else stops it: in a real invocation the process exits and takes it along, but
+ * a run driven in-process (a test, the CLI as a library) would leave it holding its model's memory.
+ * Closed with the invocation, as the engine closes its own (`ServedRouters`).
+ */
+const cliRouters = new Set<{ close?(): Promise<void> }>();
+async function closeCliRouters(): Promise<void> {
+  const routers = [...cliRouters];
+  cliRouters.clear();
+  await Promise.allSettled(routers.map((router) => router.close?.()));
 }
 
 async function dispatch(argv: string[], io: CliIo): Promise<number> {
@@ -763,6 +777,7 @@ function buildRunEnvironment(
       ? {}
       : {
           router: modelRouterOptions(config.models, secrets),
+          onRouter: (router) => cliRouters.add(router),
           routes: agentPromptRoutes(config.agents, {
             execEnv: config.execEnvironment,
             startBridge,
