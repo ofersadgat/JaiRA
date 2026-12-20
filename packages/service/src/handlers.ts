@@ -353,6 +353,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "localEngines:use": ((request: Parameters<typeof service.useEngine>[0]) => service.useEngine(request)) as Handler,
     "localEngines:remove": ((request: { engine: string }) => service.removeEngine(request.engine)) as Handler,
     "localEngines:serve": ((request: Parameters<typeof service.serveEngine>[0]) => service.serveEngine(request)) as Handler,
+    "localEngines:options": ((request: Parameters<typeof service.setEngineOptions>[0]) => service.setEngineOptions(request)) as Handler,
     "localEngines:hub": ((request: Parameters<typeof service.askHub>[0]) => service.askHub(request)) as Handler,
     "localEngines:download": ((request: Parameters<typeof service.downloadHubModel>[0]) => service.downloadHubModel(request)) as Handler,
     "localEngines:cancelDownload": ((request: { subject: string }) => service.cancelModelDownload(request.subject)) as Handler,

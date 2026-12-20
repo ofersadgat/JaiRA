@@ -168,6 +168,8 @@ const JAIRA_APP = { name: "JaiRA" } as const;
  * an install is one of its install jobs (its log is the part's terminal), and use and serve are settings
  * writes in the layer Settings is editing. Its "Get a model" asks the engine (`localEngines:hub`); a
  * download is an install job too, under its subject, and a model's Remove is the engine's to refuse.
+ * A model's Options Apply (`localEngines:options`) remembers its launch options and, when it is the one
+ * served, writes the route again with them; the view it answers shows the new options and command.
  */
 function LocalEngines(): JSX.Element {
   const { state, actions } = useShell();
@@ -184,13 +186,15 @@ function LocalEngines(): JSX.Element {
             ? await actions.engineAct({ type: "remove", engine: request.engine }, layer)
             : request.type === "engine-serve"
               ? await actions.engineAct({ type: "serve", model: request.model }, layer)
-              : request.type === "model-download"
-                ? await actions.downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant }, modelDownloadSubject(request.repo, request.quant))
-                : request.type === "model-remove"
-                  ? await actions.engineAct({ type: "remove-model", model: request.model }, layer)
-                  : request.type === "cancel"
-                    ? void (await (isModelDownloadJob(state.installLogs, request.job) ? actions.cancelModelDownload(request.job) : actions.cancelEngineInstall(request.job)))
-                    : undefined;
+              : request.type === "engine-options"
+                ? await actions.engineAct({ type: "options", model: request.model, profile: request.profile }, layer)
+                : request.type === "model-download"
+                  ? await actions.downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant }, modelDownloadSubject(request.repo, request.quant))
+                  : request.type === "model-remove"
+                    ? await actions.engineAct({ type: "remove-model", model: request.model }, layer)
+                    : request.type === "cancel"
+                      ? void (await (isModelDownloadJob(state.installLogs, request.job) ? actions.cancelModelDownload(request.job) : actions.cancelEngineInstall(request.job)))
+                      : undefined;
     if (next !== undefined) engines.set(next);
   };
   return (

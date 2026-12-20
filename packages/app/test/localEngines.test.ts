@@ -1,7 +1,8 @@
 /**
  * Settings → Connections → Local engines, below the pixels: what the engine asks the framework's engines
  * module, where JaiRA's own builds go, an install as one of JaiRA's install jobs, and the `local` route a
- * Serve writes — and that a `llama-server` a run's router started stops when what it served is no longer
+ * Serve writes, a model's launch options remembered and the route serving it written again with them —
+ * and that a `llama-server` a run's router started stops when what it served is no longer
  * served, and when the engine closes (the shared `ServedRouters`).
  *
  * The shared modules are stood in for: `lookAtEngines` answers a machine with one engine of JaiRA's, one
@@ -34,6 +35,9 @@ const fake = vi.hoisted(() => {
     sizeBytes: 240_000_000,
     cuda: { version: "13.5" },
   };
+  /** The launch profile the store remembers for each model, by its path (`rememberProfile`; `{}` forgets it). */
+  const profiles: Record<string, Record<string, unknown>> = {};
+  const remembered: Array<{ directory: string; path: string; profile: Record<string, unknown> }> = [];
   const found = () => ({
     machine: { os: "windows", arch: "x64", gpus: [{ vendor: "nvidia", name: "NVIDIA GeForce RTX 4090", memoryBytes: 24 * 2 ** 30, cudaVersion: "13.0" }], memoryBytes: 128 * 2 ** 30, freeMemoryBytes: 100 * 2 ** 30, notes: [] },
     choices: [{ build, recommended: true, why: "your RTX 4090 and its driver's CUDA 13.0" }],
@@ -46,10 +50,11 @@ const fake = vi.hoisted(() => {
     ],
     fits: { [BIG]: { where: "gpu", says: "fits in the GPU" }, [SMALL]: { where: "gpu", says: "fits in the GPU" } },
     modelsFrom: ["C:/hf/hub"],
+    profiles: { ...profiles },
     at: 1,
   });
   const looks: Array<Record<string, unknown>> = [];
-  const routes: Array<{ path: string; port: number }> = [];
+  const routes: Array<{ path: string; port: number; profile?: Record<string, unknown> }> = [];
   const stores: Array<{ directory: string }> = [];
   const used: unknown[] = [];
   const removed: string[] = [];
@@ -81,7 +86,7 @@ const fake = vi.hoisted(() => {
       removed.push(id);
     }
   }
-  return { BIG, SMALL, build, found, looks, routes, stores, used, removed, install, hubAsked, downloads, removals, download, EngineStore };
+  return { BIG, SMALL, build, found, profiles, remembered, looks, routes, stores, used, removed, install, hubAsked, downloads, removals, download, EngineStore };
 });
 
 vi.mock("@declarative-ai/llm/engines", async (importOriginal) => ({
@@ -96,10 +101,22 @@ vi.mock("@mist-weaver-framework/connections/engines", async (importOriginal) => 
     fake.looks.push(options);
     return fake.found();
   }),
-  localRouteForModel: vi.fn(async (_found: unknown, path: string, options: { port: number }) => {
+  // As the framework's: the profile given, else the one the store remembers (`found.profiles`), its
+  // flags after the rest and the profile itself in `serve.profile`; none for the defaults.
+  localRouteForModel: vi.fn(async (found: { profiles?: Record<string, Record<string, unknown>> }, path: string, options: { port: number; profile?: Record<string, unknown> }) => {
     if (!path.endsWith(".gguf")) throw new Error(`${path} is not among the models found here`);
-    fake.routes.push({ path, port: options.port });
-    return { baseURL: `http://127.0.0.1:${options.port}/v1`, serve: { command: "C:/jaira/system/engines/b13526/llama-server.exe", args: ["-m", path, "--port", String(options.port), "--fit", "on"], readyTimeoutMs: 600_000 } };
+    fake.routes.push({ path, port: options.port, ...(options.profile !== undefined ? { profile: options.profile } : {}) });
+    const profile = options.profile ?? found.profiles?.[path];
+    const set = profile !== undefined && Object.keys(profile).length > 0 ? profile : undefined;
+    const args = ["-m", path, "--port", String(options.port), "--fit", "on"];
+    if (typeof set?.["contextSize"] === "number") args.push("-c", String(set["contextSize"]));
+    if (typeof set?.["kvCacheType"] === "string") args.push("-ctk", set["kvCacheType"], "-ctv", set["kvCacheType"]);
+    return { baseURL: `http://127.0.0.1:${options.port}/v1`, serve: { command: "C:/jaira/system/engines/b13526/llama-server.exe", args, readyTimeoutMs: 600_000, ...(set !== undefined ? { profile: set } : {}) } };
+  }),
+  rememberProfile: vi.fn(async (directory: string, path: string, profile: Record<string, unknown>) => {
+    fake.remembered.push({ directory, path, profile });
+    if (Object.keys(profile).length === 0) delete fake.profiles[path];
+    else fake.profiles[path] = profile;
   }),
   answerHub: vi.fn(async (request: { type: string; query?: string; repo?: string }, context: Record<string, unknown>) => {
     fake.hubAsked.push({ request, context });
@@ -137,6 +154,8 @@ beforeEach(async () => {
   pushes = [];
   fake.looks.length = 0;
   fake.routes.length = 0;
+  for (const path of Object.keys(fake.profiles)) delete fake.profiles[path];
+  fake.remembered.length = 0;
   fake.stores.length = 0;
   fake.used.length = 0;
   fake.removed.length = 0;
@@ -157,8 +176,8 @@ afterEach(async () => {
 });
 
 /** The `local` route the open project's settings now say. */
-const localRoute = (): { baseURL?: string; serve?: { args?: string[] } } | undefined =>
-  (service.readConfig().effective as { models: { routes?: Record<string, { baseURL?: string; serve?: { args?: string[] } }> } }).models.routes?.["local"];
+const localRoute = (): { baseURL?: string; serve?: { args?: string[]; profile?: Record<string, unknown> } } | undefined =>
+  (service.readConfig().effective as { models: { routes?: Record<string, { baseURL?: string; serve?: { args?: string[]; profile?: Record<string, unknown> } }> } }).models.routes?.["local"];
 
 /** What an install (or, of kind `model`, a download) said, as the window would have drawn it. */
 const said = (name: string, kind: "engine" | "model" = "engine"): string =>
@@ -266,6 +285,53 @@ describe("serving a model", () => {
     await service.removeEngine("store:b13526");
     expect(fake.removed).toEqual(["b13526"]);
     await expect(service.removeEngine("path:C:/unsloth/llama-server.exe")).rejects.toThrow(/was not installed by JaiRA/);
+  });
+});
+
+describe("a model's launch options", () => {
+  const OPTIONS = { contextSize: 8192, kvCacheType: "q8_0" };
+
+  it("refuses before a look, for a model it was not shown, and for options that are not an object", async () => {
+    await expect(service.setEngineOptions({ model: fake.BIG, profile: OPTIONS, layer: "project" })).rejects.toThrow(/have not been looked at yet/);
+    await service.probeEngines();
+    await expect(service.setEngineOptions({ model: "C:/elsewhere/x.gguf", profile: OPTIONS, layer: "project" })).rejects.toThrow(/is not among the models found here/);
+    for (const profile of [null, [], "8192"]) {
+      await expect(service.setEngineOptions({ model: fake.BIG, profile: profile as never, layer: "project" })).rejects.toThrow(/given as an object/);
+    }
+    expect(fake.remembered).toEqual([]);
+  });
+
+  it("remembers them in JaiRA's engines store and looks again, leaving a route that serves another model as it is", async () => {
+    await service.probeEngines();
+    await service.serveEngine({ model: fake.SMALL, layer: "project" });
+    const route = localRoute();
+    const looks = fake.looks.length;
+    const view = await service.setEngineOptions({ model: fake.BIG, profile: OPTIONS, layer: "project" });
+    expect(fake.remembered).toEqual([{ directory: join(home, "system", "engines"), path: fake.BIG, profile: OPTIONS }]);
+    expect(fake.looks).toHaveLength(looks + 1);
+    // The view is the new look's: the model's options say what was remembered.
+    expect(view.models.find((model) => model.path === fake.BIG)?.options?.profile).toEqual(OPTIONS);
+    expect(localRoute()).toEqual(route);
+  });
+
+  it("writes the route serving that model again with them, on its port, and back to the defaults with {}", async () => {
+    await service.probeEngines();
+    await service.serveEngine({ model: fake.BIG, layer: "project" });
+    const view = await service.setEngineOptions({ model: fake.BIG, profile: OPTIONS, layer: "project" });
+    expect(localRoute()?.serve?.args?.slice(-6)).toEqual(["-c", "8192", "-ctk", "q8_0", "-ctv", "q8_0"]);
+    expect(localRoute()?.serve?.profile).toEqual(OPTIONS);
+    expect(fake.routes.at(-1)).toEqual({ path: fake.BIG, port: 50123, profile: OPTIONS });
+    expect(view.serving).toMatchObject({ model: fake.BIG, url: "http://127.0.0.1:50123/v1" });
+    expect(view.models.find((model) => model.path === fake.BIG)?.options?.profile).toEqual(OPTIONS);
+
+    await service.setEngineOptions({ model: fake.BIG, profile: { ...OPTIONS, contextSize: 16384 }, layer: "project" });
+    expect(localRoute()?.serve?.args?.slice(-6)).toEqual(["-c", "16384", "-ctk", "q8_0", "-ctv", "q8_0"]);
+    expect(localRoute()?.serve?.profile).toEqual({ ...OPTIONS, contextSize: 16384 });
+
+    await service.setEngineOptions({ model: fake.BIG, profile: {}, layer: "project" });
+    expect(localRoute()?.serve?.args).toEqual(["-m", fake.BIG, "--port", "50123", "--fit", "on"]);
+    expect(localRoute()?.serve?.profile).toBeUndefined();
+    expect(fake.remembered.at(-1)).toEqual({ directory: join(home, "system", "engines"), path: fake.BIG, profile: {} });
   });
 });
 
@@ -380,6 +446,18 @@ describe("a router that started a llama-server", () => {
     await service.serveEngine({ model: null, layer: "project" });
     await vi.waitFor(() => expect(small.close).toHaveBeenCalledTimes(1));
     expect(inside().servedRouters.size).toBe(before);
+  });
+
+  it("is closed when the served model's launch options change, so the next call starts it with them", async () => {
+    await service.probeEngines();
+    await service.serveEngine({ model: fake.BIG, layer: "project" });
+    const before = router();
+    await service.setEngineOptions({ model: fake.BIG, profile: { contextSize: 8192 }, layer: "project" });
+    await vi.waitFor(() => expect(before.close).toHaveBeenCalledTimes(1));
+    const after = router();
+    // Options for another model leave the one serving alone.
+    await service.setEngineOptions({ model: fake.SMALL, profile: { contextSize: 4096 }, layer: "project" });
+    expect(after.close).not.toHaveBeenCalled();
   });
 
   it("is closed when the engine closes", async () => {

@@ -14,6 +14,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
+import type { ServeProfile } from "@declarative-ai/llm/engines";
 import type { BaselineFile, Changeset } from "./changeset";
 import type { TaskChangeLog } from "./changeLog";
 import type { Choice, ComponentConfig } from "./components";
@@ -2608,6 +2609,16 @@ export interface IpcContract {
    */
   "localEngines:serve": { request: { model: string | null; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
   /**
+   * A model's launch options (`EngineModelView.options`' Apply, settings-ui's `engine-options`): `profile`
+   * remembered for the model found here (`EngineModelView.path`) in JaiRA's engines store — the
+   * framework's `rememberProfile`; `{}` forgets it, back to the defaults — and the machine looked at
+   * again, so the view's `options.profile` and `options.command` say it. When the `local` route (in
+   * `project`'s settings) serves that model, it is written again in `layer` as `localEngines:serve`
+   * writes it, with the profile (`serve.profile`, and its flags in `serve.args`): the server started for
+   * the old one stops, and the next `local/…` call starts it with the new options.
+   */
+  "localEngines:options": { request: { model: string; profile: ServeProfile; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
+  /**
    * The Local engines part's Hugging Face browser (settings-ui's `onHub`): a search, or a repo's quants
    * with their size, whether each fits this machine (the machine of the last `localEngines:look`) and
    * what the cache already holds of it — the framework's `answerHub`. Never refused: a failure is a
@@ -3326,6 +3337,7 @@ export const IPC_CHANNELS = [
   "localEngines:use",
   "localEngines:remove",
   "localEngines:serve",
+  "localEngines:options",
   "localEngines:hub",
   "localEngines:download",
   "localEngines:cancelDownload",

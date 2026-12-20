@@ -85,6 +85,7 @@ import type {
 import { withNoticeRead } from "./noticesModel";
 import { appendInstallLog, installLogKey, startedInstallLog, startedSignInLog, type InstallLog } from "./installLog";
 import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
+import type { ServeProfile } from "@declarative-ai/llm/engines";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
@@ -4790,12 +4791,17 @@ export function useApp() {
        * served with the engine now in use) is a settings write in `layer`, the one Settings is editing —
        * this machine's engines, so refused while Settings' path names another machine. A model's removal
        * is refused for the one the `local` route serves in the project Settings is on (on this machine).
+       * A model's launch options (`options`; `{}` is back to the defaults) are remembered in this machine's
+       * engines store, and the `local` route serving that model is written again with them in `layer`.
        */
-      engineAct: async (act: { type: "use"; engine: string } | { type: "remove"; engine: string } | { type: "serve"; model: string | null } | { type: "remove-model"; model: string }, layer: ConfigLayer): Promise<EnginesView | undefined> => {
+      engineAct: async (
+        act: { type: "use"; engine: string } | { type: "remove"; engine: string } | { type: "serve"; model: string | null } | { type: "remove-model"; model: string } | { type: "options"; model: string; profile: ServeProfile },
+        layer: ConfigLayer,
+      ): Promise<EnginesView | undefined> => {
         patch({ busy: true, error: null });
         try {
           const target = settingsTarget();
-          const writes = act.type === "use" || act.type === "serve";
+          const writes = act.type === "use" || act.type === "serve" || act.type === "options";
           if (writes && target?.machine !== undefined) throw new Error("Local engines are this machine's: serve a model from Settings on the machine it is on");
           const project = target?.project !== undefined && target.machine === undefined ? { project: target.project } : {};
           const view =
@@ -4803,9 +4809,11 @@ export function useApp() {
               ? await invoke("localEngines:remove", { engine: act.engine })
               : act.type === "remove-model"
                 ? await invoke("localEngines:removeModel", { model: act.model, ...project })
-                : act.type === "use"
-                  ? await invoke("localEngines:use", { engine: act.engine, layer, ...project })
-                  : await invoke("localEngines:serve", { model: act.model, layer, ...project });
+                : act.type === "options"
+                  ? await invoke("localEngines:options", { model: act.model, profile: act.profile, layer, ...project })
+                  : act.type === "use"
+                    ? await invoke("localEngines:use", { engine: act.engine, layer, ...project })
+                    : await invoke("localEngines:serve", { model: act.model, layer, ...project });
           patch({ busy: false });
           if (writes) await refreshConfig();
           return view;

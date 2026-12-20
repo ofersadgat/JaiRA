@@ -956,7 +956,7 @@ import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
-import { EngineStore, freePort } from "@declarative-ai/llm/engines";
+import { EngineStore, freePort, type ServeProfile } from "@declarative-ai/llm/engines";
 import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
 import { isRouteEnabled } from "@declarative-ai/llm/models-config";
 import {
@@ -968,6 +968,7 @@ import {
   enginesViewOf,
   localRouteForModel,
   lookAtEngines,
+  rememberProfile,
   removeModel,
   servingOf,
   type EnginesFound,
@@ -15313,7 +15314,7 @@ export class AppService {
    * route with a `serve` block: a server set by its URL is somebody else's. A `llama-server` a router
    * started for what is no longer served stops with the write (`ServedRouters`).
    */
-  async serveEngine(request: { model: string | null; layer: ConfigLayer; project?: string }): Promise<EnginesView> {
+  async serveEngine(request: { model: string | null; layer: ConfigLayer; project?: string }, profile?: ServeProfile): Promise<EnginesView> {
     const route = this.localRouteOf(request.project);
     let local: { baseURL: string; serve: JsonValue } | undefined;
     if (request.model === null || request.model === "") {
@@ -15323,7 +15324,7 @@ export class AppService {
       if (found === undefined) throw this.refusal("config", "the models here have not been looked at yet: check again");
       const port = (route?.serve !== undefined ? portOfUrl(route.baseURL) : undefined) ?? (await freePort());
       try {
-        const served = await localRouteForModel(found, request.model, { port });
+        const served = await localRouteForModel(found, request.model, { port, ...(profile !== undefined ? { profile } : {}) });
         local = { baseURL: served.baseURL, serve: served.serve as unknown as JsonValue };
       } catch (e) {
         throw this.refusal("config", e instanceof Error ? e.message : String(e));
@@ -15332,6 +15333,28 @@ export class AppService {
     const doc = this.readConfig(request.project)[request.layer];
     this.writeConfig({ layer: request.layer, ...(request.project !== undefined ? { project: request.project } : {}), config: withLocalServe(doc, local) });
     return this.enginesViewFor(this.enginesFound ?? (await this.lookedAtEngines()), request.project);
+  }
+
+  /**
+   * A model's launch options (its Options panel's Apply): `profile` remembered for the model in JaiRA's
+   * engines store (the framework's `rememberProfile`; `{}` forgets it, back to the defaults), and the
+   * machine looked at again so the view's `options` and command say it. When the `local` route serves
+   * that model now, the route is written again with the profile, in `layer`, as Serve writes it: its
+   * `serve` block (and so the router's served key) changes, the router kept for the old one is let go
+   * of (its `llama-server` stops), and the next `local/…` call starts it with the new options.
+   */
+  async setEngineOptions(request: { model: string; profile: ServeProfile; layer: ConfigLayer; project?: string }): Promise<EnginesView> {
+    if (typeof request.model !== "string" || request.model === "") throw this.refusal("config", "a model's options name the model");
+    const profile: unknown = request.profile;
+    if (typeof profile !== "object" || profile === null || Array.isArray(profile)) throw this.refusal("config", "a model's options are given as an object");
+    const found = this.enginesFound;
+    if (found === undefined) throw this.refusal("config", "the models here have not been looked at yet: check again");
+    if (!found.models.some((one) => one.path === request.model)) throw this.refusal("config", `${request.model} is not among the models found here: check again`);
+    await rememberProfile(this.enginesDirectory(), request.model, request.profile);
+    const project = request.project !== undefined ? { project: request.project } : {};
+    const view = await this.probeEngines(project);
+    if (servingOf(this.localRouteOf(request.project))?.model !== request.model) return view;
+    return this.serveEngine({ model: request.model, layer: request.layer, ...project }, request.profile);
   }
 
   // --- models from Hugging Face: the Local engines part's "Get a model", its downloads and removals ---

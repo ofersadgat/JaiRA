@@ -101,6 +101,7 @@
     "localEngines:hub",
     "localEngines:install",
     "localEngines:look",
+    "localEngines:options",
     "localEngines:remove",
     "localEngines:removeModel",
     "localEngines:serve",
