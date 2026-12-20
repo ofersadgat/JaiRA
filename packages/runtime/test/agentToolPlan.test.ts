@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALWAYS_GRANTED_TOOLS,
+  lowerStatePermissionSets,
   parsePermissionSet,
   replacementsOf,
   TOOL_SPEC_BY_NAME,
@@ -20,7 +21,7 @@ import type { ToolGate } from "@declarative-ai/permissions";
 import { AGENT_TOOLS, agentToolsOf, nativeNamesByRoute } from "../src/agents";
 import { CLAUDE_TOOLS, CODEX_TOOLS, CODEX_WRITE_SWITCH, GENERIC_CLI_TOOLS, planAgentTools, refusalsOf, servicesUnder, viewOfPermissionSet } from "../src/agentTools";
 import { callDialectOf } from "../src/callDialect";
-import { claudePermissionSettings, claudeReplacements } from "../src/tools";
+import { claudePermissionSettings, claudeReplacements, grantAlwaysGrantedTools } from "../src/tools";
 
 /** A permission set MAP holding these tools — the form whose absences REMOVE (decision 0007 §3). */
 const mapOf = (tools: readonly string[], implementations: Record<string, "app" | "native"> = {}) =>
@@ -135,6 +136,54 @@ describe("alwaysGranted", () => {
     // same length — a duplicate declaration is a second tool as far as an agent's schema is concerned.
     expect(planAgentTools(mapOf(["show_artifact"])).inject).toEqual(["show_artifact"]);
     expect(withAlwaysGranted(["show_artifact", "shell"])).toEqual(["show_artifact", "shell"]);
+  });
+
+  /*
+   * An EXPLICIT deny holds, as the `alwaysGranted` doc says, and it holds by the tool not being handed
+   * over at all. Seen 2026-12-20: a structured state on `local/qwen` (llama-server) failed with "Cannot
+   * use response_format or json_schema with tools." although it wrote `tools: { show_artifact: "deny" }`
+   * — lowering kept the named tool on the list with its deny beside it, and the run's grant left it there.
+   */
+  it("is not handed over where the permission set names it and refuses it", () => {
+    const refused = parsePermissionSet({ show_artifact: "deny" }).permissionSet;
+    const plan = planAgentTools(refused);
+    expect(plan.inject).not.toContain("show_artifact");
+    // Claude Code's own Artifact is still never kept: it is removed rather than displaced.
+    expect(plan.denyNatives).toContain("Artifact");
+    expect(plan.askNatives).not.toContain("Artifact");
+  });
+
+  it("is still handed over where its line refuses some places and allows others", () => {
+    const placed = parsePermissionSet({ show_artifact: { mode: "deny", places: { "mocks/**": "allow" } } }).permissionSet;
+    expect(planAgentTools(placed).inject).toContain("show_artifact");
+  });
+});
+
+describe("grantAlwaysGrantedTools — a run's prompt states", () => {
+  /** One prompt state, as `jaira run` hands its bundle over: the permission set lowered first. */
+  const lowered = (tools: unknown): { environment: { tools?: unknown; permissions?: unknown } } => {
+    const { def, issues } = lowerStatePermissionSets("ask", { operation: { kind: "prompt" }, environment: { tools } }, () => undefined as never);
+    expect(issues).toEqual([]);
+    return def as { environment: { tools?: unknown; permissions?: unknown } };
+  };
+  const toolsOf = (states: Record<string, unknown>): unknown => (states["ask"] as { environment: { tools: unknown } }).environment.tools;
+
+  it("grants show_artifact to a state that declares no tools — its absence is an omission", () => {
+    const states: Record<string, unknown> = { ask: lowered({}) };
+    grantAlwaysGrantedTools(states);
+    expect(toolsOf(states)).toEqual(["show_artifact"]);
+  });
+
+  it("takes it OFF a state that refuses it by name — a run hands the model no tool to be refused", () => {
+    const states: Record<string, unknown> = { ask: lowered({ show_artifact: "deny" }) };
+    grantAlwaysGrantedTools(states);
+    expect(toolsOf(states)).toEqual([]);
+  });
+
+  it("leaves a state's other tools where they were when it refuses show_artifact", () => {
+    const states: Record<string, unknown> = { ask: lowered({ read_file: "allow", show_artifact: "deny" }) };
+    grantAlwaysGrantedTools(states);
+    expect(toolsOf(states)).toEqual(["read_file"]);
   });
 });
 

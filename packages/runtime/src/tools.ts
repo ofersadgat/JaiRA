@@ -1194,20 +1194,36 @@ export function claudePermissionSettings(rules: {
  *    edited by running it; a pinned snapshot re-run through a newer build picks this up the same way
  *    a fresh one does, because it is applied at run start rather than baked at author time.
  *
- * A state that names the tool explicitly is untouched — including one that names it in order to
- * `deny` it, since the deny lives in `permissions`, not here, and this only ever adds to the list.
+ * A state that names the tool and REFUSES it — `{ show_artifact: "deny" }` — has decided, and the
+ * decision holds: the tool comes OFF the list rather than being handed over to be refused call by
+ * call. Lowering keeps a named tool on the list whatever its mode (`offeredTools`: present means
+ * offered), with the `deny` in `permissions.tools`, so it is read there; a mode written in the lowered
+ * block is the loosest of the line's places (`gateToolModes`), so `deny` there is a refusal everywhere.
+ * That is not tidiness. The model is SHOWN every tool on the list, and a server that takes no
+ * structured answer beside any tool at all (`llama-server`: "Cannot use response_format or json_schema
+ * with tools.") cannot run a structured state whose author already refused the only tool it had.
  */
 export function grantAlwaysGrantedTools(states: Record<string, unknown>): void {
   if (ALWAYS_GRANTED_TOOLS.length === 0) return;
   for (const def of Object.values(states)) {
     if (def === null || typeof def !== "object") continue;
-    const state = def as { operation?: { kind?: string }; environment?: { tools?: unknown } };
+    const state = def as { operation?: { kind?: string }; environment?: { tools?: unknown; permissions?: unknown } };
     if (state.operation?.kind !== "prompt") continue;
     const env = (state.environment ??= {});
+    const refused = new Set(ALWAYS_GRANTED_TOOLS.filter((name) => explicitlyDenied(env.permissions, name)));
     // Absent means "no JaiRA tools were declared", which is a real answer and stays one for
     // everything else — this adds the one tool whose absence was never a decision.
-    env.tools = withAlwaysGranted(Array.isArray(env.tools) ? (env.tools as string[]) : []);
+    const declared = Array.isArray(env.tools) ? (env.tools as string[]) : [];
+    env.tools = withAlwaysGranted(declared).filter((name) => !refused.has(name));
   }
+}
+
+/** Does a state's own (lowered) `permissions` block refuse this tool by name? */
+function explicitlyDenied(permissions: unknown, name: string): boolean {
+  if (permissions === null || typeof permissions !== "object" || Array.isArray(permissions)) return false;
+  const tools = (permissions as { tools?: unknown }).tools;
+  if (tools === null || typeof tools !== "object" || Array.isArray(tools)) return false;
+  return Object.hasOwn(tools, name) && (tools as Record<string, unknown>)[name] === "deny";
 }
 
 /**

@@ -208,7 +208,10 @@ export interface ToolSpec {
    * Two things this deliberately is NOT. It is not exemption from the gate: the mode still resolves,
    * and the size rule on `CONTENT_TOOLS` still asks before a huge one. And it is not immunity from an
    * EXPLICIT `deny` — an author who names this tool and refuses it has decided, and an omission is
-   * the only thing being overridden here.
+   * the only thing being overridden here. Refused at every place, it is not handed over at all
+   * (`planAgentTools` for a chat, `grantAlwaysGrantedTools` for a run): a model is shown every tool it
+   * is handed, and a server that takes no structured answer beside a tool (`llama-server`) would
+   * otherwise fail a structured state over a tool its author had already refused.
    */
   alwaysGranted?: boolean;
   /**

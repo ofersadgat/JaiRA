@@ -354,7 +354,10 @@ export interface AgentToolPlan {
  * Resolve a permission set against one agent's declaration — see the module header for the rule.
  *
  * A tool marked `alwaysGranted` is held whether the permission set names it or not: its absence is an
- * omission, never a decision. It still answers to the gate.
+ * omission, never a decision. It still answers to the gate. And one the permission set NAMES and refuses
+ * at every place is not held at all: that is a decision, and the only one `alwaysGranted` leaves to the
+ * author — so it is not handed over to be refused call by call, which on some servers is no small
+ * thing (`llama-server` takes no structured answer beside a single tool).
  *
  * Takes a permission set or a {@link PermissionSetView}. The declaration defaults to claude's, which is what every
  * caller meant before there was more than one.
@@ -362,8 +365,10 @@ export interface AgentToolPlan {
 export function planAgentTools(grant: PermissionSet | PermissionSetView, declaration: AgentToolDeclaration = CLAUDE_TOOLS): AgentToolPlan {
   const view: PermissionSetView = isView(grant) ? grant : viewOfPermissionSet(grant);
   const plan: AgentToolPlan = { inject: [], displaced: [], askNatives: [], denyNatives: [], switches: {} };
-  const holds = (standard: string): ToolImplementation | undefined =>
-    view.held(standard) ?? (TOOL_SPEC_BY_NAME.get(standard)?.alwaysGranted === true ? "app" : undefined);
+  const holds = (standard: string): ToolImplementation | undefined => {
+    if (TOOL_SPEC_BY_NAME.get(standard)?.alwaysGranted !== true) return view.held(standard);
+    return refusedEverywhere(view, standard) ? undefined : (view.held(standard) ?? "app");
+  };
   const keptWriter = keepsOwnWriter(view, declaration, holds);
 
   for (const spec of TOOL_SPECS) {
