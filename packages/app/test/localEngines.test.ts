@@ -55,6 +55,11 @@ const fake = vi.hoisted(() => {
   const removed: string[] = [];
   /** Set to hold an install until the test lets it go, or have it fail. */
   const install = { hold: undefined as Promise<void> | undefined, fail: undefined as string | undefined };
+  const hubAsked: Array<{ request: unknown; context: Record<string, unknown> }> = [];
+  const downloads: Array<Record<string, unknown>> = [];
+  const removals: Array<{ path: string; options: unknown }> = [];
+  /** Set to hold a download until the test lets it go, or have it fail. */
+  const download = { hold: undefined as Promise<void> | undefined, fail: undefined as string | undefined };
   class EngineStore {
     constructor(private readonly options: { directory: string; onProgress?: (progress: unknown) => void }) {
       stores.push({ directory: options.directory });
@@ -76,7 +81,7 @@ const fake = vi.hoisted(() => {
       removed.push(id);
     }
   }
-  return { BIG, SMALL, build, found, looks, routes, stores, used, removed, install, EngineStore };
+  return { BIG, SMALL, build, found, looks, routes, stores, used, removed, install, hubAsked, downloads, removals, download, EngineStore };
 });
 
 vi.mock("@declarative-ai/llm/engines", async (importOriginal) => ({
@@ -95,6 +100,28 @@ vi.mock("@mist-weaver-framework/connections/engines", async (importOriginal) => 
     if (!path.endsWith(".gguf")) throw new Error(`${path} is not among the models found here`);
     fake.routes.push({ path, port: options.port });
     return { baseURL: `http://127.0.0.1:${options.port}/v1`, serve: { command: "C:/jaira/system/engines/b13526/llama-server.exe", args: ["-m", path, "--port", String(options.port), "--fit", "on"], readyTimeoutMs: 600_000 } };
+  }),
+  answerHub: vi.fn(async (request: { type: string; query?: string; repo?: string }, context: Record<string, unknown>) => {
+    fake.hubAsked.push({ request, context });
+    return request.type === "hub-search" ? { type: "hub-search", query: request.query, models: [{ repo: "unsloth/Qwen3-0.6B-GGUF", line: "1.2M downloads" }] } : { type: "hub-error", error: `${request.repo} is not on Hugging Face` };
+  }),
+  downloadModel: vi.fn(async (options: { repo: string; quant: string; say: (text: string) => void; signal?: AbortSignal } & Record<string, unknown>) => {
+    fake.downloads.push(options);
+    options.say(`Getting ${options.quant} of ${options.repo}, into C:/hf/hub\n`);
+    options.say("Downloading Qwen3-0.6B-UD-IQ1_S.gguf: 0 B of 215 MB\n");
+    if (fake.download.hold !== undefined) await fake.download.hold;
+    if (options.signal?.aborted === true) throw new Error("aborted");
+    if (fake.download.fail !== undefined) throw new Error(fake.download.fail);
+    const path = "C:/hf/hub/models--unsloth--Qwen3-0.6B-GGUF/snapshots/ghi/Qwen3-0.6B-UD-IQ1_S.gguf";
+    options.say("Qwen3-0.6B · UD-IQ1_S is in C:/hf/hub/models--unsloth--Qwen3-0.6B-GGUF/snapshots/ghi\n");
+    return { path };
+  }),
+  removeModel: vi.fn(async (found: { models: Array<{ path: string; label: string }> }, path: string, options: { serving?: string }) => {
+    fake.removals.push({ path, options });
+    const model = found.models.find((one) => one.path === path);
+    if (model === undefined) throw new Error(`${path} is not among the models found on this machine.`);
+    if (options.serving === path) throw new Error(`${model.label} is what the local route serves: stop serving it first.`);
+    return 20_000_000_000;
   }),
 }));
 
@@ -115,6 +142,11 @@ beforeEach(async () => {
   fake.removed.length = 0;
   fake.install.hold = undefined;
   fake.install.fail = undefined;
+  fake.hubAsked.length = 0;
+  fake.downloads.length = 0;
+  fake.removals.length = 0;
+  fake.download.hold = undefined;
+  fake.download.fail = undefined;
   service = new AppService({ baseDir: home, watchWorkflows: false, publish: (message) => pushes.push(message) });
   await service.open(dir);
 });
@@ -128,10 +160,10 @@ afterEach(async () => {
 const localRoute = (): { baseURL?: string; serve?: { args?: string[] } } | undefined =>
   (service.readConfig().effective as { models: { routes?: Record<string, { baseURL?: string; serve?: { args?: string[] } }> } }).models.routes?.["local"];
 
-/** What an install said, as the window would have drawn it. */
-const said = (build: string): string =>
+/** What an install (or, of kind `model`, a download) said, as the window would have drawn it. */
+const said = (name: string, kind: "engine" | "model" = "engine"): string =>
   pushes
-    .filter((message): message is Extract<PushMessage, { type: "install:output" }> => message.type === "install:output" && message.target.kind === "engine" && message.target.name === build)
+    .filter((message): message is Extract<PushMessage, { type: "install:output" }> => message.type === "install:output" && message.target.kind === kind && message.target.name === name)
     .map((message) => message.text)
     .join("");
 
@@ -234,6 +266,74 @@ describe("serving a model", () => {
     await service.removeEngine("store:b13526");
     expect(fake.removed).toEqual(["b13526"]);
     await expect(service.removeEngine("path:C:/unsloth/llama-server.exe")).rejects.toThrow(/was not installed by JaiRA/);
+  });
+});
+
+describe("models from Hugging Face", () => {
+  const SUBJECT = "model:unsloth/Qwen3-0.6B-GGUF:UD-IQ1_S";
+  const QUANT = { repo: "unsloth/Qwen3-0.6B-GGUF", revision: "ghi", quant: "UD-IQ1_S" };
+
+  it("asks the hub for this machine, with the machine of the last look once there is one", async () => {
+    const before = await service.askHub({ type: "hub-search", query: "Qwen3-0.6B" });
+    expect(before).toMatchObject({ type: "hub-search", models: [{ repo: "unsloth/Qwen3-0.6B-GGUF" }] });
+    expect(fake.hubAsked[0]!.context).toMatchObject({ env: process.env });
+    expect(typeof fake.hubAsked[0]!.context["home"]).toBe("string");
+    expect(fake.hubAsked[0]!.context["machine"]).toBeUndefined();
+    // No token or fetch of JaiRA's: the framework's own.
+    expect(fake.hubAsked[0]!.context["token"]).toBeUndefined();
+    expect(fake.hubAsked[0]!.context["fetch"]).toBeUndefined();
+
+    await service.probeEngines();
+    await expect(service.askHub({ type: "hub-repo", repo: "nobody/nothing" })).resolves.toEqual({ type: "hub-error", error: "nobody/nothing is not on Hugging Face" });
+    expect(fake.hubAsked[1]!.context["machine"]).toEqual(fake.found().machine);
+  });
+
+  it("downloads as an install job under its subject, then looks at the machine again", async () => {
+    await service.probeEngines();
+    const outcome = await service.downloadHubModel(QUANT);
+    expect(outcome).toMatchObject({ ok: true, model: "C:/hf/hub/models--unsloth--Qwen3-0.6B-GGUF/snapshots/ghi/Qwen3-0.6B-UD-IQ1_S.gguf" });
+    expect(outcome.view?.models).toHaveLength(2);
+    expect(fake.looks).toHaveLength(2);
+    expect(fake.downloads[0]).toMatchObject({ ...QUANT, env: process.env });
+    // The framework's own HTTP/1.1 agent: no fetch handed in.
+    expect(fake.downloads[0]!["fetch"]).toBeUndefined();
+    expect(said(SUBJECT, "model").split("\n")).toEqual([
+      "Getting UD-IQ1_S of unsloth/Qwen3-0.6B-GGUF, into C:/hf/hub",
+      "Downloading Qwen3-0.6B-UD-IQ1_S.gguf: 0 B of 215 MB",
+      "Qwen3-0.6B · UD-IQ1_S is in C:/hf/hub/models--unsloth--Qwen3-0.6B-GGUF/snapshots/ghi",
+      "",
+    ]);
+    await expect(service.downloadHubModel({ ...QUANT, quant: " " })).rejects.toThrow(/names its quant/);
+  });
+
+  it("is cancelled with Cancel, one at a time per quant, and says why one failed", async () => {
+    await service.probeEngines();
+    let release!: () => void;
+    fake.download.hold = new Promise((resolve) => (release = resolve));
+    const running = service.downloadHubModel(QUANT);
+    await vi.waitFor(() => expect(fake.downloads).toHaveLength(1));
+    await expect(service.downloadHubModel(QUANT)).resolves.toMatchObject({ ok: false, reason: "UD-IQ1_S of unsloth/Qwen3-0.6B-GGUF is already being downloaded" });
+    service.cancelModelDownload(SUBJECT);
+    release();
+    await expect(running).resolves.toMatchObject({ ok: false, reason: "the download was cancelled" });
+
+    fake.download.hold = undefined;
+    fake.download.fail = "sha256 of Qwen3-0.6B-UD-IQ1_S.gguf does not match";
+    await expect(service.downloadHubModel(QUANT)).resolves.toMatchObject({ ok: false, reason: fake.download.fail });
+  });
+
+  it("removes a model found here, refusing in the framework's words the one the local route serves", async () => {
+    await expect(service.removeEngineModel({ model: fake.SMALL })).rejects.toThrow(/have not been looked at yet/);
+    await service.probeEngines();
+    await service.serveEngine({ model: fake.BIG, layer: "project" });
+    await expect(service.removeEngineModel({ model: fake.BIG })).rejects.toThrow("Big · Q4_K_M is what the local route serves: stop serving it first.");
+    expect(fake.removals[0]).toEqual({ path: fake.BIG, options: { serving: fake.BIG } });
+    const looks = fake.looks.length;
+    const view = await service.removeEngineModel({ model: fake.SMALL });
+    expect(fake.removals[1]!.path).toBe(fake.SMALL);
+    expect(fake.looks).toHaveLength(looks + 1);
+    expect(view.models.length).toBeGreaterThan(0);
+    await expect(service.removeEngineModel({ model: "C:/elsewhere/x.gguf" })).rejects.toThrow(/is not among the models found on this machine/);
   });
 });
 

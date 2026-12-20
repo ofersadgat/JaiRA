@@ -13,7 +13,7 @@
  * and no agent process can reach this surface.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import type { EnginesView } from "@mist-weaver-framework/connections/engines";
+import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
 import type { BaselineFile, Changeset } from "./changeset";
 import type { TaskChangeLog } from "./changeLog";
 import type { Choice, ComponentConfig } from "./components";
@@ -2608,6 +2608,30 @@ export interface IpcContract {
    */
   "localEngines:serve": { request: { model: string | null; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
   /**
+   * The Local engines part's Hugging Face browser (settings-ui's `onHub`): a search, or a repo's quants
+   * with their size, whether each fits this machine (the machine of the last `localEngines:look`) and
+   * what the cache already holds of it — the framework's `answerHub`. Never refused: a failure is a
+   * `hub-error` answer, in a sentence. This machine's.
+   */
+  "localEngines:hub": { request: HubRequest; response: HubAnswer };
+  /**
+   * Download a quant (`HubQuantView.download`, `EngineModelView.rest`) into Hugging Face's cache, the
+   * framework's `downloadModel`: resumable, checked, over several connections. What it says as it goes is
+   * `install:output` of target `{ kind: "model", name: <its download subject> }` (`model:<repo>:<quant>`,
+   * `downloadSubjectOf`); answers when it is whole (or failed, or was cancelled), with the machine looked
+   * at again. One at a time per quant.
+   */
+  "localEngines:download": { request: { repo: string; revision: string; quant: string }; response: LocalModelDownloadOutcome };
+  /** Give up on a download still running (by its subject, `model:<repo>:<quant>`): what it fetched stays, for the next to resume. */
+  "localEngines:cancelDownload": { request: { subject: string }; response: void };
+  /**
+   * Delete a model found here (`EngineModelView.path`) from Hugging Face's cache, and the blobs nothing
+   * else uses — the framework's `removeModel`. Refused, in its sentence, for the one the `local` route
+   * serves (in `project`'s settings, else the focused one's), one not among those found, or one outside
+   * a Hugging Face cache folder. Answers with the machine looked at again.
+   */
+  "localEngines:removeModel": { request: { model: string; project?: ProjectRef }; response: EnginesView };
+  /**
    * Sign in to a forge connection through the browser (RFC 8628's device flow), beside pasting a token.
    *
    * Answers as soon as the forge hands out a code — with the code, the page to type it on (already
@@ -3302,6 +3326,10 @@ export const IPC_CHANNELS = [
   "localEngines:use",
   "localEngines:remove",
   "localEngines:serve",
+  "localEngines:hub",
+  "localEngines:download",
+  "localEngines:cancelDownload",
+  "localEngines:removeModel",
   "forge:signIn",
   "forge:cancelSignIn",
   "forge:installApp",
@@ -3786,14 +3814,21 @@ export type PushMessage =
   /** The engine let a process go (its task was deleted, archived or moved; it was unwatched; a command ended). */
   | { type: "process:gone"; project?: string; key: string; processTaskId?: string }
 
-/** Whose install an `install:output` is: an agent, by its executor's name, a git program, or a llama.cpp build (`localEngines:install`), by its build id. */
+/**
+ * Whose install an `install:output` is: an agent, by its executor's name, a git program, a llama.cpp
+ * build (`localEngines:install`), by its build id, or a model's download (`localEngines:download`), by
+ * its download subject (`model:<repo>:<quant>`).
+ */
 export interface InstallTarget {
-  kind: "agent" | "gitCli" | "engine";
+  kind: "agent" | "gitCli" | "engine" | "model";
   name: string;
 }
 
 /** How a build's install (`localEngines:install`) ended, and the machine looked at again after it. */
 export type LocalEngineOutcome = ({ ok: true; server: string } | { ok: false; reason: string }) & { view?: EnginesView };
+
+/** How a model's download (`localEngines:download`) ended — the model's path, or why not — and the machine looked at again after it. */
+export type LocalModelDownloadOutcome = ({ ok: true; model: string } | { ok: false; reason: string }) & { view?: EnginesView };
 
 /** An agent using the mouse and keyboard: which task, and since when (epoch ms). What the app's band names. */
 export interface DesktopDriving {

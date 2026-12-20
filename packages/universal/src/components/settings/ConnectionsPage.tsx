@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { View } from "@tamagui/core";
-import { checkedAgo, engineJobFor, providerGroups, useLocalEngines, useLocalModels } from "@jaira/ui/connectionsModel";
+import { checkedAgo, engineJobFor, isModelDownloadJob, providerGroups, useLocalEngines, useLocalModels } from "@jaira/ui/connectionsModel";
 import { installLogsOf } from "@jaira/ui/installLog";
 import { useMcpData } from "@jaira/ui/mcpData";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
@@ -13,7 +13,7 @@ import { ForgeRows } from "./connections/ForgeRows";
 import { GitRows } from "./connections/GitRows";
 import { McpServerRows } from "./connections/McpServerRows";
 import { NeedsAttention, useSettingsShell } from "./NeedsAttention";
-import { Body, Card, EnginesSection, Group, SettingsAppContext, SettingsSection, type ConnectRequest } from "@mist-weaver-framework/settings-ui";
+import { Body, Card, EnginesSection, Group, modelDownloadSubject, SettingsAppContext, SettingsSection, type ConnectRequest } from "@mist-weaver-framework/settings-ui";
 
 /**
  * Settings → Connections: what JaiRA can reach, and as whom — the agents, the model APIs, the local
@@ -166,7 +166,8 @@ const JAIRA_APP = { name: "JaiRA" } as const;
  * whole by settings-ui's `EnginesSection` — its own heading, which the sidebar's accordion lists — from
  * the framework's view the engine hands over (`localEngines:look`); JaiRA only carries its presses out:
  * an install is one of its install jobs (its log is the part's terminal), and use and serve are settings
- * writes in the layer Settings is editing.
+ * writes in the layer Settings is editing. Its "Get a model" asks the engine (`localEngines:hub`); a
+ * download is an install job too, under its subject, and a model's Remove is the engine's to refuse.
  */
 function LocalEngines(): JSX.Element {
   const { state, actions } = useShell();
@@ -183,9 +184,13 @@ function LocalEngines(): JSX.Element {
             ? await actions.engineAct({ type: "remove", engine: request.engine }, layer)
             : request.type === "engine-serve"
               ? await actions.engineAct({ type: "serve", model: request.model }, layer)
-              : request.type === "cancel"
-                ? void (await actions.cancelEngineInstall(request.job))
-                : undefined;
+              : request.type === "model-download"
+                ? await actions.downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant }, modelDownloadSubject(request.repo, request.quant))
+                : request.type === "model-remove"
+                  ? await actions.engineAct({ type: "remove-model", model: request.model }, layer)
+                  : request.type === "cancel"
+                    ? void (await (isModelDownloadJob(state.installLogs, request.job) ? actions.cancelModelDownload(request.job) : actions.cancelEngineInstall(request.job)))
+                    : undefined;
     if (next !== undefined) engines.set(next);
   };
   return (
@@ -195,8 +200,9 @@ function LocalEngines(): JSX.Element {
           <EnginesSection
             engines={view}
             jobFor={engineJobFor(state.installLogs, view)}
-            hide={(build) => actions.hideInstallLog({ kind: "engine", name: build })}
+            hide={(id) => actions.hideInstallLog({ kind: isModelDownloadJob(state.installLogs, id) ? "model" : "engine", name: id })}
             onConnect={onConnect}
+            onHub={actions.askHub}
             busy={state.busy || engines.checking}
           />
         ) : (

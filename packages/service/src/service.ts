@@ -959,8 +959,23 @@ import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/a
 import { EngineStore, freePort } from "@declarative-ai/llm/engines";
 import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
 import { isRouteEnabled } from "@declarative-ai/llm/models-config";
-import { engineInUseOfKey, engineProgressSayer, enginesViewOf, localRouteForModel, lookAtEngines, servingOf, type EnginesFound, type EnginesView } from "@mist-weaver-framework/connections/engines";
-import type { JairaModelRoute, LocalEngineOutcome } from "@jaira/shared";
+import {
+  answerHub,
+  downloadModel,
+  downloadSubjectOf,
+  engineInUseOfKey,
+  engineProgressSayer,
+  enginesViewOf,
+  localRouteForModel,
+  lookAtEngines,
+  removeModel,
+  servingOf,
+  type EnginesFound,
+  type EnginesView,
+  type HubAnswer,
+  type HubRequest as EnginesHubRequest,
+} from "@mist-weaver-framework/connections/engines";
+import type { JairaModelRoute, LocalEngineOutcome, LocalModelDownloadOutcome } from "@jaira/shared";
 import { machineTags } from "./machine";
 import { candidatesOf, isOwnRecord, Placement, queuedView, waitsForWords, workspaceKey, type HeldStart, type MachineCapacity, type MachineOrder, type PlacementRules, type PlacementThresholds, type QueuedTask } from "./placement";
 import { ResourceSampler } from "./resources";
@@ -5350,6 +5365,7 @@ export class AppService {
     // holds its model's memory for as long as it runs (`ServedRouters`). After the sessions, whose runs
     // have ended. A build still downloading stops too.
     for (const install of this.engineInstalls.values()) install.abort();
+    for (const download of this.modelDownloads.values()) download.abort();
     this.servedKeys.clear();
     await this.servedRouters.stopAll();
     // Last: a command a run or a look started and the close did not wait on ends before the engine says
@@ -15316,6 +15332,82 @@ export class AppService {
     const doc = this.readConfig(request.project)[request.layer];
     this.writeConfig({ layer: request.layer, ...(request.project !== undefined ? { project: request.project } : {}), config: withLocalServe(doc, local) });
     return this.enginesViewFor(this.enginesFound ?? (await this.lookedAtEngines()), request.project);
+  }
+
+  // --- models from Hugging Face: the Local engines part's "Get a model", its downloads and removals ---
+  //
+  // The questions, a download and a removal are the framework's (`answerHub`, `downloadModel`,
+  // `removeModel`): JaiRA asks them for this machine, runs a download as one of its install jobs, and
+  // looks at the machine again after either.
+
+  /** Downloads still running, by their subject (`model:<repo>:<quant>`) — what Cancel aborts. */
+  private readonly modelDownloads = new Map<string, AbortController>();
+
+  /**
+   * One of the Hugging Face browser's questions — a search, or a repo's quants — answered for this
+   * machine: each quant's fit is against the machine of the last look. Never refused: a failure is the
+   * answer's `hub-error`.
+   */
+  askHub(request: EnginesHubRequest): Promise<HubAnswer> {
+    return answerHub(request, { env: process.env, home: homedir(), ...(this.enginesFound !== undefined ? { machine: this.enginesFound.machine } : {}) });
+  }
+
+  /**
+   * Download a quant into Hugging Face's cache, as an install job: what it says as it goes is
+   * `install:output` of target `{ kind: "model", name: <subject> }` (`downloadSubjectOf`) — a line as
+   * each file starts and about every tenth of it with the speed, one for each check, and where it landed.
+   * One at a time per quant; the machine is looked at again once it ends. A download cancelled leaves
+   * what it fetched, for the next to resume from.
+   */
+  async downloadHubModel(request: { repo: string; revision: string; quant: string }): Promise<LocalModelDownloadOutcome> {
+    for (const field of ["repo", "revision", "quant"] as const) {
+      if (typeof request[field] !== "string" || request[field].trim() === "") throw this.refusal("config", `a model's download names its ${field}`);
+    }
+    const subject = downloadSubjectOf(request.repo, request.quant);
+    if (this.modelDownloads.has(subject)) return { ok: false, reason: `${request.quant} of ${request.repo} is already being downloaded` };
+    const controller = new AbortController();
+    this.modelDownloads.set(subject, controller);
+    const output = this.installOutput({ kind: "model", name: subject });
+    let outcome: LocalModelDownloadOutcome;
+    try {
+      // No `fetch` of JaiRA's: the framework's own HTTP/1.1 agent, since Node's HTTP/2 fetch to the CDN is
+      // a twentieth of the speed.
+      const model = await downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant, env: process.env, home: homedir(), say: output.say, signal: controller.signal });
+      outcome = { ok: true, model: model.path };
+    } catch (e) {
+      outcome = { ok: false, reason: controller.signal.aborted ? "the download was cancelled" : e instanceof Error ? e.message : String(e) };
+    } finally {
+      output.end();
+      this.modelDownloads.delete(subject);
+    }
+    try {
+      return { ...outcome, view: await this.probeEngines() };
+    } catch {
+      return outcome;
+    }
+  }
+
+  /** Give up on a download still running, by its subject. */
+  cancelModelDownload(subject: string): void {
+    this.modelDownloads.get(subject)?.abort();
+  }
+
+  /**
+   * Delete a model the last look found from Hugging Face's cache, and the blobs nothing else uses. The
+   * framework refuses, in a sentence, the one the `local` route serves (`project`'s settings, else the
+   * focused one's), one it did not find, and one outside a Hugging Face cache folder; JaiRA says it as
+   * its refusal. The machine is looked at again after.
+   */
+  async removeEngineModel(request: { model: string; project?: string }): Promise<EnginesView> {
+    const found = this.enginesFound;
+    if (found === undefined) throw this.refusal("config", "the models here have not been looked at yet: check again");
+    const serving = servingOf(this.localRouteOf(request.project))?.model;
+    try {
+      await removeModel(found, request.model, serving !== undefined ? { serving } : {});
+    } catch (e) {
+      throw this.refusal("config", e instanceof Error ? e.message : String(e));
+    }
+    return this.probeEngines(request.project !== undefined ? { project: request.project } : {});
   }
 
   /** A look at the engines, for a view asked for before any was taken. */

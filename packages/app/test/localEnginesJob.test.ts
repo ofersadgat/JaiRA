@@ -39,3 +39,24 @@ describe("an engine's install, as a job", () => {
     expect(ended({ ok: false, reason: "sha256 does not match" })).toMatchObject({ state: "failed", error: "sha256 does not match" });
   });
 });
+
+describe("a model's download, as a job", () => {
+  const SUBJECT = "model:unsloth/Qwen3-0.6B-GGUF:UD-IQ1_S";
+
+  it("is the log of kind model under its subject, which is its id, and is told from a build's install", async () => {
+    const { isModelDownloadJob } = await import("../src/renderer/connectionsModel");
+    const logs = { [`model:${SUBJECT}`]: appendInstallLog(started, "Downloading Qwen3-0.6B-UD-IQ1_S.gguf: 0 B of 215 MB\n"), [`engine:${BUILD}`]: started };
+    expect(engineJobFor(logs, view)(SUBJECT)).toEqual({
+      id: SUBJECT,
+      subject: SUBJECT,
+      title: "Downloading unsloth/Qwen3-0.6B-GGUF UD-IQ1_S",
+      output: "Downloading Qwen3-0.6B-UD-IQ1_S.gguf: 0 B of 215 MB\n",
+      state: "running",
+      startedAt: "",
+    });
+    expect(isModelDownloadJob(logs, SUBJECT)).toBe(true);
+    expect(isModelDownloadJob(logs, BUILD)).toBe(false);
+    const ended = engineJobFor({ [`model:${SUBJECT}`]: { ...started, running: false, outcome: { ok: false, reason: "the download was cancelled" } } }, undefined)(SUBJECT);
+    expect(ended).toMatchObject({ state: "cancelled" });
+  });
+});

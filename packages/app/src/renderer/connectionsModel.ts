@@ -502,26 +502,46 @@ export interface EngineJob {
  * A build's install, as the shared Local engines part shows a job (by subject `engine:<build>`): from
  * the store's install log of target `{ kind: "engine", name: build }`, so the output the service sends
  * as `install:output` is what the part's terminal shows. Its id is the build, which is what Cancel and
- * Hide name.
+ * Hide name. A model's download is the same, by its subject (`model:<repo>:<quant>`), from the log of
+ * target `{ kind: "model", name: subject }`; its id is the subject ({@link isModelDownloadJob}).
  */
 export function engineJobFor(logs: Readonly<Record<string, InstallLog>>, view: EnginesView | undefined): (subject: string) => EngineJob | undefined {
   return (subject) => {
+    const download = logs[installLogKey({ kind: "model", name: subject })];
+    if (download !== undefined) return jobOfLog(download, subject, subject, `Downloading ${downloadLabelOf(subject)}`);
     if (!subject.startsWith("engine:")) return undefined;
     const build = subject.slice("engine:".length);
     const log = logs[installLogKey({ kind: "engine", name: build })];
     if (log === undefined) return undefined;
-    const head = installLogHeadOf(log);
     const label = view?.install.find((choice) => choice.build === build)?.label ?? build;
-    const state: EngineJob["state"] = log.running ? "running" : head.tone === "ok" ? "done" : head.tone === "cancelled" ? "cancelled" : "failed";
-    return {
-      id: build,
-      subject,
-      title: `Installing ${label}`,
-      output: log.blocks.map((block) => block.text).join(""),
-      state,
-      ...(state === "failed" && log.outcome?.ok === false ? { error: log.outcome.reason } : {}),
-      startedAt: "",
-    };
+    return jobOfLog(log, build, subject, `Installing ${label}`);
+  };
+}
+
+/** Is a job the part names (by its id) a model's download, rather than a build's install: what Cancel and Hide go by. */
+export function isModelDownloadJob(logs: Readonly<Record<string, InstallLog>>, id: string): boolean {
+  return logs[installLogKey({ kind: "model", name: id })] !== undefined;
+}
+
+/** A download's subject as its job's title says it: `unsloth/Qwen3-0.6B-GGUF UD-IQ1_S` of `model:unsloth/Qwen3-0.6B-GGUF:UD-IQ1_S`. */
+function downloadLabelOf(subject: string): string {
+  const what = subject.replace(/^model:/, "");
+  const at = what.lastIndexOf(":");
+  return at > 0 ? `${what.slice(0, at)} ${what.slice(at + 1)}` : what;
+}
+
+/** An install log read as settings-ui's job: running, done, cancelled, or failed with why. */
+function jobOfLog(log: InstallLog, id: string, subject: string, title: string): EngineJob {
+  const head = installLogHeadOf(log);
+  const state: EngineJob["state"] = log.running ? "running" : head.tone === "ok" ? "done" : head.tone === "cancelled" ? "cancelled" : "failed";
+  return {
+    id,
+    subject,
+    title,
+    output: log.blocks.map((block) => block.text).join(""),
+    state,
+    ...(state === "failed" && log.outcome?.ok === false ? { error: log.outcome.reason } : {}),
+    startedAt: "",
   };
 }
 

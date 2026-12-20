@@ -84,7 +84,7 @@ import type {
 } from "@jaira/shared/browser";
 import { withNoticeRead } from "./noticesModel";
 import { appendInstallLog, installLogKey, startedInstallLog, startedSignInLog, type InstallLog } from "./installLog";
-import type { EnginesView } from "@mist-weaver-framework/connections/engines";
+import type { EnginesView, HubAnswer, HubRequest } from "@mist-weaver-framework/connections/engines";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
@@ -4748,25 +4748,66 @@ export function useApp() {
         }
       },
       /**
-       * Use, remove or serve on the page's Local engines: each answers with the page's view as it now
-       * stands. A serve (and a use, which serves again what is served with the engine now in use) is a
-       * settings write in `layer`, the one Settings is editing — this machine's engines, so refused while
-       * Settings' path names another machine.
+       * A question from the Local engines part's Hugging Face browser (a search, a repo's quants), asked of
+       * this machine's engine. Its failures are the answer's `hub-error`; one that could not be asked at
+       * all rejects, which the part says the same way.
        */
-      engineAct: async (act: { type: "use"; engine: string } | { type: "remove"; engine: string } | { type: "serve"; model: string | null }, layer: ConfigLayer): Promise<EnginesView | undefined> => {
+      askHub: (request: HubRequest): Promise<HubAnswer> => invoke("localEngines:hub", request),
+      /**
+       * Download a quant into Hugging Face's cache (Local engines' "Get a model", or a model's "Download the
+       * rest"): its log is the download's, under `subject` (the page's `model:<repo>:<quant>`), kept until
+       * Hide as an install's is. Answers with the machine looked at again once it ends.
+       */
+      downloadModel: async (request: { repo: string; revision: string; quant: string }, subject: string): Promise<EnginesView | undefined> => {
+        const key = installLogKey({ kind: "model", name: subject });
+        if (ref.current.installLogs[key]?.running === true) return undefined;
+        patch({ installLogs: { ...ref.current.installLogs, [key]: { ...startedInstallLog(undefined), update: false } }, error: null });
+        let outcome: InstallLog["outcome"];
+        let view: EnginesView | undefined;
+        try {
+          const answered = await invoke("localEngines:download", request);
+          outcome = answered.ok ? { ok: true } : { ok: false, reason: answered.reason };
+          view = answered.view;
+        } catch (e) {
+          outcome = { ok: false, reason: e instanceof Error ? e.message : String(e) };
+          fail(e);
+        } finally {
+          const log = ref.current.installLogs[key];
+          if (log !== undefined) patch({ installLogs: { ...ref.current.installLogs, [key]: { ...log, running: false, outcome } } });
+        }
+        return view;
+      },
+      cancelModelDownload: async (subject: string) => {
+        try {
+          await invoke("localEngines:cancelDownload", { subject });
+        } catch (e) {
+          fail(e);
+        }
+      },
+      /**
+       * Use, remove or serve on the page's Local engines, or remove a model from Hugging Face's cache: each
+       * answers with the page's view as it now stands. A serve (and a use, which serves again what is
+       * served with the engine now in use) is a settings write in `layer`, the one Settings is editing —
+       * this machine's engines, so refused while Settings' path names another machine. A model's removal
+       * is refused for the one the `local` route serves in the project Settings is on (on this machine).
+       */
+      engineAct: async (act: { type: "use"; engine: string } | { type: "remove"; engine: string } | { type: "serve"; model: string | null } | { type: "remove-model"; model: string }, layer: ConfigLayer): Promise<EnginesView | undefined> => {
         patch({ busy: true, error: null });
         try {
           const target = settingsTarget();
-          if (act.type !== "remove" && target?.machine !== undefined) throw new Error("Local engines are this machine's: serve a model from Settings on the machine it is on");
-          const project = target?.project !== undefined ? { project: target.project } : {};
+          const writes = act.type === "use" || act.type === "serve";
+          if (writes && target?.machine !== undefined) throw new Error("Local engines are this machine's: serve a model from Settings on the machine it is on");
+          const project = target?.project !== undefined && target.machine === undefined ? { project: target.project } : {};
           const view =
             act.type === "remove"
               ? await invoke("localEngines:remove", { engine: act.engine })
-              : act.type === "use"
-                ? await invoke("localEngines:use", { engine: act.engine, layer, ...project })
-                : await invoke("localEngines:serve", { model: act.model, layer, ...project });
+              : act.type === "remove-model"
+                ? await invoke("localEngines:removeModel", { model: act.model, ...project })
+                : act.type === "use"
+                  ? await invoke("localEngines:use", { engine: act.engine, layer, ...project })
+                  : await invoke("localEngines:serve", { model: act.model, layer, ...project });
           patch({ busy: false });
-          if (act.type !== "remove") await refreshConfig();
+          if (writes) await refreshConfig();
           return view;
         } catch (e) {
           fail(e);
