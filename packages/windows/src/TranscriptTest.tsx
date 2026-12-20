@@ -1,4 +1,4 @@
-import { useMemo, type JSX, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import type { JsonValue } from "@declarative-ai/json";
 import type { EventEntry, MessageEntry, ToolEntry, TranscriptEntry } from "@jaira/ui/transcript";
@@ -19,10 +19,22 @@ import { Paper } from "../../universal/src/components/chat/Paper";
  *
  * `gate` asks a gate at a call near the top, and `cut` arms a cut from a message near the top: each must
  * be drawn however far above the end it is. `two` draws it on two sheets, a mark between, as a fork does.
+ * `grow` adds an answer every 700 ms, as a reply coming in does: the sheet moves up under a pointer held
+ * still, and the buttons a lane brought out under it (`LaneStack`) must stay (2026-12-19).
  * Read through the debugger (`RailOverlay`'s shapes, the transcript's start), not by looking.
  */
 export function TranscriptTest({ mode }: { mode: string }): JSX.Element {
-  const entries = useMemo(conversation, []);
+  const whole = useMemo(conversation, []);
+  const [grown, setGrown] = useState(0);
+  useEffect(() => {
+    if (mode !== "grow") return undefined;
+    const timer = setInterval(() => setGrown((n) => n + 1), 700);
+    return () => clearInterval(timer);
+  }, [mode]);
+  const entries = useMemo(
+    () => (grown === 0 ? whole : [...whole, ...Array.from({ length: grown }, (_, i) => said(200 + i, `Still going, ${i + 1}: more of a reply that keeps coming in.`, "assistant", 100 + i))]),
+    [whole, grown],
+  );
   const half = Math.floor(entries.length / 2);
   const gateAt = useMemo(
     () => (mode === "gate" ? (callId: string): ReactNode | undefined => (callId === "gate-call" ? <Text testID="test-gate">a gate asked at its call</Text> : undefined) : undefined),

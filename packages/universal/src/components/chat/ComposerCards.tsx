@@ -1,5 +1,5 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
+import { View as RNView, ScrollView, useWindowDimensions, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { SettingOrigin } from "@jaira/shared/browser";
 import { EFFORT_HINTS, VENDOR_NAMES, cascadeOf, modalitiesOf, modalityIcon, originWordsOf, repoint, tierOf, type PickModel } from "@jaira/ui/composerCards";
@@ -322,6 +322,10 @@ export function RouteCascade({ routes, models, current, onPick }: { routes: read
     setRoute(r);
     setGroup(undefined);
   };
+  // Each column scrolls inside the card's fixed 208. On web the box itself scrolls (`overflow-y`);
+  // elsewhere that style is dropped and the box only clips, so a `ScrollView` fills it — without one,
+  // JaiRA for Windows showed claude-cli's first five models of ~36 and no way to reach the rest
+  // (2026-12-19).
   const col = (last: boolean, children: ReactNode, first = false): JSX.Element => (
     <View
       flexDirection="column"
@@ -330,11 +334,15 @@ export function RouteCascade({ routes, models, current, onPick }: { routes: read
       flexShrink={0}
       // The width 148 holds for the last column too, under its `minWidth` 190: it is 190.
       {...(last ? { width: 148, backgroundColor: t.mix(t.v("panel-2"), 45, "transparent") as never } : { width: first ? 204 : 148, ...edge(t, { right: 1 }) })}
-      padding={3}
-      {...({ overflowY: "auto" } as object)}
-      {...(viewScrollbarProps(t) as object)}
+      {...((isWeb ? { padding: 3, overflowY: "auto", ...viewScrollbarProps(t) } : {}) as object)}
     >
-      {children}
+      {isWeb ? (
+        children
+      ) : (
+        <ScrollView style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 } as never} contentContainerStyle={{ padding: 3 } as never}>
+          {children}
+        </ScrollView>
+      )}
     </View>
   );
   const leafName = (id: string, lit: boolean): JSX.Element => (

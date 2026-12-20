@@ -64,6 +64,8 @@ export function WindowsApp(): JSX.Element {
           <Replayed>
             <TokenRoot palette="ink" scheme="light">
               <TranscriptTest mode={test.slice("transcript:".length)} />
+              {/* Over it, as in the app: where a lane's buttons and the hover cards are drawn. */}
+              <OverlayHost />
             </TokenRoot>
           </Replayed>
         </TamaguiProvider>
