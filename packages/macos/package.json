@@ -1,0 +1,30 @@
+{
+  "name": "@jaira/macos",
+  "version": "0.1.0",
+  "description": "JaiRA for Mac: the universal tree in a native window (react-native-macos), a client of this machine's engine as Electron's window is.",
+  "private": true,
+  "scripts": {
+    "app": "node scripts/dev.mjs --production",
+    "dev": "node scripts/dev.mjs",
+    "start": "react-native start",
+    "pods": "cd macos && pod install",
+    "bundle": "react-native bundle --platform macos --entry-file index.js --bundle-output dist/main.jsbundle --sourcemap-output dist/main.jsbundle.map --assets-dest dist --dev false --reset-cache",
+    "icon": "node scripts/icon.mjs",
+    "licenses": "tsx scripts/licenses.mts",
+    "dist": "node scripts/dist.mjs"
+  },
+  "dependencies": {
+    "@jaira/universal": "*",
+    "@mist-weaver-framework/windows": "file:../../../mist-weaver-framework/packages/windows",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-macos": "0.83.2",
+    "react-native-svg": "15.16.0",
+    "react-native-webview": "14.0.1"
+  },
+  "devDependencies": {
+    "@react-native-community/cli": "^20.2.0",
+    "@react-native/babel-preset": "0.83.10",
+    "@react-native/metro-config": "0.83.10"
+  }
+}

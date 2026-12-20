@@ -1702,7 +1702,7 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
               </button>
             )
           ) : null}
-          <button type="button" aria-label="Properties panel" aria-pressed={panelOpen} title="Properties, tweaks, layers and comments (Ctrl+\)" onClick={() => setPanelOpen((was) => !was)} style={{ ...iconButton, background: panelOpen ? "var(--fill-ghost-selected, #e5e8f1)" : "transparent" }}>
+          <button type="button" aria-label="Properties panel" aria-pressed={panelOpen} title={`Properties, tweaks, layers and comments (${MOD}+\\)`} onClick={() => setPanelOpen((was) => !was)} style={{ ...iconButton, background: panelOpen ? "var(--fill-ghost-selected, #e5e8f1)" : "transparent" }}>
             <Glyph d={SLIDERS} />
           </button>
           <button type="button" aria-label="Zoom" aria-haspopup="menu" title="Zoom" onClick={(e) => openMenu({ kind: "zoom" }, e.currentTarget)} style={{ ...textButton, fontVariantNumeric: "tabular-nums" }}>
@@ -1731,7 +1731,7 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
                       .filter(([, count]) => (count as number) > 0)
                       .map(([what, count]) => `${String(count)} ${String(what)}${count === 1 ? "" : "s"}`)
                       .join(", ")}
-                    . Drag one to move the artboards and notes together; arrows nudge them; Ctrl+C, Ctrl+D and Delete take them all.
+                    . Drag one to move the artboards and notes together; arrows nudge them; {MOD}+C, {MOD}+D and Delete take them all.
                   </p>
                   <button type="button" style={button} onClick={remove}>
                     Delete them

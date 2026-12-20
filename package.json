@@ -10,6 +10,9 @@
   "mist-weaver-framework": {
     "windows": [
       "packages/windows"
+    ],
+    "macos": [
+      "packages/macos"
     ]
   },
   "scripts": {
@@ -30,7 +33,10 @@
     "app:dist": "npm --workspace @jaira/app run dist",
     "app:native": "npm --workspace @jaira/windows run app --",
     "dev:native": "npm --workspace @jaira/windows run dev --",
+    "app:mac": "npm --workspace @jaira/macos run app --",
+    "dev:mac": "npm --workspace @jaira/macos run dev --",
     "windows:dist": "npm --workspace @jaira/windows run dist",
+    "mac:dist": "npm --workspace @jaira/macos run dist --",
     "release-major-version": "release bump major",
     "release-minor-version": "release bump minor",
     "release-patch-version": "release bump patch",
@@ -40,6 +46,11 @@
     "release-windows-minor-version": "release bump minor --windows",
     "release-windows-patch-version": "release bump patch --windows",
     "release-windows-nightly-version": "release bump nightly --windows",
+    "release-macos-stable-version": "release bump stable --macos",
+    "release-macos-major-version": "release bump major --macos",
+    "release-macos-minor-version": "release bump minor --macos",
+    "release-macos-patch-version": "release bump patch --macos",
+    "release-macos-nightly-version": "release bump nightly --macos",
     "licenses:sync": "tsx packages/app/licenses/sync.ts",
     "schemas:sync": "node packages/shared/scripts/vendorSchemas.mjs"
   },

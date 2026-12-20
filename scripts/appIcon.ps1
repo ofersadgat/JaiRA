@@ -21,6 +21,9 @@
     packages/client/assets/icon.png                       the phone app (iOS and Android mask it)
     packages/windows/windows/JaiRA/JaiRA.ico, small.ico   the native Windows exe
     packages/windows/windows/JaiRA.Package/Images/*.png   the native Windows package's tiles
+
+  The native Mac app's icon set (packages/macos/macos/JaiRA-macOS/Assets.xcassets/AppIcon.appiconset) is
+  icon-mac.png at each size, made on a Mac afterwards: node packages/macos/scripts/icon.mjs
 #>
 param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
