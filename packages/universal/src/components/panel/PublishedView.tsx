@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { ScrollView, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { publishedMime, type ArtifactComment, type PublishedVersion } from "@jaira/shared/browser";
+import { canvasReading } from "@jaira/ui/canvasReading";
 import { artboardStamps, type CanvasPlace } from "@jaira/ui/canvasUpdate";
 import { invoke } from "@jaira/ui/store";
 import { shownKindOf, shownMimeOf, type PublishedRef } from "@jaira/ui/transcriptRows";
@@ -37,7 +38,10 @@ import { callCardOf } from "./publishedCard";
  *                    opens one for whoever can save: tools, panels, ▶ on its interactive artboards,
  *                    comments), and as a board of its artboards where nobody saves — a version a newer
  *                    one replaced, and the phone
- *   Rendered/Source  the entry file's (a canvas's: its first artboard's) as any value's
+ *   Rendered/Source  the entry file's, as any value's. A canvas is all of its files (`canvasReading.ts`):
+ *                    its views are JSON and Source of the whole of it, and it has no Rendered, Artifact
+ *                    being the canvas drawn (the person, 2026-12-29: "all the buttons should be different
+ *                    views of the canvas itself, not an item in the canvas")
  *   the places       the title bar's right: the three place buttons (decision 0025, `PlaceButtons`) —
  *                    Main view, Split, Side panel — the place it is in lit, a press moving it there
  *                    (`places.ts`); no Split on a phone, no Side panel in a room without one. In the
@@ -235,25 +239,9 @@ export function PublishedView({
 
   const index = files?.["project/canvas.json"];
   const stamps = useMemo(() => (published.kind === "canvas" && files !== null ? artboardStamps(files) : undefined), [published.kind, files]);
-  /** What Rendered and Source show: the entry file, or a canvas's first artboard. */
-  const shownPath =
-    published.kind !== "canvas"
-      ? published.entry
-      : (() => {
-          try {
-            const parsed = JSON.parse(index ?? "{}") as { order?: string[]; boards?: Record<string, unknown> };
-            const first = parsed.order?.[0] ?? Object.keys(parsed.boards ?? {})[0];
-            return first !== undefined ? `project/${first}` : "project/canvas.json";
-          } catch {
-            return "project/canvas.json";
-          }
-        })();
-  const shownText = files?.[shownPath];
-  /**
-   * Where Rendered runs a canvas's artboard: from the canvas's grant, beside the runtime that fills its
-   * template (`support.js`). Its text alone, drawn inert, is boxes and `{{item.name}}`s.
-   */
-  const artboardAt = published.kind === "canvas" && frame !== null && shownPath.endsWith(".dc.html") ? `${frame.slice(0, frame.lastIndexOf("project/canvas.json"))}${shownPath.split("/").map(encodeURIComponent).join("/")}` : null;
+  /** What the views beside Artifact read: the whole canvas, or the entry file. */
+  const canvas = useMemo(() => (published.kind === "canvas" ? canvasReading(files ?? {}) : undefined), [published.kind, files]);
+  const shownText = files?.[published.entry];
 
   const openVersions = (e: GestureResponderEvent): void => {
     const el = (e as unknown as { currentTarget?: { getBoundingClientRect?: () => DOMRect } }).currentTarget;
@@ -503,9 +491,9 @@ export function PublishedView({
   return (
     <View minWidth={0} {...(fill ? { flex: 1, minHeight: 0 } : {})}>
       <ValueView
-        value={{ path: shownPath, mediaType: publishedMime(shownPath), content: shownText ?? "" }}
-        hint={{ mime: publishedMime(shownPath) }}
-        runsAt={artboardAt}
+        {...(canvas !== undefined
+          ? { value: canvas.value, source: canvas.source, name: `${published.title ?? "canvas"}.json` }
+          : { value: { path: published.entry, mediaType: publishedMime(published.entry), content: shownText ?? "" }, hint: { mime: publishedMime(published.entry) } })}
         pinned={fill}
         titleBar={titleBar}
         lead={{

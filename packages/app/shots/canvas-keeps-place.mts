@@ -10,7 +10,8 @@
  *   - an artboard changed is drawn with its new text in the frame it has;
  *   - an artboard whose imported card changed is loaded again, alone;
  *   - versions published in quick succession leave the editor open, and the view where it is;
- *   - the person's own move of an artboard is kept, and the next version taken after it.
+ *   - the person's own move of an artboard is kept, and the next version taken after it;
+ *   - the tabs beside Artifact are JSON and Source, and each has every artboard, not the first alone.
  *
  *   npm run app:build
  *   npx tsx packages/app/shots/canvas-keeps-place.mts
@@ -234,6 +235,27 @@ async function main(): Promise<void> {
     check(after.view === dragged.view && after.frames["One"]?.x === dragged.frames["One"]?.x, "a version after the person's save: their move and the view stay");
     check((await words("Three")) === "Three, second", `a version after the person's save: it is drawn (${await words("Three")})`);
     await app.shot("4-after");
+
+    // The canvas's other views (2026-12-29: "different views of the canvas itself, not an item in the canvas").
+    const TABS = `[...document.querySelectorAll('[aria-label="How to show this"]')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
+    const press = async (tab: string): Promise<string> => {
+      const at = await app.evaluate<{ x: number; y: number }>(`(() => { const r = [...${TABS}.querySelectorAll("button, [role='button']")].find((b) => b.textContent === ${JSON.stringify(tab)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await app.clickAt(at.x, at.y);
+      await settle(800);
+      return app.evaluate<string>(`${TABS}.parentElement.parentElement.innerText`);
+    };
+    const tabs = await app.evaluate<string[]>(`[...${TABS}.querySelectorAll("[aria-pressed]")].map((b) => b.textContent)`);
+    check(tabs.join() === "Artifact,JSON,Source", `the canvas's views (${tabs.join()})`);
+    const FILES = ["canvas.json", "One.dc.html", "Two.dc.html", "Three.dc.html", "Four.dc.html", "Five.dc.html", "Card.dc.html"].map((f) => `project/${f}`);
+    const source = await press("Source");
+    check(FILES.every((f) => source.includes(`──── ${f} ────`)), `Source has every file (${FILES.filter((f) => !source.includes(`──── ${f} ────`)).join() || "all"})`);
+    await app.shot("5-source");
+    const json = await press("JSON");
+    check(FILES.every((f) => json.includes(`"${f}"`)), `JSON has every file (${FILES.filter((f) => !json.includes(`"${f}"`)).join() || "all"})`);
+    await app.shot("6-json");
+    await press("Artifact");
+    await settle(1500);
+    check(Object.keys((await look()).frames).length === 5, "back on Artifact, the canvas is there");
     if (failures.length > 0) throw new Error(`${String(failures.length)} failed`);
     console.log("canvas-keeps-place: passed");
   } catch (e) {

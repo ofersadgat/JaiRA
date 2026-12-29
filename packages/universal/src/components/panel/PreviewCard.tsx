@@ -40,6 +40,8 @@ export function PreviewCard({ item }: { item: PinnedValue }): JSX.Element {
         <ValueView
           value={item.value}
           pinned
+          {...(item.source !== undefined ? { source: item.source } : {})}
+          {...(item.name !== undefined ? { name: item.name } : {})}
           {...(item.hint !== undefined ? { hint: item.hint } : {})}
           {...(item.label !== undefined ? { label: item.label } : {})}
           {...(item.serve !== undefined ? { serve: item.serve } : {})}

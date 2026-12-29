@@ -66,6 +66,9 @@ export interface PinnedValue {
   /** `follows`: the publish call it goes on from, in its run (`splitModel.ts`' `artifactEntryOf`). */
   published?: { ref: PublishedRef; project?: string | undefined; follows?: number | undefined } | undefined;
   hint?: ViewHint | undefined;
+  /** What Source shows of it, and what it is called, as `ValueView` was given them. */
+  source?: string | undefined;
+  name?: string | undefined;
   label?: string | undefined;
   serve?: ((path: string) => Promise<ServedArtifact>) | undefined;
   onPrompt?: ((text: string) => void) | undefined;

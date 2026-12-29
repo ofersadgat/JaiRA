@@ -163,6 +163,11 @@ As the mockup draws it:
 
 - The view toggle is always shown, and gains **Artifact**: a page running under §4's frame, or a canvas
   drawn by §5's editor. `Rendered` stays today's inert drawing; `Source` the bytes (a canvas: its files).
+- Every tab on a canvas is a view of the **whole canvas** (the person, 2026-12-29: "all the buttons should
+  be different views of the canvas itself, not an item in the canvas"). They had read its first artboard.
+  A canvas has three: `Artifact`, the canvas drawn; `JSON`, every file by its path, `canvas.json` parsed;
+  `Source`, every file as written, each under its path. It has no `Rendered`, which would be `Artifact`
+  again, and no `Code`, which reads one file in one language.
 - The **version** picker is a segment in the same box, in the toggle's own type.
 - An artifact's **title bar** — glyph, title (a page's `<title>`, a canvas's `title`), detail, `Open` —
   sits ABOVE that row and never replaces it.

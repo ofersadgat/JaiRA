@@ -108,7 +108,8 @@ export function ValueView({
   outcomes,
   serve,
   onPrompt,
-  runsAt,
+  source,
+  name,
   pinned = false,
   lead,
   segment,
@@ -143,12 +144,10 @@ export function ValueView({
   serve?: ((path: string) => Promise<ServedArtifact>) | undefined;
   /** Where a message from an interactive artifact goes (the composer, filled, never sent). Absent ⇒ nowhere. */
   onPrompt?: ((text: string) => void) | undefined;
-  /**
-   * Where the html view RUNS the page, already granted: a published artifact's file at its version
-   * (`PublishedView`). A design canvas's artboard is a template its runtime (`support.js`, beside it in
-   * the grant) fills: drawn inert from its text it is boxes and `{{item.name}}`s (2026-12-03).
-   */
-  runsAt?: string | null | undefined;
+  /** What Source shows of a value written as text that is not one string: a canvas's files. Absent ⇒ the value. */
+  source?: string | undefined;
+  /** What the value is called, downloaded or opened in the panel, where it carries no name itself. */
+  name?: string | undefined;
   /**
    * The value owns its column (the panel's Preview card): the head padded 7 10 0 and 5 over the body,
    * the body taking what is left and scrolling, a page in it full bleed.
@@ -251,7 +250,6 @@ export function ValueView({
       // A page, which is web content by nature: the artifact island (a WebView on a phone) — the frame
       // it runs in where one was granted, otherwise the same page, inert.
       const onEvent = onPrompt === undefined ? undefined : (name: string, text: unknown): void => void (name === "prompt" && typeof text === "string" && onPrompt(text));
-      if (runsAt !== undefined && runsAt !== null) return <PageFrame text={String(showing)} url={runsAt} published pinned={pinned} {...(onEvent !== undefined ? { onEvent } : {})} t={t} />;
       return <PageFrame text={String(showing)} url={frameUrl} pinned={pinned} {...(onEvent !== undefined ? { onEvent } : {})} t={t} />;
     }
     if (view === "code") {
@@ -297,14 +295,14 @@ export function ValueView({
       // The text as written, in the data face, to type into.
       return <EditSource value={showing} onChange={writing} inline={inline} t={t} />;
     }
-    return <Source value={showing} ceiling={ceiling} t={t} />;
+    return <Source value={source ?? showing} ceiling={ceiling} t={t} />;
   })();
 
   // The ⋯ menu: save it, and — where there is a panel — open it there.
   const panel = useValuePanel();
   const [more, setMore] = useState<MenuAt | null>(null);
   const openMore = (x: number, y: number): void => {
-    const downloadName = fileNameOf(artifact?.path, mime, typeof showing === "string");
+    const downloadName = name?.replace(/[\\/:*?"<>|]/g, "-") ?? fileNameOf(artifact?.path, mime, typeof showing === "string");
     setMore({
       x: x - MENU_WIDTH,
       y,
@@ -323,8 +321,10 @@ export function ValueView({
                 note: "keeps it on screen while you carry on",
                 onSelect: () =>
                   panel.open({
-                    title: artifact?.path ?? artifact?.name ?? label ?? "Value",
+                    title: artifact?.path ?? artifact?.name ?? name ?? label ?? "Value",
                     value,
+                    ...(source !== undefined ? { source } : {}),
+                    ...(name !== undefined ? { name } : {}),
                     ...(hint !== undefined ? { hint } : {}),
                     ...(label !== undefined ? { label } : {}),
                     // A live artifact keeps running where it goes: the grant travels with the value.
@@ -574,7 +574,7 @@ function pinnedBody(page: boolean, t: Tokens): Record<string, unknown> {
  * A pinned frame is as tall as the room measured for it (a `flex: 1` box round the island). On a phone
  * the island page draws the page inert and as tall as its content: `style` and `strut` are web's.
  */
-function PageFrame({ text, url, published = false, pinned, onEvent, t }: { text: string; url: string | null; published?: boolean; pinned: boolean; onEvent?: (name: string, value: unknown) => void; t: Tokens }): JSX.Element {
+function PageFrame({ text, url, pinned, onEvent, t }: { text: string; url: string | null; pinned: boolean; onEvent?: (name: string, value: unknown) => void; t: Tokens }): JSX.Element {
   const [room, setRoom] = useState<number | null>(null);
   // Pinned, the frame is a block that fills its box: it stands on no line, so it takes no strut.
   const box = pinned
@@ -585,8 +585,7 @@ function PageFrame({ text, url, published = false, pinned, onEvent, t }: { text:
   const face = font(t, { voice: "app", scale: 13 / 12.5 });
   const px = (v: unknown): unknown => (typeof v === "number" ? `${v}px` : v);
   const strut = pinned ? undefined : { fontFamily: face["fontFamily"], fontSize: px(face["fontSize"]), lineHeight: px(face["lineHeight"]) };
-  // A published grant is an origin of its own (`InteractiveArtifact`): the page may read its own files.
-  const island = <Island component="artifact" props={{ text, ...(url !== null ? { url, ...(published ? { published: true } : {}) } : {}), style, ...(strut !== undefined ? { strut } : {}) }} {...(onEvent !== undefined ? { onEvent } : {})} />;
+  const island = <Island component="artifact" props={{ text, ...(url !== null ? { url } : {}), style, ...(strut !== undefined ? { strut } : {}) }} {...(onEvent !== undefined ? { onEvent } : {})} />;
   if (!pinned) return island;
   return (
     <View flex={1} minHeight={0} onLayout={(e: LayoutChangeEvent) => setRoom(e.nativeEvent.layout.height)}>
