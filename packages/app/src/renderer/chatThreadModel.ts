@@ -48,6 +48,53 @@ export type Arming =
  */
 export const KEPT = "";
 
+/**
+ * A message this window sent, kept until the conversation holds it. `from`: the first turn it can be —
+ * where the thread ended as it was sent, the turn it replaces, or 0 for the one that opened it.
+ */
+export interface SentMessage {
+  text: string;
+  from: number;
+}
+
+/** The turn after the last one the thread holds; with no thread, one nothing is past. */
+function endOfThread(thread: ChatThreadView | null): number {
+  return thread === null ? Number.POSITIVE_INFINITY : (thread.session.first ?? 0) + thread.session.turns.length;
+}
+
+/** `sent` without the last message that says `text`: one that went another way, or was never taken. */
+function withoutLast(sent: readonly SentMessage[], text: string): readonly SentMessage[] {
+  const at = sent.map((m) => m.text).lastIndexOf(text);
+  return sent.filter((_, k) => k !== at);
+}
+
+/** "Holds", not "equals": the engine can add its background processes' ends to what it delivers. */
+function saidIn(thread: ChatThreadView | null, text: string): boolean {
+  return (thread?.session.turns ?? []).some((turn) => turn.role === "user" && holdsSentMessage(turn.text, text));
+}
+
+/**
+ * Whether the conversation holds a sent message: among the turns read, or above them. A long thread is
+ * read from its end (`SessionView.first`), so one that starts past where the message went has it in the
+ * part not read. Looked for only among the turns read, the message a conversation opened with came back
+ * under its newest reply, as still on its way, once the thread outgrew its tail (2026-12-29).
+ */
+export function threadHolds(thread: ChatThreadView | null, message: SentMessage): boolean {
+  return (thread?.session.first ?? 0) > message.from || saidIn(thread, message.text);
+}
+
+/**
+ * The messages drawn as on their way: the ones the engine says never reached the conversation and are
+ * being sent again (`unsent`), then the ones this window sent that the thread does not hold yet. One
+ * that is both is said once.
+ */
+export function pendingMessagesOf(thread: ChatThreadView | null, unsent: readonly string[], sent: readonly SentMessage[]): string[] {
+  return [
+    ...unsent.filter((text) => !saidIn(thread, text)),
+    ...sent.filter((m) => !unsent.some((u) => holdsSentMessage(u, m.text)) && !threadHolds(thread, m)).map((m) => m.text),
+  ];
+}
+
 /** What a side of a split is CALLED: the message that opens it, which is what was said differently. */
 export function labelForBranch(turns: readonly SessionTurn[], fallback: string): string {
   const opening = turns.find((turn) => turn.role === "user")?.text?.trim();
@@ -241,7 +288,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * first, and with a boolean the composer went idle the moment either of them landed.
    */
   const [sending, setSending] = useState(0);
-  const [sent, setSent] = useState<string[]>([]);
+  const [sent, setSent] = useState<readonly SentMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   /**
    * Why the thread could not be read, while it cannot. Said rather than swallowed: a conversation
@@ -435,7 +482,9 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    */
   const deliver = (instanceId: string, message: string, at: string | undefined, refused?: () => void): void => {
     setSending((n) => n + 1);
-    setSent((was) => [...was, message]);
+    // In another message's place it lands there; else after everything the thread holds.
+    const replaces = at === undefined ? undefined : thread?.points.find((point) => point.at === at)?.turn;
+    setSent((was) => [...was, { text: message, from: replaces ?? endOfThread(thread) }]);
     // Sending re-pins. Typing into the box is the clearest possible statement that the live edge is
     // where you are, whatever you had scrolled up to read while composing.
     jump.current();
@@ -453,11 +502,11 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         // says so instead of an error.
         // Queued for the next `input()`: drawn from the queue now, not as a pending turn.
         if (result.queued !== undefined) {
-          setSent((was) => was.filter((m, k) => k !== was.lastIndexOf(message)));
+          setSent((was) => withoutLast(was, message));
           void syncCache().refresh("chat:queue", queueRequest);
         }
         if (result.waiting !== undefined) {
-          if (result.waiting.state === "waiting") setSent((was) => was.filter((m, k) => k !== was.lastIndexOf(message)));
+          if (result.waiting.state === "waiting") setSent((was) => withoutLast(was, message));
           setError(null);
           return;
         }
@@ -465,7 +514,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       })
       .catch((e: unknown) => {
         // Never taken: not a message on its way any more.
-        setSent((was) => was.filter((m, k) => k !== was.lastIndexOf(message)));
+        setSent((was) => withoutLast(was, message));
         refused?.();
         setError(e instanceof Error ? e.message : String(e));
       })
@@ -486,13 +535,13 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    *
    * The comparison is against the thread rather than against the send that produced it, because the
    * two no longer coincide: a steered message is part of somebody else's turn, and a stopped one is
-   * recovered from its record's request. Both land in the same place, and this is that place.
+   * recovered from its record's request. Both land in the same place, and this is that place. Held
+   * above the part the window has read counts as held ({@link threadHolds}).
    */
   useEffect(() => {
-    const turns = thread?.session.turns ?? [];
-    if (turns.length === 0) return;
+    if (thread === null || thread.session.turns.length === 0) return;
     setSent((was) => {
-      const left = was.filter((m) => !turns.some((turn) => turn.role === "user" && holdsSentMessage(turn.text, m)));
+      const left = was.filter((m) => !threadHolds(thread, m));
       return left.length === was.length ? was : left;
     });
   }, [thread]);
@@ -628,17 +677,12 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     // The opening message of a run this window did not start (a conversation that waited, and was
     // started by the engine when room opened) is the task's own input, until the record holds it.
     const opening = surface.opening ?? (thread === null && surface.detail?.status === "running" ? openingMessage : null);
-    const outstanding = opening === null ? sent : [opening, ...sent];
-    const turns = thread?.session.turns ?? [];
+    const outstanding = opening === null ? sent : [{ text: opening, from: 0 }, ...sent];
     // The messages that never reached the conversation and are on their way to it again, said where
     // they were sent. One not on its way is drawn under the thread as not sent (`unsentHere`), and one
     // the conversation holds is its own turn. One sent here and failing is the same message, said once.
     const unsent = (thread?.unsent ?? []).filter((u) => u.turn === undefined && !unsentHere.includes(u)).map((u) => u.message);
-    // "Holds", not "equals": the engine adds what ended among the task's background processes to the
-    // message it delivers, so the conversation's copy can be the sent one with that after it.
-    const pending = [...unsent, ...outstanding.filter((text) => !unsent.some((u) => holdsSentMessage(u, text)))].filter(
-      (text) => !turns.some((turn) => turn.role === "user" && holdsSentMessage(turn.text, text)),
-    );
+    const pending = pendingMessagesOf(thread, unsent, outstanding);
     return entriesOf(
       thread?.session ?? null,
       journalFor(surface.journal?.turns ?? [], thread?.session.stateId),
@@ -712,7 +756,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         // Joined to the reply being written: drawn as sent until the reply's record holds it, as a message
         // sent straight in is — out of the queue, it would otherwise vanish for as long as the reply runs.
         // The stream's own copy of it, once it comes, is the one drawn (`entriesOf`).
-        if (result.steered === true && item !== undefined) setSent((was) => [...was, item.text]);
+        if (result.steered === true && item !== undefined) setSent((was) => [...was, { text: item.text, from: endOfThread(thread) }]);
         if (action === "sendNow") markQueued(id, result.waits === true ? "waits" : undefined);
         return syncCache().refresh("chat:queue", queueRequest);
       })
