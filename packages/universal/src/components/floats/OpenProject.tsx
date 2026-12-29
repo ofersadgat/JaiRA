@@ -18,6 +18,7 @@ import {
   bringChoices,
   folderChip,
   folderNote,
+  insideRepositoryWords,
   machinePlacesOf,
   needWords,
   planSentence,
@@ -26,11 +27,13 @@ import {
   sourceName,
   standingOf,
   standingWords,
+  usedInPlace,
   type BringPlace,
   type ChosenSource,
   type MachinePlace,
   type OpenFlowStart,
   type OpenStep,
+  type SourceStanding,
   type WorkspaceJob,
 } from "@jaira/ui/openProjectModel";
 import { faceOf } from "@jaira/ui/environmentModel";
@@ -50,6 +53,7 @@ import { TermLog, plainOf } from "../terminal/TermLog";
 import { CopyButton } from "../terminal/TermParts";
 
 type Source = ChosenSource;
+type FolderSource = Extract<ChosenSource, { kind: "machine" }>;
 type Place = { kind: "machine"; id: string; label: string } | { kind: "forge"; host: string; label: string };
 type PlanState = WorkspacePlan | { error: string } | "loading";
 
@@ -121,6 +125,8 @@ export function OpenProject({
   const [source, setSource] = useState<Source | undefined>(start.source);
   const [target, setTarget] = useState<string | undefined>(start.machine ?? (start.mode === "add" ? undefined : selfId));
   const [folder, setFolder] = useState<{ parent: string; name: string } | undefined>(undefined);
+  // Adding: a folder already on the target, gone into at Where it goes, that is itself the workspace.
+  const [using, setUsing] = useState<FolderSource | undefined>(undefined);
   const [bringFrom, setBringFrom] = useState<string | undefined>(undefined);
   const [plans, setPlans] = useState<Record<string, PlanState>>({});
   const [jobId, setJobId] = useState<string | undefined>(start.job);
@@ -188,11 +194,15 @@ export function OpenProject({
   // The project a workspace is added to, as the sidebar has it now.
   const addingTo = adding && start.project !== undefined ? groupOf(groups, start.project) : undefined;
   const standingFor = (s: Source) => standingOf(s, groups, selfId, addingTo);
-  const standing = source !== undefined ? standingFor(source) : undefined;
+  // What is taken: the project chosen — or, at Where it goes, the folder there used as it is.
+  const inPlace = step === "where" ? using : undefined;
+  const taken: Source | undefined = inPlace ?? source;
+  const standing = taken !== undefined ? standingFor(taken) : undefined;
   // A folder taken to the machine it is on opens there — unless it is already a workspace of the project
   // being added to: that machine then takes a second workspace, a copy of it beside it.
-  const stays = source?.kind === "machine" && standing !== undefined && standing.kind !== "other" && !(adding && standing.kind === "workspace");
-  const openThere = stays && source?.kind === "machine" && target === source.machine && chosenFolder === undefined;
+  const sourceStanding = source !== undefined ? standingFor(source) : undefined;
+  const stays = source?.kind === "machine" && sourceStanding !== undefined && sourceStanding.kind !== "other" && !(adding && sourceStanding.kind === "workspace");
+  const openThere = inPlace !== undefined || (stays && source?.kind === "machine" && target === source.machine && chosenFolder === undefined);
   const job = jobId !== undefined ? jobs[jobId] : undefined;
   // The project's name while it is the one the dialog was opened for; another chosen at Project, that one's.
   const projectName =
@@ -204,25 +214,31 @@ export function OpenProject({
   // clones most likely sit; with none there, from the machine's home.
   const held = start.browse !== undefined ? addingTo?.members.find((m) => (parseRemoteProjectKey(m.project)?.machineId ?? m.machine?.id ?? selfId) === start.browse) : undefined;
   const browseFrom = held !== undefined ? parentOf(dirOf(held.project)) : undefined;
-  const said = source !== undefined && standing !== undefined && step !== "go" ? standingWords(standing, source, adding, openThere) : undefined;
+  const said = taken !== undefined && standing !== undefined && step !== "go" ? standingWords(standing, taken, adding, openThere) : undefined;
+  // The git repository the new folder would be inside, as its plan says; while a name is typed, and the
+  // plan asked again, what the last plan said for the same parent folder.
+  const within = useRef<{ at: string; repository: string | undefined } | undefined>(undefined);
+  const at = `${target ?? ""}\n${folder?.parent ?? ""}`;
+  if (plan !== undefined) within.current = { at, repository: plan.insideRepository };
+  const inside = (step === "where" || step === "how") && target !== undefined && !openThere && within.current?.at === at ? within.current.repository : undefined;
   // Where Bring takes the files git ignores from: the one chosen, else the first it would take them from —
   // sent either way, so How it gets there says what happens.
   const choices = source !== undefined && target !== undefined ? bringChoices(source, target, placesOf?.(source) ?? []) : [];
   const bringPlace = choices.find((c) => c.machine === bringFrom) ?? choices[0];
 
   const go = async (): Promise<void> => {
-    if (source === undefined || target === undefined) return;
+    if (source === undefined || taken === undefined || target === undefined) return;
     // The folder it was found in, and the folder it goes in: recent places on their machines.
-    if (source.kind === "machine") {
-      const was = parentOf(source.dir);
-      if (was !== undefined) onRemember?.(source.machine, was);
+    if (taken.kind === "machine") {
+      const was = parentOf(taken.dir);
+      if (was !== undefined) onRemember?.(taken.machine, was);
     }
-    if (openThere && source.kind === "machine") {
+    if (openThere && taken.kind === "machine") {
       if (standing?.kind === "unconnected") {
         setAsking(true);
         return;
       }
-      onOpenThere(source.machine, source.dir);
+      onOpenThere(taken.machine, taken.dir);
       onClose();
       return;
     }
@@ -243,7 +259,7 @@ export function OpenProject({
 
   const verb = source?.kind === "forge" ? "Clone" : "Copy";
   const name = plan?.name ?? source?.label.split("/").pop() ?? "it";
-  const folderName = source?.kind === "machine" ? (source.dir.split(/[\\/]/).filter(Boolean).pop() ?? source.dir) : name;
+  const folderName = taken?.kind === "machine" ? lastOf(taken.dir) : name;
   // Opening a folder where it is: added to the project it joins, gone to when it is open already.
   const openLabel =
     standing?.kind === "joins" || standing?.kind === "unconnected"
@@ -272,7 +288,7 @@ export function OpenProject({
 
   const answers: Record<OpenStep, string | undefined> = {
     project: source?.label,
-    where: target !== undefined && (plan !== undefined || openThere) ? `${machineLabel(target)} · ${shortPath(openThere && source?.kind === "machine" ? source.dir : (chosenFolder ?? plan?.dir ?? ""))}` : undefined,
+    where: target !== undefined && (plan !== undefined || openThere) ? `${machineLabel(target)} · ${shortPath(openThere && taken?.kind === "machine" ? taken.dir : (chosenFolder ?? plan?.dir ?? ""))}` : undefined,
     how: plan !== undefined && step !== "where" && step !== "project" ? howAnswer(plan) : undefined,
     go: undefined,
   };
@@ -296,6 +312,7 @@ export function OpenProject({
                 setSource(s);
                 setPlans({});
                 setFolder(undefined);
+                setUsing(undefined);
                 // A folder of the project being added to, not yet one of its workspaces: added where it is.
                 const now = standingFor(s).kind;
                 if (adding && s.kind === "machine" && (now === "joins" || now === "unconnected")) setTarget(s.machine);
@@ -314,8 +331,13 @@ export function OpenProject({
               onTarget={(id) => {
                 setTarget(id);
                 setFolder(undefined);
+                setUsing(undefined);
               }}
               onFolder={setFolder}
+              {...(addingTo !== undefined ? { addingTo } : {})}
+              groups={groups}
+              using={using !== undefined}
+              onUse={setUsing}
               placesOf={placesFor}
               onListing={noteListing}
             />
@@ -330,6 +352,11 @@ export function OpenProject({
             <Note tone={said.tone === "bad" ? "warn" : said.tone}>{said.text}</Note>
           </View>
         ) : null}
+        {inside !== undefined ? (
+          <View paddingHorizontal={narrow ? 12 : 20} paddingBottom={10}>
+            <Note tone="warn">{insideRepositoryWords(inside)}</Note>
+          </View>
+        ) : null}
         <Foot
           back={step === "where" ? "‹ Project" : step === "how" ? "‹ Where it goes" : undefined}
           onBack={() => setStep(step === "how" ? "where" : "project")}
@@ -340,16 +367,16 @@ export function OpenProject({
           narrow={narrow}
         />
       </View>
-      {asking && standing?.kind === "unconnected" && source?.kind === "machine" ? (
+      {asking && standing?.kind === "unconnected" && taken?.kind === "machine" ? (
         <JoinAsk
           name={standing.name}
           project={standing.group.label}
           identity={standing.group.identity ?? ""}
-          machine={machineLabel(source.machine)}
+          machine={machineLabel(taken.machine)}
           onCancel={() => setAsking(false)}
           onChoose={(how) => {
             setAsking(false);
-            onJoin?.(source.machine, source.dir, standing.group.identity ?? "", how);
+            onJoin?.(taken.machine, taken.dir, standing.group.identity ?? "", how);
             onClose();
           }}
         />
@@ -625,7 +652,7 @@ function FolderPane({
 }): JSX.Element {
   const t = useTokens();
   const chosenHere = source?.kind === "machine" && source.machine === machineId ? source.dir : undefined;
-  const asSource = (f: FolderFocus): Source => ({ kind: "machine", machine: machineId, dir: f.path, label: `${label} · ${f.name}`, ...(f.identity !== undefined ? { identity: f.identity } : {}) });
+  const asSource = (f: FolderFocus): Source => folderSource(machineId, label, f);
   const same = (a: string | undefined, b: string): boolean => a !== undefined && a.replace(/[\\/]+$/, "") === b.replace(/[\\/]+$/, "");
   return (
     <ColumnBrowser
@@ -803,6 +830,10 @@ function WhereStep({
   refusal,
   placesOf,
   onListing,
+  groups,
+  addingTo,
+  using,
+  onUse,
 }: {
   machines: MachinesView | undefined;
   source: Source;
@@ -817,7 +848,14 @@ function WhereStep({
   refusal?: string | undefined;
   placesOf: (machine: string) => readonly MachinePlace[];
   onListing: (machine: string, listing: FolderListing) => void;
+  groups: readonly ProjectGroup[];
+  /** The project a workspace is added to: a folder already there can be it (`usedInPlace`). */
+  addingTo?: ProjectGroup;
+  /** The folder browsed is the workspace, as it is. */
+  using: boolean;
+  onUse: (folder: FolderSource | undefined) => void;
 }): JSX.Element {
+  const selfId = machines?.self.id;
   // A folder that stays (`stays`): the machine it is on opens it where it is. One Add copies — already a
   // workspace of the project — has its machine as a place a copy goes, with its status like the rest.
   const itIs = stays && source.kind === "machine" ? source.machine : undefined;
@@ -893,6 +931,10 @@ function WhereStep({
                 setAt(l.dir);
                 onListing(target, l);
               }}
+              chipOf={(e) => folderChip(e, target, groups, selfId)}
+              {...(addingTo !== undefined ? { project: addingTo.label, standingAt: (f: FolderFocus) => standingOf(folderSource(target, label ?? "", f), groups, selfId, addingTo) } : {})}
+              using={using}
+              onUse={(f) => onUse(f !== undefined ? folderSource(target, label ?? "", f) : undefined)}
               {...(refusal !== undefined ? { refusal } : {})}
             />
           )
@@ -900,6 +942,11 @@ function WhereStep({
       </Pane>
     </>
   );
+}
+
+/** A folder on a machine as a project chosen. */
+function folderSource(machine: string, label: string, f: FolderFocus): FolderSource {
+  return { kind: "machine", machine, dir: f.path, label: `${label} · ${f.name}`, ...(f.identity !== undefined ? { identity: f.identity } : {}) };
 }
 
 function labelOf(machines: MachinesView | undefined, id: string): string {
@@ -931,6 +978,11 @@ function labelOf(machines: MachinesView | undefined, id: string): string {
  *                    has one of that name already), its whole path (data, --text, wrapping anywhere),
  *                    and Rename at the foot
  *
+ * Adding, the folder gone into may be the workspace itself (`usedInPlace`): a folder of the project is,
+ * as soon as it is gone into, and one with no git remote is by `Use <name> itself`, beside Rename. Then
+ * nothing is made: no new folder in the path or the middle column, and the third is that folder
+ * (`FolderDetail`, `used as it is`) with `Make a new folder in it` to go back.
+ *
  * In a pane narrower than 560 it is one column at a time: the folder it goes in, the new folder under it.
  */
 function WherePane({
@@ -943,6 +995,11 @@ function WherePane({
   refusal,
   jump,
   onListing,
+  chipOf,
+  project,
+  standingAt,
+  using,
+  onUse,
 }: {
   machineId: string;
   self: boolean;
@@ -954,6 +1011,13 @@ function WherePane({
   /** Browse here now (a place pressed in the column). */
   jump?: { dir: string; n: number } | undefined;
   onListing?: (listing: FolderListing) => void;
+  chipOf?: (entry: FolderListing["entries"][number]) => string | undefined;
+  /** Adding: the project's name, and where a folder stands to it. */
+  project?: string;
+  standingAt?: (folder: FolderFocus) => SourceStanding;
+  using: boolean;
+  /** Use the folder browsed as it is — or, with none, make a new one in it. */
+  onUse: (folder: FolderFocus | undefined) => void;
 }): JSX.Element {
   const t = useTokens();
   const [here, setHere] = useState<FolderListing | undefined>(undefined);
@@ -967,7 +1031,18 @@ function WherePane({
   const name = folder?.name ?? defaultName;
   const parent = folder?.parent ?? plan.projectsFolder;
   const ask = (dir: string): Promise<FolderListing> => invoke("files:browse", { ...(self ? {} : { machine: machineId }), dir });
-  const go = (dir: string): void => {
+  const focusOf = (l: FolderListing): FolderFocus => ({
+    path: l.dir,
+    name: lastOf(l.dir),
+    git: l.here?.git === true,
+    project: l.here?.project === true,
+    ...(l.here?.identity !== undefined ? { identity: l.here.identity } : {}),
+    here: true,
+  });
+  const usable = (l: FolderListing): "used" | "offered" | undefined =>
+    standingAt !== undefined ? usedInPlace(standingAt(focusOf(l)), l.dir, [plan.projectsFolder, ...l.roots]) : undefined;
+  // `opening`: where the pane starts, which nobody pressed: what was chosen there stays chosen.
+  const go = (dir: string, opening = false): void => {
     const n = ++asked.current;
     setError(undefined);
     ask(dir).then(
@@ -975,6 +1050,10 @@ function WherePane({
         if (n !== asked.current) return;
         setHere(l);
         onListing?.(l);
+        if (!opening) {
+          setRenaming(false);
+          onUse(usable(l) === "used" ? focusOf(l) : undefined);
+        }
         onFolder(l.dir === plan.projectsFolder && name === defaultName ? undefined : { parent: l.dir, name });
         if (l.parent === undefined) setUp(undefined);
         else
@@ -987,7 +1066,7 @@ function WherePane({
     );
   };
   useEffect(() => {
-    go(parent);
+    go(parent, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machineId]);
   useEffect(() => {
@@ -999,9 +1078,23 @@ function WherePane({
   const full = joinPath(dir, name);
   const taken = here?.entries.some((e) => e.name === name) === true;
   const hereName = lastOf(dir);
+  const focus = here !== undefined ? focusOf(here) : undefined;
+  const standing = focus !== undefined ? standingAt?.(focus) : undefined;
+  const use = here !== undefined ? usable(here) : undefined;
+  // Why a checkout gone into isn't taken as it is, when it can't be.
+  const notUsed =
+    focus === undefined || !(focus.git || focus.project)
+      ? undefined
+      : standing?.kind === "workspace"
+        ? `${hereName} is already a workspace of ${standing.group.label}.`
+        : standing?.kind === "other"
+          ? standing.reason
+          : undefined;
   // The folder it goes in, with the new one where it sorts among its folders.
   const rows: ({ kind: "folder"; entry: FolderListing["entries"][number] } | { kind: "new" })[] = (here?.entries ?? []).map((entry) => ({ kind: "folder" as const, entry }));
-  if (!taken) {
+  if (using) {
+    // Nothing is made.
+  } else if (!taken) {
     const at = rows.findIndex((r) => r.kind === "folder" && r.entry.name.localeCompare(name, undefined, { sensitivity: "base" }) > 0);
     rows.splice(at === -1 ? rows.length : at, 0, { kind: "new" });
   } else rows.push({ kind: "new" });
@@ -1011,7 +1104,7 @@ function WherePane({
         r.kind === "new" ? (
           <FolderCell key="+new" name={name} made onPress={() => setRenaming(true)} />
         ) : (
-          <FolderCell key={r.entry.path} name={r.entry.name} git={r.entry.git} project={r.entry.project} onPress={() => go(r.entry.path)} />
+          <FolderCell key={r.entry.path} name={r.entry.name} git={r.entry.git} project={r.entry.project} chip={chipOf?.(r.entry)} onPress={() => go(r.entry.path)} />
         ),
       )}
       {here === undefined && error === undefined ? <Hint>Reading {label}…</Hint> : null}
@@ -1029,6 +1122,22 @@ function WherePane({
       backgroundColor={t.v("panel-2") as never}
       {...(narrow ? (edge(t, { top: 1 }) as object) : {})}
     >
+      {using && focus !== undefined ? (
+        <FolderDetail
+          focus={focus}
+          narrow={narrow}
+          pill={{ text: "used as it is", tone: "ok" }}
+          lines={
+            <Txt spec={{ voice: "app", scale: 11.5 / 12.5, lineHeight: 1.45, color: "dim" }}>{`This folder becomes a workspace of ${project ?? plan.name}. Nothing is made or copied.`}</Txt>
+          }
+          actions={
+            <Button kind="ghost" onPress={() => onUse(undefined)}>
+              Make a new folder in it
+            </Button>
+          }
+        />
+      ) : (
+      <>
       {narrow ? null : <Icon name="folderAdd" size={40} color={String(t.v("accent"))} />}
       {renaming ? (
         <TextField value={name} mono autoFocus label="Folder name" width="100%" onChange={rename} onSubmit={() => setRenaming(false)} onBlur={() => setRenaming(false)} />
@@ -1043,17 +1152,21 @@ function WherePane({
         </View>
       </View>
       <Txt spec={{ voice: "app", scale: 11.5 / 12.5, lineHeight: 1.45, color: taken ? "warn" : "dim" }}>
-        {taken ? `${hereName} already has a ${name}: rename it, or choose another folder.` : folder === undefined ? `A new folder: ${folderNote(plan)}.` : "A new folder, where you chose."}
+        {taken ? `${hereName} already has a ${name}: rename it, or ${standingAt !== undefined ? `go into ${name} to use it as it is` : "choose another folder"}.` : folder === undefined ? `A new folder: ${folderNote(plan)}.` : "A new folder, where you chose."}
       </Txt>
       <Txt spec={{ voice: "data", scale: 11.5 / 12, lineHeight: 1.45 }} minWidth={0} {...((isWeb ? { style: { overflowWrap: "anywhere" } } : {}) as object)}>
         {full}
       </Txt>
+      {notUsed !== undefined ? <Txt spec={{ voice: "app", scale: 11.5 / 12.5, lineHeight: 1.45, color: "warn" }}>{notUsed}</Txt> : null}
       {narrow ? null : <View flexGrow={1} />}
-      <View flexDirection="row">
+      <View flexDirection="row" flexWrap="wrap" gap={6}>
+        {use !== undefined && focus !== undefined ? <Button onPress={() => onUse(focus)}>{`Use ${hereName} itself`}</Button> : null}
         <Button kind="ghost" onPress={() => setRenaming(true)}>
           Rename
         </Button>
       </View>
+      </>
+      )}
     </View>
   );
   return (
@@ -1064,14 +1177,14 @@ function WherePane({
         dir={dir}
         home={here?.roots[0]}
         onGo={go}
-        tail={
+        tail={using ? undefined : (
           <>
             <Txt spec={{ voice: "app", scale: 1, color: "rule" }}>›</Txt>
             <Press onPress={() => setRenaming(true)} label={`Rename ${name}`} paddingVertical={3} paddingHorizontal={6} borderRadius={6} flexShrink={0} box={() => ({ backgroundColor: t.v("tint-accent") })}>
               <Txt spec={{ voice: "app", scale: 1, weight: 600, color: "accent" }}>{name}</Txt>
             </Press>
           </>
-        }
+        )}
       />
       <View
         flexDirection={narrow ? "column" : "row"}
@@ -1096,7 +1209,7 @@ function WherePane({
         {middle}
         {made}
       </View>
-      {error !== undefined || refusal !== undefined ? <Hint bad>{error ?? refusal ?? ""}</Hint> : null}
+      {error !== undefined || (refusal !== undefined && !using) ? <Hint bad>{error ?? refusal ?? ""}</Hint> : null}
     </>
   );
 }

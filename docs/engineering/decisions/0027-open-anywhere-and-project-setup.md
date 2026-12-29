@@ -120,6 +120,13 @@ identity (`upstream` over `origin`, normalized), so what joins here is what the 
   copied: Project's primary is `Add <folder> to <project>`. A workspace of it is copied as before. Anything
   else is refused, saying why — Add takes only the project it adds to. Add's card has a last line, `Or ·
   use a folder already on <machine>`, opening the dialog at Project on that machine's folders.
+- **Where it goes takes one too** (amended 2026-12-28). The person: "Jaira isnt letting me select an existing
+  folder. Its trying to create a new workspace inside that existing folder." A folder of the project gone
+  into there is the workspace, as it is; one with no git remote is by a button (`usedInPlace`). The project
+  chosen stays what it was, so making a new folder instead, or taking another machine, still clones it.
+- **A new folder inside a git repository is warned of**, not refused (amended 2026-12-28; the person: "it
+  should warn you if you try to add a new workspace within an existing git repo"): the plan names the nearest
+  repository above it (`insideRepository`).
 - **Opening**, a folder or repository of a project the person has is said to join it (a folder opened where
   it is says `Add <folder> to <project>`; one already open says `Go to <folder>`); opened, the sidebar
   groups it with the project's other workspaces.

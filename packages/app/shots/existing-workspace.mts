@@ -13,6 +13,12 @@
  *   7-ask          Add pressed for it: connect it, add it without git, or cancel
  *   8-plain        added without git: one project of three workspaces
  *   9-open-joins   Open, a third clone: it says it joins, and joins
+ *   11-where       Add at Where it goes: a new folder, as it opens
+ *   12-offered     a folder with no git remote gone into there: `Use loose itself`
+ *   13-refused     a clone of another repository gone into: why it can't be used
+ *   14-in-place    a fourth clone gone into: used as it is, and `Make a new folder in it` goes back
+ *   14b-inside     a new folder in that clone instead: warned that it is inside a git repository
+ *   15-five        after Add: five workspaces, and nothing made in the clone
  *
  * Nothing is cloned or copied: every folder is opened where it is.
  *
@@ -20,16 +26,16 @@
  *   npx tsx packages/app/shots/existing-workspace.mts
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join, parse, relative, sep } from "node:path";
 import type { ProjectSummary } from "@jaira/shared";
 import { App } from "./driver.mjs";
 import { clickFirst, clickTitled, drawn, says, settle } from "./parityWorld.mjs";
 import { buildWorld } from "./world.mjs";
 
 const OUT = join(import.meta.dirname, "out", "existing-workspace");
-// Not a hidden folder: Open's folder list leaves those out, and step 6 walks to it from the home folder.
+// Not a hidden folder: Open's folder list leaves those out, and step 6 walks to it.
 const WORLD = join(import.meta.dirname, "out", "existing-workspace-world");
 const REMOTE = "git@gitlab.com:acme/project.git";
 
@@ -67,7 +73,9 @@ async function main(): Promise<void> {
   clone(join(WORLD, "project-2"), REMOTE);
   clone(join(WORLD, "project-3"), "https://gitlab.com/acme/project");
   clone(join(WORLD, "other"), "git@github.com:acme/other.git");
+  clone(join(WORLD, "project-4"), REMOTE);
   mkdirSync(join(WORLD, "scratch"), { recursive: true });
+  mkdirSync(join(WORLD, "loose"), { recursive: true });
   const app = await App.launch(world, { out: OUT, port: 9283 });
   const workspaces = async (): Promise<ProjectSummary[]> => (await app.ipc<ProjectSummary[]>("project:list")).filter((p) => p.kind === "user");
   try {
@@ -82,7 +90,9 @@ async function main(): Promise<void> {
     await app.until(says("More options…"), "which machine, asked", 60);
     await app.evaluate(`[...document.querySelectorAll('[role=menu] [role=menuitem]')].find((e) => e.getAttribute('aria-label') === ${JSON.stringify(self)}).click()`);
     await app.until(says(`use a folder already on ${self}`), "Add's card with its Or line", 80);
-    await settle(1500);
+    // The world is inside this checkout, so where the card would make one is inside a git repository.
+    await app.until(says("This would be made inside another git repository"), "the card's warning, once its plan is read", 120);
+    await settle(400);
     await app.shot("1-card", undefined, false);
 
     await clickFirst(app, `use a folder already on ${self}`);
@@ -137,14 +147,19 @@ async function main(): Promise<void> {
     await settle(1500);
     await app.shot("8-plain");
 
-    // Open, a third clone of the project: from the home folder, walked to.
+    // Open, a third clone of the project: walked to.
     await clickTitled(app, ["open another project"]);
     await clickFirst(app, "Open project…");
     await app.until(says("Where it goes"), "the Open dialog", 80);
     await settle(1000);
+    // From the home folder when the checkout is under it, else from its root's place in the column.
     const home = homedir();
-    if (!WORLD.startsWith(home + sep)) throw new Error(`${WORLD} is not under ${home}`);
-    for (const part of relative(home, WORLD).split(sep)) await goInto(app, part);
+    const from = WORLD.startsWith(home + sep) ? home : parse(WORLD).root;
+    if (from !== home) {
+      await app.evaluate(`[...document.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === ${JSON.stringify(from)}).click()`);
+      await settle(700);
+    }
+    for (const part of relative(from, WORLD).split(sep)) await goInto(app, part);
     await app.until(says("project-3"), "the world's folders", 60);
     await choose(app, "project-3");
     await app.until(says("The same repository as project: it becomes another of its workspaces, where it is. Nothing is copied."), "Open saying it joins", 40);
@@ -160,6 +175,60 @@ async function main(): Promise<void> {
     }
     await settle(1500);
     await app.shot("10-grouped-four");
+
+    // Add, at Where it goes: a folder already there gone into.
+    await clickTitled(app, ["Workspace: all"]);
+    await app.until(says("Add a workspace…"), "the workspace menu", 60);
+    await clickFirst(app, "Add a workspace…");
+    await app.until(says("More options…"), "which machine, asked", 60);
+    await clickFirst(app, "More options…");
+    await app.until(says("Choose the machine it goes to."), "the dialog at Where it goes", 80);
+    const inDialog = (name: string): string =>
+      `[...document.querySelectorAll('[role=dialog] [aria-label], [aria-modal=true] [aria-label]')].find((e) => e.getAttribute('aria-label') === ${JSON.stringify(name)})`;
+    const press = async (name: string): Promise<void> => {
+      await app.until(`!!${inDialog(name)}`, `${name} in the dialog`, 60);
+      await app.evaluate(`${inDialog(name)}.click()`);
+      await settle(700);
+    };
+    await press(self);
+    await app.until(says("made here"), "the new folder", 80);
+    // The world's folder: by its place in the column, which most of the workspaces are in.
+    if (!(await app.evaluate<boolean>(`!!${inDialog("project-4")}`))) await press("existing-workspace-world");
+    await app.until(says("project-4"), "the world's folders", 60);
+    await app.shot("11-where");
+
+    await press("loose");
+    await app.until(says("Use loose itself") + " && " + says("made here"), "a folder with no remote, offered", 40);
+    // The world is inside this checkout, so a new folder in it is made inside a git repository.
+    await app.until(says("This would be made inside another git repository"), "the warning for a new folder in a repository", 40);
+    await settle(400);
+    await app.shot("12-offered");
+    await clickFirst(app, "Use loose itself");
+    await app.until(says("used as it is") + " && " + says("Add loose to project"), "the folder with no remote, used", 40);
+    if (await app.evaluate<boolean>(says("This would be made inside"))) throw new Error("warned of a folder that is not made");
+    await press("other");
+    await app.until(says("other is github.com/acme/other, not project (gitlab.com/acme/project).") + " && " + says("made here"), "another repository, not used", 40);
+    await app.shot("13-refused");
+    await press("project-4");
+    await app.until(says("used as it is") + " && " + says("Add project-4 to project"), "the clone gone into, used as it is", 40);
+    await app.shot("14-in-place");
+    await clickFirst(app, "Make a new folder in it");
+    await app.until(says("made here") + " && " + says("Use project-4 itself"), "a new folder in it instead", 40);
+    await app.until(says(`This would be made inside another git repository, ${join(WORLD, "project-4")}.`), "the clone named as the repository", 40);
+    await app.shot("14b-inside");
+    await clickFirst(app, "Use project-4 itself");
+    await app.until(says("Add project-4 to project"), "the clone used again", 40);
+    await clickFirst(app, "Add project-4 to project");
+    for (let i = 0; ; i++) {
+      const listed = await workspaces();
+      if (listed.length === 5 && listed.every((p) => p.identity === "gitlab.com/acme/project")) break;
+      if (i > 60) throw new Error(`project-4 did not join: ${JSON.stringify(listed.map((p) => [p.project, p.identity]))}`);
+      await settle(250);
+    }
+    const inside = readdirSync(join(WORLD, "project-4")).filter((n) => n !== ".git" && n !== ".jaira" && n !== ".gitignore");
+    if (inside.length > 0) throw new Error(`something was made in project-4: ${inside.join(", ")}`);
+    await settle(1500);
+    await app.shot("15-five");
     console.log("passed");
   } finally {
     await app.close();

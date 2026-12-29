@@ -19,6 +19,7 @@ import {
   sourceName,
   standingOf,
   standingWords,
+  usedInPlace,
   withRecentFolder,
   withStep,
   workspaceDirsOn,
@@ -190,6 +191,9 @@ describe("Add's card, in four lines", () => {
     expect(addLines({ ...forge, host: "github.com" }, "x", plan({ taken: undefined }), undefined).project).toMatchObject({ mark: "github", branch: "default branch" });
     expect(addLines({ ...forge, host: "git.example.com" }, "x", plan(), undefined).project.mark).toBe("git");
     expect(addLines(forge, "x", plan({ taken: undefined }), undefined).where.note).toBeUndefined();
+    expect(addLines(forge, "x", plan({ insideRepository: "/srv/work" }), undefined).where.warning).toBe(
+      "This would be made inside another git repository, /srv/work. Choose a folder outside it, unless you want one checkout inside another.",
+    );
   });
 
   it("names a copy by the machine and folder it comes from, and the branch it is on", () => {
@@ -268,6 +272,18 @@ describe("where a chosen project stands among the person's (the person, 2026-11-
     // A project with no remote: only its own workspaces are it.
     expect(standingOf(folder("m-desk", "/Users/ofer/Code/notes"), groups, "m-desk", notes)).toMatchObject({ kind: "workspace" });
     expect(standingOf(folder("m-desk", "/tmp/notes-2"), groups, "m-desk", notes)).toMatchObject({ kind: "other" });
+  });
+
+  it("Add, Where it goes: a folder of the project gone into is used as it is; one with no remote is offered, unless it holds others", () => {
+    const at = (dir: string, identity?: string) => usedInPlace(standingOf(folder("m-desk", dir, identity), groups, "m-desk", jaira), dir, ["/Users/ofer/Code", "/Users/ofer", "/"]);
+    expect(at("/Users/ofer/src/jaira-2", ID)).toBe("used");
+    expect(at("/tmp/scratch")).toBe("offered");
+    // The projects folder, the home and the roots are where a new one goes.
+    expect(at("/Users/ofer/Code/")).toBeUndefined();
+    expect(at("/")).toBeUndefined();
+    // One of its workspaces already, and another repository's.
+    expect(at("/Users/ofer/Code/jaira", ID)).toBeUndefined();
+    expect(at("/tmp/fork", "github.com/someone/jaira")).toBeUndefined();
   });
 
   it("says a join where it is, and nothing for what Add always did", () => {

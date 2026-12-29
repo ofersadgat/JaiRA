@@ -260,6 +260,13 @@ function AddCard({
               {tailPath(lines.where.dir)}
             </Txt>
           </Line>
+          {job === undefined && lines.where.warning !== undefined ? (
+            <Under>
+              <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: "warn" }} minWidth={0} {...((isWeb ? { style: { overflowWrap: "anywhere" } } : {}) as object)}>
+                {lines.where.warning}
+              </Txt>
+            </Under>
+          ) : null}
           {job === undefined ? (
             <>
               <Line

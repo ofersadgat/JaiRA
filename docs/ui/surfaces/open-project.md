@@ -108,6 +108,22 @@ designs it was chosen from.
   and `Rename`, which makes the name a field. A click on a folder in either column puts it there; the plan is
   asked again for that folder (after a pause, so typing a name asks once), and Add waits for it. A pane
   narrower than 560 is one column: the folder it goes in, the new folder under it.
+- **Inside a git repository** (the person, 2026-12-28: "it should warn you if you try to add a new workspace
+  within an existing git repo"). When the new folder would be made in one, however deep, a `--tint-warn` note
+  above the foot says so here and at How it gets there: `This would be made inside another git repository,
+  /srv/work. Choose a folder outside it, unless you want one checkout inside another.` The primary stays
+  enabled. The target's plan says it (`insideRepository`), so it holds for any machine and for the folder the
+  dialog chose itself.
+- **Adding, a folder already there** (the person, 2026-12-28: "Jaira isnt letting me select an existing
+  folder"). The middle column's folders say what they are, as Project's do. Going into a folder of the project
+  that is not one of its workspaces yet **uses it as it is**: no new folder in the path or the middle column,
+  and the third column is that folder — its glyph, its name, `used as it is` (`--ok` on `--tint-ok`), `This
+  folder becomes a workspace of atlas. Nothing is made or copied.`, its path, and `Make a new folder in it`,
+  which goes back to making one — with the primary `Add atlas-2 to atlas`. A folder with no git remote is
+  usually only where a new one goes, so there it is a button beside `Rename`, `Use scratch itself` (not in the
+  machine's home, a root or its projects folder), and Add then asks what to do with it, as from Project. A
+  checkout that can't be used says why under the new folder's words, in `--warn`: `atlas is already a
+  workspace of atlas.`, `fork is github.com/me/atlas, not atlas (github.com/acme/atlas).`
 
 ## 3 · How it gets there: what is copied, Bring, Then
 
@@ -148,7 +164,8 @@ menu stood, in the sidebar's tokens: 400 wide (the window less 16 at most), padd
   - `PROJECT` — the forge's mark and host (`--dim`), the git mark, the project at 600 and `/ main` in
     `--dim`; for a copy, the machine's icon and name and the folder. `›` opens the dialog at Project.
   - `WHERE` — the machine's icon and name, the folder mark, the folder's last three parts in data 11.5;
-    under it `atlas is taken there, so atlas-1` when it is. `›` opens the dialog at Where it goes.
+    under it `atlas is taken there, so atlas-1` when it is, and in `--warn` that it would be
+    inside a git repository when it would. `›` opens the dialog at Where it goes.
   - `BRING` — `.env*.local from studio-mini`, the machine How it gets there would choose first (and Add sends),
     `.env*.local: no other workspace of it to bring them from`, or `nothing git ignores` in `--dim`. `▾` opens the patterns under it.
   - `THEN` — the first two steps and `· 2 more`, or `nothing to set up` in `--dim`. `▾` opens every step

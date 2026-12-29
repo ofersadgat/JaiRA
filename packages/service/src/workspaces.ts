@@ -22,7 +22,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   DEFAULT_TARGET,
   ENVIRONMENT_TARGET,
@@ -99,6 +99,14 @@ import {
   type SetupRunResult,
   type SetupToolPort,
 } from "@jaira/runtime";
+
+/** The root of the git repository a new folder at `dir` would be made inside: the nearest folder above it with a `.git`. */
+export function enclosingRepository(dir: string): string | undefined {
+  for (let at = dirname(dir); ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return undefined;
+  }
+}
 
 /** What the maker needs from the engine around it. */
 export interface WorkspaceMakerHost {
@@ -215,6 +223,7 @@ export class WorkspaceMaker {
     const files = this.sourceReader(request.source);
     const name = request.name ?? this.nameOf(request.source);
     const { dir, taken, projectsFolder } = this.folderFor(name, request.folder);
+    const insideRepository = enclosingRepository(dir);
     const setup = await this.readSetup(files.read, files.readMany);
     const target = request.target ?? DEFAULT_TARGET;
     const steps = this.planned(setup, target);
@@ -227,6 +236,7 @@ export class WorkspaceMaker {
       dir,
       projectsFolder,
       ...(taken !== undefined ? { taken } : {}),
+      ...(insideRepository !== undefined ? { insideRepository } : {}),
       setup: { from: setup.from, target, steps: needs, readiness: readinessOf(needs), ...(problems.length > 0 ? { problems } : {}) },
       bring: steps.ok ? steps.steps.flatMap((step) => ("bring" in step && bringSourceOf(step) === "machine" ? step.bring : [])) : [],
       ...(checkout !== undefined ? { checkout } : {}),

@@ -68,6 +68,8 @@ export interface WorkspacePlan {
   projectsFolder: string;
   /** The folder name that was taken, when `dir` had to take another (`atlas` → `atlas-1`). */
   taken?: string;
+  /** The git repository `dir` would be made inside, by its root folder, when it would be. */
+  insideRepository?: string;
   setup: {
     /** `file`: the project's setup file · `found`: what its checkout states, with no file · `none`: nothing to set up. */
     from: "file" | "found" | "none";

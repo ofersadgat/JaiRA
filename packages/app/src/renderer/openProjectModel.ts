@@ -149,6 +149,21 @@ export function standingWords(standing: SourceStanding, source: ChosenSource, ad
   }
 }
 
+/**
+ * Adding, what Where it goes does with the folder gone into, besides making a new one in it (the person,
+ * 2026-12-28: "Jaira isnt letting me select an existing folder. Its trying to create a new workspace
+ * inside that existing folder"):
+ *
+ *   `used`     a folder of the project, not yet one of its workspaces: it is the workspace, as it is
+ *   `offered`  a folder with no git remote: most are only where a new one goes, so it is a button —
+ *              and not one for a folder that holds others (`holders`: the home, the roots, the projects folder)
+ */
+export function usedInPlace(standing: SourceStanding, dir: string, holders: readonly string[]): "used" | "offered" | undefined {
+  if (standing.kind === "joins") return "used";
+  const key = trimmed(dir).toLowerCase();
+  return standing.kind === "unconnected" && !holders.some((h) => trimmed(h).toLowerCase() === key) ? "offered" : undefined;
+}
+
 /** A folder's chip in Project's list: the project it is a workspace of, or would join, before what it is. */
 export function folderChip(entry: { path: string; project: boolean; git: boolean; identity?: string }, machine: string, groups: readonly ProjectGroup[], selfId: string | undefined): string | undefined {
   const holder = groupHolding(groups, machine, entry.path, selfId);
@@ -242,6 +257,14 @@ export function needWords(need: SetupStepNeed): { text: string; tone: "ok" | "ac
 export function folderNote(plan: WorkspacePlan): string {
   const name = plan.dir.split(/[\\/]/).filter(Boolean).pop() ?? plan.dir;
   return plan.taken !== undefined ? `${plan.taken} is taken there, so ${name}` : "its projects folder, named after the project";
+}
+
+/**
+ * The warning that a new workspace would be made inside a git repository (the person, 2026-12-28: "it
+ * should warn you if you try to add a new workspace within an existing git repo"). It can still be made.
+ */
+export function insideRepositoryWords(repository: string): string {
+  return `This would be made inside another git repository, ${repository}. Choose a folder outside it, unless you want one checkout inside another.`;
 }
 
 /** One sentence for the whole plan, above How it gets there. */
@@ -377,7 +400,7 @@ export function forgeOfUrl(url: string): { host: string; project: string; httpsU
  */
 export interface AddLines {
   project: { mark: "github" | "gitlab" | "git" | "machine"; place: string; name: string; branch?: string };
-  where: { machine: string; dir: string; note?: string };
+  where: { machine: string; dir: string; note?: string; warning?: string };
   bring: { text: string; patterns: readonly string[] };
   then: { text: string; tone: "ok" | "accent" | "warn" | "dim" | "bad"; count: number };
 }
@@ -399,7 +422,7 @@ export function addLines(source: WorkspaceSource & { label: string }, target: st
           ...(plan.checkout?.branch !== undefined ? { branch: plan.checkout.branch } : {}),
         };
   const name = plan.dir.split(/[\\/]/).filter(Boolean).pop() ?? plan.dir;
-  const where: AddLines["where"] = { machine: target, dir: plan.dir, ...(plan.taken !== undefined ? { note: `${plan.taken} is taken there, so ${name}` } : {}) };
+  const where: AddLines["where"] = { machine: target, dir: plan.dir, ...(plan.taken !== undefined ? { note: `${plan.taken} is taken there, so ${name}` } : {}), ...(plan.insideRepository !== undefined ? { warning: insideRepositoryWords(plan.insideRepository) } : {}) };
   const bring: AddLines["bring"] =
     plan.bring.length === 0
       ? { text: "nothing git ignores", patterns: [] }

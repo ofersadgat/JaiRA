@@ -152,6 +152,27 @@ describe("making a workspace from a folder on another machine", () => {
   });
 });
 
+describe("a plan for a folder inside a git repository (the person, 2026-12-28)", () => {
+  it("says the nearest repository above the new folder, however deep, and nothing outside one", async () => {
+    const { work } = sourceCheckout();
+    const source = { kind: "machine", machine: "build-01", dir: work } as const;
+    const projects = scratch();
+    const maker = new WorkspaceMaker(host("build-01", projects, []));
+    expect((await maker.plan({ source })).insideRepository).toBeUndefined();
+    const outer = join(projects, "outer");
+    mkdirSync(join(outer, "packages", "app"), { recursive: true });
+    git(outer, "init", "-q");
+    expect((await maker.plan({ source, folder: join(outer, "atlas") })).insideRepository).toBe(outer);
+    expect((await maker.plan({ source, folder: join(outer, "packages", "app", "atlas") })).insideRepository).toBe(outer);
+    // Beside it is not inside it, and a worktree's or submodule's `.git` is a file.
+    expect((await maker.plan({ source, folder: join(projects, "atlas") })).insideRepository).toBeUndefined();
+    writeFileSync(join(outer, "packages", ".git"), "gitdir: elsewhere\n");
+    expect((await maker.plan({ source, folder: join(outer, "packages", "atlas") })).insideRepository).toBe(join(outer, "packages"));
+    // The projects folder itself in one: the folder nobody chose is warned of too.
+    expect((await new WorkspaceMaker(host("build-01", outer, [])).plan({ source })).insideRepository).toBe(outer);
+  });
+});
+
 describe("making a workspace from a forge", () => {
   it("clones at the branch named, then sets it up", async () => {
     const { bare } = sourceCheckout();
