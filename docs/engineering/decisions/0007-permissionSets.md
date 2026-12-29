@@ -1014,3 +1014,43 @@ The person, 2026-12-04, after `read-only-scratch` refused `ls research | head -1
 - **`du` is `glob`** on its operands, as `ls` and `tree` are: it reports the sizes of what it is given and writes nothing. `-d`/`--max-depth`, `-B`/`--block-size`, `-t`/`--threshold` and `--time-style` take a value that is not a place; `-X FILE` names a file it reads, so that value stays a place.
 
 Tests: `policy` (`du` is the listing tool).
+
+### Amended 2026-12-29: `full` lets a line set a variable, but for the ones that change what runs
+
+The person, 2026-12-29, after `full` asked twice in one conversation about `$env:TOPODIFF_DATA='…'; npx …`: "Can we find a way to make sure that not all environment variables are marked as a security issue?" `full` allows any command and any script, so a question about a program's own variable protected nothing; of the 48 `set_env` questions kept in `command_log`, 43 were under `full`.
+
+- **`full` writes `set_env: allow`, and `ask` for each of `CONTROLLING_VARIABLES` by name** (`PATH`, `NODE_OPTIONS`, `GIT_*`, the proxies, …), as `security/standard` does. It stands on `security/guarded` alone, which names no variable, so the bare `allow` without them would have let `PATH` through too.
+- **The other sets are as they were:** the read-only sets and `improve/simulation` deny, `ask-first` and `auto` ask.
+- A layer that allowed `set_env` at a place over `full` no longer reaches those names there: the line naming the variable is the more specific. `"set_env PATH": "allow"` says so again.
+
+Tests: `policy` (`full`'s answer for a program's own variable, and for every one of `CONTROLLING_VARIABLES`).
+
+### Amended 2026-12-29 (later): a variable is read as each value it may have
+
+The person, 2026-12-29, of eight questions in one conversation about `$edge = @("…\msedge.exe","…\msedge.exe") | ? { Test-Path $_ } | Select -First 1; & $edge …`: "I thought that we added a way to resolve variables in powershell scripts, no? If not, I think we should do that to know what is actually being executed". The amendment of 2026-11-25 reads a variable only where its value is certain, and which path exists is not.
+
+- **Each variable has the list of every value the line may give it** (the person, the same day: "we should maintain a list of all possible values for the variable, so we should know what the options are and then we fall back to using the strictest possible permission for all options"). The line is judged once for each value (`readingsOf`), and may run only if every reading may: the strictest reading's answer is the line's.
+- **Every place that sets it counts,** in a branch, a loop or straight on, before the reference or after it (a loop brings it back). A place gives values that can be read off it: a literal or a number; one picked from a written list by `Select-Object -First 1` or `-Last 1`, after any `Where-Object { … }`; `if (…) { 'a' } else { 'b' }`; strings put together with `+`; `Join-Path`; the items a `foreach` walks, written there or held by a variable; and in POSIX an assignment, `export`, and `for … in …`. One variable's values may be made of another's: the line is looked at until the lists stop growing.
+- **A list holds only when every place was read.** One that was not (`$b = git branch --show-current`, `$i++`, `Set-Variable`, a parameter) leaves the variable unknown, for the next amendment to answer.
+- **What it is before anything sets it is on the list** — empty, or the environment's in POSIX — unless a place that surely ran set it: straight on, or in every branch of an `if` with an `else`. `& $e` empty runs nothing; `"$e\*"` is `\*`, and is judged there; `$e` alone is no argument.
+- **Past 64 readings** the variable of the most values is taken as unknown, then the next.
+- **The approval has a row for each value.** `CommandPart.variables` holds what that row was read through; the line's own reference says every value, joined by "or". A part every reading holds alike is one row, and a backgrounded line's own part is one, the strictest.
+- **Only the judge reads it so.** `takeApart` — the transcript, the change log — leaves such a variable undecided.
+- **A parameter is not the variable of its name outside:** `$x = 'ls'; & { param($x) & $x } rm` was read as running `ls`.
+
+Tests: `shellVariables` (the forms, the empty pick, what stays undecided, the limit), `policy` (the strictest value decides wherever it is in the list, places, the parts), `approvalModel` (a row for each).
+
+### Amended 2026-12-29 (later still): an argument nobody knows takes the strictest line it could match
+
+The person, 2026-12-29: "if an unknown argument exists, then we should look at the existing rules which match the known arguments and take the most strict one. e.g. 'node $file' would look at the 'node' rule and all sub rules, 'git push $x' would look at 'git push' and all sub rules of that". Before, an unknown word in the subcommand's place asked whatever the set said (`msedge $url` as much as `git $x`), and one anywhere else was not looked at (`git push $x` was `git push`, though `$x` could be `--force`).
+
+- **A part takes the strictest of** what the lines matching it as written answer, and what each line an unknown word COULD make it match answers (`possibleCommandEntries`). From the first unknown word on anything may follow. What is written of a word counts: `git re$x` could be `git reset`, not `git push`.
+- **This is for a word whose values are not listed** (the amendment above). **A refusal it could match refuses:** under `full`, which stands on `security/guarded`, `$b = git branch --show-current; git push origin $b` is refused, since `$b` could be `--force`. The reason names the line and the word, and says to write the value out.
+- **A word is no flag where it cannot be one:** after `--`, as the value of a program's own `-C`, with something else written before it (`HEAD:$branch`), or in a cmdlet, which binds a variable as a value unless it is splatted.
+- **An unknown file handed to an interpreter** (`node $file`) is `script`, after the program's lines.
+- **No program is special** (the person: "you shouldnt need to know anything about the specific commands. i.e. for `docker $x` you simply iterate the rules to see what rules match"): `docker $x`, `npm $x`, `systemctl $x` and `schtasks $x` take the strictest of the lines naming them, else the shell's. So a line about what a subcommand would have made it — `control_service` for `systemctl stop`, `script` for `npm run`, `shell --untracked` for `setsid` — does not speak for it. `security/guarded` therefore also names the subcommands that start an untracked process: `schtasks /create`, `wmic process call create` and `launchctl submit` are `deny`, so `schtasks $x` is refused. Only a program itself unknown (`& $x`) still asks as "what runs is decided when the line runs".
+- **Places are never guessed:** a line that could match answers at the places the part is known to be about, as any line does.
+- **The same goes for** the `shell --run_in_background` and `shell --untracked` lines, and for a refusal kept for this run.
+- **A word past an unknown one is not the subcommand:** `git $x status` does not match `git status`.
+
+Tests: `policy` (the strictest line, what a word can still be, where it is no flag, what still asks, the reason, answers for this run, background starts).

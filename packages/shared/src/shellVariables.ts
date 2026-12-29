@@ -11,6 +11,13 @@
  *  - or the text never touches it, it is an environment variable (PowerShell's `$env:X`, a POSIX `$X`,
  *    cmd's `%X%`), and the environment the line runs in holds it.
  *
+ * A value may also be ONE OF SEVERAL (amended 2026-12-29): a judge (`readingsOf`) keeps, for each variable,
+ * the list of every value the text may give it ({@link VariableValues}) — each place that sets it counts,
+ * in a branch, a loop or straight on, whatever the order — and reads the line once for each. The list
+ * holds only when EVERY place that sets the variable was read; one that was not (`$b = git branch`,
+ * `$i++`) leaves the variable unknown. What it is before anything sets it is on the list too, unless a
+ * place that surely ran first set it.
+ *
  * Never:
  *  - a name that looks like a secret's — its value would be drawn in the approval for anybody to read;
  *  - a variable the shell keeps itself (`$PWD`, `$_`, `$args`, `%ERRORLEVEL%`);
@@ -113,6 +120,95 @@ const POWERSHELL_REFERENCE = /\$(?:\{([^}]*)\}|([A-Za-z0-9_?]+(?::[A-Za-z0-9_?]+
  */
 const POWERSHELL_ASSIGNS = /^\s*(?:=(?!=)|[+\-*/%]=|\?\?=)|^\s*(?:\+\+|--)(?![\w-])/;
 
+/** What one variable of one text may be. */
+interface VariableEntry {
+  /** Each value it may have, when it is a single value. */
+  values: Set<string>;
+  /** It may be a value that is not listed: nothing is known of it. */
+  open: boolean;
+  /** Each value a loop over it may give, where it may be a list (`$dirs = 'a', 'b'`). */
+  items: Set<string>;
+  /** A loop over it may give a value that is not listed. */
+  itemsOpen: boolean;
+}
+
+/** What one place that sets a variable may give it: a value, or a list; neither, when it was not read. */
+export interface VariableGiven {
+  values?: readonly string[] | undefined;
+  items?: readonly string[] | undefined;
+}
+
+/**
+ * Every value the variables of a line may have, as its readings find them. One variable's values may be
+ * made of another's (`$b = "$a/x"`), so `readingsOf` reads the line until the lists stop growing; it only
+ * ever adds to them.
+ */
+export class VariableValues {
+  private readonly entries = new Map<string, VariableEntry>();
+  /** Whether anything was added since the last {@link settled}. */
+  private grew = false;
+
+  get(key: string): VariableEntry | undefined {
+    return this.entries.get(key);
+  }
+
+  add(key: string, given: VariableGiven): void {
+    const entry = this.entries.get(key) ?? { values: new Set<string>(), open: false, items: new Set<string>(), itemsOpen: false };
+    const before = this.sizeOf(entry);
+    for (const value of given.values ?? []) entry.values.add(value);
+    // A single value looped over is a list of one.
+    for (const item of given.items ?? given.values ?? []) entry.items.add(item);
+    if (given.values === undefined) entry.open = true;
+    if (given.items === undefined && given.values === undefined) entry.itemsOpen = true;
+    if (!this.entries.has(key) || this.sizeOf(entry) !== before) this.grew = true;
+    this.entries.set(key, entry);
+  }
+
+  /** Whether nothing was added since this was last asked. */
+  settled(): boolean {
+    const { grew } = this;
+    this.grew = false;
+    return !grew;
+  }
+
+  private sizeOf(entry: VariableEntry): number {
+    return entry.values.size + entry.items.size + (entry.open ? 1 : 0) + (entry.itemsOpen ? 1 : 0);
+  }
+}
+
+/**
+ * The choices one READING of a line makes: for each variable that may be one of several values, which one
+ * it is here. A choice met with none made yet takes the first and is left in {@link open}, for
+ * `readingsOf` to read the line again with each of the others.
+ */
+export class VariableChoices {
+  /** The first choice this reading used and nobody had made: the variable, and every value it may have. */
+  open: { key: string; values: readonly string[] } | undefined;
+  /** A value was asked for whose variable has nothing listed YET: what it was for says nothing, either way. */
+  early = false;
+  /** A value was asked for that is another in another reading: what is made of it is not certain. */
+  chose = false;
+
+  constructor(
+    readonly known: VariableValues,
+    private readonly made: ReadonlyMap<string, string> = new Map(),
+  ) {}
+
+  /** The value the variable `key` has in this reading, one of `values`. */
+  pick(key: string, values: readonly string[]): string {
+    const made = this.made.get(key);
+    this.chose = true;
+    if (made === undefined) this.open ??= { key, values };
+    return made ?? values[0]!;
+  }
+
+  /** This reading's choices, and the open one made each way. */
+  each(): Array<Map<string, string>> {
+    const { open } = this;
+    return open === undefined ? [] : open.values.map((value) => new Map(this.made).set(open.key, value));
+  }
+}
+
 /** What one text does to its variables, as far as this follows it. */
 interface Analysis {
   /** Nothing on the text is certain: it can set variables a way this does not follow. */
@@ -132,6 +228,18 @@ interface Analysis {
 const bump = (map: Map<string, number>, key: string): void => {
   map.set(key, (map.get(key) ?? 0) + 1);
 };
+
+/** Every variable a parameter list names — `param($x)`, `function f($x)`: the caller sets it, not the text. */
+function parametersOf(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\bparam\s*\(|\b(?:function|filter|workflow|configuration)\s+[^\s({]+\s*\(/gi)) {
+    let depth = 1;
+    let end = m.index + m[0].length;
+    for (; end < text.length && depth > 0; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+    for (const name of text.slice(m.index, end).matchAll(POWERSHELL_REFERENCE)) out.push((name[1] ?? name[2]!).toLowerCase());
+  }
+  return out;
+}
 
 function analysePowerShell(text: string): Analysis {
   const out: Analysis = { all: POWERSHELL_UNFOLLOWED.test(text), assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: POWERSHELL_ENVIRONMENT.test(text), splitting: false };
@@ -153,8 +261,11 @@ function analysePowerShell(text: string): Analysis {
       // `$script:e`, `$global:e`: the same variable by another way in — or a drive item, which is code.
       if (["global", "script", "local", "private", "using", "variable"].includes(drive)) out.touched.add(own);
     } else if (assigning) bump(out.assigned, own);
-    else if (/^\s+in\b/i.test(after) && /foreach\s*\(\s*$/i.test(before)) out.touched.add(own);
+    else if (/^\s+in\b/i.test(after) && /foreach\s*\(\s*$/i.test(before)) bump(out.assigned, own);
   }
+  for (const name of parametersOf(text)) out.touched.add(name);
+  // `$a, $b = 'x', 'y'`: each is set, and only the last is written before the `=`.
+  for (const m of text.matchAll(/(?:\$\{?\w+\}?\s*,\s*)+\$\{?\w+\}?\s*=(?!=)/g)) for (const name of m[0].matchAll(/\w+/g)) out.touched.add(name[0].toLowerCase());
   return out;
 }
 
@@ -162,7 +273,7 @@ function analysePosix(text: string): Analysis {
   const all = POSIX_UNFOLLOWED.test(text);
   const out: Analysis = { all, assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: all, splitting: /\bIFS\b/.test(text) };
   for (const m of text.matchAll(/(?:^|[\s;&|(){}`])([A-Za-z_][A-Za-z0-9_]*)\+?=/g)) bump(out.assigned, m[1]!);
-  for (const m of text.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)/g)) out.touched.add(m[1]!);
+  for (const m of text.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)/g)) bump(out.assigned, m[1]!);
   // `${X:=y}` assigns, `${X:-y}` reads something else: no reference with an operator is certain.
   for (const m of text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)[^}A-Za-z0-9_]/g)) out.touched.add(m[1]!);
   for (const name of [...out.assigned.keys(), ...out.touched]) out.environment.add(name.toLowerCase());
@@ -180,7 +291,13 @@ function analyseCmd(text: string): Analysis {
  */
 export class VariableScope {
   private readonly analysis: Analysis;
+  /** What tells this text's variables from another's on the same line. */
+  private readonly id: string;
   private readonly values = new Map<string, string>();
+  /** Variables something that surely ran has set, where the walk now is ({@link enter}). */
+  private set = new Set<string>();
+  /** Where the walk found each variable set, by where that is written. */
+  private readonly places = new Map<string, Set<number>>();
 
   constructor(
     readonly dialect: VariableDialect,
@@ -188,7 +305,11 @@ export class VariableScope {
     private readonly parent: VariableScope | undefined,
     private readonly env: EnvironmentLookup | undefined,
     private readonly sink: ResolvedVariable[],
+    private readonly choices?: VariableChoices,
+    /** The text shares its parent's variables — a POSIX `$( … )` — of which these were surely set where it stands. */
+    private readonly shares?: ReadonlySet<string>,
   ) {
+    this.id = `${parent === undefined ? 0 : parent.depth + 1}\n${dialect}\n${text}\n`;
     this.analysis = dialect === "powershell" ? analysePowerShell(text) : dialect === "posix" ? analysePosix(text) : analyseCmd(text);
   }
 
@@ -203,9 +324,110 @@ export class VariableScope {
    */
   assign(name: string, value: string): void {
     const key = this.key(name);
-    if (this.analysis.all || this.analysis.touched.has(key) || this.analysis.assigned.get(key) !== 1) return;
-    if (looksSecret(name) || this.kept(name)) return;
-    this.values.set(key, value);
+    if (this.assignable(name, key)) this.values.set(key, value);
+  }
+
+  private assignable(name: string, key: string): boolean {
+    return this.analysis.assigned.get(key) === 1 && this.listed(name, key);
+  }
+
+  /** Whether the text sets `name`, and only in ways this follows. */
+  private listed(name: string, key: string): boolean {
+    if (this.analysis.all || this.analysis.touched.has(key) || !this.analysis.assigned.has(key)) return false;
+    return !looksSecret(name) && !this.kept(name);
+  }
+
+  /** The value about to be read is a place's own: whether it is known, and certain, is asked afresh. */
+  begins(): void {
+    if (this.choices === undefined) return;
+    this.choices.early = false;
+    this.choices.chose = false;
+  }
+
+  /** Whether a value was asked for, since {@link begins}, that another reading has another of. */
+  get chose(): boolean {
+    return this.choices?.chose === true;
+  }
+
+  /** Whether a value was asked for, since {@link begins}, that the next look at the line may know. */
+  get early(): boolean {
+    return this.choices?.early === true;
+  }
+
+  /**
+   * A place at `at` that sets `name`, wherever it stands, and what it may give it. `early`: it is made of
+   * a variable nothing is listed for yet, so this look at the line says nothing of it.
+   */
+  gives(name: string, at: number, given: VariableGiven, early: boolean = this.early): void {
+    const key = this.key(name);
+    if (this.choices === undefined || !this.listed(name, key)) return;
+    const places = this.places.get(key) ?? new Set();
+    this.places.set(key, places.add(at));
+    if (given.values !== undefined || given.items !== undefined || !early) this.choices.known.add(this.id + key, given);
+    this.set.add(key);
+  }
+
+  /** What is surely set where the walk is, to go back to with {@link leave}: a branch may not run. */
+  enter(): ReadonlySet<string> {
+    return new Set(this.set);
+  }
+
+  /** Back out of a part of the text that may not have run. Returns what was surely set at its end. */
+  leave(before: ReadonlySet<string>): ReadonlySet<string> {
+    const ended = this.set;
+    this.set = new Set(before);
+    return ended;
+  }
+
+  /** One of `branches` surely ran: what each of them sets is set. */
+  joins(branches: ReadonlyArray<ReadonlySet<string>>): void {
+    for (const key of branches[0] ?? []) if (branches.every((branch) => branch.has(key))) this.set.add(key);
+  }
+
+  /** The text is read to its end: a variable set somewhere the walk did not see could be anything. */
+  finish(): void {
+    if (this.choices === undefined) return;
+    for (const [key, count] of this.analysis.assigned) {
+      if ((this.places.get(key)?.size ?? 0) < count) this.choices.known.add(this.id + key, {});
+    }
+  }
+
+  /** What `name` may be where `set` is surely set, when all of it is listed: one value, the reading's. */
+  private oneOf(name: string, key: string, set: ReadonlySet<string>): string | undefined {
+    const { choices } = this;
+    if (choices === undefined || !this.listed(name, key)) return undefined;
+    const entry = choices.known.get(this.id + key);
+    if (entry === undefined) {
+      choices.early = true;
+      return undefined;
+    }
+    if (entry.open) return undefined;
+    const sure = set.has(key);
+    const first = sure ? undefined : this.unset(name);
+    if (!sure && first === undefined) return undefined;
+    const values = [...new Set([...entry.values, ...(first !== undefined ? [first] : [])])];
+    return values.length === 1 ? values[0] : choices.pick(`${this.id}${key}${sure ? "" : "?"}`, values);
+  }
+
+  /** What `name` is before the text sets it, when that is known. */
+  private unset(name: string): string | undefined {
+    if (this.dialect === "powershell") return "";
+    if (this.env === undefined || this.parent?.environmentChanged(name.toLowerCase()) === true) return undefined;
+    return this.env(name) ?? "";
+  }
+
+  /** Every value a loop over `name` may give, when all of them are listed. */
+  items(name: string): string[] | undefined {
+    const key = this.key(name);
+    if (this.choices === undefined || !this.listed(name, key)) return undefined;
+    const entry = this.choices.known.get(this.id + key);
+    if (entry === undefined) this.choices.early = true;
+    return entry === undefined || entry.itemsOpen ? undefined : [...entry.items];
+  }
+
+  /** How many texts this one is inside. */
+  private get depth(): number {
+    return this.parent === undefined ? 0 : this.parent.depth + 1;
   }
 
   /**
@@ -218,11 +440,24 @@ export class VariableScope {
     if (this.dialect === "powershell") {
       if (key.startsWith("env:")) return this.analysis.touched.has(key) ? undefined : this.fromEnvironment(name.slice(4));
       if (key.includes(":") || POWERSHELL_AUTOMATIC.has(key)) return undefined;
-      return this.values.get(key);
+      return this.values.get(key) ?? this.oneOf(name, key, this.set);
     }
     if (this.values.has(key)) return this.values.get(key);
+    if (this.listed(name, key)) return this.oneOf(name, key, this.set);
+    if (this.shares !== undefined && this.choices !== undefined && this.parent !== undefined && !this.analysis.touched.has(key) && !this.analysis.assigned.has(key) && !this.kept(name)) {
+      const held = this.parent.from(name, this.shares);
+      if (held !== undefined) return held;
+    }
     if (this.kept(name) || this.analysis.assigned.has(key) || this.analysis.touched.has(key)) return undefined;
     return this.fromEnvironment(name);
+  }
+
+  /** What `name` may be to a text inside this one that shares its variables, standing where `set` is surely set. */
+  private from(name: string, set: ReadonlySet<string>): string | undefined {
+    const key = this.key(name);
+    if (this.listed(name, key)) return this.oneOf(name, key, set);
+    if (this.analysis.all || this.analysis.touched.has(key) || this.shares === undefined) return undefined;
+    return this.parent?.from(name, this.shares);
   }
 
   /**
@@ -231,7 +466,7 @@ export class VariableScope {
    */
   fits(value: string, quoted: boolean): boolean {
     if (this.dialect === "powershell") return true;
-    if (this.dialect === "posix") return quoted || (value.length > 0 && !this.analysis.splitting && !/[\s*?[\]]/.test(value));
+    if (this.dialect === "posix") return quoted || ((value.length > 0 || this.choices !== undefined) && !this.analysis.splitting && !/[\s*?[\]]/.test(value));
     return quoted ? !/["%!\r\n]/.test(value) : value.length > 0 && !/[\s&|<>^"%!(),;=]/.test(value);
   }
 

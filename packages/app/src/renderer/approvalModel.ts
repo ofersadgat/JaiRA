@@ -157,7 +157,7 @@ export function partRows(approval: CommandApproval): PartRow[] {
     return {
       index,
       hue: hueOf(index),
-      pieces: repeats ? [{ text: "what it runs", matched: false }] : partPieces(approval.line, part, approval.variables),
+      pieces: repeats ? [{ text: "what it runs", matched: false }] : partPieces(approval.line, part, part.variables ?? approval.variables),
       subject: fellThrough(part) ? entry! : part.subject,
       ...(notes.length > 0 ? { note: notes.join(" · ") } : {}),
       verdict: part.verdict,

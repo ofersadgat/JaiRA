@@ -40,7 +40,7 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionBaseline, PermissionMode, PermissionRequest, RefusalWords, RefusedCall, ScopeNarrowing, SmartVerdict, ToolGate } from "@declarative-ai/permissions";
-import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand } from "@jaira/shared";
+import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart } from "@jaira/shared";
 import { callDialectOf } from "./callDialect";
 import { blockNowOf, REVEALS, RESOURCE_JUDGES, type ResourceVerdict } from "./resourceJudges";
 import { MachineFactsCache, type MachineFactsSource, type MachineReading } from "./machineFacts";
@@ -56,6 +56,7 @@ import {
   makeCallOf,
   matchCommandEntries,
   matchCommandEntry,
+  possibleCommandEntries,
   packageScriptOf,
   shellPermissionSetOf,
   shellPermissionSetOfBlock,
@@ -128,6 +129,7 @@ import {
   type JairaMcpConfig,
   type McpToolMapping,
   type CommandPart,
+  type ResolvedVariable,
   type CommandPartDecider,
   type CommandPartVerdict,
   type PermissionsDecl,
@@ -777,7 +779,12 @@ interface Composed {
   place?: string;
   /** The layer of the stack that set the deciding line (decision 0023 §2.7) — `runtime` for an answer given in this task. */
   layer?: string;
+  /** The word decided when the line runs that could make the entry match: the part is not what the entry names, only maybe. */
+  possibly?: string;
 }
+
+/** Why a line the part only MIGHT match decided it, and what to do about it — read by the agent too. */
+const possiblyBecause = (word: string): string => `, and '${word}', which is not known until the line runs, could make this that: write its value out to have it judged as what it is`;
 
 const isStricter = (a: CommandPartVerdict, b: CommandPartVerdict): boolean => VERDICT_RANK[a] > VERDICT_RANK[b];
 
@@ -807,8 +814,9 @@ function composedOf(answer: PermissionSetAnswer & { mode: PermissionSetMode }, p
         ? `the permission set does not hold '${part.subject}'`
         : reference !== undefined
           ? `the permission set's '${answer.entry}'${at} is decided by the function '${reference}'`
-          : `the permission set's '${answer.entry}'${at} is ${modeWord(answer.mode)}`,
+          : `the permission set's '${answer.entry}'${at} is ${modeWord(answer.mode)}${answer.possibly !== undefined ? possiblyBecause(answer.possibly) : ""}`,
     ...(answer.matched !== undefined ? { matched: answer.matched } : {}),
+    ...(answer.possibly !== undefined ? { possibly: answer.possibly } : {}),
   };
 }
 
@@ -830,6 +838,7 @@ function composedOf(answer: PermissionSetAnswer & { mode: PermissionSetMode }, p
  *     ({@link argumentAnswerOf}), the stricter of the two — a place on `shell` is about what any command
  *     may touch there. An entry that names a FUNCTION answers `function`, which ranks between `allowed`
  *     and `asks`.
+ *     A word decided when the line runs takes the strictest line it could make the part match.
  *  3. A part the parser cannot vouch for asks at least — never a function: what it cannot read is
  *     never allowed by what the permission set says about commands it could read (`shell`, `other`,
  *     its program's lines). Only the line written for what could not be read, `unparsed`, answers it
@@ -893,6 +902,17 @@ function judgePart(policy: JairaPolicy, part: ClassifiedPart, options: DecideCom
         ...(remembered.place !== undefined ? { place: remembered.place } : {}),
         reason: rememberedReason(remembered),
       };
+    }
+  }
+
+  // A refusal kept "for this run" at a width an unknown word could make this is a line like the set's.
+  if (part.unmodelled === undefined && part.command !== undefined && composed.verdict !== "denied" && composed.layer !== TOOLS_LAYER && options.grants !== undefined) {
+    const kept = [...new Set(Object.keys(options.grants.list()).map((key) => key.split(" @ ")[0]!))];
+    for (const { entry, word } of possibleCommandEntries({ entries: Object.fromEntries(kept.map((width) => [width, "deny" as const])) }, part.command)) {
+      const remembered = options.grants.answerFor([entry.key], where.of, where.options);
+      if (remembered?.decision !== "deny") continue;
+      composed = { verdict: "denied", source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, ...(remembered.place !== undefined ? { place: remembered.place } : {}), reason: `${rememberedReason(remembered)}${possiblyBecause(word.value)}`, possibly: word.value };
+      break;
     }
   }
 
@@ -1002,10 +1022,67 @@ function backgroundPart(started: ReadonlyArray<{ command?: ParsedCommand; where:
  * (`CommandPart.where`).
  */
 export function decideCommand(policy: JairaPolicy, line: string, dialect: CommandDialect = "posix", given: DecideCommandOptions = {}): CommandDecision {
+  const readings = readingsOf(line, dialect, given.env !== undefined ? { env: given.env } : {});
+  const decided = readings.map((taken) => decideReading(policy, line, dialect, given, taken));
+  return decided.length === 1 ? decided[0]! : everyReading(decided, given.background === true);
+}
+
+/**
+ * One decision for a line judged once for each value its variables may have (`readingsOf`; decision 0007
+ * §4, amended 2026-12-29): the strictest reading's, over the parts of them all. A part every reading
+ * holds alike is one part; one a chosen value changes is a part for each value, beside the others.
+ */
+function everyReading(decided: readonly CommandDecision[], background: boolean): CommandDecision {
+  const strictest = decided.reduce((worst, next) => (isStricter(next.parts.verdict, worst.parts.verdict) ? next : worst));
+  // The references whose value is not the same in every reading that has them.
+  const values = new Map<string, ResolvedVariable & { all: string[] }>();
+  const keyOf = (v: ResolvedVariable): string => `${v.span.start}:${v.span.end}`;
+  for (const { parts } of decided) {
+    for (const v of parts.variables ?? []) {
+      const held = values.get(keyOf(v));
+      if (held === undefined) values.set(keyOf(v), { ...v, all: [v.value] });
+      else if (!held.all.includes(v.value)) held.all.push(v.value);
+    }
+  }
+  // The part a backgrounded line has for the whole of itself, the last: one, the strictest reading's.
+  const wholes = decided.flatMap(({ parts }) => (background ? parts.parts.slice(-1) : []));
+  const whole = wholes.length > 0 ? wholes.reduce((worst, next) => (isStricter(next.verdict, worst.verdict) ? next : worst)) : undefined;
+  const merged: Array<{ part: CommandPart; key: string; within?: number }> = [];
+  for (const { parts } of decided) {
+    const at: number[] = [];
+    const own = background ? parts.parts.slice(0, -1) : parts.parts;
+    own.forEach((part) => {
+      const { within: _within, ...alone } = part;
+      const read = (parts.variables ?? []).filter((v) => v.span.start >= part.span.start && v.span.end <= part.span.end);
+      const varies = read.some((v) => values.get(keyOf(v))!.all.length > 1);
+      const drawn: CommandPart = varies ? { ...alone, variables: read } : alone;
+      const key = JSON.stringify(drawn);
+      const same = merged.findIndex((each) => each.key === key);
+      at.push(same >= 0 ? same : merged.push({ part: drawn, key }) - 1);
+    });
+    own.forEach((part, index) => {
+      const each = merged[at[index]!]!;
+      if (part.within !== undefined && at[part.within] !== at[index]) each.within ??= at[part.within]!;
+    });
+  }
+  // In source order, as one reading's parts are: the readings of one part stand together.
+  const order = merged.map((_, index) => index).sort((a, b) => merged[a]!.part.span.start - merged[b]!.part.span.start || merged[b]!.part.span.end - merged[a]!.part.span.end || a - b);
+  const placed = new Map(order.map((from, to) => [from, to]));
+  const parts = order.map((from) => {
+    const { part, within } = merged[from]!;
+    return within !== undefined ? { ...part, within: placed.get(within)! } : part;
+  });
+  if (whole !== undefined) parts.push(whole);
+  const variables = [...values.values()].sort((a, b) => a.span.start - b.span.start).map(({ all, ...v }) => ({ ...v, value: all.map((value) => (value === "" ? "nothing" : value)).join(" or ") }));
+  const { variables: _variables, ...approval } = strictest.parts;
+  return { ...strictest, parts: { ...approval, parts, ...(variables.length > 0 ? { variables } : {}) } };
+}
+
+/** {@link decideCommand}, for one reading of the line. */
+function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialect, given: DecideCommandOptions, taken: TakenApart): CommandDecision {
   // A line no set judges answers to the policy's fallback set, in every step that reads one.
   const fallback = given.permissionSet === undefined ? fallbackJudging(policy) : undefined;
   const options: DecideCommandOptions = fallback !== undefined ? { ...given, permissionSet: fallback } : given;
-  const taken = takeApart(line, dialect, [], options.env !== undefined ? { env: options.env } : {});
   const parts: CommandPart[] = [];
   const commands: Array<ParsedCommand | undefined> = [];
   let findRoots: string[] = ["."];
@@ -1079,7 +1156,7 @@ export function decideCommand(policy: JairaPolicy, line: string, dialect: Comman
     }
     if (judged === undefined) continue;
     // A command is named by the entry that decided it (`git commit`, or `git`), unless that entry is a fallback.
-    const byEntry = judged.source === "permissionSet" && judged.matched !== undefined && judged.entry !== undefined;
+    const byEntry = judged.source === "permissionSet" && judged.possibly === undefined && judged.matched !== undefined && judged.entry !== undefined;
     // What is underlined: the words of the entry that decided; for the floor, a built-in ask or a
     // remembered width, the words of the command's own subject; else the part's own default — the
     // program alone, the redirect's operator, a script's whole invocation.

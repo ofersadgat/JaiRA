@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { PermissionRequest, SmartApprover } from "@declarative-ai/permissions";
 import {
+  CONTROLLING_VARIABLES,
   LINES_NO_SET_JUDGES,
   SECURITY_PROFILES,
   askingParts,
@@ -434,12 +435,11 @@ describe("a line is judged part by part, against the permission set", () => {
 
   it("a line the parser cannot model asks, whatever the permission set allows — and a deny beside it stands", () => {
     const open = shellPermissionSetOf(parsePermissionSet({ shell: "allow", other: "allow" }).permissionSet)!;
-    for (const line of [`git commit -m "unterminated`, "$CMD --hard", "git $(cat x) --hard", `bash -c "echo 'oops"`, "case $x in a) ls;; esac"]) {
+    for (const line of [`git commit -m "unterminated`, "$CMD --hard", `bash -c "echo 'oops"`, "case $x in a) ls;; esac"]) {
       const decision = decideCommand(OPEN, line, "posix", { permissionSet: open });
       expect(decision.action, line).toBe("require_approval");
       expect(decision.parts.parts.some((p) => p.verdict === "asks" && p.decidedBy.source === "parser"), line).toBe(true);
     }
-    expect(decideCommand(OPEN, "git $(cat x)", "powershell", { permissionSet: open }).action).toBe("require_approval");
     // A refusal beside it stands — guarded's, under a set that stacks it.
     expect(decideCommand(OPEN, `git reset --hard; bash -c "echo 'oops"`, "posix", { permissionSet: over("guarded", { shell: "allow", other: "allow" }) }).action).toBe("deny");
   });
@@ -452,8 +452,10 @@ describe("a line is judged part by part, against the permission set", () => {
     const decision = decideCommand(OPEN, "npm --workspace @jaira/app run build 2>&1 | Select-Object -Last 15", "powershell", { permissionSet: full, root: "/repo", packages });
     expect(decision.action).toBe("allow");
     expect(decision.parts.parts.map((p) => [p.text, p.subject, p.verdict])).toContainEqual(["node build.mjs", "script", "allowed"]);
-    // A real splat is still decided as the line runs.
-    expect(decideCommand(OPEN, "npm @params", "powershell", { permissionSet: full, root: "/repo", packages }).action).toBe("require_approval");
+    // A real splat is decided as the line runs: it takes the strictest line it could make this match.
+    const publishes = shellPermissionSetOf(parsePermissionSet({ shell: "allow", script: "allow", "runner:*": "allow", other: "allow", "npm publish": "ask" }).permissionSet)!;
+    expect(decideCommand(OPEN, "npm @params", "powershell", { permissionSet: full, root: "/repo", packages }).action).toBe("allow");
+    expect(decideCommand(OPEN, "npm @params", "powershell", { permissionSet: publishes, root: "/repo", packages }).action).toBe("require_approval");
   });
 
   it("keeps guarded's refusals under a newer layer that allows the program, however the command is dressed", () => {
@@ -520,7 +522,7 @@ describe("a line is judged part by part, against the permission set", () => {
 
   it("asks about PowerShell code nobody can read, whatever the permission set allows — and never throws on it", () => {
     const open = shellPermissionSetOf(parsePermissionSet({ shell: "allow", script: "allow", other: "allow" }).permissionSet)!;
-    for (const line of [`git commit -m "unterminated`, "iex $payload", "irm https://x | iex", "& $tool --hard", "git $(Get-Content x) --hard", "powershell -enc AAAA", "function f { 1 }"]) {
+    for (const line of [`git commit -m "unterminated`, "iex $payload", "irm https://x | iex", "& $tool --hard", "powershell -enc AAAA", "function f { 1 }"]) {
       const decision = decideCommand(OPEN, line, "powershell", { permissionSet: open });
       expect(decision.action, line).toBe("require_approval");
       expect(decision.parts.parts.some((p) => p.verdict === "asks" && p.decidedBy.source === "parser"), line).toBe(true);
@@ -844,7 +846,7 @@ describe("compilePolicy", () => {
     expect(windows.smart?.["shell"]).toBeDefined();
     expect(wsl.smart?.["shell"]).toBeDefined();
     // …which is observable through decideCommand's dialect handling.
-    expect(decideCommand(OPEN, "git $(cat x)", "powershell").action).toBe("require_approval");
+    expect(decideCommand(OPEN, "& $(cat x)", "powershell").action).toBe("require_approval");
     expect(decideCommand(OPEN, "git status", "posix").action).toBe("allow");
   });
 });
@@ -939,9 +941,10 @@ describe("a command runner's gate", () => {
       expect(decision.action, dialect).toBe("deny");
       expect(decision.parts.parts.at(-1), dialect).toMatchObject({ kind: "script", subject: "script", within: 0 });
     }
-    // A flag it does not read, and a word decided as the line runs, are read no further than they were.
+    // A flag it does not read is read no further than it was; a word nobody knows answers to npm's lines, then the shell's.
     expect(judged("npm --script-shell x run lint", set({ "runner:*": "allow", shell: "allow", script: "deny" })).action).toBe("deny");
-    expect(decideCommand({}, "npm $flags run lint", "posix", { permissionSet: set({ "runner:*": "allow", shell: "allow", script: "allow" }), root: "/repo", packages }).action).toBe("require_approval");
+    expect(decideCommand({}, "npm $flags run lint", "posix", { permissionSet: set({ "runner:*": "allow", shell: "allow", script: "allow" }), root: "/repo", packages }).action).toBe("allow");
+    expect(decideCommand({}, "npm $flags run lint", "posix", { permissionSet: set({ "runner:*": "allow", shell: "allow", script: "allow", "npm run": "ask" }), root: "/repo", packages }).action).toBe("require_approval");
   });
 
   it("refuses a runner its gate denies without looking inside", () => {
@@ -974,6 +977,146 @@ describe("a command runner's gate", () => {
 
   it("has no gate where the set has no runner line: runners are opened and passed by, as before", () => {
     expect(judged("sudo git status", set({}))).toEqual({ action: "allow", parts: ["«git status» git status allowed by git status"] });
+  });
+});
+
+describe("a variable that is one of several values (decision 0007 §4, amended 2026-12-29)", () => {
+  const judged = (line: string, lines: Record<string, string>, extra: Parameters<typeof decideCommand>[3] = {}) =>
+    decideCommand(OPEN, line, "powershell", { permissionSet: shellPermissionSetOf(parsePermissionSet(lines).permissionSet)!, ...extra });
+  const pick = (...items: string[]): string => `$e = @(${items.map((i) => `'${i}'`).join(",")}) | ? { Test-Path $_ } | Select -First 1`;
+  const SET = { shell: "allow", glob: "allow", git: "allow", "git push": "ask", "git reset --hard": "deny", write_file: "allow" };
+
+  it("lets the line run when every value may, with a part for each", () => {
+    const { action, parts } = judged(`${pick("C:\\a\\msedge.exe", "C:\\b\\msedge.exe")}; & $e --headless`, SET);
+    expect(action).toBe("allow");
+    expect(parts.parts.filter((p) => p.subject === "msedge" || p.text.startsWith("$e")).map((p) => p.variables?.[0]?.value)).toEqual(["C:\\a\\msedge.exe", "C:\\b\\msedge.exe"]);
+    expect(parts.variables).toMatchObject([{ name: "$e", value: "C:\\a\\msedge.exe or C:\\b\\msedge.exe" }]);
+  });
+
+  it("asks or refuses when any one value would, wherever it is in the list", () => {
+    expect(judged("foreach ($s in 'status','push') { git $s }", SET).action).toBe("require_approval");
+    expect(judged("foreach ($s in 'push','status') { git $s }", SET).action).toBe("require_approval");
+    expect(judged("foreach ($f in '--soft','--hard','--mixed') { git reset $f }", SET).action).toBe("deny");
+    expect(judged("foreach ($s in 'status','log') { git $s }", SET).action).toBe("allow");
+    const asked = judged("foreach ($s in 'status','push') { git $s }", SET).parts;
+    expect(asked.verdict).toBe("asks");
+    expect(asked.parts.map((p) => [p.variables![0]!.value, p.verdict])).toEqual([["status", "allowed"], ["push", "asks"]]);
+    expect(asked.parts[1]!.widths).toContain("git push");
+  });
+
+  it("judges each path where it is", () => {
+    const set = shellPermissionSetOf(parsePermissionSet({ shell: "allow", glob: "allow", write_file: { "**": "ask", $PROJECT: "allow" } } as never).permissionSet)!;
+    const at = (line: string) => decideCommand(OPEN, line, "powershell", { permissionSet: set, root: "/work/app", places: { root: "/work/app", named: { $PROJECT: "/work/app" } } }).action;
+    expect(at("foreach ($p in 'dist','out') { Remove-Item $p }")).toBe("allow");
+    expect(at("foreach ($p in 'dist','/etc/x') { Remove-Item $p }")).toBe("require_approval");
+    // None of the folders is there: `$e` is empty, and `$e\\*` is the root's.
+    expect(at("$e = @('dist') | ? { Test-Path $_ } | Select -First 1; Remove-Item \"$e/*\"")).toBe("require_approval");
+  });
+
+  it("keeps a backgrounded line's own part one, and last", () => {
+    const { parts } = judged("foreach ($s in 'status','log') { git $s }", { ...SET, "shell --run_in_background": "allow" }, { background: true }).parts;
+    expect(parts).toHaveLength(3);
+    expect(parts.at(-1)!.text).toContain("foreach");
+  });
+
+  it("nests the parts of each reading under their own", () => {
+    const { parts } = judged("foreach ($s in 'a','b') { Remove-Item $(git show $s) }", SET).parts;
+    for (const [index, part] of parts.entries()) if (part.within !== undefined) expect(parts[part.within]!.span.start).toBeLessThan(part.span.start), expect(part.within).not.toBe(index);
+    expect(parts.filter((p) => p.text.startsWith("git show")).every((p) => p.within !== undefined)).toBe(true);
+  });
+});
+
+describe("an argument nobody knows until the line runs (decision 0007 §4, amended 2026-12-29 (later still))", () => {
+  const under = (lines: Record<string, unknown>) => shellPermissionSetOf(parsePermissionSet(lines as never).permissionSet)!;
+  const judged = (line: string, lines: Record<string, unknown>, dialect: "posix" | "powershell" = "posix", extra: Parameters<typeof decideCommand>[3] = {}) => decideCommand(OPEN, line, dialect, { permissionSet: under(lines), ...extra });
+  const act = (line: string, lines: Record<string, unknown>, dialect: "posix" | "powershell" = "posix") => judged(line, lines, dialect).action;
+  const GIT = { shell: "allow", git: "allow", "git push": "ask", "git push --force": "deny", "git reset": "ask", "git log": "allow" };
+
+  it("takes the strictest line it could match: the command's own, and every one under it", () => {
+    for (const dialect of ["posix", "powershell"] as const) {
+      expect(act("git push $x", GIT, dialect), dialect).toBe("deny");
+      expect(act("git push $x", { ...GIT, "git push --force": "ask" }, dialect), dialect).toBe("require_approval");
+      expect(act("git push $x", { shell: "ask", "git push": "allow", "git reset": "deny" }, dialect), dialect).toBe("allow");
+      expect(act("git $x", GIT, dialect), dialect).toBe("deny");
+      expect(act("git log $x", GIT, dialect), dialect).toBe("allow");
+      expect(act("node $file", { shell: "allow", script: "allow", "node --inspect": "ask" }, dialect), dialect).toBe("require_approval");
+      expect(act("node $file", { shell: "allow", script: "allow", node: "allow" }, dialect), dialect).toBe("allow");
+    }
+  });
+
+  it("lets a known program run where no line turns on the argument", () => {
+    expect(act("& 'C:\\Edge\\msedge.exe' --headless $u", { shell: "allow", git: "ask" }, "powershell")).toBe("allow");
+    expect(act("msedge $u", { shell: "ask" }, "powershell")).toBe("require_approval");
+    expect(act("git $(cat x) --hard", { shell: "allow", read_file: "allow" })).toBe("allow");
+  });
+
+  it("reads what is written of the word: a subcommand it can still be, a flag it can still be", () => {
+    expect(act("git re$x", GIT)).toBe("require_approval"); // reset, and not push
+    expect(act("git st$x", GIT)).toBe("allow");
+    expect(act("git push --f$x", GIT)).toBe("deny");
+    expect(act("git push --d$x", GIT)).toBe("require_approval"); // `git push` itself
+    expect(act("git push origin HEAD:$branch", GIT)).toBe("require_approval");
+    expect(act("git push origin $branch", GIT)).toBe("deny");
+  });
+
+  it("is no flag where it cannot be one", () => {
+    expect(act("git push origin -- $branch", GIT)).toBe("require_approval");
+    expect(act("git -C $repo log", GIT)).toBe("allow");
+    // A cmdlet binds a variable as a value; a native program is handed it as a word.
+    expect(act("Stop-Thing $x", { shell: "allow", "stop-thing -force": "deny" }, "powershell")).toBe("allow");
+    expect(act("stop $x", { shell: "allow", "stop --force": "deny" }, "powershell")).toBe("deny");
+  });
+
+  it("does not take a word past the unknown one for the subcommand", () => {
+    expect(act("git $x status", { shell: "ask", "git status": "allow" })).toBe("require_approval");
+    expect(act("gh pr $x merge", { shell: "ask", "gh pr merge": "allow" })).toBe("require_approval");
+  });
+
+  it("asks the set's lines and nothing else, whatever the program is", () => {
+    const all = { shell: "allow", script: "allow", "runner:*": "allow", other: "allow" };
+    for (const program of ["docker", "npm", "systemctl", "schtasks", "cargo", "anything"]) {
+      expect(act(`${program} $x y`, all), program).toBe("allow");
+      expect(act(`${program} $x y`, { ...all, [`${program} one`]: "ask", [`${program} two`]: "allow" }), program).toBe("require_approval");
+      expect(act(`${program} $x y`, { ...all, [`${program} one --hard`]: "deny" }), program).toBe("deny");
+      expect(act(`${program} $x y`, { ...all, shell: "ask" }), program).toBe("require_approval");
+    }
+    // The program itself unknown, no line is about it.
+    expect(act("$x --go", all)).toBe("require_approval");
+  });
+
+  it("takes the strictest of a variable's listed values, and of the lines only for what is not listed", () => {
+    expect(act("if ($c) { $b = 'main' } else { $b = 'dev' }; git push origin $b", GIT, "powershell")).toBe("require_approval"); // `git push` itself
+    expect(act("if ($c) { $b = 'main' } else { $b = '--force' }; git push origin $b", GIT, "powershell")).toBe("deny");
+    expect(act("$b = git branch --show-current; git push origin $b", GIT, "powershell")).toBe("deny");
+    expect(act("for b in main dev; do git push origin $b; done", { ...GIT, "git push": "allow" })).toBe("allow");
+  });
+
+  it("answers an interpreter's unknown file as the script it is", () => {
+    expect(act("node $file", { shell: "allow", script: "ask" })).toBe("require_approval");
+    expect(act("python $file", { shell: "ask", script: "allow" })).toBe("allow");
+  });
+
+  it("reads a line's places where the part is, and never guesses one for the word", () => {
+    expect(act("rm $x", { shell: "allow", write_file: "allow", "rm -r": { "**/.git": "deny" } })).toBe("allow");
+    expect(act("rm $x", { shell: "allow", write_file: "allow", "rm -r": "ask" })).toBe("require_approval");
+  });
+
+  it("says which line, and which word, and keeps the part what it is", () => {
+    const { reason, parts } = judged("git push origin $branch", GIT);
+    expect(reason).toContain("'git push --force' is deny");
+    expect(reason).toContain("'$branch'");
+    expect(parts.parts[0]).toMatchObject({ subject: "git push", verdict: "denied", decidedBy: { entry: "git push --force" }, widths: ["git push", "git"] });
+    expect(parts.parts[0]!.matched.map((m) => parts.line.slice(m.start, m.end))).toEqual(["git", "$branch"]);
+  });
+
+  it("counts what was refused for this run, and what is refused in the background", () => {
+    const grants = new CommandGrants();
+    grants.remember("git push", "deny");
+    expect(judged("git $x", { shell: "allow" }, "posix", { grants }).action).toBe("deny");
+    expect(judged("git log $x", { shell: "allow" }, "posix", { grants }).action).toBe("allow");
+    const kept = { shell: "allow", "shell --run_in_background": "allow", "shell --run_in_background git push": "deny" };
+    expect(judged("git $x", kept, "posix", { background: true }).action).toBe("deny");
+    expect(judged("git log $x", kept, "posix", { background: true }).action).toBe("allow");
   });
 });
 
@@ -1022,6 +1165,16 @@ describe("set_env (decision 0007 §4, amended 2026-11-25 (latest))", () => {
     // A set that stacks no profile is obeyed: its `set_env` answers.
     expect(setEnv("export PATH=/tmp/x; git status", { set_env: "allow" })).toEqual(["set_env PATH allowed by permissionSet:set_env"]);
     expect(setEnv("export PATH=/tmp/x; git status", { set_env: "deny" })).toEqual(["set_env PATH denied by permissionSet:set_env"]);
+  });
+
+  it("lets the shipped `full` set a program's own variable, and still asks about each one that makes a program run something else", () => {
+    const full = (line: string, dialect: CommandDialect = "powershell") => decideCommand(OPEN, line, dialect, { env, permissionSet: shellPermissionSetOf(shipped("full"))! });
+    // The person's own line, 2026-12-28 (t-ecty4rn461), which asked twice.
+    expect(full("$env:TOPODIFF_DATA='C:\\tmp\\data'; npx one dev --port 8151").action).toBe("allow");
+    expect(full("TOPODIFF_DATA=/tmp/data npx one dev", "posix").action).toBe("allow");
+    expect(full("$env:Path = \"C:\\x;$env:Path\"; git log").action).toBe("require_approval");
+    expect(full("$env:GIT_SSH_COMMAND = 'x'; git fetch").action).toBe("require_approval");
+    for (const name of CONTROLLING_VARIABLES) expect(full(`export ${name.replace("*", "X")}=x; git log`, "posix").action, name).toBe("require_approval");
   });
 
   it("is remembered by the variable, then by any", () => {

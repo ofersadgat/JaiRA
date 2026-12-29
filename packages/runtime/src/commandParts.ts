@@ -317,7 +317,7 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
       if (given !== undefined) return script([given.value]);
       const file = operandsOf(command, interpreter.valueFlags, named)[0];
       const runner = SCRIPT_RUNNERS.some((r) => r.program === program && r.subcommands?.includes(command.subcommand ?? "") === true);
-      if (file !== undefined && !runner && (interpreter.anyOperand === true || looksLikeFile(file.value))) return script([file.value]);
+      if (file !== undefined && !runner && (interpreter.anyOperand === true || looksLikeFile(file.value) || (command.dynamic === true && file.dynamic === true))) return script([file.value]);
     }
   }
 
@@ -411,9 +411,8 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
     };
   }
 
-  // Anything else: the program and its subcommand — unless the subcommand is decided at run time
-  // (`git $(cat x) --hard`), in which case nobody can say what it is a request for.
-  if (command.dynamic === true) return undecided;
+  // Anything else: the program and its subcommand. One decided at run time (`git $(cat x) --hard`,
+  // `docker $x`) could be any the set has a line for, which is `lookUp`'s to weigh.
   // A cmdlet (`Install-Module`, Verb-Noun) is its whole verb: what follows it is no subcommand.
   const cmdlet = dialect === "powershell" && /^[a-z]+-[a-z]/.test(program);
   const sub = !cmdlet && command.subcommand !== undefined && /^[a-z][a-z0-9_-]*$/.test(command.subcommand) ? command.subcommand : undefined;
@@ -558,6 +557,8 @@ export interface PermissionSetAnswer {
   matched?: TextSpan[];
   /** The PLACE of the entry's line that answered (`packages/app`), when a place did rather than the line's own mode. */
   place?: string;
+  /** The word decided when the line runs that COULD make the entry match, when nothing written does ({@link possibleCommandEntries}). */
+  possibly?: string;
 }
 
 interface CommandEntry {
@@ -651,9 +652,10 @@ export interface CommandMatch {
  * wanted and not the best alone.
  */
 export function matchCommandEntries(permissionSet: ShellPermissionSet, command: ParsedCommand): CommandMatch[] {
-  const operands = operandsOf(command).filter((w) => w.dynamic !== true);
-  // `git -C dir commit`: the value `-C` takes is not the subcommand.
-  const subs = command.subcommand !== undefined ? operands.slice(operands.findIndex((w) => w.value.toLowerCase() === command.subcommand)) : [];
+  // Up to the first word nobody knows: what `git $x status` runs is not `git status`.
+  const all = subcommandWords(command);
+  const unknown = all.findIndex((w) => w.dynamic === true);
+  const subs = unknown < 0 ? all : all.slice(0, unknown);
   const out: Array<CommandMatch & { rank: number }> = [];
   const given = flagsGiven(command);
   const cmdlet = command.program.includes("-");
@@ -669,6 +671,78 @@ export function matchCommandEntries(permissionSet: ShellPermissionSet, command: 
   }
   // Array.prototype.sort is stable: among equals, the first written stays first.
   return out.sort((a, b) => b.score - a.score || b.rank - a.rank).map(({ rank: _rank, ...match }) => match);
+}
+
+/** A command's non-flag words from its subcommand on — `git -C dir commit`: the value `-C` takes is not the subcommand. */
+function subcommandWords(command: ParsedCommand): CommandWord[] {
+  if (command.subcommand === undefined) return [];
+  const operands = operandsOf(command);
+  const at = operands.findIndex((w) => w.value.toLowerCase() === command.subcommand);
+  return at < 0 ? [] : operands.slice(at);
+}
+
+/** What is written of a word before its first value decided at run time: `re` of `re$x`, nothing of `$x`. */
+const writtenOf = (word: CommandWord): string => /^[^$%`(@{]*/.exec(word.value)![0];
+
+/**
+ * The command entries that do not match what is written but COULD, by what a word decided when the line
+ * runs turns out to be (decision 0007 §4, amended 2026-12-29 (later still)) — `git push $x` could be
+ * `git push --force`, `git re$x` could be `git reset` and not `git push`. From the first such word on
+ * anything may follow: it may be several words, or none.
+ *
+ * It is no flag where it cannot be one: after `--`; as the value a program's own `-C` takes; when
+ * something else is written before it (`HEAD:$b`); and in a cmdlet, which binds a variable as a value,
+ * unless it is splatted (`@args`).
+ */
+export function possibleCommandEntries(permissionSet: ShellPermissionSet, command: ParsedCommand): Array<{ entry: CommandEntry; word: CommandWord }> {
+  const words = command.words ?? [];
+  const start = (command.programIndex ?? 0) + 1;
+  if (!words.slice(start).some((w) => w.dynamic === true)) return [];
+  const certain = new Set(matchCommandEntries(permissionSet, command).map((match) => match.entry.key));
+  const cmdlet = command.program.includes("-");
+  const given = flagsGiven(command);
+  const subs = subcommandWords(command);
+  const first = subs[0] !== undefined ? words.indexOf(subs[0]) : words.length;
+  const end = words.findIndex((w, i) => i >= start && w.value === "--");
+  const unknown = words.filter((w, i) => i >= start && w.dynamic === true && (end < 0 || i < end) && (i >= first || isFlag(w.value)));
+  const couldBeFlag = (named: string): CommandWord | undefined =>
+    unknown.find((w) => {
+      const written = writtenOf(w);
+      if (written === "") return !cmdlet || w.value.startsWith("@");
+      if (!written.startsWith("-")) return false;
+      return named.toLowerCase().startsWith(written.toLowerCase()) || (/^-[A-Za-z0-9]$/.test(named) && !written.startsWith("--"));
+    });
+  const out: Array<{ entry: CommandEntry; word: CommandWord }> = [];
+  for (const entry of commandEntriesOf(permissionSet)) {
+    if ((entry.program !== command.program && entry.program !== command.alias) || certain.has(entry.key)) continue;
+    let word: CommandWord | undefined;
+    let could = true;
+    for (const [i, named] of entry.subs.entries()) {
+      const sub = subs[i];
+      if (sub?.dynamic === true) {
+        const written = writtenOf(sub).toLowerCase();
+        could = written === "" || named.startsWith(written) || (named.endsWith("*") && written.startsWith(named.slice(0, -1)));
+        word = sub;
+        break;
+      }
+      if (!subMatches(named, sub?.value)) {
+        could = false;
+        break;
+      }
+    }
+    if (!could) continue;
+    for (const flag of entry.flags) {
+      if (given.some((g) => flagMatches(flag, g, cmdlet))) continue;
+      const by = couldBeFlag(flag);
+      if (by === undefined) {
+        could = false;
+        break;
+      }
+      word ??= by;
+    }
+    if (could && word !== undefined) out.push({ entry, word });
+  }
+  return out;
 }
 
 /** The most specific command entry that matches — the first of {@link matchCommandEntries}. */
@@ -718,6 +792,10 @@ interface LineStep {
  * the strictest (§3.5), and the places no place of the line matches go to the line's own mode — its
  * `**` — or, where it has none, on down the lookup order, never to a guess. Without `where` a line's
  * places match nothing, and only its own mode speaks.
+ *
+ * A word decided when the line runs may make a more specific line match than any written word does: the
+ * part takes the STRICTEST of what each such line, and the lines that match as written, answer
+ * ({@link possibleCommandEntries}; decision 0007 §4, amended 2026-12-29 (later still)).
  */
 export function lookUp(permissionSet: ShellPermissionSet, part: ClassifiedPart, where?: PartPlaces): PermissionSetAnswer {
   const steps: LineStep[] = [];
@@ -742,7 +820,20 @@ export function lookUp(permissionSet: ShellPermissionSet, part: ClassifiedPart, 
   // subject was (decision 0007 §4, amended 2026-11-25 (latest)) — its `other` was written without it in mind.
   const fallback: PermissionSetAnswer =
     permissionSet.other !== undefined && part.kind !== "env" ? { mode: permissionSet.other, entry: OTHER_SUBJECT, specific: false } : { mode: "ask", specific: false };
-  const answer = walkLines(steps, 0, undefined, fallback, where);
+  let answer = walkLines(steps, 0, undefined, fallback, where);
+  if (part.command !== undefined && part.kind !== "unparsed" && part.kind !== "env" && part.unmodelled === undefined) {
+    const command = part.command;
+    const consider = (next: PermissionSetAnswer, word: CommandWord): void => {
+      if (MODE_RANK(next.mode ?? "ask") > MODE_RANK(answer.mode ?? "ask")) answer = { ...next, possibly: word.value };
+    };
+    for (const { entry, word } of possibleCommandEntries(permissionSet, command)) {
+      const places = placesOfLine(permissionSet, entry.key);
+      const program = command.words?.[command.programIndex ?? 0];
+      const line: LineStep = { key: entry.key, specific: true, ...(entry.mode !== undefined ? { mode: entry.mode } : {}), ...(places !== undefined ? { places } : {}), matched: spanOfWords([...(program !== undefined ? [program] : []), word]) };
+      const next = walkLines([line, ...steps], 0, undefined, fallback, where);
+      if (next.entry === entry.key) consider(next, word);
+    }
+  }
   // A command that is a tool refined by flag lines this does not read off the command (`shutdown /r` is
   // `power`, but which action?) could be any of them: it takes the strictest of what each flag line, and
   // the bare line, answers — so `power --action=restart: deny` is not passed by the shell's spelling of it.
@@ -811,6 +902,17 @@ function backgroundCommandsOf(permissionSet: ShellPermissionSet, flag = "run_in_
   return { set: { entries, ...(Object.keys(places).length > 0 ? { places } : {}) }, lineOf };
 }
 
+/** The stricter of `answer` and what each line of `named` an unknown word of `command` could reach says ({@link possibleCommandEntries}). */
+function orPossible(permissionSet: ShellPermissionSet, answer: PermissionSetAnswer | undefined, named: { set: ShellPermissionSet; lineOf: Map<string, string> }, command: ParsedCommand, where?: PartPlaces): PermissionSetAnswer | undefined {
+  let worst = answer;
+  for (const { entry, word } of possibleCommandEntries(named.set, command)) {
+    const next = answerOfLines(permissionSet, [named.lineOf.get(entry.key)!], where);
+    // With no other line speaking, the part asks: only a refusal is stricter.
+    if (next !== undefined && MODE_RANK(next.mode ?? "ask") > MODE_RANK(worst?.mode ?? "ask")) worst = { ...next, possibly: word.value };
+  }
+  return worst;
+}
+
 /**
  * What a set says about starting `command` so that it keeps running (decision 0032, rulings 1 and 1a):
  * the `shell --run_in_background` lines naming it, most specific first — `shell --run_in_background npm
@@ -823,7 +925,8 @@ function backgroundCommandsOf(permissionSet: ShellPermissionSet, flag = "run_in_
 export function backgroundAnswerOf(permissionSet: ShellPermissionSet, command: ParsedCommand | undefined, where?: PartPlaces): PermissionSetAnswer | undefined {
   const named = backgroundCommandsOf(permissionSet);
   const lines = command !== undefined ? matchCommandEntries(named.set, command).map((match) => named.lineOf.get(match.entry.key)!) : [];
-  const answer = answerOfLines(permissionSet, [...lines, BACKGROUND_LINE], where);
+  const written = answerOfLines(permissionSet, [...lines, BACKGROUND_LINE], where);
+  const answer = command !== undefined ? orPossible(permissionSet, written, named, command, where) : written;
   if (answer === undefined) return undefined;
   return { ...answer, specific: answer.entry !== undefined && answer.entry !== BACKGROUND_LINE };
 }
@@ -845,7 +948,7 @@ export function untrackedAnswerOf(permissionSet: ShellPermissionSet, command: Pa
     ...matchCommandEntries(untracked.set, command).map((match) => untracked.lineOf.get(match.entry.key)!),
     ...matchCommandEntries(background.set, command).map((match) => background.lineOf.get(match.entry.key)!),
   ];
-  const answer = answerOfLines(permissionSet, [...lines, UNTRACKED_LINE], where);
+  const answer = orPossible(permissionSet, answerOfLines(permissionSet, [...lines, UNTRACKED_LINE], where), untracked, command, where);
   if (answer === undefined) return undefined;
   return { ...answer, specific: answer.entry !== UNTRACKED_LINE };
 }

@@ -167,6 +167,12 @@ export interface CommandPart {
   /** The embedders it was opened out of, outermost first — `["bash"]`, `["find"]`, `["sudo"]`. */
   via?: string[];
   /**
+   * What THIS part was read through, where a variable in it is one of several values (decision 0007 §4,
+   * amended 2026-12-29): the line then has a part for each, and the row draws its own. Absent otherwise —
+   * {@link CommandApproval.variables} is every part's.
+   */
+  variables?: ResolvedVariable[];
+  /**
    * Index of the part this one is judged under: the part whose span encloses it (`rm {}` inside its
    * `find`), or the runner whose gate it passed (`script` under `runner:npm`), when there is one.
    */

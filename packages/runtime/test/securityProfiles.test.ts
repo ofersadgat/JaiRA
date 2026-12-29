@@ -46,6 +46,14 @@ describe("security/guarded", () => {
     expect(under(guarded, "powershell")("Remove-Item -Recurse dist")).toBe("allow");
   });
 
+  it("names the subcommands that start one, so that a word nobody knows is refused where it could be one", () => {
+    const powershell = under(guarded, "powershell");
+    for (const line of ["schtasks $x", "schtasks $x /tn a", "wmic $x", "wmic process $x", "wmic process call $x"]) expect(powershell(line), line).toBe("deny");
+    expect(run("launchctl $x")).toBe("deny");
+    for (const line of ["schtasks /query /tn $x", "schtasks /delete /tn $x /f", "wmic os get $x", "wmic process get name"]) expect(powershell(line), line).toBe("allow");
+    expect(run("launchctl list $x")).toBe("allow");
+  });
+
   it("refuses a start JaiRA could not follow — and a line naming the program lifts it", () => {
     expect(run("setsid node server.js")).toBe("deny");
     expect(run("crontab jobs.txt")).toBe("deny");

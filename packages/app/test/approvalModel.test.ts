@@ -571,6 +571,17 @@ describe("a line read through its variables (decision 0007 §4, amended 2026-11-
     // The reference is underlined on the line where its value is in the row: the program the entry matched.
     expect(pieces.find((p) => p.text === "$e")!.matched).toBe(true);
   });
+
+  it("has a row for each value a variable may have, and says them all on the line (amended 2026-12-29)", () => {
+    const either = decideCommand({}, "$e = @('C:\\a\\x.exe','C:\\b\\y.exe') | ? { Test-Path $_ } | Select -First 1; & $e --go", "powershell", {
+      permissionSet: shellPermissionSetOf(parsePermissionSet({ shell: "ask", glob: "allow" }).permissionSet),
+      permissionSetSource: "inline",
+    }).parts;
+    const rows = partRows(either).filter((r) => r.verdict === "asks");
+    expect(rows.map((r) => drawn(r.pieces))).toEqual(["{_C:\\a\\x.exe_} --go", "{_C:\\b\\y.exe_} --go"]);
+    const said = lineSegments(either.line, either.parts, either.variables).flatMap((s) => (s.kind === "part" ? s.pieces : [])).find((p) => p.text === "$e");
+    expect(said!.variable!.value).toBe("C:\\a\\x.exe or C:\\b\\y.exe");
+  });
 });
 
 describe("what the framework's surface is handed (the line, the overlaps and the session scope are tested there)", () => {

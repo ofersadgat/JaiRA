@@ -26,7 +26,7 @@
 import { isCommandRunner } from "./commandRunners";
 import type { ResolvedVariable, TextSpan } from "./commandParts";
 import { walkPowerShell } from "./powershellCommand";
-import { VariableScope, reachesPrograms, type EnvironmentLookup } from "./shellVariables";
+import { VariableChoices, VariableScope, VariableValues, reachesPrograms, type EnvironmentLookup } from "./shellVariables";
 import { EMBEDDERS, PACKAGE_SCRIPT_RUNNERS, POWERSHELL_ALIASES, VARIABLE_SETTERS, isHarmlessVariable, type EmbedderSpec } from "./shellTables";
 import type { ShellToken as Token, ShellWalk as Walk } from "./shellWords";
 
@@ -207,6 +207,8 @@ interface Resolution {
   env?: EnvironmentLookup;
   scopes: VariableScope[];
   resolved: ResolvedVariable[];
+  /** The choices this reading makes ({@link readingsOf}); absent, a variable of several values is not read through. */
+  choices?: VariableChoices;
 }
 let resolution: Resolution | undefined;
 
@@ -226,6 +228,8 @@ const CMD_UNMODELLED = new Set(["if", "for", "goto"]);
 const MAX_DEPTH = 8;
 
 interface Substitution {
+  /** The variables surely set where it stands ({@link VariableScope.enter}). */
+  set?: ReadonlySet<string>;
   text: string;
   map: number[];
   via: string;
@@ -296,6 +300,12 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
   let had = false; // distinguishes an empty quoted token ("") from no token
   let plain = true; // no quote or escape in the current word, so digits before `>` are a descriptor
   let dynamic = false;
+  /** The word is made of a variable nothing is listed for yet ({@link VariableScope.early}) — and the words that were. */
+  let early = false;
+  const earlyWords = new Set<Token>();
+  /** The word is made of a variable that is another value in another reading — and the words that were. */
+  let chose = false;
+  const chosenWords = new Set<Token>();
   const pendingHeredocs: Array<{ delimiter: string; stripTabs: boolean; literal: boolean }> = [];
 
   const begin = (i: number): void => {
@@ -317,10 +327,14 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
     const m = posix ? /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/.exec(text.slice(i, i + 258)) : /^%([A-Za-z_][^%\s:=~]*)%/.exec(text.slice(i, i + 258));
     if (m === null) return -1;
     const name = m[1] ?? m[2]!;
+    scope.begins();
     const resolved = scope.value(name);
+    if (scope.early) early = true;
+    if (scope.chose) chose = true;
     if (resolved === undefined || !scope.fits(resolved, quoted)) return -1;
     const end = i + m[0].length;
-    begin(i);
+    // Unquoted and empty, it is no word at all.
+    if (resolved.length > 0 || quoted) begin(i);
     for (let k = 0; k < resolved.length; k++) {
       value += resolved[k];
       valueMap.push(at(i + Math.min(k, m[0].length - 1)));
@@ -336,26 +350,75 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
   let straight = true;
   let nesting = 0;
   let lost = false;
+  /** The control structures and parentheses being read: what was surely set before each, and at each branch's end. */
+  const blocks: Array<{ before: ReadonlySet<string>; branches: Array<ReadonlySet<string>>; otherwise: boolean }> = [];
+  const enters = (): void => void (scope !== undefined && blocks.push({ before: scope.enter(), branches: [], otherwise: false }));
+  const branches = (): void => {
+    const block = blocks.at(-1);
+    if (block !== undefined) block.branches.push(scope!.leave(block.before));
+  };
+  const leaves = (): void => {
+    branches();
+    const block = blocks.pop();
+    if (block?.otherwise === true) scope!.joins(block.branches);
+  };
+  /** The variables a statement sets, wherever it stands: `b=x`, `export b=x`, `for b in x y`. */
+  const gives = (words: readonly Token[]): void => {
+    if (!posix || scope === undefined || words.some((t) => t.type !== "word")) return;
+    if (words[0]?.value === "for" && words[1] !== undefined) {
+      if (words[2]?.value !== "in") return;
+      const items = words.slice(3);
+      const read = items.every((t) => t.dynamic !== true && !/[*?[{~]/.test(t.value));
+      scope.gives(words[1].value, words[1].start, { values: read ? items.map((t) => t.value) : undefined }, items.some((t) => earlyWords.has(t)));
+      return;
+    }
+    const assigns = words[0]?.value === "export" ? words.slice(1) : words;
+    if (!assigns.every((t) => isAssignment(t.value))) return;
+    for (const t of assigns) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=([^]*)$/.exec(t.value);
+      if (m !== null) scope.gives(m[1]!, t.start, { values: t.dynamic === true || m[2]!.includes("~") ? undefined : [m[2]!] }, earlyWords.has(t));
+    }
+  };
   /** The statement ends at `separator` (undefined: at the end of the text). */
   const settle = (separator: string | undefined): void => {
     const words = tokens.slice(statementFrom);
     if (posix && scope !== undefined && straight && !lost && nesting === 0 && (separator === undefined || separator === ";" || separator === "\n") && words.length > 0 && words.every((t) => t.type === "word")) {
       const assigns = words[0]!.value === "export" ? words.slice(1) : words;
-      const pairs = assigns.map((t) => (t.dynamic === true ? null : /^([A-Za-z_][A-Za-z0-9_]*)=([^]*)$/.exec(t.value)));
+      const pairs = assigns.map((t) => (t.dynamic === true || chosenWords.has(t) ? null : /^([A-Za-z_][A-Za-z0-9_]*)=([^]*)$/.exec(t.value)));
       // `~` expands in an assignment: its value is not what is written.
       if (assigns.length > 0 && pairs.every((p) => p !== null && !p[2]!.includes("~"))) for (const p of pairs) scope.assign(p![1]!, p![2]!);
     }
     // What the statement opens and closes, by its leading keywords.
-    for (const word of words) {
+    let lead = 0;
+    for (; lead < words.length; lead++) {
+      const word = words[lead]!;
       if (word.type !== "word") break;
       const w = word.value;
-      if (w === "if" || w === "while" || w === "until" || w === "for" || w === "select" || w === "{") nesting++;
-      else if (w === "fi" || w === "done" || w === "}") nesting--;
-      else if (w === "case" || w === "esac") lost = true;
-      else if (w !== "then" && w !== "do" && w !== "else" && w !== "elif" && w !== "!") break;
+      if (w === "if" || w === "while" || w === "until" || w === "for" || w === "select" || w === "{") {
+        nesting++;
+        enters();
+        if (w === "for") break;
+      } else if (w === "fi" || w === "done" || w === "}") {
+        nesting--;
+        leaves();
+      } else if (w === "elif" || w === "else") {
+        branches();
+        if (w === "else" && blocks.length > 0) blocks.at(-1)!.otherwise = true;
+      } else if (w === "case" || w === "esac") lost = true;
+      else if (w !== "then" && w !== "do" && w !== "!") break;
     }
-    if (separator === "(") nesting++;
-    else if (separator === ")") nesting--;
+    // After `&&`, in a pipeline or in the background it may not run, or not here.
+    const sure = straight && (separator === undefined || separator === ";" || separator === "\n");
+    const before = sure || scope === undefined ? undefined : scope.enter();
+    gives(words.slice(lead));
+    if (before !== undefined) scope!.leave(before);
+    if (separator === "(") {
+      nesting++;
+      enters();
+    } else if (separator === ")") {
+      nesting--;
+      leaves();
+    }
     straight = separator === ";" || separator === "\n";
   };
   /** A separator: the statement before it settled, and the next one begun after it. */
@@ -366,8 +429,13 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
   };
   const push = (end: number): void => {
     if (value.length > 0 || had) {
-      tokens.push({ type: "word", value, start: at(wordStart), end: endAt(end), map: valueMap, ...(dynamic ? { dynamic: true } : {}) });
+      const token: Token = { type: "word", value, start: at(wordStart), end: endAt(end), map: valueMap, ...(dynamic ? { dynamic: true } : {}) };
+      tokens.push(token);
+      if (early) earlyWords.add(token);
+      if (chose) chosenWords.add(token);
     }
+    early = false;
+    chose = false;
     value = "";
     valueMap = [];
     wordStart = -1;
@@ -386,7 +454,7 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
       let j = i + 1;
       for (; j < text.length && text[j] !== "`"; j++) if (text[j] === "\\") j++;
       if (j >= text.length) return -1;
-      subs.push({ text: text.slice(i + 1, j), map: sliceMap(i + 1, j), via: "`…`" });
+      subs.push({ text: text.slice(i + 1, j), map: sliceMap(i + 1, j), via: "`…`", ...(scope !== undefined ? { set: scope.enter() } : {}) });
       for (let k = i; k <= j; k++) add(text[k]!, k);
       dynamic = true;
       return j;
@@ -395,7 +463,7 @@ function tokenize(text: string, map: readonly number[] | undefined, dialect: "po
     const arithmetic = c === "$" && text[i + 2] === "(";
     const close = closeOfParen(text, i + 2);
     if (close < 0) return -1;
-    if (!arithmetic) subs.push({ text: text.slice(i + 2, close), map: sliceMap(i + 2, close), via: c === "$" ? "$(…)" : `${c}(…)` });
+    if (!arithmetic) subs.push({ text: text.slice(i + 2, close), map: sliceMap(i + 2, close), via: c === "$" ? "$(…)" : `${c}(…)`, ...(scope !== undefined ? { set: scope.enter() } : {}) });
     for (let k = i; k <= close; k++) add(text[k]!, k);
     // `<( … )` stands for a PATH (`/dev/fd/63`), never for a program or a subcommand.
     if (c === "$") dynamic = true;
@@ -1241,7 +1309,7 @@ function segment(tokens: Token[], dialect: CommandDialect, via: string[], depth:
 }
 
 /** Take one text apart: tokenize, open its substitutions, split at separators, walk each segment. */
-function walk(text: string, map: readonly number[] | undefined, dialect: CommandDialect, via: string[], depth: number): Walk {
+function walk(text: string, map: readonly number[] | undefined, dialect: CommandDialect, via: string[], depth: number, shares?: ReadonlySet<string>): Walk {
   if (text.trim().length === 0) return { requests: [] };
   const spanOf = (): TextSpan => {
     const first = map === undefined ? 0 : (map[0] ?? 0);
@@ -1251,10 +1319,12 @@ function walk(text: string, map: readonly number[] | undefined, dialect: Command
   if (depth > MAX_DEPTH) return { requests: [{ kind: "unparsed", span: spanOf(), reason: "nested too deeply to follow" }], unparsed: "nested too deeply to follow" };
   // This text's variables, read through as the walk goes; a payload it opens gets a scope of its own.
   const reading = resolution ?? { scopes: [], resolved: [] };
-  const scope = new VariableScope(dialect, text, reading.scopes.at(-1), reading.env, reading.resolved);
+  const scope = new VariableScope(dialect, text, reading.scopes.at(-1), reading.env, reading.resolved, reading.choices, shares);
   reading.scopes.push(scope);
   try {
-    return walkText(text, map, dialect, via, depth, scope, spanOf);
+    const walked = walkText(text, map, dialect, via, depth, scope, spanOf);
+    scope.finish();
+    return walked;
   } finally {
     reading.scopes.pop();
   }
@@ -1283,7 +1353,7 @@ function walkText(text: string, map: readonly number[] | undefined, dialect: Com
     else run.push(token);
   }
   flush();
-  for (const sub of tokenized.subs) merge(out, walk(sub.text, sub.map, dialect, [...via, sub.via], depth + 1));
+  for (const sub of tokenized.subs) merge(out, walk(sub.text, sub.map, dialect, [...via, sub.via], depth + 1, dialect === "posix" ? sub.set : undefined));
   return out;
 }
 
@@ -1297,8 +1367,56 @@ function walkText(text: string, map: readonly number[] | undefined, dialect: Com
  * of kind `unparsed`, beside everything that could be read.
  */
 export function takeApart(line: string, dialect: CommandDialect = "posix", via: string[] = [], options: TakeApartOptions = {}): TakenApart {
+  return readLine(line, dialect, via, options);
+}
+
+/** How many readings a line may have: past it, a variable of several values is decided when the line runs. */
+const MAX_READINGS = 64;
+/** How many times a line is looked at for its variables' values, each made of the last look's. */
+const MAX_LOOKS = 8;
+
+/**
+ * {@link takeApart} for a judge: the line once for every value its variables may have, where all of them
+ * can be read off it (decision 0007 §4, amended 2026-12-29) — `if (…) { $b = 'main' } else { $b = 'dev' };
+ * git push origin $b` is read pushing `main` and pushing `dev`. Which one happens is not known before the
+ * line runs, so a line may run only if EVERY reading may. One reading for a line with no such variable.
+ *
+ * With too many readings, the variable of the most values is taken as unknown, then the next.
+ */
+export function readingsOf(line: string, dialect: CommandDialect = "posix", options: TakeApartOptions = {}): TakenApart[] {
+  const known = new VariableValues();
+  for (let look = 0; look < MAX_LOOKS; look++) {
+    const read = everyChoice(line, dialect, options, known);
+    // Nothing new was learned: this look was at everything the line may do.
+    if (known.settled() && read !== undefined) return read;
+  }
+  return [takeApart(line, dialect, [], options)];
+}
+
+/** The line read once for each choice among the values `known` so far, or `undefined` when that was too many. */
+function everyChoice(line: string, dialect: CommandDialect, options: TakeApartOptions, known: VariableValues): TakenApart[] | undefined {
+  const out: TakenApart[] = [];
+  const waiting: Array<ReadonlyMap<string, string>> = [new Map()];
+  let widest: { key: string; values: readonly string[] } | undefined;
+  while (waiting.length > 0) {
+    const choices = new VariableChoices(known, waiting.shift());
+    const read = readLine(line, dialect, [], options, choices);
+    if (choices.open === undefined) out.push(read);
+    else {
+      if (choices.open.values.length > (widest?.values.length ?? 0)) widest = choices.open;
+      waiting.unshift(...choices.each());
+    }
+    if (out.length + waiting.length > MAX_READINGS) {
+      known.add(widest!.key.replace(/\?$/, ""), {});
+      return undefined;
+    }
+  }
+  return out;
+}
+
+function readLine(line: string, dialect: CommandDialect, via: string[], options: TakeApartOptions, choices?: VariableChoices): TakenApart {
   const outer = resolution;
-  const reading: Resolution = { ...(options.env !== undefined ? { env: options.env } : {}), scopes: [], resolved: [] };
+  const reading: Resolution = { ...(options.env !== undefined ? { env: options.env } : {}), scopes: [], resolved: [], ...(choices !== undefined ? { choices } : {}) };
   resolution = reading;
   let walked: Walk;
   try {

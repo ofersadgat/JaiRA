@@ -379,12 +379,17 @@ class Parser {
       if (this.endsCommand()) throw new Syntax(`a command is missing after '${lead}'`);
     }
     const words: ShellToken[] = [];
+    // `& $e` where `$e` is empty: PowerShell refuses it, and nothing runs.
+    let nothing = false;
     // `& { … }`, `. { … }`: the block runs here — and was taken apart where it was written.
     let block = false;
     if (lead !== undefined && this.text[this.i] === "{") {
       this.region(1, "}", "{…}");
       block = true;
-    } else words.push(this.generic());
+    } else {
+      nothing = this.emptyReference() !== undefined;
+      words.push(this.generic());
+    }
     let element = false;
     for (;;) {
       this.blanks();
@@ -402,6 +407,14 @@ class Parser {
         words.push(...this.verbatim());
         continue;
       }
+      // An empty variable alone is no argument.
+      const past = this.emptyReference();
+      if (past !== undefined) {
+        this.readThrough(this.i, { end: past, value: "" });
+        this.i = past;
+        element = false;
+        continue;
+      }
       const tokens = this.argument();
       if (element) {
         tokens[0] = { ...tokens[0]!, element: true };
@@ -410,7 +423,7 @@ class Parser {
       words.push(...tokens);
     }
     if (element) throw new Syntax("a value is missing after ','");
-    if (!block && words.length > 0) this.merge(this.hooks.argv(words, this.viaNow(), this.depth));
+    if (!block && !nothing && words.length > 0) this.merge(this.hooks.argv(words, this.viaNow(), this.depth));
   }
 
   /** One argument: a parameter (`-Path`, `-Path:x` — two words), or a word. */
@@ -565,8 +578,9 @@ class Parser {
     }
     if (c === "$") {
       // `& $e …` after `$e = "…"`: the word is the value — unless a member or an index of it is taken.
+      // An empty one is left as it is written, for whoever reads the word alone (`command`).
       const ref = this.certainAt(this.i);
-      if (ref !== undefined && !this.memberAt(ref.end)) {
+      if (ref !== undefined && ref.value !== "" && !this.memberAt(ref.end)) {
         add(this.readThrough(this.i, ref));
         this.i = ref.end;
         return token();
@@ -650,6 +664,12 @@ class Parser {
     return value === undefined ? undefined : { end, value };
   }
 
+  /** The reference standing alone at `this.i`, when its value is empty: where it ends. */
+  private emptyReference(): number | undefined {
+    const ref = this.certainAt(this.i);
+    return ref !== undefined && ref.value === "" && !this.memberAt(ref.end) ? ref.end : undefined;
+  }
+
   /** Whether a member or an index of the value before `k` is taken (`$e.Length`, `$e[0]`, `$e::X`). */
   private memberAt(k: number): boolean {
     const c = this.text[k];
@@ -724,6 +744,220 @@ class Parser {
       return ref !== undefined && ref.end === end ? ref.value : undefined;
     }
     return undefined;
+  }
+
+  /**
+   * The values `from`…`to` may be, when it writes them all out: a list of literals, of which a pipeline
+   * then picks one — `@("a", "b") | ? { Test-Path $_ } | Select -First 1`. A filter may let none through,
+   * so "" is one of them; what the filter tests is not read. Anything else is `undefined`: a list nothing
+   * picks from is no single value, and a command that is not one of these may change what it is handed.
+   */
+  private pickedAt(from: number, to: number): string[] | undefined {
+    return this.aside(from, () => {
+      const items = this.literals();
+      if (items === undefined) return undefined;
+      let filtered = false;
+      for (;;) {
+        this.blanks();
+        if (this.i >= to || this.text[this.i] !== "|") return undefined;
+        this.i++;
+        this.lines();
+        const name = /^(?:\?|where-object|where|select-object|select)(?=[\s{])/i.exec(this.text.slice(this.i, this.i + 16))?.[0].toLowerCase();
+        if (name === undefined) return undefined;
+        this.i += name.length;
+        this.blanks();
+        if (name === "?" || name.startsWith("where")) {
+          if (this.text[this.i] !== "{") return undefined;
+          this.region(1, "}", "{…}");
+          filtered = true;
+          continue;
+        }
+        const one = /^-(first|last)[ \t]+1(?![\w.])/i.exec(this.text.slice(this.i, this.i + 32));
+        if (one === null) return undefined;
+        this.i += one[0].length;
+        this.blanks();
+        while (this.i < to && (this.text[this.i] === ";" || this.text[this.i] === "\n" || isBlank(this.text[this.i]))) this.i++;
+        if (this.i < to) return undefined;
+        if (filtered) return [...items, ""];
+        return [one[1]!.toLowerCase() === "first" ? items[0]! : items.at(-1)!];
+      }
+    });
+  }
+
+  /**
+   * Every value `from`…`to` may be, when all of them can be read off it: a literal or a number, one
+   * picked from a list, `if (…) { 'a' } else { 'b' }`, `'a' + $b`, `Join-Path $a 'b'`, any of them in
+   * parentheses. `undefined` when it may be anything else.
+   */
+  private valuesAt(from: number, to: number, depth = 0): string[] | undefined {
+    if (depth > 8) return undefined;
+    while (to > from && (isBlank(this.text[to - 1]) || ";\n\r".includes(this.text[to - 1]!))) to--;
+    while (from < to && (isBlank(this.text[from]) || "\n\r".includes(this.text[from]!))) from++;
+    const literal = this.literalAt(from, to);
+    if (literal !== undefined) return [literal];
+    const written = this.text.slice(from, to);
+    if (/^-?\d+(?:\.\d+)?$/.test(written)) return [written];
+    const picked = this.pickedAt(from, to);
+    if (picked !== undefined) return picked;
+    if (this.text[from] === "(") {
+      const inside = this.aside(from, () => {
+        this.region(1, ")", "(…)");
+        return this.i === to ? to - 1 : undefined;
+      });
+      return inside === undefined ? undefined : this.valuesAt(from + 1, inside, depth + 1);
+    }
+    if (/^if\b/i.test(written)) return this.branchesAt(from, to, depth);
+    if (/^join-path\s/i.test(written)) return this.joinedAt(from + "join-path".length, to, depth);
+    return this.addedAt(from, to);
+  }
+
+  /** What `if (…) { … } else { … }` may be: what each branch is, and nothing where there is no `else`. */
+  private branchesAt(from: number, to: number, depth: number): string[] | undefined {
+    const blocks: Array<[number, number]> = [];
+    const last = this.aside(from, () => {
+      let word = "if";
+      for (;;) {
+        this.i += word.length;
+        if (word !== "else") this.condition();
+        this.lines();
+        const open = this.i;
+        this.body();
+        blocks.push([open + 1, this.i - 1]);
+        if (this.i === to) return word;
+        this.lines();
+        const next = this.keyword();
+        if (next !== "elseif" && next !== "else") return undefined;
+        word = next;
+      }
+    });
+    if (last === undefined) return undefined;
+    const out = last === "else" ? [] : [""];
+    for (const [a, b] of blocks) {
+      const values = this.valuesAt(a, b, depth + 1);
+      if (values === undefined) return undefined;
+      out.push(...values);
+    }
+    return out;
+  }
+
+  /** `Join-Path $a 'b'`, its two places written in order or by name. */
+  private joinedAt(from: number, to: number, depth: number): string[] | undefined {
+    const parts = this.aside(from, () => {
+      const out: string[] = [];
+      for (;;) {
+        this.blanks();
+        if (this.i >= to) return out.length === 2 ? out : undefined;
+        if (/^-(?:path|childpath)[ \t]/i.test(this.text.slice(this.i, this.i + 12))) {
+          this.i += this.text.slice(this.i).search(/[ \t]/);
+          continue;
+        }
+        if (isDash(this.text[this.i])) return undefined;
+        const start = this.i;
+        const word = this.generic();
+        const value = word.dynamic !== true ? word.value : this.text[start] === "(" ? this.valuesAt(start, this.i, depth + 1)?.[0] : undefined;
+        if (value === undefined || value === "" || word.code === true) return undefined;
+        out.push(value);
+      }
+    });
+    if (parts === undefined) return undefined;
+    const [parent, child] = parts as [string, string];
+    const slash = /\\|^[A-Za-z]:/.test(parent) ? "\\" : "/";
+    return [`${parent.replace(/[\\/]+$/, "")}${slash}${child.replace(/^[\\/]+/, "")}`];
+  }
+
+  /** `'a' + $b + "c"`: strings, put together. */
+  private addedAt(from: number, to: number): string[] | undefined {
+    return this.aside(from, () => {
+      let out = "";
+      for (;;) {
+        this.lines();
+        const start = this.i;
+        if (isQuote(this.text[start])) this.quoted();
+        else {
+          const ref = this.certainAt(start);
+          if (ref === undefined) return undefined;
+          this.i = ref.end;
+        }
+        const value = this.literalAt(start, this.i);
+        if (value === undefined) return undefined;
+        out += value;
+        this.blanks();
+        if (this.i >= to) return [out];
+        if (this.text[this.i] !== "+") return undefined;
+        this.i++;
+      }
+    });
+  }
+
+  /** The variable standing alone at `j`, by name, for the list it may hold: where it ends. */
+  private nameAt(j: number): { end: number; name: string } | undefined {
+    const m = /^\$(?:\{([^}:`]*)\}|([A-Za-z0-9_]+))(?![\w:[.(])/.exec(this.text.slice(j, j + 258));
+    return m === null ? undefined : { end: j + m[0].length, name: m[1] ?? m[2]! };
+  }
+
+  /** The literals `from`…`to` lists and nothing else — what a `foreach` walks. */
+  private listedAt(from: number, to: number): string[] | undefined {
+    return this.aside(from, () => {
+      const items = this.literals();
+      this.lines();
+      return this.i === to ? items : undefined;
+    });
+  }
+
+  /** `"a", "b"`, `("a", "b")` or `@("a", "b")` at `this.i`, as its values, when every one is a literal. */
+  private literals(): string[] | undefined {
+    this.lines();
+    const open = this.text[this.i] === "@" && this.text[this.i + 1] === "(" ? 2 : this.text[this.i] === "(" ? 1 : 0;
+    this.i += open;
+    const out: string[] = [];
+    for (;;) {
+      if (open > 0 || out.length > 0) this.lines();
+      const start = this.i;
+      const held = this.nameAt(start);
+      const items = held !== undefined ? this.hooks.scope?.items(held.name) : undefined;
+      if (items !== undefined) {
+        // `$dirs` in a list is everything it holds.
+        this.i = held!.end;
+        out.push(...items);
+      } else {
+        if (isQuote(this.text[start])) this.quoted();
+        else {
+          const ref = this.certainAt(start);
+          if (ref === undefined) return undefined;
+          this.i = ref.end;
+        }
+        const value = this.literalAt(start, this.i);
+        if (value === undefined) return undefined;
+        out.push(value);
+      }
+      if (open > 0) this.lines();
+      else this.blanks();
+      if (this.text[this.i] !== ",") break;
+      this.i++;
+    }
+    if (open === 0) return out;
+    if (this.text[this.i] !== ")") return undefined;
+    this.i++;
+    return out;
+  }
+
+  /** Read from `from` again without consuming or requesting anything: that text was taken apart already. */
+  private aside<T>(from: number, read: () => T | undefined): T | undefined {
+    const { i, unparsed } = this;
+    const requests = this.requests.length;
+    const marks = this.marks.length;
+    this.i = from;
+    try {
+      return read();
+    } catch (error) {
+      if (error instanceof Syntax) return undefined;
+      throw error;
+    } finally {
+      this.i = i;
+      this.unparsed = unparsed;
+      this.requests.length = requests;
+      this.marks.length = marks;
+    }
   }
 
   /** `$( … )` or a variable at `this.i`: past it, and true; false (and nowhere) for a `$` that is a character. */
@@ -934,12 +1168,18 @@ class Parser {
     this.marks.pop();
   }
 
+  /** What the last region read had surely set at its end. */
+  private ended: ReadonlySet<string> = new Set();
+
   /** A region: `open` characters at `this.i`, statements, then `close`. */
   private region(open: number, close: string, mark: string): void {
     if (this.marks.length >= MAX_NESTING) throw new Syntax("nested too deeply to follow");
     this.i += open;
     this.marks.push(mark);
+    const before = this.hooks.scope?.enter();
     this.statements(close);
+    // What it sets is not surely set past it: it may not run, or run in a scope of its own.
+    if (before !== undefined) this.ended = this.hooks.scope!.leave(before);
     this.marks.pop();
     if (this.text[this.i] !== close) throw new Syntax(`missing '${close}'`);
     this.i++;
@@ -1073,10 +1313,16 @@ class Parser {
     // At the top of the text, `$e = "…"` is straight-line: what `$e` is from here on (`shellVariables.ts`).
     const top = this.marks.length === 0;
     this.statement();
-    if (!top || targets.length !== 1 || this.text.slice(op.from, op.to).trim() !== "=") return;
-    const own = /^\$(?:\{([^}:`]*)\}|([A-Za-z0-9_]+))$/.exec(this.text.slice(targets[0]![0], targets[0]![1]));
-    const value = own === null ? undefined : this.literalAt(valueFrom, this.i);
-    if (own !== null && value !== undefined) this.hooks.scope?.assign(own[1] ?? own[2]!, value);
+    if (targets.length !== 1 || this.text.slice(op.from, op.to).trim() !== "=") return;
+    const own = /^(?:\[string\]\s*)?\$(?:\{([^}:`]*)\}|([A-Za-z0-9_]+))$/i.exec(this.text.slice(targets[0]![0], targets[0]![1]).trim());
+    const scope = this.hooks.scope;
+    if (own === null || scope === undefined) return;
+    const name = own[1] ?? own[2]!;
+    scope.begins();
+    const values = this.valuesAt(valueFrom, this.i);
+    if (top && values?.length === 1 && !scope.chose) scope.assign(name, values[0]!);
+    const items = values === undefined ? this.listedAt(valueFrom, this.i) : undefined;
+    scope.gives(name, this.at(from), { values, items });
   }
 
   /**
@@ -1156,6 +1402,7 @@ class Parser {
       case "if": {
         this.condition();
         this.body();
+        const branches = [this.ended];
         for (;;) {
           const save = this.i;
           this.lines();
@@ -1164,9 +1411,12 @@ class Parser {
             this.i += next.length;
             this.condition();
             this.body();
+            branches.push(this.ended);
           } else if (next === "else") {
             this.i += next.length;
             this.body();
+            // One of them ran.
+            this.hooks.scope?.joins([...branches, this.ended]);
             return;
           } else {
             this.i = save;
@@ -1320,15 +1570,33 @@ class Parser {
     this.i++;
     this.marks.push("(…)");
     this.lines();
+    const at = this.i;
     if (this.text[this.i] !== "$" || !this.variable()) throw new Syntax("'foreach' is missing its variable");
+    const own = /^\$(?:\{([^}:`]*)\}|([A-Za-z0-9_]+))$/.exec(this.text.slice(at, this.i));
     this.lines();
     if (!/^in(?![A-Za-z0-9_-])/i.test(this.text.slice(this.i))) throw new Syntax("'foreach' is missing its 'in'");
     this.i += 2;
+    const listFrom = this.i;
     this.statements(")");
     this.marks.pop();
     if (this.text[this.i] !== ")") throw new Syntax("missing ')'");
+    // `foreach ($p in 'a', 'b')`: the body runs with `$p` each of them.
+    const scope = this.hooks.scope;
+    const before = scope?.enter();
+    let looped: ReadonlySet<string> | undefined;
+    if (scope !== undefined && own !== null) {
+      const name = own[1] ?? own[2]!;
+      scope.begins();
+      const items = this.listedAt(listFrom, this.i);
+      if (this.marks.length === 0 && items?.length === 1 && !scope.chose) scope.assign(name, items[0]!);
+      scope.gives(name, this.at(at), { values: items });
+      if (items !== undefined && items.length > 0) looped = scope.enter();
+    }
     this.i++;
     this.body();
+    if (before !== undefined) scope!.leave(before);
+    // Over a list that is not empty, its variable is set past it too.
+    if (looped !== undefined) scope!.joins([looped]);
   }
 
   /** `switch [-File path] (…) { condition { … } … }`. `-File` reads the file it names. */

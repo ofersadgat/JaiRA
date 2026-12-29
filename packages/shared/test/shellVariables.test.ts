@@ -3,7 +3,7 @@
  * `shellVariables.ts` through `takeApart(line, dialect, [], { env })`.
  */
 import { describe, expect, it } from "vitest";
-import { takeApart, type CommandDialect, type ParsedCommand } from "../src/shellCommand";
+import { readingsOf, takeApart, type CommandDialect, type ParsedCommand } from "../src/shellCommand";
 import { environmentLookupOf, looksSecret } from "../src/shellVariables";
 
 const ENV = environmentLookupOf({ TEMP: String.raw`C:\Users\me\AppData\Local\Temp`, HOME: "/home/me", GITHUB_TOKEN: "ghp_x", SPACED: "a b", EDGE: "/opt/edge" }, true);
@@ -66,6 +66,142 @@ describe("PowerShell", () => {
     expect(commandsOf(`$e = 'git'; powershell -Command "& $e status"`, "powershell").map((c) => c.program)).toContain("git");
     const inner = commandsOf(`$e = 'git'; powershell -Command '& $e status'`, "powershell").find((c) => c.via !== undefined);
     expect(inner?.dynamic).toBe(true);
+  });
+});
+
+describe("a value the line writes out several of (amended 2026-12-29)", () => {
+  /** What each reading runs last. */
+  const last = (line: string): Array<string | undefined> => readingsOf(line, "powershell", { env: ENV }).map((r) => { const c = r.commands.at(-1); return c?.dynamic === true ? "?" : c?.tokens.join(" "); });
+  const pick = '| ? { Test-Path $_ } | Select -First 1';
+
+  it("reads the line once for each path a pipeline picks from, and once for none of them", () => {
+    // The person's own line, 2026-12-28 (t-ecty4rn461).
+    const read = readingsOf(String.raw`$edge = @("${EDGE}","C:\Program Files\Microsoft\Edge\Application\msedge.exe") ${pick}; $out='C:\shots'; & $edge --headless=new "$out\a.png"`, "powershell");
+    const edges = read.map((r) => r.commands.filter((c) => c.program === "msedge").map((c) => c.tokens[0]));
+    expect(edges).toEqual([[EDGE], [String.raw`C:\Program Files\Microsoft\Edge\Application\msedge.exe`], []]);
+    expect(read.flatMap((r) => r.commands).filter((c) => c.tokens[0]!.startsWith("$"))).toEqual([]);
+  });
+
+  it("reads each way of writing the list, and the pick", () => {
+    for (const list of ["@('git', 'rm')", "('git', 'rm')", "'git', 'rm'", "@(\n 'git',\n 'rm'\n)"]) {
+      expect(last(`$e = ${list} | Where-Object { Test-Path $_ } | Select-Object -First 1; & $e x`).slice(0, 2), list).toEqual(["git x", "rm x"]);
+    }
+    // Nothing filtered: which one is picked is certain, and there is one reading.
+    expect(last("$e = @('git', 'rm') | select -First 1; & $e x")).toEqual(["git x"]);
+    expect(last("$e = @('git', 'rm') | select -Last 1; & $e x")).toEqual(["rm x"]);
+  });
+
+  it("reads a `foreach` over a written list once for each item", () => {
+    expect(last("foreach ($p in 'packages/a', 'packages/b') { tsc -p $p }")).toEqual(["tsc -p packages/a", "tsc -p packages/b"]);
+    expect(last("foreach ($p in @('a','b')) { tsc -p packages/$p }")).toEqual(["tsc -p packages/a", "tsc -p packages/b"]);
+  });
+
+  it("reads every combination of two such variables", () => {
+    expect(last("foreach ($a in 'x','y') { foreach ($i in 1..2) { } }; foreach ($b in 'p','q') { tsc $a $b }")).toEqual(["tsc x p", "tsc x q", "tsc y p", "tsc y q"]);
+  });
+
+  it("keeps an empty pick: nothing is called, a string holds nothing for it, and it is no argument", () => {
+    const none = (rest: string): string | undefined => last(`$e = @('a') ${pick}; ${rest}`).at(-1);
+    expect(readingsOf(`$e = @('a') ${pick}; & $e x`, "powershell").at(-1)!.commands.some((c) => c.tokens.includes("x"))).toBe(false);
+    expect(none('Remove-Item "$e\\*"')).toBe("Remove-Item \\*");
+    expect(none("git $e push")).toBe("git push");
+  });
+
+  it("leaves everything else decided when the line runs", () => {
+    const undecided = (line: string): void => expect(last(line), line).toEqual(["?"]);
+    undecided("$e = @('git', 'rm'); & $e x"); // a list, not one of it
+    undecided("$e = @('git', 'rm') | ? { $_ }; & $e x"); // may be several
+    undecided("$e = @('git', 'rm') | ? { $_ } | Select -First 2; & $e x");
+    undecided("$e = @('git', $other) | ? { $_ } | Select -First 1; & $e x"); // an item nobody knows
+    undecided("$e = @('git', (Get-Content x)) | ? { $_ } | Select -First 1; & $e x");
+    undecided("$e = @('git') | % { 'rm' } | Select -First 1; & $e x"); // changed on the way
+    undecided("$e = @('git','ls') | ? { $_ } | Select -First 1 | % { 'rm' }; & $e x");
+    undecided("foreach ($e in Get-Content x) { & $e x }");
+    undecided("$token = @('git','ls') | ? { $_ } | Select -First 1; & $token x"); // a secret's name
+  });
+
+  /** What the readings run last, in any order. */
+  const each = (line: string, dialect: "powershell" | "posix" = "powershell"): string[] =>
+    [...new Set(readingsOf(line, dialect, { env: ENV }).map((r) => { const c = r.commands.at(-1); return c === undefined ? "" : c.dynamic === true || c.words!.some((w) => w.dynamic) ? "?" : c.tokens.join(" "); }))].sort();
+
+  it("lists every value a variable is given, wherever it is set", () => {
+    expect(each("if ($c) { $b = 'main' } else { $b = 'dev' }; git push origin $b")).toEqual(["git push origin dev", "git push origin main"]);
+    expect(each("$b = 'main'; if ($c) { $b = 'dev' }; git push origin $b")).toEqual(["git push origin dev", "git push origin main"]);
+    // Set in a branch alone, it may be empty: no argument.
+    expect(each("if ($c) { $b = 'dev' }; git push origin $b")).toEqual(["git push origin", "git push origin dev"]);
+    expect(each("$b = 'a'; $b = 'b'; git push $b")).toEqual(["git push a", "git push b"]);
+    expect(each("$b = if ($c) { 'a' } elseif ($d) { 'b' } else { 'c' }; git push $b")).toEqual(["git push a", "git push b", "git push c"]);
+    expect(each("$b = if ($c) { 'a' }; git push $b")).toEqual(["git push", "git push a"]);
+  });
+
+  it("counts a value set further down, which a loop brings back", () => {
+    expect(each("$f = '--tags'; while ($true) { git push $f; $f = '--force' }")).toEqual(["git push --force", "git push --tags"]);
+  });
+
+  it("makes a variable's values of another's, each with each", () => {
+    expect(each("if ($c) { $b = 'x' } else { $b = 'y' }; $r = \"refs/$b\"; git push $r")).toEqual(["git push refs/x", "git push refs/y"]);
+    // `$b` moved on after `$r` was made of it: both are read apart.
+    expect(each("$b = 'x'; $r = \"r/$b\"; $b = 'y'; git push $r $b")).toEqual(["git push r/x x", "git push r/x y", "git push r/y x", "git push r/y y"]);
+    expect(each("$d = 'C:\\t'; $p = Join-Path $d 'a.js'; node $p")).toEqual(["node C:\\t\\a.js"]);
+    expect(each("$p = Join-Path (Join-Path 'a' 'b') 'c'; node $p")).toEqual(["node a/b/c"]);
+    expect(each("$d = 'a'; $p = $d + '/x' + \".js\"; node $p")).toEqual(["node a/x.js"]);
+    expect(each("$n = 3; git show $n")).toEqual(["git show 3"]);
+  });
+
+  it("walks a list a variable holds", () => {
+    expect(each("$dirs = 'a','b'; foreach ($d in $dirs) { tsc -p $d }")).toEqual(["tsc -p a", "tsc -p b"]);
+    expect(each("$dirs = @('a','b'); if ($c) { $dirs = 'c' }; foreach ($d in $dirs) { tsc -p $d }")).toEqual(["tsc -p a", "tsc -p b", "tsc -p c"]);
+    expect(each("$dirs = 'a','b'; tsc $dirs")).toEqual(["?"]); // the whole list is several words
+  });
+
+  it("knows nothing of a variable when one place that sets it was not read", () => {
+    for (const line of [
+      "$b = 'a'; if ($c) { $b = git branch --show-current }; git push $b",
+      "$b = 'a'; $b += '--force'; git push $b",
+      "$b = 1; $b++; git push $b",
+      "$b = 'a'; $b = $b + $other; git push $b",
+      "$b = 'a'; $b = \"$b/x\"; git push $b", // grows without end
+      "$b = 'a'; [int]$b = 3; git push $b",
+      "$b = 'a'; $b, $c = '--force', 'x'; git push $b",
+      "$b = 'a'; $script:b = '--force'; git push $b",
+      "$b = 'a'; Set-Variable b '--force'; git push $b",
+      "foreach ($b in 'a', $other) { git push $b }",
+    ]) expect(each(line), line).toEqual(["?"]);
+  });
+
+  it("does not take a parameter for the variable of its name outside", () => {
+    expect(takeApart("$x = 'ls'; & { param($x) & $x foo } rm", "powershell").commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
+    expect(readingsOf("$x = 'ls'; & { param($x) & $x foo } rm", "powershell")[0]!.commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
+    expect(readingsOf("$x = 'ls'; function f($x) { & $x foo }; f rm", "powershell")[0]!.commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
+  });
+
+  it("does the same in POSIX", () => {
+    const posix = (line: string): string[] => each(line, "posix");
+    expect(posix("if [ -f x ]; then b=main; else b=dev; fi; git push origin $b")).toEqual(["git push origin dev", "git push origin main"]);
+    expect(posix("if [ -f x ]; then b=main; fi; git push origin $b")).toEqual(["git push origin", "git push origin main"]);
+    expect(posix("for b in main dev; do git push origin $b; done")).toEqual(["git push origin dev", "git push origin main"]);
+    expect(posix("[ -f x ] && b=main; git push origin $b")).toEqual(["git push origin", "git push origin main"]);
+    expect(posix("b=x; r=\"refs/$b\"; git push $r")).toEqual(["git push refs/x"]);
+    expect(posix("f=--tags; while true; do git push $f; f=--force; done")).toEqual(["git push --force", "git push --tags"]);
+    expect(posix("b=a; b=c; echo $(git push $b)")).toEqual(["git push a", "git push c"]);
+    for (const line of [
+      "b=a; b=$(git branch); git push $b",
+      "b=a; b+=c; git push $b",
+      "for b in *; do git push $b; done",
+      "for b in a $x; do git push $b; done",
+      "b=a; read b; git push $b",
+      "b='--force x'; b='a c'; git push $b", // unquoted, it is split
+      "b=a; b=--force git push $b", // set for the one command, whose words were read before it
+    ]) expect(posix(line), line).toEqual(["?"]);
+  });
+
+  it("takes the variable of the most values as unknown past 64 readings, and reads nothing more into a line `takeApart` is asked about", () => {
+    const list = (n: number): string => Array.from({ length: n }, (_, i) => `'c${i}'`).join(",");
+    expect(last(`foreach ($e in ${list(64)}) { & $e }`)).toHaveLength(64);
+    expect(last(`foreach ($e in ${list(65)}) { & $e }`)).toEqual(["?"]);
+    expect(each(`foreach ($a in 'x','y') { foreach ($b in ${list(40)}) { git $a; git push $a $b } }`)).toEqual(["?"]);
+    expect(readingsOf(`foreach ($a in 'x','y') { foreach ($b in ${list(40)}) { git $a; git push $a $b } }`, "powershell").map((r) => r.commands[0]!.tokens.join(" "))).toEqual(["git x", "git y"]);
+    expect(first("foreach ($e in 'git','ls') { & $e x }", "powershell").dynamic).toBe(true);
   });
 });
 

@@ -20,5 +20,8 @@
   "rmdir": {"**/.git": "deny", "**/.git/**": "deny"},
   "del": {"**/.git": "deny", "**/.git/**": "deny"},
   "erase": {"**/.git": "deny", "**/.git/**": "deny"},
-  "shell --untracked": "deny"
+  "shell --untracked": "deny",
+  "schtasks /create": "deny",
+  "wmic process call create": "deny",
+  "launchctl submit": "deny"
 }
