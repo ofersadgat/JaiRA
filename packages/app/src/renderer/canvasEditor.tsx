@@ -19,9 +19,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { applyMove, editStyle, editText, elementMarkup, formatStyle, insertAfter, insertElement, parse, readStyle, removeElement, setPropDefault, wrapElement, type Moved } from "@jaira/dc-runtime/source";
-import { boundView, framePanPoint, framePoint, frameWheel, wheelView } from "./canvasBoard";
+import { ArtboardFrame, boundView, framePanPoint, framePoint, frameWheel, wheelView } from "./canvasBoard";
 import { CanvasHistory, changedPaths, type CanvasState } from "./canvasHistory";
 import type { CanvasBoardEntry, CanvasIndex, CanvasNote } from "./canvasIndex";
+import { artboardStamps, filesToTake, pageOn, type CanvasPlace } from "./canvasUpdate";
 import { leverCount, tweaksOf, type TweakGroup, type TweakLever } from "./canvasTweaks";
 import { Popover } from "./popover";
 
@@ -52,12 +53,17 @@ export interface CommentDraft {
 }
 
 export interface CanvasEditorProps {
-  /** Every file of the canvas at `base`, by path (`project/canvas.json`, `project/Main.dc.html`, …). */
+  /**
+   * Every file of the canvas at `base`, by path (`project/canvas.json`, `project/Main.dc.html`, …). Given
+   * anew with a later `base` and its `frames`, the editor goes on to that version where it stands.
+   */
   files: Record<string, string>;
   /** The version `files` are of: what a save is measured against. */
   base: number;
   /** The grant the artboards are framed from: `jaira-artifact://<token>/`. */
   frames: string;
+  /** Where the canvas stood when it was last drawn, by a board or an editor before this one; kept as it moves. */
+  place?: CanvasPlace | undefined;
   /** Keep the changed files as a version marked the person's. */
   onSave: (changes: Record<string, string | null>, base: number) => Promise<{ version: number } | { refused: string; files: string[] }>;
   /** Read the canvas again — after a refusal, the model's newer files. */
@@ -281,12 +287,16 @@ return {};
 `;
 }
 
-export function CanvasEditor({ files: initial, base: initialBase, frames, onSave, onReload, onExport, comments = [], onComment, serveVersion, onSettleComment, style }: CanvasEditorProps): JSX.Element {
+export function CanvasEditor({ files: given, base: givenBase, frames: givenFrames, place, onSave, onReload, onExport, comments = [], onComment, serveVersion, onSettleComment, style }: CanvasEditorProps): JSX.Element {
   /** This editor's name in `data-canvas-keys`: the keys are its while the person last pressed in it. */
   const keysId = useId();
-  const [index, setIndex] = useState(() => readIndex(initial["project/canvas.json"]));
-  const [sources, setSources] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial).filter(([p]) => p.endsWith(".dc.html"))));
-  const [base, setBase] = useState(initialBase);
+  /** The version the artboards are framed from: the one opened, then each one Claude published that was taken since. */
+  const [opened, setOpened] = useState({ version: givenBase, files: given, frames: givenFrames });
+  const [index, setIndex] = useState(() => readIndex(given["project/canvas.json"]));
+  const [sources, setSources] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(given).filter(([p]) => p.endsWith(".dc.html"))));
+  const [base, setBase] = useState(givenBase);
+  /** Every file as it is at `base`, the person's saves among them: what a newer version is compared with. */
+  const atBase = useRef(given);
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [tool, setTool] = useState<CanvasTool>("pointer");
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -299,7 +309,7 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
   }, [selection]);
   /** The selection rectangle being drawn, in the board's coordinates. */
   const [marquee, setMarquee] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null);
-  const [view, setFreeView] = useState<View>({ x: 40, y: 60, z: 0.5 });
+  const [view, setFreeView] = useState<View>(place?.view ?? { x: 40, y: 60, z: 0.5 });
   /** Every change of view goes through here, kept on the canvas (`boundView`): the extent is read when it lands. */
   const setView = (next: View | ((v: View) => View)): void =>
     setFreeView((was) => {
@@ -345,16 +355,18 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
   }, [running]);
   const frameEls = useRef(new Map<string, HTMLIFrameElement>());
   /**
-   * Where each artboard's frame loads from: the opened version's grant (`frames`), or — for one drawn
-   * here, which that grant does not hold — the grant of the version that first saved it.
+   * An artboard drawn here, which the opened version does not hold: the grant of the version that first
+   * saved it, and its text there.
    */
-  const [roots, setRoots] = useState<Record<string, string>>({});
-  /**
-   * The text each frame's grant serves, by path. A frame that loads again (back from the full view, a
-   * remount) gets the grant's text, which is behind the person's saves; it is handed the editor's.
-   */
-  const granted = useRef<Record<string, string>>(Object.fromEntries(Object.entries(initial).filter(([path]) => path.endsWith(".dc.html"))));
-  const servable = (file: string): boolean => roots[file] !== undefined || initial[`project/${file}`] !== undefined;
+  const [roots, setRoots] = useState<Record<string, { root: string; text: string }>>({});
+  /** Where an artboard's frame loads from, and the text it is served there. */
+  const servedAt = (file: string): { root: string; text: string | undefined } => roots[file] ?? { root: opened.frames, text: opened.files[`project/${file}`] };
+  const servable = (file: string): boolean => roots[file] !== undefined || opened.files[`project/${file}`] !== undefined;
+  /** What each artboard draws besides its own text, which its frame is handed: a frame loads again when this moved. */
+  const stamps = useMemo(() => artboardStamps(opened.files, false), [opened]);
+  /** The text each frame loaded with, until the frame has first drawn and been handed the editor's. */
+  const loadedWith = useRef(new WeakMap<HTMLIFrameElement, { text: string | undefined }>());
+  const seenFrames = useRef(new WeakSet<HTMLIFrameElement>());
   const board = useRef<HTMLDivElement | null>(null);
   /**
    * The properties panel (properties, tweaks, layers, comments): a card over the board's right edge,
@@ -406,7 +418,7 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
   }, [menu]);
   /** The page on the board, when the canvas has pages; every artboard and note otherwise. */
   const firstPage = index.pages?.[0]?.id;
-  const [page, setPage] = useState<string | undefined>(index.launch?.page ?? firstPage);
+  const [page, setPage] = useState<string | undefined>(place?.page ?? index.launch?.page ?? firstPage);
   const onPage = (entry: { page?: string | undefined }): boolean => firstPage === undefined || (entry.page ?? firstPage) === page;
   useEffect(() => {
     const el = board.current;
@@ -428,7 +440,13 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
    * opens in a column that is still being laid out (narrow, the panel closes after the first measure),
    * and a fit made once, from the first width, left the artboards wider than the board.
    */
-  const moved = useRef(false);
+  const moved = useRef(place !== undefined && place.view !== null);
+  // Kept for whatever draws this canvas next (`CanvasPlace`).
+  useEffect(() => {
+    if (place === undefined) return;
+    place.view = moved.current ? view : null;
+    place.page = page;
+  }, [place, view, page]);
   /** The board, an artboard or a note was dragged since the press: a press that moved nothing saves nothing. */
   const gestureMoved = useRef(false);
   /** A middle-button pan begun inside a frame: where the pointer last was, in the window. */
@@ -508,6 +526,22 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
     frameEls.current.get(file)?.contentWindow?.postMessage({ type: "dc:source", text: next }, "*");
   };
   const sourceOf = (file: string): string => sources[`project/${file}`] ?? "";
+  /** Hand a frame the editor's text, when the one it loaded with (`served`) is behind it. */
+  const handSource = (file: string, w: Window | null | undefined, served: string | undefined): void => {
+    if (w !== null && w !== undefined && sourceOf(file) !== served) w.postMessage({ type: "dc:source", text: sourceOf(file) }, "*");
+  };
+  /** An artboard's frame come or gone. One that comes is handed what its version does not have once it draws (`dc:ready`). */
+  const holdFrame = (file: string, el: HTMLIFrameElement | null, served: string | undefined): void => {
+    if (el === null) {
+      frameEls.current.delete(file);
+      return;
+    }
+    if (!seenFrames.current.has(el)) {
+      seenFrames.current.add(el);
+      loadedWith.current.set(el, { text: served });
+    }
+    frameEls.current.set(file, el);
+  };
 
   // A save a second after the last change: the changed files as a version marked the person's.
   useEffect(() => {
@@ -519,7 +553,9 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
       void onSave(changes, base)
         .then((answer) => {
           if ("version" in answer) {
-            setBase(answer.version);
+            // A version taken while this was being saved may be the later one.
+            setBase((was) => Math.max(was, answer.version));
+            atBase.current = { ...Object.fromEntries(Object.entries(atBase.current).filter(([path]) => changes[path] !== null)), ...(Object.fromEntries(Object.entries(changes).filter(([, text]) => text !== null)) as Record<string, string>) };
             setDirty(new Set());
             // An artboard drawn here is a file of this version now: framed from its grant.
             for (const [path, text] of Object.entries(changes)) {
@@ -527,8 +563,7 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
               if (text === null || !path.endsWith(".dc.html") || servable(file) || serveVersion === undefined) continue;
               void serveVersion(answer.version)
                 .then((root) => {
-                  granted.current[path] = text;
-                  setRoots((was) => ({ ...was, [file]: root }));
+                  setRoots((was) => ({ ...was, [file]: { root, text } }));
                 })
                 .catch(() => undefined);
             }
@@ -541,6 +576,67 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
     }, 1000);
     return () => clearTimeout(timer);
   }, [dirty, index, sources, base, onSave]);
+
+  // --- a newer version ------------------------------------------------------------------------------
+
+  /**
+   * Claude published a version after the one here (a canvas it fills in, call by call): what changed is
+   * drawn, and the rest stays as it is — where the person has the canvas, what they selected, what runs.
+   * It waits for a drag, or for words being typed, to be over. When the person has changed one of the same
+   * files, nothing is taken: their save is refused, and says so (`filesToTake`).
+   */
+  const busy = gesture !== null || marquee !== null || editingText !== null || status?.tone === "saving";
+  useEffect(() => {
+    if (givenBase <= opened.version || busy) return;
+    const changed = filesToTake(opened, { version: base, files: atBase.current }, { version: givenBase, files: given }, dirty);
+    if (changed === null) return;
+    if (givenBase > base) atBase.current = given;
+    else {
+      const next = { ...atBase.current };
+      for (const path of changed) {
+        if (given[path] === undefined) delete next[path];
+        else next[path] = given[path];
+      }
+      atBase.current = next;
+    }
+    setBase(Math.max(base, givenBase));
+    setOpened({ version: givenBase, files: given, frames: givenFrames });
+    // An artboard drawn here that this version holds is framed from it, as every other is.
+    setRoots((was) => Object.fromEntries(Object.entries(was).filter(([file]) => given[`project/${file}`] === undefined)));
+    if (changed.length === 0) return;
+    history.current.clear();
+    const boardsNow = changed.includes("project/canvas.json") ? readIndex(given["project/canvas.json"]) : index;
+    if (boardsNow !== index) {
+      setIndex(boardsNow);
+      setPage((was) => pageOn(boardsNow.pages, was, boardsNow.launch?.page));
+    }
+    const artboards = changed.filter((path) => path.endsWith(".dc.html"));
+    setSources((was) => {
+      const next = { ...was };
+      for (const path of artboards) {
+        if (given[path] === undefined) delete next[path];
+        else next[path] = given[path];
+      }
+      return next;
+    });
+    const redrawn = new Set(artboards.map((path) => path.replace(/^project\//, "")));
+    for (const file of redrawn) frameEls.current.get(file)?.contentWindow?.postMessage({ type: "dc:source", text: given[`project/${file}`] ?? "" }, "*");
+    // An element's number may name another element of a new text; an artboard or a note may be gone.
+    const stands = (s: Selection): boolean => (s.kind === "note" ? boardsNow.notes?.[s.id] !== undefined : boardsNow.boards[s.file] !== undefined && (s.kind === "board" || !redrawn.has(s.file)));
+    setSelection((was) => (was !== null && stands(was) ? was : null));
+    setGroup((was) => (was.every(stands) ? was : was.filter(stands)));
+    setDraft((was) => {
+      if (was?.element === undefined || !redrawn.has(was.file)) return was;
+      const { element: _renumbered, ...rest } = was;
+      return rest;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given, givenBase, givenFrames, opened, base, dirty, busy]);
+
+  // Fitted again as Claude adds to it, until the person has moved it.
+  useEffect(() => {
+    if (!moved.current) fitNow.current();
+  }, [opened]);
 
   // --- the frames' reports ------------------------------------------------------------------------
 
@@ -600,8 +696,15 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
       if (data.type === "dc:ready") {
         // The frame's runtime is listening only once it has drawn — a mode sent at `load` can arrive
         // before that — so every `dc:ready` is answered with what the frame should be.
-        const w = frameEls.current.get(file)?.contentWindow;
+        const el = frameEls.current.get(file);
+        const w = el?.contentWindow;
         w?.postMessage({ type: "dc:mode", mode: modeOf(file) }, "*");
+        // So is a text, the first time it has drawn: what changed since the version it loaded from.
+        const loaded = el !== undefined ? loadedWith.current.get(el) : undefined;
+        if (el !== undefined && loaded !== undefined) {
+          loadedWith.current.delete(el);
+          handSource(file, w, loaded.text);
+        }
         if (selection?.kind === "element" && selection.file === file) w?.postMessage({ type: "dc:select", id: selection.id }, "*");
         return;
       }
@@ -1297,11 +1400,6 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
 
   // --- drawing ---------------------------------------------------------------------------------------
 
-  const frameSrc = (file: string): string => `${(roots[file] ?? frames).replace(/\/+$/, "")}/project/${file.split("/").map(encodeURIComponent).join("/")}`;
-  /** Hand a frame that has just loaded the editor's text, when its grant serves an older one. */
-  const handSource = (file: string, w: Window | null | undefined): void => {
-    if (w !== null && w !== undefined && sourceOf(file) !== granted.current[`project/${file}`]) w.postMessage({ type: "dc:source", text: sourceOf(file) }, "*");
-  };
   const order = (index.order ?? []).filter((f) => index.boards[f] !== undefined && onPage(index.boards[f]!));
   const layerOn = spaceHeld || (tool !== "pointer" && tool !== "text" && tool !== "comment");
   const interactive = order.filter((f) => index.boards[f]!.is_interactive === true);
@@ -1354,19 +1452,18 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
           </button>
         </div>
         <div style={{ flex: 1, overflow: "auto", background: "#eceef3", display: "flex", justifyContent: "center", padding: b.expand === "fill" ? 0 : 24 }}>
-          <iframe
+          <ArtboardFrame
             key={full}
-            ref={(el) => {
-              if (el !== null) frameEls.current.set(full, el);
-            }}
+            root={servedAt(full).root}
+            file={full}
+            stamp={stamps[full] ?? ""}
+            served={servedAt(full).text}
+            // Left in the map as it goes: the board's own frame of it may already have come.
+            frameRef={(el, served) => el !== null && holdFrame(full, el, served)}
             title={b.title ?? full}
-            src={frameSrc(full)}
-            sandbox="allow-scripts allow-same-origin allow-popups"
-            allow="clipboard-write"
-            onLoad={(e) => {
-              const w = e.currentTarget.contentWindow;
-              w?.postMessage({ type: "dc:mode", mode: "play" }, "*");
-              handSource(full, w);
+            onLoaded={(el, served) => {
+              el.contentWindow?.postMessage({ type: "dc:mode", mode: "play" }, "*");
+              handSource(full, el.contentWindow, served);
             }}
             style={{ width: b.expand === "fill" ? "100%" : b.w, height: b.expand === "fill" ? "100%" : b.h, border: 0, background: "#fff", flexShrink: 0 }}
           />
@@ -1500,21 +1597,18 @@ export function CanvasEditor({ files: initial, base: initialBase, frames, onSave
                   {!servable(file) ? (
                     <div style={{ width: b.w, height: b.h, background: "#fff", display: "grid", placeItems: "center", color: "#5a5f7a", fontSize: 13 / Math.max(view.z, 0.25), outline: chosen ? "2px solid #4a4fd1" : "none" }}>{dirty.size > 0 ? "Saving the new artboard…" : "Opening…"}</div>
                   ) : (
-                  <iframe
+                  <ArtboardFrame
                     key={`${file}#${String(fresh[file] ?? 0)}`}
-                    ref={(el) => {
-                      if (el !== null) frameEls.current.set(file, el);
-                      else frameEls.current.delete(file);
-                    }}
+                    root={servedAt(file).root}
+                    file={file}
+                    stamp={stamps[file] ?? ""}
+                    served={servedAt(file).text}
+                    frameRef={(el, served) => holdFrame(file, el, served)}
                     title={b.title ?? file}
-                    src={frameSrc(file)}
-                    sandbox="allow-scripts allow-same-origin allow-popups"
-                    allow="clipboard-write"
-                    onLoad={(e) => {
-                      const w = e.currentTarget.contentWindow;
-                      w?.postMessage({ type: "dc:mode", mode: modeOf(file) }, "*");
+                    onLoaded={(el, served) => {
+                      el.contentWindow?.postMessage({ type: "dc:mode", mode: modeOf(file) }, "*");
                       // Changed here since its grant's version: hand it the text it should show.
-                      handSource(file, w);
+                      handSource(file, el.contentWindow, served);
                     }}
                     style={{
                       width: b.w,

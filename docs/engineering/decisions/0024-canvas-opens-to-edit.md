@@ -224,6 +224,26 @@ editor start, move and end, no element moved, and 4 elements were selected. The 
 skips the artboard's own box, which the runtime's hover marks (`top`), because a drag there draws a
 rectangle.
 
+## An open canvas goes on to a newer version in place (2026-12-29)
+
+The person: "if the canvas is open in another window the canvas will update to the new version. The issue
+is that the entire canvas reloads and you lose your position/zoom." A canvas Claude fills in is a new
+version per call, and each place drew each version as a new view.
+
+- **The view stays.** A place's view is keyed by the artifact, and what is on screen stays until the new
+  version is read. The pan, the zoom and the page are the person's; a canvas they have not moved is
+  fitted again as it grows.
+- **Only what changed is drawn again.** The editor hands a changed artboard's frame its new text. A frame
+  is loaded again only when an artboard it imports or an asset it names changed (`artboardStamps`). The
+  board, which is not given the texts, loads each changed artboard again, and no other.
+- **The person's work is kept.** The editor waits for a drag or typing to end. It takes nothing while the
+  person has unsaved edits to a file that changed too: their save is refused, and offers to reload, as
+  before (`filesToTake`).
+- **Undo starts again** at a version taken from Claude: an older step would write Claude's changes away.
+
+Seen: `shots/canvas-keeps-place.mts` (the editor, a scripted model publishing step by step) and
+`shots/phoneCanvas.mts` (the board, as a phone and JaiRA for Windows draw it).
+
 ## Not done
 
 - **Comments on the phone and on the board.** The phone has no comment tool and no pins. The board

@@ -47,6 +47,15 @@ export class CanvasHistory<S> {
     return next;
   }
 
+  /**
+   * Nothing to undo or redo: the canvas went on to a version Claude published. A step kept before it holds
+   * every file as it then was, and going back to one would write Claude's changes away with the person's.
+   */
+  clear(): void {
+    this.past = [];
+    this.future = [];
+  }
+
   get canUndo(): boolean {
     return this.past.length > 0;
   }

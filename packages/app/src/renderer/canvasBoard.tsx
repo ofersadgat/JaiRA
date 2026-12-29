@@ -15,6 +15,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { pageOn, type CanvasPlace } from "./canvasUpdate";
 
 /**
  * The view after a wheel turned at (`px`, `py`), the pointer's place in the board's box: Ctrl (or a pinch,
@@ -202,22 +203,36 @@ export interface CanvasBoardProps {
   base: string;
   /** The box the board fills. */
   style?: CSSProperties;
+  /**
+   * Each artboard's mark at this version (`artboardStamps`): a newer version given to a board already
+   * open draws again only the artboards whose mark moved. Absent, a new `base` draws every one again.
+   */
+  stamps?: Readonly<Record<string, string>> | undefined;
+  /** Where the canvas stood when it was last drawn, by the editor or a board before this one; kept as it moves. */
+  place?: CanvasPlace | undefined;
   /** Drawn over the board's top edge, right: what the host adds (the editor's toolbar, later). */
   chrome?: ReactNode;
 }
 
-export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardProps): JSX.Element {
+export function CanvasBoard({ index: given, base, stamps, place, style, chrome }: CanvasBoardProps): JSX.Element {
   const box = useRef<HTMLDivElement | null>(null);
-  /** The artboards that drew past their frames, at the size they need (`grownSize`), for this index. */
-  const [grown, setGrown] = useState<{ of: CanvasIndex; sizes: Record<string, { w: number; h: number }> }>({ of: given, sizes: {} });
-  const sizes = grown.of === given ? grown.sizes : NO_SIZES;
+  /** An artboard's frame as it was drawn: its content and its size in `canvas.json`. Another is drawn again. */
+  const drawnAs = (file: string): string => {
+    const b = given.boards[file];
+    return `${stamps?.[file] ?? base} ${String(b?.w)}x${String(b?.h)} ${b?.expand ?? ""}`;
+  };
+  /** The artboards that drew past their frames, at the size they need (`grownSize`), each for the frame that said so. */
+  const [grown, setGrown] = useState<Record<string, { of: string; w: number; h: number }>>({});
   /** The index as drawn: each artboard at the size it needs. */
-  const index = useMemo<CanvasIndex>(
-    () => (Object.keys(sizes).length === 0 ? given : { ...given, boards: Object.fromEntries(Object.entries(given.boards).map(([file, b]) => [file, sizes[file] !== undefined ? { ...b, ...sizes[file] } : b])) }),
-    [given, sizes],
-  );
-  const [page, setPage] = useState<string | undefined>(index.launch?.page ?? first(index));
-  const [view, setFreeView] = useState<{ x: number; y: number; z: number } | null>(null);
+  const index = useMemo<CanvasIndex>(() => {
+    const larger = Object.entries(given.boards).filter(([file]) => grown[file]?.of === drawnAs(file));
+    return larger.length === 0 ? given : { ...given, boards: { ...given.boards, ...Object.fromEntries(larger.map(([file, b]) => [file, { ...b, w: grown[file]!.w, h: grown[file]!.h }])) } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given, grown, stamps, base]);
+  const [picked, setPage] = useState<string | undefined>(place?.page ?? index.launch?.page ?? first(index));
+  /** The page picked, while the canvas has it: a newer version may bring the first pages, or take one away. */
+  const page = pageOn(index.pages, picked, index.launch?.page);
+  const [view, setFreeView] = useState<{ x: number; y: number; z: number } | null>(place?.view ?? null);
   /** Every change of view goes through here, kept on the canvas (`boundView`). */
   const setView = (next: { x: number; y: number; z: number } | null | ((v: { x: number; y: number; z: number } | null) => { x: number; y: number; z: number } | null)): void =>
     setFreeView((was) => {
@@ -252,7 +267,13 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
    * The person has panned or zoomed since the last fit: the board then stays where they put it when its
    * box changes size. Until then it fits again as the box grows.
    */
-  const moved = useRef(false);
+  const moved = useRef(place !== undefined && place.view !== null);
+  // Kept for whatever draws this canvas next (`CanvasPlace`).
+  useEffect(() => {
+    if (place === undefined) return;
+    place.view = moved.current ? view : null;
+    place.page = page;
+  }, [place, view, page]);
   /**
    * Fit every artboard of the page in the box, 32 px clear, between 5% and 100%. A box not yet measured
    * (a column that fills, first drawn 0 tall) is not fitted: a zoom worked out from it is negative, and
@@ -268,7 +289,15 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
   };
   const fitNow = useRef(fit);
   fitNow.current = fit;
-  useLayoutEffect(fit, [extent.x, extent.y, extent.w, extent.h]);
+  // Fitted as the canvas grows — an artboard more, one that drew past its frame — until the person has
+  // moved it: a newer version arriving then leaves it where they put it. Another page is fitted either way.
+  const fitted = useRef(moved.current ? page : undefined);
+  useLayoutEffect(() => {
+    if (moved.current && fitted.current === page) return;
+    fitted.current = page;
+    fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extent.x, extent.y, extent.w, extent.h, page]);
   // The box measured, grown or turned: fitted again, unless the person has moved the board.
   useEffect(() => {
     const el = box.current;
@@ -295,11 +324,10 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
         const b = file !== undefined ? given.boards[file] : undefined;
         const need = file !== undefined && b !== undefined ? grownSize(data, b) : null;
         if (file === undefined || need === null) return;
+        const of = drawnAs(file);
         setGrown((was) => {
-          const now = was.of === given ? was.sizes : NO_SIZES;
-          const had = now[file] ?? { w: b!.w, h: b!.h };
-          if (had.w === need.w && had.h === need.h) return was.of === given ? was : { of: given, sizes: now };
-          return { of: given, sizes: { ...now, [file]: need } };
+          const had = was[file]?.of === of ? was[file] : b!;
+          return had.w === need.w && had.h === need.h ? was : { ...was, [file]: { of, ...need } };
         });
         return;
       }
@@ -358,7 +386,8 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [given, index, focused, running, page]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given, stamps, base, index, focused, running, page]);
 
   // The wheel: Ctrl (or a pinch, which Chromium reports as Ctrl) zooms about the pointer; else it pans.
   useEffect(() => {
@@ -444,8 +473,6 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
     begin();
   };
 
-  const frameSrc = (file: string): string => `${base.replace(/\/+$/, "")}/project/${file.split("/").map(encodeURIComponent).join("/")}`;
-
   if (focused !== null && index.boards[focused] !== undefined) {
     const b = index.boards[focused]!;
     return (
@@ -459,16 +486,16 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
           {chrome}
         </div>
         <div style={{ flex: 1, overflow: "auto", background: "#eceef3", display: "flex", justifyContent: "center", padding: 24 }}>
-          <iframe
+          <ArtboardFrame
             key={focused}
-            ref={(el) => {
+            root={base}
+            file={focused}
+            stamp={stamps?.[focused]}
+            frameRef={(el) => {
               if (el !== null) frames.current.set(focused, el);
               else frames.current.delete(focused);
             }}
             title={b.title ?? focused}
-            src={frameSrc(focused)}
-            sandbox="allow-scripts allow-same-origin allow-popups"
-            allow="clipboard-write"
             style={{ width: b.expand === "fill" ? "100%" : b.w, height: b.h, border: 0, background: "#fff", flexShrink: 0, borderRadius: b.radius ?? 0 }}
           />
         </div>
@@ -546,17 +573,17 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
                         </button>
                       ) : null}
                     </div>
-                    <iframe
+                    <ArtboardFrame
                       key={`${file}#${String(fresh[file] ?? 0)}`}
-                      ref={(el) => {
+                      root={base}
+                      file={file}
+                      stamp={stamps === undefined ? undefined : drawnAs(file)}
+                      frameRef={(el) => {
                         if (el !== null) frames.current.set(file, el);
                         else frames.current.delete(file);
                       }}
                       title={b.title ?? file}
-                      src={frameSrc(file)}
-                      sandbox="allow-scripts allow-same-origin allow-popups"
-                      allow="clipboard-write"
-                      loading="lazy"
+                      lazy
                       // The board pans and zooms under the pointer; an artboard is used running, or opened alone.
                       style={{
                         width: b.w,
@@ -580,7 +607,45 @@ export function CanvasBoard({ index: given, base, style, chrome }: CanvasBoardPr
   );
 }
 
-const NO_SIZES: Record<string, { w: number; h: number }> = {};
+/**
+ * An artboard's frame, which goes on standing on the version it was loaded from while `stamp` says the
+ * newer one draws it the same: loaded again, it blinks, and forgets its scroll and what it was running.
+ * When it does load again it is a new frame, not a new address in the old one, which would be a step in
+ * the window's history (the mouse's Back would undo it).
+ */
+export function ArtboardFrame({ root, file, stamp, served, title, style, lazy = false, frameRef, onLoaded }: {
+  /** The grant of the version on screen; a frame not yet drawn loads from it. */
+  root: string;
+  file: string;
+  /** Absent: a new `root` always loads again. */
+  stamp?: string | undefined;
+  /** The artboard's text as `root` serves it, told back by `onLoaded`: what this frame loaded with. */
+  served?: string | undefined;
+  title: string;
+  style: CSSProperties;
+  lazy?: boolean;
+  frameRef: (el: HTMLIFrameElement | null, served: string | undefined) => void;
+  onLoaded?: (el: HTMLIFrameElement, served: string | undefined) => void;
+}): JSX.Element {
+  const held = useRef({ root, stamp, served });
+  // Of the version on screen already: what is said of it now is said of this frame. Of an earlier one: it
+  // stands while the two draw the same.
+  if (held.current.root === root || stamp === undefined || held.current.stamp !== stamp) held.current = { root, stamp, served };
+  const on = held.current;
+  return (
+    <iframe
+      key={on.root}
+      ref={(el) => frameRef(el, on.served)}
+      title={title}
+      src={`${on.root.replace(/\/+$/, "")}/project/${file.split("/").map(encodeURIComponent).join("/")}`}
+      sandbox="allow-scripts allow-same-origin allow-popups"
+      allow="clipboard-write"
+      {...(lazy ? { loading: "lazy" as const } : {})}
+      {...(onLoaded !== undefined ? { onLoad: (e) => onLoaded(e.currentTarget, on.served) } : {})}
+      style={style}
+    />
+  );
+}
 
 /** The colour of a running artboard's ring and its control. */
 const RUN = "#0f7a45";

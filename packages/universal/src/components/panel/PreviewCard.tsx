@@ -21,7 +21,7 @@ export function PreviewCard({ item }: { item: PinnedValue }): JSX.Element {
     return (
       <View flex={1} minHeight={0}>
         {/* Its place buttons light where it stands (`places.ts`): here, the panel. */}
-        <PublishedView key={`${ref.id}@${String(ref.version)}`} published={ref} artifacts={surfaceOf(ref.taskId, project)} fill follows={follows} />
+        <PublishedView key={ref.id} published={ref} artifacts={surfaceOf(ref.taskId, project)} fill follows={follows} />
       </View>
     );
   }

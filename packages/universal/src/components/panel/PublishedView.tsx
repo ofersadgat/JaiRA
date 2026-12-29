@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { ScrollView, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { publishedMime, type ArtifactComment, type PublishedVersion } from "@jaira/shared/browser";
+import { artboardStamps, type CanvasPlace } from "@jaira/ui/canvasUpdate";
 import { invoke } from "@jaira/ui/store";
 import { shownKindOf, shownMimeOf, type PublishedRef } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
@@ -49,6 +50,11 @@ import { callCardOf } from "./publishedCard";
  * full bleed: the side panel, and the main view, which also gives it `onBack`.
  *
  * What the call returned names the artifact and its version, never its files: those are read here.
+ *
+ * A place that goes on to a later version (`follows`) keeps this view: it is keyed by the artifact, and what
+ * is on screen stays until the new version is read. A canvas then takes it in place, the person's pan,
+ * zoom and page as they were (the person, 2026-12-29: "the entire canvas reloads and you lose your
+ * position/zoom"); a page is loaded anew.
  */
 export function PublishedView({
   published,
@@ -82,13 +88,17 @@ export function PublishedView({
   // The places this view lights: where it is shown at the version on screen — a place's own view, at the
   // version that place holds (`published`), whatever its menu has turned to since.
   const lit = useLitPlaces({ id: published.id, version: fill ? published.version : version, follows: following });
-  const [files, setFiles] = useState<Record<string, string> | null>(null);
-  const [frame, setFrame] = useState<string | null>(null);
+  /** What is drawn: a version's files and the address of its grant, until another version's are read. */
+  const [drawn, setDrawn] = useState<{ version: number; read: number; files: Record<string, string>; frame: string | null; downloads: boolean } | null>(null);
+  const files = drawn?.files ?? null;
+  const frame = drawn?.frame ?? null;
+  /** Where the person has the canvas: the editor and the board, one drawn in the other's place, both go by it. */
+  const place = useRef<CanvasPlace>({ view: null });
   const [versions, setVersions] = useState<PublishedVersion[] | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** Whether the version declared the `downloads` capability: only then may the page offer a file. */
-  const [downloads, setDownloads] = useState(false);
+  const downloads = drawn?.downloads === true;
   /**
    * The artifact's newest version, once read. A call whose version a later one replaced draws its title
    * bar and no more until asked: a canvas published in six calls is six rows, and six running boards of
@@ -107,6 +117,14 @@ export function PublishedView({
   const [comments, setComments] = useState<ArtifactComment[]>([]);
   /** Bumped to read the artifact again: after the editor saved, or a refused save asked to reload. */
   const [reread, setReread] = useState(0);
+  /** The version it was given last. Given another, it shows that one, whatever was picked off the menu. */
+  const [givenVersion, setGivenVersion] = useState(published.version);
+  if (givenVersion !== published.version) {
+    setGivenVersion(published.version);
+    setVersion(published.version);
+    setPicked(false);
+    setVersions(null);
+  }
   /** The height `fill` measured for the frame. */
   const [room, setRoom] = useState(0);
   const tall = (height: number): number => (fill ? room : height);
@@ -170,21 +188,21 @@ export function PublishedView({
   useEffect(() => {
     if (newest === null || superseded) return;
     let live = true;
-    setFiles(null);
-    setFrame(null);
+    setFailed(null);
     void invoke("artifact:files", { taskId, artifact: published.id, version, ...project })
       .then(async (read) => {
         if (!live) return;
-        setFiles(read.files);
-        setDownloads(read.capabilities !== undefined && "downloads" in read.capabilities);
+        const next = { version, read: reread, files: read.files, downloads: read.capabilities !== undefined && "downloads" in read.capabilities };
         // The grant the Artifact view runs in: the whole artifact at this version - on a phone, at the
         // engine's HTTP route (the phone's engine bridge says where).
         // A document is drawn here, and a shown file by its value view: neither runs in a frame.
-        if (published.kind === "markdown" || published.kind === "file") return;
         const opens = published.kind === "canvas" ? "project/canvas.json" : published.entry;
-        if (read.files[opens] === undefined) return;
+        if (published.kind === "markdown" || published.kind === "file" || read.files[opens] === undefined) {
+          setDrawn({ ...next, frame: null });
+          return;
+        }
         const granted = await invoke("artifact:serve", { taskId, artifact: published.id, version, path: opens, ...project });
-        if (live) setFrame(granted.url);
+        if (live) setDrawn({ ...next, frame: granted.url });
       })
       .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)));
     return () => {
@@ -198,8 +216,14 @@ export function PublishedView({
    * The canvas opens in its editor where a person can save it: a computer, at the newest version (a
    * save over an older one would only be refused). Newer than `newest` counts too — the person's own saves
    * move the version past what was read when this opened.
+   *
+   * An editor going on with its run stays one while the version list is ahead of the conversation: Claude
+   * published again, and this is about to go on to that too. A later turn's publish, which it does not go
+   * on to (`newer`), and a version picked off the menu are drawn on the board.
    */
-  const editing = published.kind === "canvas" && isWeb && !phone && newest !== null && version >= newest;
+  const edited = useRef(false);
+  const editing = published.kind === "canvas" && isWeb && !phone && newest !== null && (version >= newest || (edited.current && fill && following !== undefined && newer === null));
+  edited.current = editing;
   const readComments = (): void =>
     void invoke("artifact:comments", { taskId, artifact: published.id, ...project })
       .then(setComments)
@@ -207,9 +231,10 @@ export function PublishedView({
   useEffect(() => {
     if (editing) readComments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, taskId, published.id]);
+  }, [editing, taskId, published.id, published.version]);
 
   const index = files?.["project/canvas.json"];
+  const stamps = useMemo(() => (published.kind === "canvas" && files !== null ? artboardStamps(files) : undefined), [published.kind, files]);
   /** What Rendered and Source show: the entry file, or a canvas's first artboard. */
   const shownPath =
     published.kind !== "canvas"
@@ -368,11 +393,14 @@ export function PublishedView({
       if (editing) {
         return (
           <Island
+            // Read again because a save was refused: the person chose the newer files over their own.
+            key={drawn!.read}
             component="canvasEditor"
             props={{
               files,
-              base: version,
+              base: drawn!.version,
               frames,
+              place: place.current,
               style: { height: tall(640) },
               // A save is a version marked the person's; the view then follows it.
               onSave: async (changes: Record<string, string | null>, base: number) => {
@@ -413,11 +441,12 @@ export function PublishedView({
         );
       }
       // Where nobody saves — an older version, the phone — the board: every artboard drawn, the interactive ones run with ▶.
-      return <Island component="canvas" props={{ index: index ?? "{}", base: frames, style: { height: tall(440) } }} />;
+      return <Island component="canvas" props={{ index: index ?? "{}", base: frames, stamps, ...(isWeb ? { place: place.current } : {}), style: { height: tall(440) } }} />;
     }
     const box = fill ? { height: room, border: 0, borderRadius: 0, display: "block" } : { height: 420, border: `1px solid ${String(t.v("line"))}`, borderRadius: 6 };
     return (
       <Island
+        key={frame ?? ""}
         component="artifact"
         props={{ text: shownText ?? "", ...(frame !== null ? { url: frame, published: true, downloads } : {}), style: { ...box, width: "100%", background: "#fff", boxSizing: "border-box" } }}
         onEvent={(name: string, value: unknown) => {

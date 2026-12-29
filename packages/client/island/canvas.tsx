@@ -12,6 +12,7 @@ mountIsland({
     <CanvasBoard
       index={readCanvasIndex(typeof p["index"] === "string" ? p["index"] : undefined)}
       base={String(p["base"] ?? "")}
+      stamps={p["stamps"] as Record<string, string> | undefined}
       {...(p["style"] !== undefined ? { style: p["style"] as never } : {})}
     />
   ),

@@ -151,6 +151,8 @@ function inline({ component, props: p, height, onEvent, handle }: IslandProps): 
           <CanvasBoard
             index={readCanvasIndex(typeof p["index"] === "string" ? p["index"] : undefined)}
             base={String(p["base"] ?? "")}
+            stamps={p["stamps"] as Parameters<typeof CanvasBoard>[0]["stamps"]}
+            place={p["place"] as Parameters<typeof CanvasBoard>[0]["place"]}
             {...(p["style"] !== undefined ? { style: p["style"] as CSSProperties } : {})}
           />
         </Suspense>
@@ -163,6 +165,7 @@ function inline({ component, props: p, height, onEvent, handle }: IslandProps): 
             files={(p["files"] ?? {}) as Record<string, string>}
             base={Number(p["base"] ?? 0)}
             frames={String(p["frames"] ?? "")}
+            place={p["place"] as Parameters<typeof CanvasEditor>[0]["place"]}
             onSave={p["onSave"] as Parameters<typeof CanvasEditor>[0]["onSave"]}
             onReload={() => onEvent?.("reload", null)}
             onExport={(file, format, size) => onEvent?.("export", { file, format, size })}

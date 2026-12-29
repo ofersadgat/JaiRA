@@ -21,6 +21,7 @@ import { claimEngine } from "@jaira/service/engineHost";
 import { listenNetwork } from "@jaira/service/engineNet";
 import { machineIdentity } from "@jaira/service/machine";
 import { artifactAddress } from "../../client/bridges/engineBridge";
+import { artboardStamps } from "../src/renderer/canvasUpdate";
 import { App } from "./driver.mjs";
 
 const ISLANDS = join(import.meta.dirname, "..", "..", "client", "dist-island");
@@ -73,6 +74,14 @@ async function main(): Promise<void> {
   };
   const runtime = readFileSync(RUNTIME, "utf8");
   const token = randomUUID().replaceAll("-", "");
+  // The next version, under a grant of its own: the card the host imports changed, and an artboard more.
+  const nextToken = randomUUID().replaceAll("-", "");
+  const nextFiles: Record<string, string> = {
+    ...files,
+    "project/canvas.json": JSON.stringify({ title: "Phone", order: ["poster.dc.html", "Host.dc.html", "More.dc.html"], boards: { ...(JSON.parse(files["project/canvas.json"]!) as { boards: object }).boards, "More.dc.html": { x: 1300, y: 0, w: 264, h: 160, title: "More" } } }),
+    "project/Card.dc.html": `${files["project/Card.dc.html"]!}\n`,
+    "project/More.dc.html": HOST,
+  };
   const host = await claimEngine({ baseDir: home, kind: "desktop", version: "0.2.0", handlers: {}, authorizeNetwork: () => undefined } as never);
   const asked: string[] = [];
   const net = await listenNetwork({
@@ -82,11 +91,11 @@ async function main(): Promise<void> {
     port: 0,
     artifacts: {
       served: (t, path) => {
-        if (t !== token) return undefined;
+        if (t !== token && t !== nextToken) return undefined;
         asked.push(path);
         const file = decodeURIComponent(path).replace(/^\/+/, "");
         if (file.endsWith("support.js")) return { body: runtime, mediaType: "text/javascript", policy: "canvas" };
-        const text = files[file];
+        const text = (t === token ? files : nextFiles)[file];
         return text === undefined ? undefined : { body: text, mediaType: publishedMime(file), policy: file.startsWith("project/") ? "canvas" : "page" };
       },
       blob: () => undefined,
@@ -158,6 +167,22 @@ async function main(): Promise<void> {
     await app.shot("measured-late");
     const scale = Number(/scale\(([-\d.e]+)\)/.exec(measured.transform)?.[1] ?? Number.NaN);
     if (!(scale > 0.05)) throw new Error(`a board measured after it was drawn is not fitted right side up (${measured.z}, ${measured.transform})`);
+    // A newer version of a canvas the person has zoomed: the board stays where they put it, and only the
+    // artboards that draw otherwise in it are loaded again (2026-12-29).
+    const nextBase = base.replace(token, nextToken);
+    await app.evaluate(`window.render_(${JSON.stringify({ index, base, stamps: artboardStamps(files), style: { height: 600 } })})`);
+    await new Promise((r) => setTimeout(r, 1500));
+    await pinchBy(60, 180);
+    const standing = (): Promise<{ transform: string; frames: Record<string, string> }> =>
+      app!.evaluate(`(() => { const d = frame.contentDocument; const layer = [...d.querySelectorAll("div")].find((x) => x.style.transform.startsWith("translate")); return { transform: layer.style.transform, frames: Object.fromEntries([...d.querySelectorAll("iframe")].map((f) => { const kept = f.__seen === true; f.__seen = true; return [f.title, (f.src.includes("${nextToken}") ? "next" : "first") + (kept ? ", kept" : "")]; })) }; })()`);
+    const stood = await standing();
+    await app.evaluate(`window.render_(${JSON.stringify({ index: nextFiles["project/canvas.json"], base: nextBase, stamps: artboardStamps(nextFiles), style: { height: 600 } })})`);
+    await new Promise((r) => setTimeout(r, 1500));
+    const stands = await standing();
+    console.log(`phone: a newer version: ${stood.transform} -> ${stands.transform}, frames ${JSON.stringify(stands.frames)}`);
+    await app.shot("newer-version");
+    if (stands.transform !== stood.transform || stood.transform === measured.transform) throw new Error("a newer version moved the board the person had zoomed");
+    if (JSON.stringify(stands.frames) !== JSON.stringify({ Poster: "first, kept", Host: "next", More: "next" })) throw new Error("a newer version did not load again just the artboards that changed");
     // A published page, in the artifact island: its script runs from the same route.
     asked.splice(0);
     await app.evaluate(`document.body.innerHTML = ""; window.__events = []; window.open_(${JSON.stringify({ url: `${base}chart.html`, published: true, style: { width: "100%", height: 300 } })}, "artifact")`);
