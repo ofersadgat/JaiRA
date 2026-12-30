@@ -10,6 +10,7 @@ import { FORM_SPECIMENS } from "./formSpecimens";
 import { FORMS_FILES_SPECIMENS } from "./formsFilesSpecimens";
 import { GRAPH_SPECIMENS } from "./graphSpecimens";
 import { MESSAGE_SOURCE_SPECIMENS } from "./messageSourceSpecimens";
+import { MODEL_PICKER_SPECIMENS } from "./modelPickerSpecimens";
 import { MODELS_SPECIMENS } from "./modelsSpecimens";
 import { PERMISSIONS_SPECIMENS } from "./permissionsSpecimens";
 import { SHELL_SPECIMENS } from "./shellSpecimens";
@@ -137,6 +138,7 @@ export const SPECIMENS: Record<string, Specimen> = {
   // The workflow editor's graph tab, on the framework's board (`graphSpecimens.tsx`).
   ...GRAPH_SPECIMENS,
   // Settings → Models' aliases, the framework's Models pane over a configuration held in the page (`modelsSpecimens.tsx`).
+  ...MODEL_PICKER_SPECIMENS,
   ...MODELS_SPECIMENS,
   ...PERMISSIONS_SPECIMENS,
   // The activity bar at the window's foot, over two projects at a fixed time (`activitySpecimens.tsx`).

@@ -24,7 +24,7 @@
  * managed-server supervision; this hands it its options and stays out of the way.
  */
 import { existsSync, statSync } from "node:fs";
-import { keyForModel, ModelInfo } from "@declarative-ai/llm";
+import { canonicalIdFor, keyForModel, ModelInfo } from "@declarative-ai/llm";
 import { levelsSummary } from "./modelLevels";
 import type { ModelRouterOptions } from "@declarative-ai/llm";
 import { AGENT_DEFAULT_MODEL, AgentApiExecutor, type AgentQuery } from "@declarative-ai/agents-api";
@@ -796,6 +796,12 @@ export interface KnownModel {
   output: string[];
   /** An AGENT's row: its reasoning levels in a few words (`low–max`), the hint its own menu shows. */
   levels?: string;
+  /** When it came out, in seconds since 1970 — an agent's rows do not say. */
+  released?: number;
+  /** Dollars per million tokens, in and out. */
+  price?: { input: number; output: number };
+  /** What an alias row runs now (`claude-cli/opus` → `claude-opus-5-5`), in the catalog's own spelling. */
+  runs?: string;
 }
 
 /** The provider routes — every other route in the catalog is an agent's. */
@@ -815,6 +821,10 @@ export function knownModels(): KnownModel[] {
         input: [...(row.modalities?.input ?? ["text"])],
         output: [...(row.modalities?.output ?? ["text"])],
         ...(levels !== undefined ? { levels } : {}),
+        ...(row.releasedAt !== undefined ? { released: row.releasedAt } : {}),
+        ...(row.inputPerMillion !== undefined && row.outputPerMillion !== undefined ? { price: { input: row.inputPerMillion, output: row.outputPerMillion } } : {}),
+        // Only where it says more than the id does: an alias, whose canonical id is another model's.
+        ...(row.canonicalId !== undefined && row.canonicalId !== canonicalIdFor(row.model) ? { runs: row.canonicalId } : {}),
       };
     })
     .sort((a, b) => a.id.localeCompare(b.id));

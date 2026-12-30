@@ -1,23 +1,19 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { View as RNView, ScrollView, useWindowDimensions, type HostInstance } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
+import { View } from "@tamagui/core";
 import type { SettingOrigin } from "@jaira/shared/browser";
-import { EFFORT_HINTS, VENDOR_NAMES, cascadeOf, modalitiesOf, modalityIcon, originWordsOf, repoint, tierOf, type PickModel } from "@jaira/ui/composerCards";
-import { ROUTE_BORROWS } from "@jaira/ui/composerModel";
+import { EFFORT_HINTS, modalityIcon, originWordsOf } from "@jaira/ui/composerCards";
 import type { FloatRect } from "@jaira/ui/floatPlace";
-import { NO_STACK, Press, Txt, edge, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { NO_STACK, Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Svg } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
 import { Icon, type IconName } from "../panel/Icon";
-import { BrandIcon } from "../settings/bits";
-import { ModelWindow, RouteLeft } from "./UsageCards";
-import { isDesktop } from "@mist-weaver-framework/ui";
 
 /**
- * The composer's cards: what each chip opens — the route → model cascade, the thinking levels, the
- * the permission stack (in `ComposerStack.tsx`), and (in `ComposerTools.tsx`) the tools.
+ * The composer's cards: what each chip opens — the thinking levels, the model picker (in
+ * `ModelPicker.tsx`), the permission stack (in `ComposerStack.tsx`), and (in `ComposerTools.tsx`) the tools.
  * What they compute is `composerCards.ts`' and `composerModel.ts`'s. How they look:
  *
  *   a card             above the chip, its start edges lined up, 7 apart; at least 250, at most 560 (78% of
@@ -31,10 +27,7 @@ import { isDesktop } from "@mist-weaver-framework/ui";
  *                      --accent); name app 500 12/12.5 on 1.25, hint app 10.5/12.5 on 1.3 --tok-hint (in
  *                      force --dim); tag data 600 ×.76 on 1.45 in an --accent 45% pill; ✓ --accent 11/12.5
  *   the hint           at most 320, 7 above, app 10.5/12.5 on 1.5, --tok-hint
- *   the cascade        row, margin 0 −4 8, 1px --line, radius 9, clipped, 208 tall; a column 148 wide,
- *                      padding 3, a --line on the right, scrolls; the last at least 190, --panel-2 45%;
- *                      a row as an option's (on --text 7%, live --accent 13%); icons 12; › and ✓ 11
- *   the filters        over the card's head, top 9 right 12; a filter's button padding 2 7, 1px --line,
+ *   the filters        the model picker's, over its card's head; a filter's button padding 2 7, 1px --line,
  *                      round, --dim; its label 9.5/12.5, upper, 0.06em, --tok-hint (on: --accent, the
  *                      button --accent 16% into --panel, its edge 45%)
  */
@@ -62,6 +55,9 @@ export function ChipCard({
   sections = false,
   align = "start",
   offset = 7,
+  maxWidth,
+  height,
+  bare = false,
   children,
 }: {
   anchor: FloatRect;
@@ -79,6 +75,12 @@ export function ChipCard({
   /** Which edges line up (the context ring's card: its end); how far above (a usage card: 8). */
   align?: "start" | "end";
   offset?: number;
+  /** Wider than an ordinary card may be (the model picker's three columns). */
+  maxWidth?: number | undefined;
+  /** A card of a fixed height, whose content scrolls inside it. */
+  height?: number | undefined;
+  /** No head and no padding: what is in it draws its own. */
+  bare?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const t = useTokens();
@@ -91,17 +93,18 @@ export function ChipCard({
         align={align}
         offset={offset}
         minWidth={sections ? 0 : 250}
-        maxWidth={sections ? Math.min(width ?? 380, win.width * 0.86) : Math.min(560, win.width * 0.78)}
-        {...(sections ? {} : { paddingTop: 10, paddingHorizontal: 12, paddingBottom: 11 })}
+        maxWidth={maxWidth !== undefined ? maxWidth : sections ? Math.min(width ?? 380, win.width * 0.86) : Math.min(560, win.width * 0.78)}
+        {...(sections || bare ? {} : { paddingTop: 10, paddingHorizontal: 12, paddingBottom: 11 })}
         borderWidth={1}
         borderStyle="solid"
         borderColor={t.v("line") as never}
         borderRadius={12}
         backgroundColor={t.v("panel") as never}
         {...(width !== undefined ? { width } : {})}
+        {...(height !== undefined ? { height, overflow: "hidden" } : {})}
         {...({ boxShadow: String(t.v("lift")) } as object)}
       >
-        <CardHead label={label} origin={origin} from={from} onReset={onReset} lead={lead} trail={trail} sections={sections} />
+        {bare ? null : <CardHead label={label} origin={origin} from={from} onReset={onReset} lead={lead} trail={trail} sections={sections} />}
         {children}
       </Float>
     </MenuLayer>
@@ -212,38 +215,6 @@ export function ThinkingBody({ levels, effort, defaultLevel, takes, footer, onPi
   );
 }
 
-/** A row of a cascade column: hovered or picked a --text 7% ground, live --accent 13%. */
-function ColRow({ on, live, onPress, onHover, title, children }: { on: boolean; live: boolean; onPress: () => void; onHover?: (() => void) | undefined; title?: string; children: (hovered: boolean) => ReactNode }): JSX.Element {
-  const t = useTokens();
-  return (
-    <Press
-      onPress={onPress}
-      {...(title !== undefined ? { title } : {})}
-      {...(isDesktop && onHover !== undefined ? { onMouseEnter: onHover } : {})}
-      flexDirection="row"
-      alignItems="center"
-      gap={8}
-      width="100%"
-      minWidth={0}
-      paddingVertical={5}
-      paddingHorizontal={7}
-      borderRadius={7}
-      box={({ hovered }) => ({ backgroundColor: live ? t.mix(t.v("accent"), 13, "transparent") : on || hovered ? t.mix(t.v("text"), 7, "transparent") : "transparent" })}
-    >
-      {({ hovered }) => children(hovered || on)}
-    </Press>
-  );
-}
-
-/**
- * The › of a row with more under it: pushed to the edge — or, after a route's figure, 4 after it. Its
- * weight is where it stands (the bucket's head is 600, and a bold › is 0.3 wider).
- */
-const More = ({ after = false, weight = 400 }: { after?: boolean; weight?: number }): JSX.Element => (
-  <Txt spec={{ voice: "app", scale: 11 / 12.5, weight, color: "tok-hint" }} marginLeft={after ? 4 : "auto"} flexShrink={0}>
-    ›
-  </Txt>
-);
 const Tick = ({ on }: { on: boolean }): JSX.Element => (
   <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "ok" }} width={10} flexShrink={0}>
     {on ? "✓" : ""}
@@ -251,7 +222,7 @@ const Tick = ({ on }: { on: boolean }): JSX.Element => (
 );
 
 /** One side's modality filter (`ModalityFilter`): what is ticked, as glyphs, and a list below it. */
-function ModalityFilter({ side, options, value, onChange }: { side: "input" | "output"; options: readonly string[]; value: readonly string[]; onChange: (next: string[]) => void }): JSX.Element {
+export function ModalityFilter({ side, options, value, onChange }: { side: "input" | "output"; options: readonly string[]; value: readonly string[]; onChange: (next: string[]) => void }): JSX.Element {
   const t = useTokens();
   const [ref, measure] = useAnchorRect();
   const [at, setAt] = useState<FloatRect | null>(null);
@@ -304,181 +275,6 @@ function ModalityFilter({ side, options, value, onChange }: { side: "input" | "o
         </MenuLayer>
       ) : null}
     </RNView>
-  );
-}
-
-/**
- * `RouteCascade`: route → (group) → model, drilled into on hover (a press on a phone), taken on a
- * click — with the modality filters over the card's head. Its height is FIXED (208).
- */
-export function RouteCascade({ routes, models, current, onPick }: { routes: readonly string[]; models: readonly PickModel[]; current: string; onPick: (model: string) => void }): JSX.Element {
-  const t = useTokens();
-  const here = tierOf(current);
-  const [route, setRoute] = useState<string>(here.route);
-  const [group, setGroup] = useState<string | undefined>(here.group);
-  const [needs, setNeeds] = useState<{ input: string[]; output: string[] }>({ input: [], output: [] });
-  const { columns, groups, shown, borrows, ownDefault, own, borrowed, leaves } = cascadeOf(routes, models, route, group, needs);
-  const drill = (r: string): void => {
-    setRoute(r);
-    setGroup(undefined);
-  };
-  // Each column scrolls inside the card's fixed 208. On web the box itself scrolls (`overflow-y`);
-  // elsewhere that style is dropped and the box only clips, so a `ScrollView` fills it — without one,
-  // JaiRA for Windows showed claude-cli's first five models of ~36 and no way to reach the rest
-  // (2026-12-19).
-  const col = (last: boolean, children: ReactNode, first = false): JSX.Element => (
-    <View
-      flexDirection="column"
-      minWidth={last ? 190 : 0}
-      // No column gives way, the last included; the first column is 204.
-      flexShrink={0}
-      // The width 148 holds for the last column too, under its `minWidth` 190: it is 190.
-      {...(last ? { width: 148, backgroundColor: t.mix(t.v("panel-2"), 45, "transparent") as never } : { width: first ? 204 : 148, ...edge(t, { right: 1 }) })}
-      {...((isWeb ? { padding: 3, overflowY: "auto", ...viewScrollbarProps(t) } : {}) as object)}
-    >
-      {isWeb ? (
-        children
-      ) : (
-        <ScrollView style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 } as never} contentContainerStyle={{ padding: 3 } as never}>
-          {children}
-        </ScrollView>
-      )}
-    </View>
-  );
-  const leafName = (id: string, lit: boolean): JSX.Element => (
-    <Txt spec={{ voice: "data", scale: 11.5 / 12, lineHeight: 1.25, color: lit ? "text" : "dim" }} ellip minWidth={0} flexShrink={1}>
-      {tierOf(id).leaf}
-    </Txt>
-  );
-  return (
-    <>
-      {/* Over the card's own head, hard right: absolute, top 9, right 12. */}
-      {/* The 0.58 more: where a button set inline sits on the body's strut (measured). */}
-      <View position="absolute" top={9.58} right={12} flexDirection="row" gap={6}>
-        {(["input", "output"] as const).map((side) => (
-          <ModalityFilter key={side} side={side} options={modalitiesOf(models, side)} value={needs[side]} onChange={(next) => setNeeds({ ...needs, [side]: next })} />
-        ))}
-      </View>
-      <View flexDirection="row" marginHorizontal={-4} marginBottom={8} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={9} overflow="hidden" height={208} maxHeight={210}>
-        {col(
-          false,
-          columns.map((r) => (
-            <ColRow
-              key={r}
-              on={r === route}
-              live={r === here.route}
-              onHover={() => drill(r)}
-              onPress={() => {
-                // A phone has no hover to drill with: the first press on another route shows its column,
-                // and the next picks there, as a click does after hovering on the desktop.
-                if (!isWeb && r !== route) {
-                  drill(r);
-                  return;
-                }
-                const there = repoint(r, current, models);
-                if (there !== undefined) onPick(there);
-                else drill(r);
-              }}
-            >
-              {(lit) => (
-                <>
-                  <BrandIcon name={r} size={12} ink="tok-hint" />
-                  <Txt spec={{ ...NAME, color: lit ? "text" : "dim" }} ellip minWidth={0} flexShrink={1}>
-                    {r}
-                  </Txt>
-                  <RouteLeft route={r} after={(afterFigure) => <More after={afterFigure} />} />
-                </>
-              )}
-            </ColRow>
-          )),
-          true,
-        )}
-        {groups.length > 0
-          ? col(
-              false,
-              groups.map((g) => (
-                <ColRow key={g} on={g === shown} live={route === here.route && g === here.group} onHover={() => setGroup(g)} onPress={() => setGroup(g)}>
-                  {(lit) => (
-                    <>
-                      <BrandIcon name={g} size={12} ink="tok-hint" />
-                      <Txt spec={{ ...NAME, color: lit ? "text" : "dim" }} ellip minWidth={0} flexShrink={1}>
-                        {g}
-                      </Txt>
-                      <More />
-                    </>
-                  )}
-                </ColRow>
-              )),
-            )
-          : null}
-        {col(
-          true,
-          <>
-            {ROUTE_BORROWS[route] !== undefined ? (
-              <ColRow on={current === route || current === `${route}/default`} live={current === route || current === `${route}/default`} onPress={() => onPick(`${route}/default`)}>
-                {(lit) => (
-                  <>
-                    <Tick on={current === `${route}/default`} />
-                    <View flexDirection="column" gap={1} minWidth={0} flexShrink={1}>
-                      <Txt spec={{ voice: "data", scale: 11.5 / 12, lineHeight: 1.25, color: lit ? "text" : "dim" }} ellip>
-                        default
-                      </Txt>
-                      <Txt spec={HINT} ellip>
-                        {ownDefault?.levels !== undefined ? `the CLI's pick · ${ownDefault.levels}` : "whatever the CLI picks"}
-                      </Txt>
-                    </View>
-                  </>
-                )}
-              </ColRow>
-            ) : null}
-            {own.map((m) => (
-              <ColRow key={m.id} on={m.id === current} live={m.id === current} onPress={() => onPick(m.id)}>
-                {(lit) => (
-                  <>
-                    <Tick on={m.id === current} />
-                    <View flexDirection="column" gap={1} minWidth={0} flexShrink={1}>
-                      {leafName(m.id, lit)}
-                      {m.levels !== undefined ? (
-                        <Txt spec={HINT} ellip>
-                          {m.levels}
-                        </Txt>
-                      ) : null}
-                    </View>
-                  </>
-                )}
-              </ColRow>
-            ))}
-            {own.length > 0 && borrowed.length > 0 ? (
-              <View marginTop={6} marginHorizontal={7} marginBottom={2} paddingTop={7} paddingBottom={1} {...(edge(t, { top: 1 }) as object)}>
-                {/* An outer text whose lines are the body's (13/12.5 on 1.5), the words a run on their
-                    baseline — and it WRAPS in a narrow column ("…any Anthropic" / "model"); held to one
-                    line it was cut with an ellipsis and every row under it stood a line high. */}
-                <Txt spec={{ voice: "app", scale: 13 / 12.5 }}>
-                  <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "tok-hint" }}>{`also by id — any ${VENDOR_NAMES[borrows ?? ""] ?? borrows} model`}</Txt>
-                </Txt>
-              </View>
-            ) : null}
-            {leaves.length === 0 && ROUTE_BORROWS[route] === undefined ? (
-              <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.5, color: "tok-hint" }} marginTop={7} maxWidth={320}>
-                this route picks its own model
-              </Txt>
-            ) : (
-              borrowed.map((m) => (
-                <ColRow key={m.id} on={m.id === current} live={m.id === current} onPress={() => onPick(m.id)}>
-                  {(lit) => (
-                    <>
-                      <Tick on={m.id === current} />
-                      {leafName(m.id, lit)}
-                      <ModelWindow route={route} model={m.id} />
-                    </>
-                  )}
-                </ColRow>
-              ))
-            )}
-          </>,
-        )}
-      </View>
-    </>
   );
 }
 

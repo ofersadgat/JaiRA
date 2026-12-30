@@ -490,8 +490,12 @@ export interface ChatPlanView {
   available: {
     routes: string[];
     tools: ToolChoice[];
-    /** `levels`: the model's reasoning levels in a few words (`low–max`, `no thinking level`), when known. */
-    models: Array<{ id: string; input: string[]; output: string[]; levels?: string }>;
+    /**
+     * `levels`: the model's reasoning levels in a few words (`low–max`, `no thinking level`), when known.
+     * `released` (seconds), `price` (dollars per million tokens) and `runs` (what an alias resolves to now)
+     * are the catalog's, each absent where it does not say.
+     */
+    models: Array<{ id: string; input: string[]; output: string[]; levels?: string; released?: number; price?: { input: number; output: number }; runs?: string }>;
     /**
      * Every permission set on this project's search path, references followed — what the Permissions card's
      * rows and its bucket picker are drawn from (decision 0007 §5). Absent from a plan built before

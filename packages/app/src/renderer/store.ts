@@ -30,6 +30,7 @@ import type {
   ExecutorInfo,
   JairaOperationNode,
   JairaUiState,
+  ModelPin,
   FileMutationResult,
   FileNode,
   FileSource,
@@ -203,6 +204,7 @@ import {
   withSeen,
   withSeenAll,
 } from "./uiState";
+import { withPinToggled } from "./modelPicker";
 import { noteFold } from "./shellFit";
 import type { RewindOutcome } from "./chatSurface";
 import { ProcessTaskRefused, isProcessTaskRefusal, refusedProcessTask } from "./processTaskModel";
@@ -5318,6 +5320,22 @@ export function useApp() {
           Object.entries(patchTo).map(([field, value]): PathWrite => [`appearance.conversation.${field}`, value]),
           layer,
         );
+      },
+
+      /**
+       * Pin a model in the model picker, or unpin it. Read again before it is written: the pins are the
+       * engine's, so a phone may have changed them since this window read them.
+       */
+      toggleModelPin: async (pin: ModelPin) => {
+        patch({ settings: { ...ref.current.settings, modelPins: withPinToggled(ref.current.settings.modelPins ?? [], pin) } });
+        const pinned = (ref.current.settings.modelPins ?? []).some((p) => p.model === pin.model);
+        try {
+          const kept = (await invoke("settings:read", undefined)).modelPins ?? [];
+          const modelPins = kept.some((p) => p.model === pin.model) === pinned ? kept : withPinToggled(kept, pin);
+          patch({ settings: keepingUi(await invoke("settings:write", { modelPins })) });
+        } catch (e) {
+          fail(e);
+        }
       },
 
       /**

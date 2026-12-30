@@ -2,81 +2,80 @@
 id: ui/components/model-cascade
 type: ui-component
 status: shipped
-updated: 2026-10-01
+updated: 2026-12-30
 realizes: [ux/patterns/pick-from-what-exists, ux/patterns/inherited-unless-set-here]
 serves: [product/chat-with-agents, product/bring-your-own-models-and-agents]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
 reuses: [ui/components/icon]
-implemented_by: [packages/universal/src/components/chat/ComposerCards.tsx, packages/app/src/renderer/composerCards.ts, packages/app/src/renderer/brands.ts]
-verified_by: [packages/app/test/composer.test.ts, packages/app/shots/parityWorld.mts#composer-model]
+implemented_by: [packages/universal/src/components/chat/ModelPicker.tsx, packages/universal/src/components/chat/ComposerCards.tsx, packages/app/src/renderer/modelPicker.ts, packages/app/src/renderer/composerCards.ts, packages/app/src/renderer/brands.ts]
+verified_by: [packages/app/test/modelPicker.test.ts, packages/app/test/composer.test.ts, packages/app/shots/model-picker.mts, packages/app/shots/parityWorld.mts#composer-model, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-side, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-phone]
 mockups: [ui/assets/model-cascade/in-force.html, ui/assets/model-cascade/grouped.html, ui/assets/model-cascade/filtered.html, ui/assets/model-cascade/empty.html]
 siblings: [ui/components/composer-setting-chip, ui/components/context-menu, ui/components/llm-config-form]
 ---
 
-# Model cascade
+# Model picker
 
-Inside the Model card of the composer, a bordered box 208px tall split into columns that open on hover: routes with brand marks and `›`, then for a route that relays other vendors a column of vendors, then a pale column of model names in mono with a green `✓` on the one in force, under two small `IN any` and `OUT any` filter pills at the card's top right.
+What the composer's Model chip opens: the models the person pinned in a row, then three columns, a route, its families, and a family's versions with their dates and prices. Where there is no room for three columns there is one, with a path over it that goes forward and back. (Until 2026-12-30 this was the model cascade, a route's whole list in one column; the page keeps its id. The mockups are frozen pictures of that one.)
 
-## A model cascade picks the model and the route that answers for one message
+## A model picker picks the model and the route that answers for one message
 
-**Use when.** A person chooses which model a message runs on, and through which route: a provider, an agent that runs a vendor's models on a subscription, or a relay of many vendors. It is the only content of the Model [composer-setting-chip](composer-setting-chip.md)'s card.
+**Use when.** A person chooses which model a message runs on, and through which route: a provider, an agent that runs a vendor's models on a subscription, or a relay of many vendors. It is the card of the Model [composer-setting-chip](composer-setting-chip.md).
 
 **Do not use when.** The model is set for a process, a state or an executor: the settings forms take it. The choice is flat and short: a [context-menu](context-menu.md) or the option rows of another chip's card. Model call settings such as sampling belong to [llm-config-form](llm-config-form.md).
 
-## The route column reads first, and each column to its right answers the one hovered
+## The route reads first, and a family stands between it and its models
 
-- **Filters.** Out of flow on the card's own title line, 9px from its top and 12px from its right, 6px apart. Each pill has a 1px `--line` edge, is fully rounded and padded 2px by 7px: a label `IN` or `OUT` at 9.5/12.5 of the app size, uppercase with 0.06em tracking in `--tok-hint`, then `any` at 10.5/12.5, or the 11px glyph of each modality chosen. A pill with a choice sits on a 16% `--accent` wash with an `--accent` edge and label.
-- **Box.** A 1px `--line` edge with 9px corners, 208px tall whatever it holds, 8px above the card's foot. Columns scroll on their own.
-- **Routes.** 148px wide, a 1px `--line` rule on its right, rows 5px by 7px with 7px corners: a 12px brand mark in its brand colour, or a tinted initial for a vendor with no mark, the route's name in the app face at 12/12.5 in `--dim`, and a `›` in `--tok-hint` at the row's end.
-- **Vendors.** Only for a route whose models are named as vendor then model: the same rows, 148px wide.
-- **Models.** At least 190px on a 45% wash of `--panel-2`: a 10px tick slot then the model's name in the data face at 11.5/12 of the data size, centred in its row. An agent route starts with `default` over `whatever the CLI picks`.
-- **Where the pointer is.** The hovered route or vendor, and the vendor shown, sit on a 7% `--text` wash in `--text`.
-- **Where the message is.** The route, vendor and model in force sit on a 13% `--accent` wash, and the model has a `✓` in `--ok`, so both stay visible while the pointer wanders.
+The exact measures are the header of `ModelPicker.tsx`.
 
-## Every state keeps the box's height and changes what the right-hand columns hold
+- **Routes.** Grouped by how they are paid for: `Your plans`, `Your keys`, `Relay`, `On this machine`, `Other`. A row is the brand mark, the route's name, and what is left of its allowance where that is known.
+- **Families.** `Opus`, `Sonnet`, `Astra`, `Gemini`: the mark of who makes it, its name, and how many versions it has. An agent's route starts with `Default`. A relay's start with the makers that have no route of their own.
+- **Versions.** The newest first, each with the month it came out under it, what it costs at the end (`your plan` on an agent's route, `$4 / $20` a million tokens in and out on a key's, or its own allowance when it has one), and a pin. `latest` leads, over what it runs now. OpenRouter's `:batch` and `:tee` copies are folded under the model they copy, and found by name.
+- **Pins.** A model, its route and the thinking level it was pinned with, as one button. They are the engine's settings (`modelPins`), so a phone and the desktop have the same ones.
+- **Find.** A box at the end of the pins. What it finds is each model once, with its routes as the buttons that pick it. It is another way in, not the first one.
+- **Filters.** `IN` and `OUT` at the card's top right: every list holds only models that take and give all that is chosen. In one column they stand beside Find, whose row stays up while one is on.
+- **Where the message is.** The route, family and version in force sit on a 13% `--accent` wash, and the version has a `✓` in `--ok`. What the pointer is on is a 7% `--text` wash, so both stay visible while it wanders.
 
-| State | Rendered as | Mockup |
-| --- | --- | --- |
-| empty | A route that lists no models of its own and borrows none: the model column holds `this route picks its own model` in `--tok-hint`. | [empty.html](../assets/model-cascade/empty.html) |
-| loading | Cannot occur as its own look: the card opens with the routes already known. Before the settings are read the route column is empty and the model column is blank. | |
-| in force | The card opens on the route in force, washed, with its models beside it and the current one ticked. An agent route that runs another vendor's models lists `default` first, then that vendor's models. | [in-force.html](../assets/model-cascade/in-force.html) |
-| grouped | A relay route hovered: a vendor column between routes and models, the first or hovered vendor washed, and its models in the last column. | [grouped.html](../assets/model-cascade/grouped.html) |
-| filtered | A modality chosen: its pill washed and showing the glyph, and every column narrowed to models that take or produce all the chosen modalities. The list of modalities opens below its pill, right-aligned, over the columns, each row a tick slot, a glyph and the modality's name. | [filtered.html](../assets/model-cascade/filtered.html) |
-| error | Cannot occur: every offered model is one this machine can reach, and a route with nothing to offer says so as the empty state. | |
+## Three columns where there is room, and one with a path where there is not
 
-## Hovering previews a column and only a click changes the message
-
-| On | Does | Feedback |
-| --- | --- | --- |
-| Pointer over, or focus on, a route | Shows that route's vendors or models | The columns to the right redraw; the route is washed |
-| Pointer over, or focus on, a vendor | Shows that vendor's models | The model column redraws |
-| Click a route | Moves the message to the same model on that route when the route has it; otherwise only shows the route | The chip's value and brand mark change, or the columns only redraw |
-| Click a model, or `default` | Sets it for this message | `✓` moves, the chip turns `--accent` and names it |
-| Click a filter pill | Opens or closes its list of modalities | The list below the pill |
-| Click a modality | Adds it to the filter or takes it out | Tick in the list, glyph on the pill, columns narrow |
-| Click outside the filter list | Closes it | The list is gone |
-
-## The copy is route, vendor and model names, and three phrases
-
-| Where | String |
+| Where | Form |
 | --- | --- |
-| Filter labels | `in` · `out`, drawn uppercase · `any` |
-| Filter tooltip | `any input` · `any output` · `{input or output}: {modality} + {modality}` |
-| Modalities | `{modality}`, such as `image`, `text`, `audio` or `file` |
-| Route and vendor rows | `{route}` · `{vendor}` · `›` |
-| Agent route first row | `default` over `whatever the CLI picks` |
-| Model rows | `{model}`, the id without its route and vendor |
-| No models | `this route picks its own model` |
+| A composer 480 wide or more, in a window 780 or more | Three columns, 720 wide, 352 tall |
+| A side panel, a narrow split, a small window | One column, 400 wide, 548 tall at most |
+| A phone | One column, its rows 44 tall or more, Find's text at 16 |
+
+Which one is settled as the card opens. Neither changes height as it is moved through.
+
+## Every state keeps the lists where they are
+
+| State | Rendered as |
+| --- | --- |
+| in force | It opens on the route and family in force, scrolled to the version, ticked. |
+| no pins | Three columns: `Pin a model below and it stays here, one press away.` One column: nothing. |
+| empty | A route that lists no models and borrows none: `this route picks its own model`. |
+| filtered to nothing | `nothing on this route takes and gives all of that` |
+| found nothing | `No model matches “{words}”.` |
+| a route that is down | Why, and what fixes it, over the lists. |
+| loading | Cannot occur as its own look: the card opens with the routes already known. |
+
+## In three columns a pointer looks and a press chooses
+
+| On | Does |
+| --- | --- |
+| Pointer over, or focus on, a route or a family | Shows what is in it |
+| Press a route | The same model on that route, when it has it; otherwise only shows the route |
+| Press a family | Its newest version; one already in force keeps its version |
+| Press a version | That version |
+| Press a pin's button | Its model, route and thinking level, and the columns move to it |
+| Press the pin on a version | Pins it with the thinking level set now, or unpins it |
+| Enter in Find | The first model found, by the route shown when that has it |
+
+The card stays open after a choice, so a model and its route can be tried in turn. With no pointer to look with, the first press on another route or family shows it and the next one chooses.
+
+In one column a press on a route or a family goes into it, the path goes back to any step, and choosing a version, a pin or something found closes the card, which covers the message it is for.
 
 ## The box never changes height, so the pointer never loses its row
 
-- The box is 208px tall in every state. A column longer than that scrolls inside itself; the rest of the card does not move.
-- Width: route and vendor columns are 148px each and the model column at least 190px, so the card grows to fit two or three columns up to 560px or 78% of the window. The model column's wash stops at its own width and leaves the box's right edge unwashed when the card is wider.
+- Each list scrolls inside itself, and off the web in a `ScrollView`: a box that only clips lost a route's models past the fifth on Windows (2026-12-19).
 - Names end in an ellipsis within their column.
-- Theme: washes and the tick are tokens. Brand marks keep their brand colour in both themes, so a near-black mark is faint on the dark ground.
-- Focus: routes, vendors and models are native buttons in Tab order, and focus on a route or vendor opens its columns as hover does. Escape closes the whole card. A filter list closes only on a click outside it.
-
-## The cascade departs from the voices and from centred rows
-
-- Route and vendor names are data set in the app face; only model names take the data face.
-- Model names and the modality rows centre their words, where every other option list aligns its words to the left.
+- Theme: washes and the tick are tokens. Brand marks keep their brand colour in both themes.
+- Focus: rows are native buttons in Tab order, and focus on a route or a family shows it as the pointer does. Escape closes the card.

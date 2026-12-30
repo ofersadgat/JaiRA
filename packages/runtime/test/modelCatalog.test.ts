@@ -217,4 +217,15 @@ describe("knownModels", () => {
     // What the presets name is in the catalog now, not in a list kept beside it.
     expect(ids).toContain("anthropic/claude-opus-5-5");
   });
+
+  it("says when a model came out, what it costs and what an alias runs, where the catalog knows", () => {
+    ModelInfo.instance.upsert({ route: "openrouter", model: "test/dated-1.0", releasedAt: 1_790_000_000, inputPerMillion: 4, outputPerMillion: 20 });
+    ModelInfo.instance.upsert({ route: "codex-cli", model: "test-alias", canonicalId: "test-runs-this" });
+    ModelInfo.instance.upsert({ route: "codex-cli", model: "test-plain" });
+    const row = (id: string) => knownModels().find((m) => m.id === id);
+    expect(row("openrouter/test/dated-1.0")).toMatchObject({ released: 1_790_000_000, price: { input: 4, output: 20 } });
+    expect(row("codex-cli/test-alias")?.runs).toBe("test-runs-this");
+    // Nothing is made up where it does not.
+    for (const field of ["released", "price", "runs"]) expect(row("codex-cli/test-plain")).not.toHaveProperty(field);
+  });
 });

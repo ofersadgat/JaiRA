@@ -52,9 +52,10 @@ import { Float } from "../floats/Float";
 import { Icon, type IconName } from "../panel/Icon";
 import { Svg } from "@mist-weaver-framework/ui";
 import { INK, Ring } from "../usage/Ring";
-import { ChipCard, RouteCascade, ThinkingBody } from "./ComposerCards";
+import { ChipCard, ThinkingBody } from "./ComposerCards";
 import { SaveStack, StackBar, StackPanel, ToolsSwitch, useOpenSettingsTools, type LayerActions, type StackCardHost, type StackDoor } from "./ComposerStack";
 import { ToolsBody } from "./ComposerTools";
+import { ModelPicker } from "./ModelPicker";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
 import { FigureFace } from "../usage/Figures";
@@ -62,6 +63,10 @@ import { BrandIcon } from "../settings/bits";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
 import { useKeyboardShown } from "@mist-weaver-framework/ui";
+
+/** Before the plan is read: one list each, so what is worked out from them is not worked out again. */
+const NO_ROUTES: string[] = [];
+const NO_MODELS: ChatPlanView["available"]["models"] = [];
 
 /** The box's height from a text measured beside it, not from the box (JaiRA for Windows: see the box's `onLayout`). */
 const MEASURED = Platform.OS === "windows";
@@ -822,10 +827,20 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
         {(card) => (
           <>
             {card?.which === "Model" ? (
-              <ChipCard anchor={card.at} label="Model" origin={origin.model} from={plan?.from} onReset={() => clear("model")} onClose={close}>
-                {down !== undefined ? <DownNote down={down} /> : null}
-                <RouteCascade routes={plan?.available.routes ?? []} models={plan?.available.models ?? []} current={current} onPick={(model) => set({ model })} />
-              </ChipCard>
+              <ModelPicker
+                anchor={card.at}
+                room={footWidth}
+                origin={origin.model}
+                from={plan?.from}
+                onReset={() => clear("model")}
+                onClose={close}
+                note={down !== undefined ? <DownNote down={down} /> : undefined}
+                routes={plan?.available.routes ?? NO_ROUTES}
+                models={plan?.available.models ?? NO_MODELS}
+                current={current}
+                effort={settings.reasoning?.effort}
+                onPick={(model, effort) => set({ model, ...(effort !== undefined ? { reasoning: { effort: effort as ReasoningEffort } } : {}) })}
+              />
             ) : null}
             {card?.which === "Thinking" ? (
               <ChipCard anchor={card.at} label="Thinking" origin={origin.reasoning} from={plan?.from} onReset={() => clear("reasoning")} onClose={close}>

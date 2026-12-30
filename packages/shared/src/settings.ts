@@ -198,6 +198,12 @@ export interface JairaUiState {
   projectOrder?: string[];
 }
 
+/** A model kept at the top of the model picker: its whole `{route}/{model}` id, and the thinking level it was pinned at. */
+export interface ModelPin {
+  model: string;
+  effort?: string;
+}
+
 export interface JairaSettings {
   /**
    * Where the window's panes and folds were left — see {@link JairaUiState}.
@@ -231,6 +237,12 @@ export interface JairaSettings {
    * whole for the apps JaiRA does not know, which write theirs here too.
    */
   workspaceViews?: Record<string, AppView>;
+  /**
+   * The models the person pinned in the model picker, in the order they were pinned: one press sets the
+   * model, its route and the thinking level together (the person, 2026-12-30). Here and not in
+   * {@link ui}, which is each device's own: a model pinned at the desktop is pinned on the phone.
+   */
+  modelPins?: ModelPin[];
   /**
    * What the app keeps in its log, and what it drops before writing — see {@link LogPolicy}.
    *
@@ -854,7 +866,24 @@ export function parseSettings(raw: unknown): JairaSettings {
     ...(typeof baseDir === "string" && baseDir.length > 0 ? { baseDir } : {}),
     ...withForgeSignIns(doc["forgeSignIns"]),
     ...withViews(doc["workspaceViews"]),
+    ...withPins(doc["modelPins"]),
   };
+}
+
+/** As many models as are kept pinned: past it a row of them is a list to search again. */
+export const MODEL_PIN_LIMIT = 24;
+
+/** The pinned models, one per id, each with the thinking level it was pinned at when that is a word. */
+function withPins(raw: unknown): { modelPins?: ModelPin[] } {
+  if (!Array.isArray(raw)) return {};
+  const pins = new Map<string, ModelPin>();
+  for (const entry of raw) {
+    const { model, effort } = objectOf(entry);
+    if (typeof model !== "string" || model === "" || model.length > 400 || pins.has(model)) continue;
+    pins.set(model, { model, ...(typeof effort === "string" && effort !== "" ? { effort } : {}) });
+  }
+  // An empty list is kept: it is what unpinning the last one writes, over a file that still has it.
+  return { modelPins: [...pins.values()].slice(0, MODEL_PIN_LIMIT) };
 }
 
 /** Every app's view of the open workspaces, kept so JaiRA's own writes of this file do not drop the others'. */

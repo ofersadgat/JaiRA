@@ -1,10 +1,10 @@
 /**
- * What the composer's CARDS compute — the route → model cascade, the words beside a thinking level,
+ * What the composer's CARDS compute — a model id's parts, the words beside a thinking level,
  * where a value came from, and a mentioned or attached file. The cards themselves are
- * `packages/universal/src/components/chat/ComposerCards.tsx`.
+ * `packages/universal/src/components/chat/ComposerCards.tsx`; what the model picker works out is
+ * `modelPicker.ts`'s.
  */
 import type { WritableSetLayer } from "@jaira/shared/browser";
-import { ROUTE_BORROWS } from "./composerModel";
 
 /** What each thinking level buys, so the word is not the only thing to go on. */
 export const EFFORT_HINTS: Record<string, string> = {
@@ -25,18 +25,18 @@ export interface PickModel {
   output: string[];
   /** An agent's own row: its reasoning levels in a few words (`low–max`). */
   levels?: string;
+  /** When it came out, in seconds; dollars per million tokens; what an alias runs now. Absent where the catalog does not say. */
+  released?: number;
+  price?: { input: number; output: number };
+  runs?: string;
 }
-
-/** Whose models an agent route borrows, as a person names them — the divider's words. */
-export const VENDOR_NAMES: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI" };
 
 /**
  * The tier between route and model, when a route HAS one.
  *
- * `openrouter/openai/gpt-5` names a route, then whose model it is, then the model — three parts, so
- * three columns. `anthropic/claude-sonnet-5` has two. The picker follows the id rather than a list of
- * special cases: a route whose ids carry a second slash grows a middle column, and one whose ids do
- * not goes straight to models. Local and any other aggregating route get it for free.
+ * `openrouter/openai/gpt-5` names a route, then whose model it is, then the model — three parts.
+ * `anthropic/claude-sonnet-5` has two. Read off the id rather than a list of special cases, so any other
+ * aggregating route gets it for free.
  */
 export function tierOf(id: string): { route: string; group?: string; leaf: string } {
   const parts = id.split("/");
@@ -63,83 +63,8 @@ export function modalityIcon(mode: string): "read" | "web" | "note" | "think" {
   return "think";
 }
 
-/**
- * Re-point an id at another route, keeping the model it named — when that route actually has it.
- *
- * "The same model somewhere else" is the common move — one subscription runs out, a provider is
- * down — and retyping the model to make it would be the tax on the thing people do most.
- *
- * But it is a LOOKUP, not string surgery. Routes do not share an id shape: `openrouter` ids carry a
- * vendor tier and `anthropic` ids do not, so splicing a prefix turned `openrouter/openai/gpt-5` into
- * `anthropic/openai/gpt-5` — an id no route serves, offered by a picker whose whole job is to only
- * offer things that exist. Matching on the LEAF instead means a re-point either lands on a real row
- * or reports that it cannot, and the caller drills in rather than inventing one.
- */
-export function repoint(route: string, model: string, models: readonly PickModel[]): string | undefined {
-  const leaf = tierOf(model).leaf;
-  if (leaf === "") return undefined;
-  // The borrowed catalog when the route has one, so moving to `claude-cli` finds Anthropic's rows.
-  const from = ROUTE_BORROWS[route] ?? route;
-  const found = models.find((m) => tierOf(m.id).route === from && tierOf(m.id).leaf === leaf);
-  if (found === undefined) return undefined;
-  return ROUTE_BORROWS[route] === undefined ? found.id : `${route}/${found.id.slice(from.length + 1)}`;
-}
-
-/**
- * What the cascade's columns hold for the route and group under the pointer, filtered by what the
- * modality filters ask for (AND across ticks: a model has to do everything asked for).
- */
-export function cascadeOf(
-  routes: readonly string[],
-  models: readonly PickModel[],
-  route: string,
-  group: string | undefined,
-  needs: { input: readonly string[]; output: readonly string[] },
-): {
-  /** Every route the machine can reach, plus any a known model names. */
-  columns: string[];
-  /** The route's middle tier, when its ids have one. */
-  groups: string[];
-  /** The group whose models the last column shows: the hovered one, or the first. */
-  shown: string | undefined;
-  /** The route whose catalog this one borrows (an agent's). */
-  borrows: string | undefined;
-  /** An agent's own `default` row, which only lends the default button its levels. */
-  ownDefault: PickModel | undefined;
-  /** An agent's own menu — what the binary said it runs — first. */
-  own: PickModel[];
-  /** The provider's list, less what the agent's own menu already names. */
-  borrowed: PickModel[];
-  /** Every model the last column could show (a route with none picks its own). */
-  leaves: PickModel[];
-} {
-  const matching = models.filter((m) => needs.input.every((mode) => m.input.includes(mode)) && needs.output.every((mode) => m.output.includes(mode)));
-  const borrows = ROUTE_BORROWS[route];
-  const inRoute = matching
-    .filter((m) => tierOf(m.id).route === (borrows ?? route))
-    // Re-prefixed, so picking one names the ROUTE the reader chose rather than the one it was
-    // borrowed from — `claude-cli/claude-sonnet-5`, not `anthropic/claude-sonnet-5`.
-    .map((m) => (borrows === undefined ? m : { ...m, id: `${route}/${m.id.slice(borrows.length + 1)}` }));
-  const groups = [...new Set(inRoute.map((m) => tierOf(m.id).group).filter((g): g is string => g !== undefined))].sort();
-  // The hovered group, or the first — so the third column has something in it the moment the second
-  // appears. Requiring a second hover to see any model made the column read as broken rather than as
-  // waiting, which is exactly how it was reported.
-  const shown = group !== undefined && groups.includes(group) ? group : groups[0];
-  // A route with groups shows that one's models; a route without goes straight to models.
-  const leaves = groups.length === 0 ? inRoute : inRoute.filter((m) => tierOf(m.id).group === shown);
-  // An AGENT's own menu — what the binary said it runs (decision 0009) — first, each with its levels;
-  // its `default` row only lends the default button its levels. The provider's list stays below: the
-  // binary runs any of its vendor's models by id, not only the ones its menu names.
-  const ownRows = borrows === undefined ? [] : matching.filter((m) => tierOf(m.id).route === route);
-  const ownDefault = ownRows.find((m) => tierOf(m.id).leaf === "default");
-  const own = ownRows.filter((m) => m !== ownDefault);
-  const ownIds = new Set(own.map((m) => m.id));
-  const borrowed = leaves.filter((m) => !ownIds.has(m.id));
-  // Every route the machine can reach, plus any a known model names. A route with no catalog rows —
-  // an agent that picks its own weights — still belongs here, because choosing it IS the choice.
-  const columns = [...new Set([...routes, ...matching.map((m) => tierOf(m.id).route)])].filter((r) => r !== "").sort();
-  return { columns, groups, shown, borrows, ownDefault, own, borrowed, leaves };
-}
+/** Whether a model does everything asked for: AND across what is ticked. */
+export const modalityMatch = (m: PickModel, needs: { input: readonly string[]; output: readonly string[] }): boolean => needs.input.every((mode) => m.input.includes(mode)) && needs.output.every((mode) => m.output.includes(mode));
 
 /** Where a value came from — what a chip's card says in its head (`CardHead`). */
 export function originWordsOf(origin: "override" | "unset" | "inherited" | string, from?: string): { text: string; tone: "own" | "unset" | "plain" } {
