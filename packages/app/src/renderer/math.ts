@@ -37,6 +37,18 @@ export type Typeset = (tex: string, display: boolean) => MathDrawing;
  */
 export const MATH_SCALE = 1.15;
 
+/** What a formula is on the clipboard: its source, and a ``` ```math ``` fence's, which is bare TeX, between `$$`s. */
+export const copiedMath = (tex: string, source: string): string => (source === tex ? `$$\n${tex}\n$$` : source);
+
+/**
+ * What a view in a selectable text is copied as, in JaiRA for Windows (the framework's patch to its
+ * `ParagraphComponentView`), where it is selected whole as one letter is. Its `nativeID`, which nothing reads
+ * out: as an accessibility value, a formula would be read twice.
+ */
+export function copiedAs(tex: string, source: string): string {
+  return `copy:${copiedMath(tex, source)}`;
+}
+
 /** The drawing's `viewBox`. */
 export const viewBoxOf = ({ width, ascent, depth }: MathDrawing): string => `0 ${-ascent * 1000} ${width * 1000} ${(ascent + depth) * 1000}`;
 

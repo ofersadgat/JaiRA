@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { View } from "react-native";
 import Svg, { Path, Text as SvgText } from "react-native-svg";
-import { MATH_SCALE, type MathDrawing } from "@jaira/ui/math";
+import { MATH_SCALE, copiedAs, type MathDrawing } from "@jaira/ui/math";
 
 export interface MathShapeProps {
   drawing: MathDrawing;
@@ -25,16 +25,18 @@ const LEAN = 80;
  * The drawing is a whole number of pixels each way, its `viewBox` as much larger: react-native-svg reads a
  * width with `parseInt`, and a formula 111.7 wide was fitted into 111, smaller and off the baseline.
  *
+ * It takes no presses of its own: they are the text's round it or under it, which selects the formula.
+ *
  * Each outline is given its own colour: React Native for Windows' react-native-svg does not pass a root's
  * paint down (`panel/Svg.tsx`).
  */
-export function MathShape({ drawing, tex, size, color, inline = false }: MathShapeProps): JSX.Element {
+export function MathShape({ drawing, tex, source, size, color, inline = false }: MathShapeProps): JSX.Element {
   const { width, ascent, depth, paths, texts } = drawing;
   const px = size * MATH_SCALE;
   const lean = (LEAN / 1000) * px;
   const [w, h] = [Math.ceil(width * px + 2 * lean), Math.ceil((ascent + depth) * px + 2 * lean)];
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={tex} style={{ width: width * px, height: (inline ? ascent : ascent + depth) * px, overflow: "visible" }}>
+    <View accessible accessibilityRole="image" accessibilityLabel={tex} nativeID={copiedAs(tex, source)} pointerEvents="none" style={{ width: width * px, height: (inline ? ascent : ascent + depth) * px, overflow: "visible" }}>
       <Svg width={w} height={h} viewBox={`${-LEAN} ${-ascent * 1000 - LEAN} ${(w / px) * 1000} ${(h / px) * 1000}`} style={{ position: "absolute", left: -lean, top: -lean, width: w, height: h }}>
         {paths.map((p, i) => (
           <Path key={i} d={p.d} fill={p.color ?? color} />

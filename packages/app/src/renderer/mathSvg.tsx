@@ -1,5 +1,6 @@
-import type { CSSProperties, JSX } from "react";
-import { MATH_SCALE, viewBoxOf, type MathDrawing } from "./math";
+import { useEffect, type CSSProperties, type JSX } from "react";
+import { MATH_SCALE, copiedMath, viewBoxOf, type MathDrawing } from "./math";
+import { MATH_MARK, watchMathSelection } from "./mathSelection";
 
 /**
  * There to be copied and searched, not seen: a selection over an outline copies nothing, and the formula
@@ -12,11 +13,14 @@ const em = (n: number): string => `${(n * MATH_SCALE).toFixed(4)}em`;
 /**
  * A formula as an `<svg>` in its line of text: as large as the text (`em`), on its baseline, in its colour.
  * Both the islands' markdown and the universal tree's on web draw this.
+ *
+ * It is selected whole, as one letter is (`mathSelection.ts`): by a click, or by a selection that ends in it.
  */
 export function MathSvg({ drawing, tex, source }: { drawing: MathDrawing; tex: string; source: string }): JSX.Element {
   const { width, ascent, depth, paths, texts } = drawing;
+  useEffect(watchMathSelection, []);
   return (
-    <span style={{ position: "relative", display: "inline-block", verticalAlign: em(-depth), lineHeight: 0, textTransform: "none", letterSpacing: "normal" }}>
+    <span {...{ [MATH_MARK]: "" }} style={{ position: "relative", display: "inline-block", verticalAlign: em(-depth), lineHeight: 0, textTransform: "none", letterSpacing: "normal" }}>
       <svg role="img" aria-label={tex} viewBox={viewBoxOf(drawing)} style={{ display: "block", width: em(width), height: em(ascent + depth), overflow: "visible" }} fill="currentColor">
         {paths.map((p, i) => (
           <path key={i} d={p.d} {...(p.color !== undefined ? { fill: p.color } : {})} />
@@ -28,7 +32,7 @@ export function MathSvg({ drawing, tex, source }: { drawing: MathDrawing; tex: s
         ))}
       </svg>
       <span aria-hidden style={SOURCE}>
-        {source}
+        {copiedMath(tex, source)}
       </span>
     </span>
   );
@@ -59,5 +63,7 @@ export function mathNode(drawing: MathDrawing, tex: string): SVGSVGElement {
     text.textContent = t.text;
     svg.appendChild(text);
   }
+  svg.setAttribute(MATH_MARK, "");
+  watchMathSelection();
   return svg;
 }

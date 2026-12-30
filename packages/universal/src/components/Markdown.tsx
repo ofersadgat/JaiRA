@@ -1,7 +1,7 @@
 import { Fragment, createContext, memo, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { PixelRatio, Platform, ScrollView } from "react-native";
+import { PixelRatio, Platform, ScrollView, View as RNView } from "react-native";
 import { View } from "@tamagui/core";
-import { MATH_SCALE, drawingOf, useTypesetter } from "@jaira/ui/math";
+import { MATH_SCALE, copiedAs, drawingOf, useTypesetter } from "@jaira/ui/math";
 import { isMathFence } from "@jaira/ui/mathParse";
 import { HREF_SCHEMES, SRC_SCHEMES, attr, linkTargetOf, mathOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
@@ -572,6 +572,10 @@ function InlineMath({ tex, source, ink }: { tex: string; source: string; ink: In
 /**
  * A display formula: in the middle of the column, scrolling sideways in it where it is wider. Off the web the
  * scroll bar lies over what it scrolls, so a wide one stands above it, as a wide table does (`Table`).
+ *
+ * In JaiRA for Windows a selection goes through texts, and a view on its own is passed over: so under the
+ * drawing lies a text of its size, with nothing in it but a view as wide that is copied as the formula. It
+ * shows the selection's colour, and it is what a drag from the words above into those below takes with it.
  */
 function Formula({ tex, source, ink, marginTop, marginBottom }: { tex: string; source: string; ink: Ink; marginTop: number; marginBottom: number }): JSX.Element {
   const t = useTokens();
@@ -580,7 +584,8 @@ function Formula({ tex, source, ink, marginTop, marginBottom }: { tex: string; s
   const drawing = drawingOf(tex, true);
   if (drawing === undefined || drawing === null) return <Pre code={source} ink={ink} marginTop={marginTop} marginBottom={marginBottom} />;
   const size = Number(t.scaled("size-app", ink.scale ?? 1));
-  const wide = Platform.OS !== "web" && room > 0 && drawing.width * MATH_SCALE * size > room + 0.5;
+  const [across, high] = [drawing.width * MATH_SCALE * size, Math.ceil((drawing.ascent + drawing.depth) * MATH_SCALE * size)];
+  const wide = Platform.OS !== "web" && room > 0 && across > room + 0.5;
   const shape = <MathShape drawing={drawing} tex={tex} source={source} size={size} color={String(t.v(ink.color ?? "text"))} />;
   return (
     <ScrollView horizontal style={{ alignSelf: "stretch", flexGrow: 0, marginTop, marginBottom }} contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingTop: 4, paddingBottom: wide ? 12 : 4 }} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
@@ -589,6 +594,13 @@ function Formula({ tex, source, ink, marginTop, marginBottom }: { tex: string; s
         <Txt spec={{ voice: "app", ...ink }} whiteSpace="nowrap" {...SELECTABLE}>
           {shape}
         </Txt>
+      ) : "selectable" in SELECTABLE ? (
+        <View>
+          <Txt spec={{ voice: "app", ...ink }} {...({ lineHeight: high } as object)} {...SELECTABLE} position="absolute" top={0} left={0} width={across} height={high}>
+            <RNView nativeID={copiedAs(tex, source)} style={{ width: across, height: 1 }} />
+          </Txt>
+          {shape}
+        </View>
       ) : (
         shape
       )}

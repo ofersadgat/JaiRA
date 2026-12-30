@@ -56,6 +56,7 @@ Markdown that looks rendered while it is typed into: big bold headings, `•` bu
 | Move the caret onto a line, by click or arrow keys | Shows that line's marks | The marks appear on that line and hide on the one left |
 | Click a drawn table | Places the caret in the table | The table turns into its source |
 | Click a drawn formula | Places the caret at it | The formula turns into its TeX |
+| Drag across drawn formulas | Selects them with the text round them | Each turns into its TeX, which is selected and copied |
 | Click inside a drawn fenced block | Gives focus to the block's own reading or editor | The block stays drawn |
 | Arrow keys into a fenced block's lines | Moves the caret into the block's source | The block turns into its band |
 | Leave the editor | Nothing | Every mark hides again |

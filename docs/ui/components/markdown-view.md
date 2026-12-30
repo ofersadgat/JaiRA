@@ -7,8 +7,8 @@ realizes: [ux/patterns/one-document-several-readings, ux/patterns/fold-to-a-summ
 serves: [product/read-what-work-produced, product/chat-with-agents, product/keep-process-and-description-in-step]
 surfaces: [ui/surfaces/files-view, ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context, ui/surfaces/context-panel, ui/surfaces/gate-modal, ui/surfaces/settings-appearance]
 reuses: [ui/components/value-view, ui/components/code-view]
-implemented_by: [packages/universal/src/components/Markdown.tsx, packages/universal/src/components/MathShape.tsx, packages/app/src/renderer/markdownParse.ts, packages/app/src/renderer/mathParse.ts, packages/app/src/renderer/mathTypeset.ts, packages/app/src/renderer/markdown.tsx]
-verified_by: [packages/app/test/markdown.test.ts, packages/app/test/math.test.ts, packages/app/test/documents.test.ts, packages/app/shots/parityWorld.mts#files-markdown, packages/app/shots/parityWorld.mts#conversation, packages/client/src/specimens/registry.tsx#markdown, packages/client/src/specimens/registry.tsx#markdown-math, packages/client/src/specimens/valueSpecimens.tsx#markdown-images]
+implemented_by: [packages/universal/src/components/Markdown.tsx, packages/universal/src/components/MathShape.tsx, packages/app/src/renderer/markdownParse.ts, packages/app/src/renderer/mathParse.ts, packages/app/src/renderer/mathTypeset.ts, packages/app/src/renderer/mathSelection.ts, packages/app/src/renderer/markdown.tsx]
+verified_by: [packages/app/test/markdown.test.ts, packages/app/test/math.test.ts, packages/app/test/mathSelection.test.ts, packages/app/test/documents.test.ts, packages/app/shots/parityWorld.mts#files-markdown, packages/app/shots/parityWorld.mts#conversation, packages/client/src/specimens/registry.tsx#markdown, packages/client/src/specimens/registry.tsx#markdown-math, packages/client/src/specimens/valueSpecimens.tsx#markdown-images]
 mockups: [ui/assets/markdown-view/empty.html, ui/assets/markdown-view/success.html, ui/assets/markdown-view/front-matter.html]
 siblings: [ui/components/markdown-editor, ui/components/artifact-pane, ui/components/message]
 ---
@@ -54,7 +54,9 @@ Rendered markdown in the app's sans face: sized-down bold headings, paragraphs, 
 | Click a link | Opens the address in a new window | The window opens |
 | Click `front matter`, or Enter or Space on it | Opens or closes the header | The disclosure triangle turns and the header appears or goes |
 | A fenced block's reading switch | Draws that block another way, as [value-view](value-view.md) describes | The block redraws in place |
-| Drag across the text | Selects it, straight through fenced code | The system selection |
+| Drag across the text | Selects it, straight through fenced code and formulas; a formula it ends in is taken whole | The system selection, the formulas in its colour too |
+| Click a formula | Selects all of it | The formula takes the selection's colour |
+| Copy a selection with formulas in it | Copies each as the TeX it was written as, a ```` ```math ```` block between `$$`s | None |
 
 ## The view's own copy is one label and one statement
 
