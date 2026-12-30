@@ -562,6 +562,50 @@ describe("after a stopped turn", () => {
     expect(db.prepare(`SELECT landed_session_id FROM operation_records WHERE id = 't3'`).get()).toEqual({ landed_session_id: null });
   });
 
+  /** The FIRST turn, stopped: its stream named a session, and its settle never said whose it was. */
+  function firstStopped(s: SqliteSessionStore, id: string, at: { id: string; seq: number }): void {
+    const ref = s.append({ id, source: undefined as never, session: at, startMs: 1 });
+    s.update(ref, { value: withId("half of it", "msg-1"), providerSessionId: "P1" });
+    s.finish(ref, { result: { error: { classification: "canceled", reason: "interrupted" } } as never });
+  }
+
+  it("keeps the next reply on the trunk when nothing could be resumed and it ran in a new session", () => {
+    // 2026-12-29: the stopped first reply left a session nobody could be named for, so the next message
+    // was replayed into a new one — as asked — and the reply was filed as a divergence, off the thread.
+    const s = new SqliteSessionStore(db, { taskId: "t-first-stop" });
+    firstStopped(s, "f1", s.resolve({ ref: "chat" }).at);
+
+    const next = s.resolve({ ref: "chat@1" });
+    expect(next.providerSessionId).toBeUndefined();
+    expect(next.forkFrom).toBeUndefined();
+    const ref = s.append({ id: "f2", source: undefined as never, session: next.at, startMs: 2 });
+    s.update(ref, { value: withId("tw", "msg-2"), providerSessionId: "P2" });
+    s.finish(ref, { result: withId("two", "msg-2"), sessionOutcome: { providerSessionId: "P2", provider: "test" } });
+    // A flush that comes after the settle moves nothing either.
+    s.update(ref, { value: withId("tw", "msg-2"), providerSessionId: "P2" });
+
+    expect(s.positionOf(ref)).toEqual(next.at);
+    expect(db.prepare(`SELECT COUNT(*) n FROM sessions WHERE parent IS NOT NULL`).get()).toEqual({ n: 0 });
+    // The new session is the conversation's from here on.
+    expect(s.resolve({ ref: "chat@2" }).providerSessionId).toBe("P2");
+  });
+
+  it("offers a branch no copy of its parent once it holds a turn of its own the copy would lack", () => {
+    const s = new SqliteSessionStore(db, { taskId: "t-branch-stop" });
+    s.finish(s.append({ id: "g1", source: undefined as never, session: s.resolve({ ref: "chat" }).at, startMs: 1 }), {
+      result: withId("one", "msg-0"),
+      sessionOutcome: { providerSessionId: "P0", provider: "test" },
+    });
+    const branch = s.resolve({ ref: s.fork("chat@1") });
+    expect(branch.forkFrom).toEqual({ handle: "P0", provider: "test" });
+    firstStopped(s, "g2", branch.at);
+
+    // The parent's session knows nothing of the stopped turn, so the conversation is replayed instead.
+    const next = s.resolve({ ref: s.refAt({ id: branch.at.id, seq: branch.at.seq + 1 }) });
+    expect(next.forkFrom).toBeUndefined();
+    expect(next.providerSessionId).toBeUndefined();
+  });
+
   it("copies the remote cut at the position when asked behind the end, rather than replaying", () => {
     const s = new SqliteSessionStore(db, { taskId: "t-behind" });
     const first = s.resolve({ ref: "chat" });

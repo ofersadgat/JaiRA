@@ -312,3 +312,11 @@ describe("a message that joined the turn", () => {
     expect(mergeHostCalls(turn, [joinedMessageEntries("one more", 9000).record]).entries.at(-1)).toMatchObject({ content: "one more", joined: true });
   });
 });
+
+describe("withHostCalls, around a store that moves records", () => {
+  it("says where a record landed when the inner store can — a moved record is otherwise lost to its caller", () => {
+    const inner = { append: () => ({ id: "r" }), finish: () => undefined, positionOf: (ref: { id: string }) => ({ id: `branch-of-${ref.id}`, seq: 1 }) };
+    expect(withHostCalls(inner as never, () => [], () => undefined).positionOf?.({ id: "r" })).toEqual({ id: "branch-of-r", seq: 1 });
+    expect(withHostCalls({ append: () => ({ id: "r" }), finish: () => undefined } as never, () => [], () => undefined).positionOf).toBeUndefined();
+  });
+});

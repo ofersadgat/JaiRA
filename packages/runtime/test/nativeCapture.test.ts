@@ -265,6 +265,12 @@ describe("withNativeCapture", () => {
     });
   });
 
+  it("says where a record landed when the inner store can — a moved record is otherwise lost to its caller", () => {
+    const inner = { append: () => ({ id: "r" }), finish: () => undefined, positionOf: (ref: { id: string }) => ({ id: `branch-of-${ref.id}`, seq: 1 }) };
+    expect(withNativeCapture(inner as never, { cwd: "." }).positionOf?.({ id: "r" })).toEqual({ id: "branch-of-r", seq: 1 });
+    expect(withNativeCapture({ append: () => ({ id: "r" }), finish: () => undefined } as never, { cwd: "." }).positionOf).toBeUndefined();
+  });
+
   it("mirrors the inner store's `bySession` presence — absent MEANS the store cannot read", () => {
     expect(withNativeCapture(recorder(false).store, { cwd: "C:\\w", read: async () => [] }).bySession).toBeUndefined();
     expect(withNativeCapture(recorder(true).store, { cwd: "C:\\w", read: async () => [] }).bySession).toBeDefined();

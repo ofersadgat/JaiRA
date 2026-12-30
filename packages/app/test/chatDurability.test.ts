@@ -33,7 +33,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { initProject, openProject, SqliteSessionStore } from "@jaira/persistence";
+import { initProject, openProject, sessionStoreFor, SqliteSessionStore } from "@jaira/persistence";
 import { chatInstanceIdOf, type FakeRule } from "@jaira/runtime";
 import { CUT_OFF_EVENT, type PushMessage } from "@jaira/shared";
 import { eventually, jsonConversation, shippedLayer, testHome } from "@jaira/testing";
@@ -592,6 +592,39 @@ describe("4. messages that arrive together", { timeout: 60_000 }, () => {
     expect(said(taskId)).not.toContain("assistant: second answer");
     await service.sendChatMessage({ taskId, instanceId: "", message: "three" });
     await eventually(() => said(taskId).includes("assistant: third answer"), "the reply to 'three'", 20_000);
+  });
+
+  it("keeps the reply after an interrupted FIRST one, which runs in a new provider session (2026-12-29)", async () => {
+    const taskId = await talking([{ ...ONE, hold: "cancel" }, { promptIncludes: "two", output: "second answer", remote: "S2" }, { promptIncludes: "three", output: "third answer", remote: "S2" }], { replied: false });
+    await eventually(() => inFlight(taskId), "the opening reply to be in flight", 20_000);
+    // What an agent's stream leaves on the open record: some of its answer, and the session it runs in.
+    const session = (service as unknown as { session(): { project: Parameters<typeof sessionStoreFor>[0]; liveCalls: { ofTask(id: string): Array<{ instanceId?: string }> } } }).session();
+    const store = sessionStoreFor(session.project, { taskId });
+    const open = store.records().find((record) => record.status === "open");
+    const half = { kind: "message", role: "assistant", provider: "fake", timestamp: "2026-12-29T00:00:00.000Z", content: [{ type: "text", text: "half an answer" }] };
+    store.update({ id: open!.recordId }, { value: { value: { entries: [half] } }, providerSessionId: "S1" } as never);
+    expect(await service.interruptCall({ taskId, target: session.liveCalls.ofTask(taskId)[0]!.instanceId!, reason: "stop" })).toEqual({ interrupted: 1 });
+    await eventually(() => !inFlight(taskId) && parked(taskId), "the conversation to wait again", 20_000);
+    const branch = branchOf(taskId);
+
+    await service.sendChatMessage({ taskId, instanceId: "", message: "two" });
+    await settled(taskId, 4, "the reply to 'two'");
+    await service.sendChatMessage({ taskId, instanceId: "", message: "three" });
+    await settled(taskId, 6, "the reply to 'three'");
+    expect(said(taskId)).toEqual(["user: one", "assistant: half an answer", "user: two", "assistant: second answer", "user: three", "assistant: third answer"]);
+    expect(branchOf(taskId)).toBe(branch);
+  });
+
+  it("follows a reply that ran in another provider session than the one it was given (2026-12-29)", async () => {
+    // A real divergence: the record goes on a branch, and the conversation goes on from there.
+    const taskId = await talking([{ ...ONE, remote: "S1" }, { promptIncludes: "two", output: "second answer", remote: "S2" }, { promptIncludes: "three", output: "third answer", remote: "S2" }]);
+    const trunk = branchOf(taskId);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "two" });
+    await settled(taskId, 4, "the reply to 'two'");
+    expect(branchOf(taskId)).not.toBe(trunk);
+    await service.sendChatMessage({ taskId, instanceId: "", message: "three" });
+    await settled(taskId, 6, "the reply to 'three'");
+    expect(said(taskId)).toEqual(["user: one", "assistant: first answer", "user: two", "assistant: second answer", "user: three", "assistant: third answer"]);
   });
 
   it("queues one sent while a reply is being made, shows it, and gives it to the next wait — or drops it (decision 0033 §9)", async () => {

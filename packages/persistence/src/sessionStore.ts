@@ -329,7 +329,12 @@ export class SqliteSessionStore implements SessionStore<JsonValue>, RecordStore 
     const forkFrom =
       own === undefined
         ? behind === undefined
-          ? this.ancestorHandle(id)
+          ? // Only where the branch starts: past that it holds turns of its own, which a copy of the
+            // ancestor's remote would lack (a stopped first reply names no owner for its session, so the
+            // branch has no remote yet) — it replays.
+            seq === this.cursorOf(id)
+            ? this.ancestorHandle(id)
+            : undefined
           : (behind ?? undefined)
         : cut !== undefined
           ? { handle: own.handle, provider: own.provider, at: cut }
@@ -688,6 +693,14 @@ export class SqliteSessionStore implements SessionStore<JsonValue>, RecordStore 
       | undefined;
     if (pos === undefined || pos.session_id === null || pos.seq === null) return; // unplaced: no lineage to be wrong about
     const trunk = pos.session_id;
+    // OFFERED NOTHING, so there is nothing it was given to differ from: `resolve` offers the session's own
+    // handle, and a conversation without one is replayed into a new remote — the answer it asked for. The
+    // rows can still name a handle: a stopped first reply's stream did, and its settle never said whose it
+    // was. Measured against that, the next reply was called a divergence and left the thread
+    // (2026-12-29). The settle's stamp makes the new remote the conversation's, which a flush coming
+    // after it then finds here.
+    const held = this.sessionHandle(trunk)?.handle;
+    if (held === undefined || held === reported) return;
     const expected = this.handleAt(trunk, pos.seq);
     if (expected === undefined || expected === reported) return;
     // A CUT conversation asked for a copy (see `resolve`), and a copy's new handle is the answer it

@@ -488,6 +488,8 @@ export function withHostCalls(inner: RecordStore, take: () => JsonValue[], keep:
     append: (stub) => inner.append(stub),
     ...(inner.update !== undefined ? { update: (at, partial) => inner.update!.call(inner, at, partial) } : {}),
     ...(inner.bySession !== undefined ? { bySession: (session, upTo) => inner.bySession!.call(inner, session, upTo) } : {}),
+    // Where a record landed, for the same reason `withNativeCapture` passes it on.
+    ...(inner.positionOf !== undefined ? { positionOf: (ref) => inner.positionOf!.call(inner, ref) } : {}),
     finish: (ref, settled) => {
       const result = settled.result as { value?: unknown } | undefined;
       const value = result?.value as { entries?: unknown } | undefined;

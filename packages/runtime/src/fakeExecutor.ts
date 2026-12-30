@@ -71,6 +71,8 @@ export interface FakeRule {
    * with a `canceled` failure. Either settles `canceled` when canceled.
    */
   hold?: "interrupt" | "cancel";
+  /** The provider session the call reports having run in, for a test of what a conversation does with it. */
+  remote?: string;
 }
 
 export function parseFakeRules(raw: unknown): FakeRule[] {
@@ -160,6 +162,7 @@ export class ScriptedFakeExecutor implements Executor<ExecServices, WorkflowMetr
       // behaviour (the preamble, `{ conversation }` bindings, summary mode) silently
       // inert in exactly the runs that are supposed to exercise them.
       session: {
+        ...(rule.remote !== undefined ? { providerSessionId: rule.remote, provider: "fake" } : {}),
         messages: [
           { role: "user", content: op.user ?? "" },
           ...(rule.messages ?? [{ role: "assistant", content: typeof rule.output === "string" ? rule.output : JSON.stringify(rule.output ?? null) }]),

@@ -229,6 +229,10 @@ export function withNativeCapture(inner: RecordStore, options: NativeCaptureOpti
     // Presence is part of the contract — `bySession` absent MEANS the store cannot read, and a stub
     // that appeared here would claim a capability the inner store does not have.
     ...(inner.bySession !== undefined ? { bySession: (session, upTo) => inner.bySession!.call(inner, session, upTo) } : {}),
+    // Where a record LANDED, when the inner store can move one: the caller continues the conversation from
+    // what this answers. Left out, a reply that ran in another provider session was filed on its branch
+    // while the run went on from the trunk, and the thread lost it (2026-12-29).
+    ...(inner.positionOf !== undefined ? { positionOf: (ref) => inner.positionOf!.call(inner, ref) } : {}),
     finish: async (ref, settled) => {
       const providerSessionId = settled.sessionOutcome?.providerSessionId;
       if (providerSessionId === undefined) return inner.finish(ref, settled);
