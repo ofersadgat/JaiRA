@@ -36,7 +36,11 @@ import { css } from "@codemirror/lang-css";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting, syntaxTree, type LanguageSupport } from "@codemirror/language";
 import { codeMirrorGrammarOf, mimeOfFenceLang } from "@jaira/shared/browser";
 import type { EditorPaint } from "./editorThemes";
+import { MATH_GRAMMAR, MATH_LOADER, MathWidget, changedRanges, formula, mathReady, mathSpans, type MathSpan } from "./editorMath";
 import { fenceRenderer } from "./markdown";
+import { mathOf } from "./markdownParse";
+import { typesetterHere } from "./math";
+import { mathRules } from "./mathParse";
 import MarkdownIt from "markdown-it";
 import { Compartment, EditorState, Facet, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, highlightActiveLine, keymap, lineNumbers, WidgetType, type DecorationSet } from "@codemirror/view";
@@ -553,6 +557,7 @@ export class CodeFence extends WidgetType {
 
 /** Inline markdown inside a cell, folded to DOM. */
 const CELL = new MarkdownIt({ html: false, linkify: false, breaks: false });
+mathRules(CELL);
 
 /**
  * A cell's text, with its inline marks drawn.
@@ -587,6 +592,9 @@ function cellContent(text: string): DocumentFragment {
         top().appendChild(el);
         break;
       }
+      case "math_inline":
+        top().appendChild(formula(token.content, mathOf(token).display, mathOf(token).source));
+        break;
       case "strong_open":
         open("strong");
         break;
@@ -665,12 +673,15 @@ export function columnAlign(spec: string): "left" | "center" | "right" | null {
  * the editor would scroll under the caret while you typed a paragraph three screens below.
  */
 export class TableBlock extends WidgetType {
+  /** Whether its formulas can be drawn yet: it is drawn again when they can. */
+  private readonly ready = typesetterHere();
+
   constructor(private readonly source: string) {
     super();
   }
 
   eq(other: TableBlock): boolean {
-    return other.source === this.source;
+    return other.source === this.source && other.ready === this.ready;
   }
 
   toDOM(): HTMLElement {
@@ -755,6 +766,8 @@ const LINE = {
   rule: Decoration.line({ class: "cm-hr-line" }),
   /** A link definition — machinery, left as written and dimmed. */
   linkref: Decoration.line({ class: "cm-linkref-line" }),
+  /** A display formula's source, while the caret is in it. */
+  math: Decoration.line({ class: "cm-math-line" }),
   tableHead: Decoration.line({ class: "cm-table-line cm-table-head" }),
   tableRule: Decoration.line({ class: "cm-table-line cm-table-rule" }),
 };
@@ -813,8 +826,57 @@ export function marks(state: EditorState, focused: boolean): DecorationSet {
     }
   };
 
+  /**
+   * Formulas first, because the rest of this pass has to keep out of them.
+   *
+   * A formula is drawn, or, where the caret or a change is in it, is source: all of it, over however many
+   * lines, as a table is. Either way nothing in it is markdown's: a `=` on a line of its own is no heading's
+   * underline, and a break inside it is no paragraph's.
+   */
+  const changed = state.facet(changedRanges);
+  const formulas: Range<Decoration>[] = [];
+  const taken: MathSpan[] = [];
+  for (const span of mathSpans(state).spans) {
+    const first = state.doc.lineAt(span.from).number;
+    const last = state.doc.lineAt(span.to).number;
+    let open = changed.some(([from, to]) => to > span.from && from < span.to);
+    for (let line = first; line <= last; line++) open ||= reveal.has(line);
+    if (!open) {
+      taken.push(span);
+      formulas.push(Decoration.replace({ widget: new MathWidget(span), block: span.kind !== "inline" }).range(span.from, span.to));
+      continue;
+    }
+    for (let line = first; line <= last; line++) reveal.add(line);
+    if (span.kind !== "block") continue;
+    taken.push(span);
+    band(span.from, span.to, () => LINE.math);
+  }
+  /** The formula a range reaches into. One on whole lines has its edges too: the breaks there are its own. */
+  const mathAt = (from: number, to: number): MathSpan | undefined => {
+    let low = 0;
+    let high = taken.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (taken[mid]!.to < from) low = mid + 1;
+      else high = mid;
+    }
+    for (let i = low; i < taken.length && taken[i]!.from <= to; i++) {
+      const span = taken[i]!;
+      if (span.kind !== "inline" || (to > span.from && from < span.to)) return span;
+    }
+    return undefined;
+  };
+
   syntaxTree(state).iterate({
     enter: (node) => {
+      // Nothing of a formula's own is markdown. A quote around one still is, and so is what goes on past one in a line.
+      if (taken.length > 0 && node.name !== "Blockquote") {
+        const math = mathAt(node.from, node.to);
+        if (math !== undefined && node.from >= math.from && node.from < math.to) {
+          if (node.to <= math.to) return false;
+          if (math.kind !== "inline") return;
+        }
+      }
       /**
        * A quote is a rule down the margin, so the `>` finally has something to become.
        *
@@ -1065,6 +1127,7 @@ export function marks(state: EditorState, focused: boolean): DecorationSet {
            */
           const prefix = /^[ \t]*(?:>[ \t]*)*/u.exec(next.text)?.[0].length ?? 0;
           if (next.text.slice(prefix).trim() === "") continue;
+          if (mathAt(line.to, next.from + prefix) !== undefined) continue;
           found.push(JOIN.range(line.to, next.from + prefix));
           joined.push([line.to, next.from + prefix]);
         }
@@ -1169,7 +1232,10 @@ export function marks(state: EditorState, focused: boolean): DecorationSet {
       found.push(HIDDEN.range(node.from, node.to + pad));
     },
   });
-  return Decoration.set(found, true);
+  if (taken.length === 0) return Decoration.set([...found, ...formulas], true);
+  // What was hidden by a node that only reaches into a formula, such as a heading whose underline is its `=`.
+  const clear = found.filter((r) => r.from === r.to || (r.value.spec as { class?: string }).class !== undefined || mathAt(r.from, r.to) === undefined);
+  return Decoration.set([...clear, ...formulas], true);
 }
 
 /**
@@ -1235,7 +1301,9 @@ const livePreview = StateField.define<DecorationSet>({
      * nothing recomputed for a transaction that only moved the viewport over already-parsed text.
      */
     const grew = syntaxTree(tr.startState) !== syntaxTree(tr.state);
-    if (!grew && !tr.docChanged && !tr.selection && !tr.effects.some((effect) => effect.is(setFocus))) {
+    const told = tr.effects.some((effect) => effect.is(setFocus) || effect.is(mathReady));
+    const changed = tr.startState.facet(changedRanges) !== tr.state.facet(changedRanges);
+    if (!grew && !tr.docChanged && !tr.selection && !told && !changed) {
       return current.map(tr.changes);
     }
     return marks(tr.state, tr.state.field(focusState));
@@ -1247,7 +1315,7 @@ const livePreview = StateField.define<DecorationSet>({
 const reportFocus = EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing));
 
 /** Everything the live preview needs, in the order the fields depend on each other. */
-const LIVE_PREVIEW: Extension = [focusState, livePreview, reportFocus];
+const LIVE_PREVIEW: Extension = [focusState, livePreview, reportFocus, MATH_LOADER];
 
 // --- showing a diff in the same editor ---------------------------------------
 
@@ -1401,12 +1469,15 @@ function diffDecorations(spans: DiffSpans, length: number): Extension {
       found.push(Decoration.widget({ widget: new RemovedText(cut.text), side: -1 }).range(cut.at));
     }
   }
-  return EditorView.decorations.of(
-    Decoration.set(
-      found.sort((a, b) => a.from - b.from || a.to - b.to),
-      true,
+  return [
+    EditorView.decorations.of(
+      Decoration.set(
+        found.sort((a, b) => a.from - b.from || a.to - b.to),
+        true,
+      ),
     ),
-  );
+    changedRanges.of([...spans.added, ...spans.removed.map((cut): [number, number] => [cut.at, cut.at])]),
+  ];
 }
 
 /** Typography and spacing that belong to the editor rather than to a token. */
@@ -1418,6 +1489,9 @@ const THEME = EditorView.theme({
   // editor is set in before any settings file has been read, and it is the value the preference
   // defaults to — so the two can never disagree about what "untouched" looks like.
   ".cm-content": { fontFamily: "inherit", padding: "8px 2px", lineHeight: "var(--ed-markdown-lh, 1.6)" },
+  // A flex item is never narrower than its widest child, so one wide formula set where every line of the
+  // document wraps. The pane does; what is wider scrolls.
+  ".cm-content.cm-lineWrapping": { minWidth: 0 },
   ".cm-line": { padding: "0 2px" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "var(--ed-markdown-lh, 1.6)" },
 });
@@ -1502,7 +1576,7 @@ export function MarkdownEditor({
       fenceHost.of(fences),
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap]),
-      markdown({ base: markdownLanguage, codeLanguages: fenceLanguage }),
+      markdown({ base: markdownLanguage, codeLanguages: fenceLanguage, extensions: MATH_GRAMMAR }),
       syntaxHighlighting(LOOK),
       LIVE_PREVIEW,
       look.current.of(lookExtensions()),

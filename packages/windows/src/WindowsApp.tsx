@@ -18,6 +18,7 @@ import { FloatsTest } from "./FloatsTest";
 import { SelfTest } from "./SelfTest";
 import { SelectTest } from "./SelectTest";
 import { TableTest } from "./TableTest";
+import { MathTest } from "./MathTest";
 import { TranscriptTest } from "./TranscriptTest";
 import { ScrollTest } from "./ScrollTest";
 
@@ -85,13 +86,13 @@ export function WindowsApp(): JSX.Element {
       </View>
     );
   }
-  if (test === "table") {
+  if (test === "table" || test === "math") {
     return (
       <View style={{ flex: 1 }} onLayout={laidOut}>
         <TamaguiProvider config={config} defaultTheme="light">
           <Replayed>
             <TokenRoot palette="ink" scheme="light">
-              <TableTest />
+              {test === "math" ? <MathTest /> : <TableTest />}
             </TokenRoot>
           </Replayed>
         </TamaguiProvider>

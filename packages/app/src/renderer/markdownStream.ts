@@ -27,15 +27,19 @@
  * words, a picture still arriving shows nothing, and a last line that is only a marker so far (`-`,
  * `1.`, `#`, a fence's backticks) is held back — `options:` over a lone `-` is a setext heading
  * until the item's words arrive.
+ *
+ * Math is held back the same way: half a formula cannot be typeset, so an inline one shows once its closing
+ * delimiter is here, and a display one is its source until then, as an unclosed fence is.
  */
-import { parseMarkdown, type Token } from "./markdownParse";
+import { mathOf, parseMarkdown, type Token } from "./markdownParse";
+import { inlineMathAt, mathBlockCloser, mathLineEnd, unfinishedMathAt } from "./mathParse";
 
 // --- the tail, tidied ---------------------------------------------------------------------------
 
 /** A fence's opening or closing line: up to any indent (a fence in a list item is indented). */
 const FENCE_LINE = /^\s*(`{3,}|~{3,})/;
 /** A last line that is only the start of something: a bullet, a number, a heading's hashes, a rule or underline, a fence. */
-const MARKER_ONLY = /^\s*(?:[-*+=_]+|\d{1,9}[.)]?|#{1,6}|`+\w*|~+\w*|>)\s*$/;
+const MARKER_ONLY = /^\s*(?:[-*+=_]+|\d{1,9}[.)]?|#{1,6}|`+\w*|~+\w*|>|\$+|\\[[(]?)\s*$/;
 
 /**
  * The text as it should be drawn while more is coming. Only the end changes: everything up to the
@@ -55,7 +59,7 @@ export function streamingText(text: string): string {
     if (fence === undefined) fence = m[1]!;
     else if (m[1]![0] === fence[0] && m[1]!.length >= fence.length && line.slice(m[0].length).trim() === "") fence = undefined;
   }
-  if (fence !== undefined) return body;
+  if (fence !== undefined || inOpenMath(lines)) return body;
   // The last line with anything on it is the one tidied; a trailing newline is kept after it.
   let at = lines.length - 1;
   while (at >= 0 && lines[at]!.trim() === "") at -= 1;
@@ -71,6 +75,30 @@ export function streamingText(text: string): string {
   return lines.join("\n");
 }
 
+/** Whether the text ends inside a display formula: TeX, in which nothing is tidied. */
+function inOpenMath(lines: readonly string[]): boolean {
+  let closer: ReturnType<typeof mathBlockCloser>;
+  let fence: string | undefined;
+  for (const line of lines) {
+    if (closer !== undefined) {
+      if (mathLineEnd(line, closer) !== undefined) closer = undefined;
+      continue;
+    }
+    const m = FENCE_LINE.exec(line);
+    if (fence !== undefined) {
+      if (m !== null && m[1]![0] === fence[0] && m[1]!.length >= fence.length) fence = undefined;
+      continue;
+    }
+    if (m !== null) {
+      fence = m[1]!;
+      continue;
+    }
+    const opens = mathBlockCloser(line);
+    if (opens !== undefined && !line.trimStart().slice(2).includes(opens)) closer = opens;
+  }
+  return closer !== undefined;
+}
+
 type Delim = "~~" | "**" | "__" | "*" | "_";
 
 /** One line's dangling inline marks, closed — or dropped, where nothing follows them yet. */
@@ -84,6 +112,25 @@ export function closeInline(line: string): string {
   let outside = "";
   let open: { at: number; ticks: string } | undefined;
   for (let i = 0; i < text.length; ) {
+    if (text[i] === "$" || text[i] === "\\") {
+      // A formula is TeX, whose `_` and `*` are not emphasis; one still arriving is not shown yet.
+      const math = inlineMathAt(text, i);
+      if (math !== undefined) {
+        outside += " ".repeat(math.end - i);
+        i = math.end;
+        continue;
+      }
+      if (unfinishedMathAt(text, i)) {
+        text = text.slice(0, i);
+        break;
+      }
+      // An escaped dollar opens nothing.
+      if (text[i] === "\\" && text[i + 1] === "$") {
+        outside += "\\$";
+        i += 2;
+        continue;
+      }
+    }
     if (text[i] !== "`") {
       outside += text[i];
       i += 1;
@@ -178,7 +225,7 @@ export interface StreamParsed {
   settled: readonly (readonly Token[])[];
   /** The tokens of the rest — the blocks that may still change. */
   tail: Token[];
-  /** The fenced block still waiting for its closing fence, if there is one (it is in `tail`). */
+  /** The fenced block still waiting for its closing fence, or display formula for its closing `$$`, if there is one (it is in `tail`). */
   open: Token | undefined;
 }
 
@@ -197,12 +244,12 @@ export class StreamParse {
   parse(text: string): StreamParsed {
     if (REFERENCE.test(text)) {
       this.reset();
-      const tokens = parseMarkdown(text);
+      const tokens = parseMarkdown(text, { streaming: true });
       return { settled: [], tail: tokens, open: openFence(tokens, text.split("\n")) };
     }
     if (!text.startsWith(this.base)) this.reset();
     const rest = text.slice(this.base.length);
-    const tokens = parseMarkdown(rest);
+    const tokens = parseMarkdown(rest, { streaming: true });
     const lines = rest.split("\n");
     const open = openFence(tokens, lines);
     // Where the last top-level block starts: everything before it is settled, if it begins on a
@@ -231,10 +278,11 @@ export class StreamParse {
   }
 }
 
-/** The last fenced block, when its closing fence has not arrived: an open fence runs to the end. */
+/** The last fenced block or display formula, when what closes it has not arrived: an open one runs to the end. */
 function openFence(tokens: readonly Token[], lines: readonly string[]): Token | undefined {
   for (let i = tokens.length - 1; i >= 0; i -= 1) {
     const token = tokens[i]!;
+    if (token.type === "math_block") return mathOf(token).open ? token : undefined;
     if (token.type !== "fence") continue;
     if (token.map === null) return undefined;
     const [from, to] = token.map;

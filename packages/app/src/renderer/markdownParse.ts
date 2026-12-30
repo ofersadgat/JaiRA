@@ -16,6 +16,7 @@
  * the first place.
  */
 import MarkdownIt from "markdown-it";
+import { mathRules, type MathEnv, type MathMeta } from "./mathParse";
 
 /**
  * One parser for the whole app.
@@ -25,6 +26,8 @@ import MarkdownIt from "markdown-it";
  * more trusted than the path it arrived on — and this renderer is inside a privileged process.
  */
 const MARKDOWN = new MarkdownIt({ html: false, linkify: true, breaks: false });
+// `$x^2$`, `$$…$$`, `\(…\)` and `\[…\]`: read before markdown reads TeX as its own (`mathParse.ts`).
+mathRules(MARKDOWN);
 /**
  * `file:` is a link to a file here (`linkTargetOf`), opened by the app and never by the window, so it is
  * let through the parser's own refusal of it; the rest of that refusal (`javascript:`, `vbscript:`, a
@@ -43,10 +46,13 @@ MARKDOWN.validateLink = (url: string): boolean => /^file:/i.test(url.trim()) || 
  */
 export type Token = ReturnType<typeof MARKDOWN.parse>[number];
 
-/** The one parse, which both components fold. */
-export function parseMarkdown(text: string): Token[] {
-  return MARKDOWN.parse(text, {});
+/** The one parse, which both components fold. `streaming`: the text is still being written (`markdownStream.ts`). */
+export function parseMarkdown(text: string, env: MathEnv = {}): Token[] {
+  return MARKDOWN.parse(text, { ...env });
 }
+
+/** What a `math_inline` or `math_block` token says of itself. */
+export const mathOf = (token: Token): MathMeta => token.meta as unknown as MathMeta;
 
 /** A fenced block, as the thing that decides how to draw it wants to read it. */
 export interface FenceBlock {

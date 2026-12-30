@@ -57,8 +57,8 @@ const CLASSES = new Set([
   // The hosts: the band an editor fills, and the value view's boxes a reading or a frame stands in
   // (`Island.tsx`'s `.file-edit`; `ValueView.tsx`'s FENCE_UNDER and READING_UNDER; `client/island/artifact.tsx`).
   "file-edit", "vv", "vv-inline", "vv-body",
-  // `markdown.tsx`: the reading, its front matter, a fenced block a renderer drew.
-  "markdown", "md-front", "md-front-body", "md-block", "code-line", "tok",
+  // `markdown.tsx`: the reading, its front matter, a fenced block a renderer drew, a display formula.
+  "markdown", "md-front", "md-front-body", "md-block", "md-math", "code-line", "tok",
   // `markdownEditor.tsx` (CodeMirror: its own classes are the `cm-` prefix): the editor's box, its
   // palette (`editorThemes.ts`'s `editorPaint`), a fence with no renderer.
   "md-editor", "read-only", "ed-app", "ed-themed", "vv-source",

@@ -97,6 +97,10 @@
   ],
   "packageOverrides": [
     {
+      "repositoryUrl": "https://github.com/zorkow/context-menu",
+      "noticeFile": "../../../node_modules/mathjax-full/LICENSE"
+    },
+    {
       "repositoryUrl": "https://github.com/steveukx/git-js",
       "generatedNotice": {
         "licenseId": "MIT",
