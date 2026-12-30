@@ -27,7 +27,8 @@ import { StartNow } from "./StartNow";
  *                      11/12.5 on 1, --dim (hovered --text on --fill-ghost-hover); "Send now" before them
  *                      where the reply being written can take the message; "Sending…" (--faint, not
  *                      pressable) while it is on its way, and in its place, when the reply could not
- *                      take it after all, "the reply ended first — this goes next" (--dim)
+ *                      take it after all, "the reply ended first — this goes next" (--dim); then
+ *                      "Interrupt" on the message that goes next, while anything it waits for runs
  *
  * The same bubble is a message QUEUED for a program's next `input()` (decision 0033 §9, `about: "reply"`):
  * sent while a reply was being written, waiting for it to end — or, with "Send now", joined to it.
@@ -39,7 +40,7 @@ import { StartNow } from "./StartNow";
  * a message wasnt sent (for whatever reason) it should essentially share the queued ui which allows me
  * to resend the message manually").
  */
-export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, sendingNow, about = "opening", why, at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** A Send now on its way, or one the reply could not take. */ sendingNow?: "sending" | "waits" | undefined; /** What it waits for: the conversation to start, or the reply being written to end — or, `unsent`, nothing: it was not taken, and is sent again by hand. */ about?: "opening" | "reply" | "unsent"; /** Why it was not taken, for `unsent`. */ why?: string | undefined; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
+export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSendNow, onInterrupt, sendingNow, about = "opening", why, at, startNow }: { message: string; /** When placing began. */ since: number; /** Nothing had room: it waits. Otherwise it is being placed now. */ waiting: boolean; onEdit?: (() => void) | undefined; onDelete?: (() => void) | undefined; /** Join the reply being written — offered only where it can take the message. */ onSendNow?: (() => void) | undefined; /** Stop what is running, so this goes now — offered on the message that goes next. */ onInterrupt?: (() => void) | undefined; /** A Send now on its way, or one the reply could not take. */ sendingNow?: "sending" | "waits" | undefined; /** What it waits for: the conversation to start, or the reply being written to end — or, `unsent`, nothing: it was not taken, and is sent again by hand. */ about?: "opening" | "reply" | "unsent"; /** Why it was not taken, for `unsent`. */ why?: string | undefined; /** The moment it is drawn as of, for a still picture; absent, now. */ at?: number; /** While it waits for workspaces: start it now anyway (`startNowOf`). */ startNow?: { offer: StartNowOffer; onStart: (project: string) => void; faces?: Readonly<Record<string, MachineFace>> | undefined } | undefined }): JSX.Element {
   const t = useTokens();
   const unsent = about === "unsent";
   const ticking = useNow(waiting && !unsent && at === undefined);
@@ -83,7 +84,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
             </Txt>
             {startNow !== undefined ? <StartNow variant="pill" offer={startNow.offer} onStart={startNow.onStart} faces={startNow.faces} /> : null}
           </View>
-          {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined || sendingNow !== undefined ? (
+          {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined || onInterrupt !== undefined || sendingNow !== undefined ? (
             <View flexDirection="row" alignItems="center" gap={2} marginTop={4} minHeight={22} paddingHorizontal={1}>
               {sendingNow === "sending" ? (
                 <View padding={4}>
@@ -100,6 +101,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
               ) : onSendNow !== undefined ? (
                 unsent ? act("Send again", "Send this message again, as it is", onSendNow) : act("Send now", "Send this into the reply being written now, rather than after it", onSendNow)
               ) : null}
+              {onInterrupt !== undefined && sendingNow !== "sending" ? act("Interrupt", "Stop what is running now, and send this", onInterrupt) : null}
               {onEdit !== undefined ? act("Edit", unsent ? "Put this message in the box to change it, and send it from there" : about === "reply" ? "Take this message back to change it — it has not been sent" : "Take this message back to change it — the conversation has not started", onEdit) : null}
               {onDelete !== undefined ? act("Delete", unsent ? "Delete this message from the conversation — it was not answered" : about === "reply" ? "Delete this message — it will not be sent" : "Delete this message — the conversation has not started, and will not", onDelete) : null}
             </View>

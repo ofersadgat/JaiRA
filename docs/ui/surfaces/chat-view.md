@@ -62,9 +62,12 @@ whose role is hidden is not drawn. The person's message is drawn once, by the th
   bubble ("queued · 12 s") with Edit and Delete, and **Send now** while the reply can take a message; the
   program's next wait takes the oldest. Queued messages outlive a restart.
 - **Interrupt.** Stop asks which call when the program has several going ("Interrupt which?", a button
-  each by its title, and "All of them"). While a reply is written and the box holds a message, **Interrupt
-  with this message** stops the reply and sends the message, which the program takes next. A running
-  program call's row carries its own **Interrupt**.
+  each by its title, and "All of them"). The queued message that goes next carries **Interrupt** while
+  anything it waits for runs: it stops that, and the program takes the message (2026-12-29; it was a
+  button over the box, about what the box held). A running program call's row carries its own
+  **Interrupt**.
+- **Sending empties the box.** In JaiRA for Windows the box empties itself on Enter and hands over its own
+  words, so nothing typed while the window is busy brings a sent message back, or is left out of one.
 - **The box's note** says a message now is queued: "queued for after this turn", or "queued · can join
   this turn" where Send now would join it.
 

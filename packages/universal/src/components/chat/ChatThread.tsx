@@ -275,7 +275,7 @@ export function ChatThread({
                 {m.queuedMessages.length > 0 ? (
                   // Queued for the program's next `input()` (decision 0033 §9), in the transcript's column.
                   <View paddingHorizontal={16} paddingBottom={12} minWidth={0}>
-                    {m.queuedMessages.map((item) => (
+                    {m.queuedMessages.map((item, i) => (
                       <QueuedMessage
                         key={item.id}
                         about="reply"
@@ -285,6 +285,8 @@ export function ChatThread({
                         onEdit={() => m.editQueued(item)}
                         onDelete={() => m.actOnQueued(item.id, "drop")}
                         {...(m.steerable || m.queueActs[item.id] === "sending" ? { onSendNow: () => m.actOnQueued(item.id, "sendNow") } : {})}
+                        // On the one the program takes next: it is what an interrupt lets through.
+                        {...(i === 0 && m.answering && m.runningCalls.length > 0 ? { onInterrupt: () => m.interruptFor(item) } : {})}
                         {...(m.queueActs[item.id] !== undefined ? { sendingNow: m.queueActs[item.id] } : {})}
                       />
                     ))}
@@ -409,9 +411,7 @@ export function ChatThread({
         {m.error !== null ? <ChatError text={m.error} route={m.errorRoute} /> : null}
         {m.titleError !== null ? <ChatError text={m.titleError.text} route={m.titleError.route} /> : null}
         {m.choosing !== null ? (
-          <InterruptChoices calls={m.runningCalls} withMessage={m.choosing.withMessage} onPick={(call) => m.interrupt(call, m.choosing!.withMessage)} onCancel={m.cancelChoosing} />
-        ) : m.answering && m.runningCalls.length > 0 && m.draft.trim() !== "" ? (
-          <InterruptOffer onInterrupt={m.interruptWithMessage} />
+          <InterruptChoices calls={m.runningCalls} withMessage={m.choosing.reason !== undefined} onPick={(call) => m.interrupt(call, m.choosing!.reason)} onCancel={m.cancelChoosing} />
         ) : null}
         <Composer
           plan={m.queued !== undefined || m.stranded ? m.startPlan : (m.plan ?? null)}
@@ -499,18 +499,6 @@ function InterruptChoices({ calls, withMessage, onPick, onCancel }: { calls: rea
       {calls.map((call) => choice(call.instanceId, call.label, () => onPick(call), call.fn))}
       {choice("all", "All of them", () => onPick(null))}
       <View marginLeft="auto">{choice("cancel", "Cancel", onCancel)}</View>
-    </View>
-  );
-}
-
-/** While a reply is being written and the box holds a message: interrupt it, the message its reason. */
-function InterruptOffer({ onInterrupt }: { onInterrupt: () => void }): JSX.Element {
-  const t = useTokens();
-  return (
-    <View flexDirection="row" alignItems="center" justifyContent="flex-end" width="100%" maxWidth={900} alignSelf="center" marginTop={6} paddingHorizontal={12}>
-      <Press onPress={onInterrupt} title="Stop the reply being written, and send this — the program takes it next" paddingVertical={3} paddingHorizontal={10} borderRadius={7} box={({ hovered }) => ({ backgroundColor: t.mix(t.v("bad"), hovered ? 22 : 12, "transparent") as never })}>
-        <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 600, color: "bad" }}>Interrupt with this message</Txt>
-      </Press>
     </View>
   );
 }

@@ -316,8 +316,9 @@ The person: "implement it".
 - **Interrupts** (`liveHandles.ts`): a call in flight is registered under its state and the signals it
   was made under (read off `config.interrupt` and taken out before a model sees it); `task:interrupt`
   fails every call a target reaches, canceled with `interrupted: <reason>`. In the thread, Stop asks which
-  when a program has several calls going (`InterruptChoices`), "Interrupt with this message" is offered
-  while a reply is written and the box holds one, and a running program call's row carries its own
+  when a program has several calls going (`InterruptChoices`), the queued message that goes next carries
+  "Interrupt" while anything it waits for runs (2026-12-29; before, "Interrupt with this message" over
+  the box), and a running program call's row carries its own
   Interrupt (`CallInterruptContext`).
 - **The queue** (`queuedMessages.ts`, `~/.jaira/system/queued.json`): a message sent while a call runs is
   queued, not steered; a program parking at `input()` takes the oldest; `chat:queue` / `chat:queueAct`;

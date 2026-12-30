@@ -838,30 +838,29 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * person is not one. One is interrupted at once; more than one asks which (`choosing`).
    */
   const runningCalls = useMemo(() => programCalls.filter((call) => call.fn !== "input" && call.endedAt === undefined && call.status !== "completed" && call.status !== "failed"), [programCalls]);
-  const [choosing, setChoosing] = useState<{ withMessage: boolean } | null>(null);
-  /** Interrupt one call — or, with `null`, every call the conversation has going — with the draft as its reason when asked. */
-  const interrupt = (target: ProgramCall | null, withMessage: boolean): void => {
+  const [choosing, setChoosing] = useState<{ reason?: string } | null>(null);
+  /** Interrupt one call — or, with `null`, every call the conversation has going — for `reason`: the queued message it makes way for. */
+  const interrupt = (target: ProgramCall | null, reason?: string): void => {
     setChoosing(null);
-    const reason = withMessage ? draft.trim() : "";
-    // The message is the reason, and the program's next `input()` takes it: sent, so queued for it.
-    if (reason !== "") {
-      if (send(reason)) setDraft("");
-    }
     if (target === null) {
       void invoke("chat:cancel", { taskId, ...(project !== undefined ? { project } : {}) }).catch(() => undefined);
       return;
     }
-    void invoke("task:interrupt", { taskId, target: target.instanceId, ...(reason !== "" ? { reason } : {}), ...(project !== undefined ? { project } : {}) }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    void invoke("task:interrupt", { taskId, target: target.instanceId, ...(reason !== undefined ? { reason } : {}), ...(project !== undefined ? { project } : {}) }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
   /** Stop: the one call in flight, or the question which, when a program has several going. */
   const stopOrChoose = (): void => {
-    if (program && runningCalls.length > 1) setChoosing({ withMessage: false });
+    if (program && runningCalls.length > 1) setChoosing({});
     else stop();
   };
-  /** Interrupt with the message in the box: its reason, and the next message the program takes. */
-  const interruptWithMessage = (): void => {
-    if (runningCalls.length > 1) setChoosing({ withMessage: true });
-    else interrupt(runningCalls[0] ?? null, true);
+  /**
+   * Interrupt for the message queued to go next: the reason, and what the program takes at the `input()`
+   * it comes to. Pressed on the queued message itself: over the box, it was a button by itself, about
+   * whatever the box held (2026-12-29, the person: "the interrupt box wasnt attached to the message").
+   */
+  const interruptFor = (item: QueuedMessageView): void => {
+    if (runningCalls.length > 1) setChoosing({ reason: item.text });
+    else interrupt(runningCalls[0] ?? null, item.text);
   };
 
   /** The last message the conversation did not take, and why — said over the box while it is drawn as not sent. */
@@ -1158,7 +1157,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * 16,000 components a keystroke in a conversation of 29 mock-ups (2026-11-22).
    */
   const interruptLatest = useRef<(instanceId: string) => void>(() => undefined);
-  interruptLatest.current = (instanceId) => interrupt(runningCalls.find((call) => call.instanceId === instanceId) ?? ({ instanceId } as ProgramCall), false);
+  interruptLatest.current = (instanceId) => interrupt(runningCalls.find((call) => call.instanceId === instanceId) ?? ({ instanceId } as ProgramCall));
   const interruptCall = useCallback((instanceId: string) => interruptLatest.current(instanceId), []);
 
   return {
@@ -1200,7 +1199,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     runningCalls,
     choosing,
     interrupt,
-    interruptWithMessage,
+    interruptFor,
     cancelChoosing: () => setChoosing(null),
     /** Interrupt one call by its state, from its own row (one function throughout: see above). */
     interruptCall,

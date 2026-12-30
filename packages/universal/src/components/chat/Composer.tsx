@@ -45,7 +45,7 @@ import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { figureOf } from "@jaira/ui/usageFigure";
 import { NO_STACK, PLAIN_SCROLLER, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
-import { enterByKeyHandler, enterSubmits, isDesktop, pickFiles, useFileDropZone, useWindowFocused } from "@mist-weaver-framework/ui";
+import { enterByKeyHandler, enterEmpties, enterSubmits, isDesktop, pickFiles, useFileDropZone, useWindowFocused } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
@@ -265,14 +265,16 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   caretRef.current = caret;
   const caretSeen = useRef(false);
 
-  const send = (): void => {
-    const message = withFiles(draft.trim(), files);
-    if (message === "" || !canSend) return;
+  /** Send what is typed (`said`: the box's own words, where its Enter hands them over): whether it went. */
+  const send = (said = draft): boolean => {
+    const message = withFiles(said.trim(), files);
+    if (message === "" || !canSend) return false;
     // Emptied only once it went somewhere: a send nothing took used to clear the box all the same.
-    if (onSend(message) === false) return;
+    if (onSend(message) === false) return false;
     setDraft("");
     setFiles([]);
     setMention(null);
+    return true;
   };
 
   /** Watch the box for an `@`, and offer paths under the caret (`mentionAt`). */
@@ -287,21 +289,25 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     setMention({ at: found.at, query: found.query, paths: [] });
     void mentions(found.query).then((paths) => setMention((was) => (was !== null && was.at === found.at && was.query === found.query ? { ...was, paths } : was)));
   };
-  /** Put a path in the box where the `@` was, and attach the file it names. */
-  const pick = (path: string): void => {
-    if (mention === null) return;
-    setDraft(withMention(draft, mention, path));
+  /** Put a path in the box where the `@` was, and attach the file it names: what the box then says. */
+  const pick = (path: string, said = draft): string => {
+    if (mention === null) return said;
+    const next = withMention(said, mention, path);
+    setDraft(next);
     setMention(null);
-    if (readMention === undefined) return;
+    if (readMention === undefined) return next;
     void readMention(path).then(
       (text) => setFiles((was) => (was.some((f) => f.name === path) ? was : [...was, { name: path, text }])),
       (e: unknown) => setFiles((was) => [...was, { name: path, note: e instanceof Error ? e.message : "could not be read" }]),
     );
+    return next;
   };
+  /** What goes back in a box its own Enter emptied (`enterEmpties`), when that Enter did not send it. */
+  const putBack = useRef<string | null>(null);
   /** Enter on a keyboard: the `@` list's first path while it is open, else the send. */
-  const enter = (): void => {
-    if (mention !== null && mention.paths.length > 0) pick(mention.paths[0]!);
-    else send();
+  const enter = (said = draft): void => {
+    const left = mention !== null && mention.paths.length > 0 ? pick(mention.paths[0]!, said) : send(said) ? "" : said;
+    if (enterEmpties && said !== "") putBack.current = left;
   };
   /** Take files in (web: the File API reads them in the page). */
   const take = (list: FileList | null): void => {
@@ -556,6 +562,13 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
             placeholder={disabled ?? placeholder ?? "Ask for more changes…"}
             placeholderTextColor={String(t.v("tok-hint"))}
             onChangeText={(next) => {
+              // The box saying its Enter emptied it: words that were not sent go back in.
+              const left = putBack.current;
+              putBack.current = null;
+              if (next === "" && left !== null && left !== "") {
+                setDraft(left);
+                return;
+              }
               setDraft(next);
               track(next, caret + (next.length - draft.length));
             }}
@@ -592,7 +605,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 enter();
               }
             }}
-            {...enterSubmits(() => enter())}
+            {...enterSubmits(enter)}
             {...(Platform.OS === "web" ? {} : { textAlignVertical: "top" as const })}
             style={{
               ...(font(t, { voice: "app", scale: 13.5 / 12.5, color: "text", lineHeight: 1.55 }) as object),
