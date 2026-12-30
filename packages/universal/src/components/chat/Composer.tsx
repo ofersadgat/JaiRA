@@ -17,6 +17,8 @@ import {
   type ReasoningEffort,
   type WritableSetLayer,
 } from "@jaira/shared/browser";
+import { ASK_LIST, NEW_MODEL, OWN_MODEL, NAMES_ALONE, askNamesOf, askSlotsOf, canAskMore, newAskId, withModelAdded, withModelChanged, withModelDropped, type AskName } from "@jaira/ui/askedModels";
+import { effortsOf } from "@jaira/ui/modelPicker";
 import { fileFromText, mentionAt, withFiles, withMention, type ComposerFile } from "@jaira/ui/composerCards";
 import { useKeptDraft } from "@jaira/ui/composerDrafts";
 import { canSendOf, chipValuesOf, chipWordsAt, composerFactsOf, downChipWords, downFixWordsOf, mapOfSettings, routeDownOf, routeOf, sendTitleOf, shortChipWords, type ChipStep, type RouteDown } from "@jaira/ui/composerModel";
@@ -125,6 +127,14 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *   a chip            pill, padding 3 9, 1px transparent, gap 5, at most 210, app 11.5/12.5, --dim;
  *                     hovered --fill-ghost-hover and --text; open --fill-ghost-selected, a --line edge,
  *                     --text; overridden --accent; the icon 13, --tok-hint (overridden --accent)
+ *   several models    where a message may go to several (decision 0036): a `+` after the model chip, 26 round,
+ *                     --accent. With more than one, a pill each in the chip's place, 4 apart: 30 tall, 1px
+ *                     --line, padding 0 4 0 10, gap 6; the brand 13, the name app 500 12/12.5 --text, its
+ *                     route and level --dim (two only: with three or more they are its title), × 22; the one
+ *                     its card is open on --accent 13% with an --accent edge; one whose route is down --bad.
+ *                     Then `+ Model`, --accent. As the room narrows, the names and a `+`; then one chip: the
+ *                     brands, `{n} models`, and the `+` joined to it. The thinking chip and the account's
+ *                     figure go: each model has its own
  *   the figure        the account's figure: data 500 11/12, line 1, padding 2 5, radius 6, 2 in on
  *                     the left; its tone's colour (--dim for the accent tone)
  *   the meter         the context ring: 26 tall, padding 0 5, radius 13, gap 6; the ring 16
@@ -160,6 +170,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   readMention,
   stack: stackHost,
   saveLayers,
+  several = false,
+  comparing = false,
   tray,
   head,
 }: {
@@ -194,6 +206,10 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   stack?: StackHost | undefined;
   /** Where "save this stack as a set" may write; `project` also lets a layer be pinned to the project. */
   saveLayers?: readonly WritableSetLayer[] | undefined;
+  /** A message may be asked of several models at once (decision 0036): the `+`. */
+  several?: boolean | undefined;
+  /** Several have answered already, and the next goes to all: the conversation's own is let go by choosing another's answer, not here. */
+  comparing?: boolean | undefined;
   /** Whether there is a tray tucked under the frame, and a first line over what is typed: each is drawn by {@link ComposerSlot}. */
   tray: boolean;
   head: boolean;
@@ -457,12 +473,32 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const runtime = { rows: runRows, ...(stackHost?.taskId !== undefined ? { onForget: (keys: string[]) => void stack.forget(keys) } : {}) };
   const stackMeasured = ruler["stack:full"] !== undefined && ruler["stack:folded"] !== undefined && ruler["stack:collapsed"] !== undefined;
   const fixWidth = fixWords !== undefined ? ruler["fix"] : 0;
-  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && fixWidth !== undefined && stackMeasured && FOOT_CHIPS.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
+  // The models a message goes to (decision 0036). Several take the model chip's place, the thinking chip's
+  // and the figure's; the foot fits them as it does the chip they stand for: their pills whole, by name,
+  // and as one chip.
+  const routes = plan?.available.routes ?? NO_ROUTES;
+  const models = plan?.available.models ?? NO_MODELS;
+  const asked = askNamesOf(askSlotsOf(several ? overrides : EMPTY_SETTINGS, current, settings.reasoning?.effort));
+  const many = asked.length > 1;
+  const addable = several && canAskMore(asked);
+  const plusWidth = addable && !many && !folded ? PLUS + 5 : 0;
+  const footChips = many ? (["model"] as const) : FOOT_CHIPS;
+  const modelIcon = many ? "model:folded" : "icon";
+  const downOf = (one: AskName): RouteDown | undefined => (off ? undefined : routeDownOf(one.route, shell?.state.probes));
+  /** A model taken out — of its pill or the list. Its card goes with it; the list stays. */
+  const dropModel = (id: string): void => {
+    setCard((was) => (was?.which === "Model" && was.key === id ? null : was));
+    onOverrides(withModelDropped(overrides, id));
+  };
+  const canDrop = (id: string): boolean => many && !(comparing && id === OWN_MODEL);
+  /** The picker on one of the models, one more or the list; pressed again, closed. */
+  const askOpener = (key: string) => (at: FloatRect) => setCard((was) => (was?.which === "Model" && was.key === key ? null : { which: "Model", at, key }));
+  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && fixWidth !== undefined && stackMeasured && ruler[modelIcon] !== undefined && footChips.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
   // The foot's padding (8 + 7), the gap before the controls, and the figure with its gap.
-  const room = footWidth - 15 - (controls.width - controls.words) - 5 - (figure ? figureWidth + 5 : 0) - (fixWidth ?? 0);
+  const room = footWidth - 15 - (controls.width - controls.words) - 5 - (figure && !many ? figureWidth + 5 : 0) - (many ? 0 : (fixWidth ?? 0)) - plusWidth;
   const fit = !measured
     ? { step: 0 as ChipStep, look: "whole" as const }
-    : footFitOf(room, FOOT_CHIPS.map((name) => ({ full: ruler[`${name}:full`]!, short: ruler[`${name}:short`]!, icon: ruler["icon"]! })), { full: ruler["stack:full"]!, folded: ruler["stack:folded"]!, collapsed: ruler["stack:collapsed"]! }, 5, noteWords);
+    : footFitOf(room, footChips.map((name) => ({ full: ruler[`${name}:full`]!, short: ruler[`${name}:short`]!, icon: ruler[name === "model" ? modelIcon : "icon"]! })), { full: ruler["stack:full"]!, folded: ruler["stack:folded"]!, collapsed: ruler["stack:collapsed"]! }, 5, noteWords);
   const step = fit.step;
   const shownWords = chipWordsAt(faces, step);
   const shown = downWords !== undefined && (step === 1 || step === 2) ? { ...shownWords, model: downWords.short } : shownWords;
@@ -511,7 +547,14 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               shows them — a box of no size that clips — for the foot to be fitted by. */}
           <View position="absolute" left={0} top={0} width={0} height={0} overflow="hidden" pointerEvents="none" {...({ "aria-hidden": true, importantForAccessibility: "no-hide-descendants" } as object)}>
             <View flexDirection="row" alignItems="flex-start" width={4000}>
-              {FOOT_CHIPS.flatMap((name) =>
+              {many
+                ? (["full", "short", "folded"] as const).map((look) => (
+                    <View key={`models:${look}`} onLayout={measure(`model:${look}`)}>
+                      <ModelPills t={t} names={asked} look={look} addable={addable} canDrop={canDrop} downOf={downOf} open={undefined} onOpen={NO_ASK} onDrop={NO_PRESS} />
+                    </View>
+                  ))
+                : null}
+              {footChips.filter((name) => !(many && name === "model")).flatMap((name) =>
                 (["full", "short"] as const).map((look) => (
                   <View key={`${name}:${look}`} {...CHIP_BOX} borderColor="transparent" onLayout={measure(`${name}:${look}`)}>
                     <ChipFace t={t} {...chipLooks[name]} words={look === "full" ? faces[name] : short[name]} lit={false} />
@@ -656,11 +699,15 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
           {/* One line at every width: the chips' words drop in steps as the room narrows (`chipStepOf`).
               Folded, the model's chip and ⋯, the model's chip giving way. */}
           <View flexDirection="row" alignItems="center" gap={5} paddingTop={5} paddingRight={7} paddingBottom={7} paddingLeft={8} minWidth={0} onLayout={(e) => setFootWidth(e.nativeEvent.layout.width)}>
-            {down !== undefined && fixWords !== undefined && shell !== null ? (
+            {many ? (
+              <Reads of={cards} as={(card) => (card?.which === "Model" ? card.key : undefined)}>
+                {(open) => <ModelPills t={t} names={asked} look={folded || step === 3 ? "folded" : step === 0 ? "full" : "short"} addable={addable && !folded} canDrop={canDrop} downOf={downOf} open={open} onOpen={askOpener} onDrop={dropModel} />}
+              </Reads>
+            ) : down !== undefined && fixWords !== undefined && shell !== null ? (
               // The split chip: the model's (why, and the card with every fix) and its fix, one pill.
               <View flexDirection="row" alignItems="stretch" flexShrink={1} minWidth={0}>
-                <Reads of={cards} as={(card) => card?.which === "Model"}>
-                  {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={opener("Model")} floor={ruler["icon"]} joined />}
+                <Reads of={cards} as={(card) => card?.which === "Model" && card.key !== NEW_MODEL}>
+                  {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={askOpener(OWN_MODEL)} floor={ruler["icon"]} joined />}
                 </Reads>
                 <DownFix
                   t={t}
@@ -671,22 +718,31 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 />
               </View>
             ) : (
-              <Reads of={cards} as={(card) => card?.which === "Model"}>
-                {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={opener("Model")} floor={ruler["icon"]} />}
+              <Reads of={cards} as={(card) => card?.which === "Model" && card.key !== NEW_MODEL}>
+                {(open) => <Chip t={t} {...chipLooks.model} label="Model" value={chips.model} words={folded ? faces.model : shown.model} open={open} onOpen={askOpener(OWN_MODEL)} floor={ruler["icon"]} />}
               </Reads>
             )}
+            {addable && !many && !folded ? (
+              <Reads of={cards} as={(card) => card?.which === "Model" && card.key === NEW_MODEL}>
+                {(open) => <PlusButton t={t} open={open} onOpen={askOpener(NEW_MODEL)} />}
+              </Reads>
+            ) : null}
             {folded ? (
               <Press onPress={() => Keyboard.dismiss()} label="Show every setting" title="show every setting" height={26} paddingHorizontal={8} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999} backgroundColor={t.v("panel-2") as never}>
                 <Txt spec={{ voice: "app", scale: 1, color: "dim" }}>⋯</Txt>
               </Press>
             ) : (
               <>
-                <Reads of={cards} as={(card) => card?.which === "account"}>
-                  {(open) => <Allowance t={t} route={route} model={effective.model} cost={usage?.cost} open={open} onOpen={opener("account")} onWidth={setFigureWidth} />}
-                </Reads>
-                <Reads of={cards} as={(card) => card?.which === "Thinking"}>
-                  {(open) => <Chip t={t} {...chipLooks.thinking} label="Thinking" value={chips.thinking} words={shown.thinking} open={open} onOpen={opener("Thinking")} floor={ruler["icon"]} />}
-                </Reads>
+                {many ? null : (
+                  <>
+                    <Reads of={cards} as={(card) => card?.which === "account"}>
+                      {(open) => <Allowance t={t} route={route} model={effective.model} cost={usage?.cost} open={open} onOpen={opener("account")} onWidth={setFigureWidth} />}
+                    </Reads>
+                    <Reads of={cards} as={(card) => card?.which === "Thinking"}>
+                      {(open) => <Chip t={t} {...chipLooks.thinking} label="Thinking" value={chips.thinking} words={shown.thinking} open={open} onOpen={opener("Thinking")} floor={ruler["icon"]} />}
+                    </Reads>
+                  </>
+                )}
                 {/* A foot narrower than the icons alone: the bar's end is cut, under the controls' edge,
                     rather than anything being drawn over anything else. */}
                 <View flexShrink={1} minWidth={0} overflow="hidden" borderRadius={999}>
@@ -827,7 +883,27 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
         {(card) => (
           <>
             {card?.which === "Model" ? (
-              <ModelPicker
+              <AskPicker
+                asking={
+                  several
+                    ? {
+                        names: asked,
+                        edit: card.key ?? OWN_MODEL,
+                        onEdit: (key) => setCard((was) => (was === null ? null : { ...was, key })),
+                        canAdd: addable,
+                        canDrop,
+                        onDrop: dropModel,
+                        onLevel: (id, level) => onOverrides(withModelChanged(overrides, id, { effort: level })),
+                      }
+                    : undefined
+                }
+                onAdd={(model, effort) => {
+                  const id = newAskId();
+                  onOverrides(withModelAdded(overrides, asked, id, model, effort, effortsOf(model, models)));
+                  // Added, it is the one the card is on: its thinking is set next.
+                  setCard((was) => (was === null ? null : { ...was, key: id }));
+                }}
+                onChange={(id, model, effort) => onOverrides(withModelChanged(overrides, id, { model, ...(effort !== undefined ? { effort } : {}) }))}
                 anchor={card.at}
                 room={footWidth}
                 origin={origin.model}
@@ -835,11 +911,10 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 onReset={() => clear("model")}
                 onClose={close}
                 note={down !== undefined ? <DownNote down={down} /> : undefined}
-                routes={plan?.available.routes ?? NO_ROUTES}
-                models={plan?.available.models ?? NO_MODELS}
+                routes={routes}
+                models={models}
                 current={current}
                 effort={settings.reasoning?.effort}
-                onPick={(model, effort) => set({ model, ...(effort !== undefined ? { reasoning: { effort: effort as ReasoningEffort } } : {}) })}
               />
             ) : null}
             {card?.which === "Thinking" ? (
@@ -1001,6 +1076,166 @@ function useOpener(onOpen: (at: FloatRect) => void): [React.MutableRefObject<Hos
  * the turn can take one, the queued message's Send now joins it.
  */
 const LIVE_WORDS = { steerable: "queued · can join this turn", busy: "queued for after this turn" } as const;
+
+/** The `+` on its own, across. */
+const PLUS = 26;
+const NO_ASK = () => NO_PRESS;
+
+/**
+ * The picker on what the card is open on: the conversation's own model, another asked with it, or one
+ * more — which has nothing in force, and no setting to reset.
+ */
+function AskPicker({ asking, onAdd, onChange, current, effort, origin, from, note, ...rest }: Omit<ComponentProps<typeof ModelPicker>, "onPick"> & { onAdd: (model: string, effort?: string) => void; onChange: (id: string, model: string, effort?: string) => void }): JSX.Element {
+  const edit = asking?.edit ?? OWN_MODEL;
+  const other = edit === OWN_MODEL ? undefined : asking?.names.find((one) => one.id === edit);
+  const own = edit === OWN_MODEL || edit === ASK_LIST;
+  return (
+    <ModelPicker
+      {...rest}
+      asking={asking}
+      current={own ? current : (other?.model ?? "")}
+      effort={own || other === undefined ? effort : other.effort}
+      {...(own ? { origin, from, note } : {})}
+      onPick={(model, level) => (edit === NEW_MODEL ? onAdd(model, level ?? effort) : onChange(own ? OWN_MODEL : edit, model, level))}
+    />
+  );
+}
+
+/** Ask one more model: a `+` after the model chip. */
+function PlusButton({ t, open, onOpen }: { t: Tokens; open: boolean; onOpen: (at: FloatRect) => void }): JSX.Element {
+  const [ref, press] = useOpener(onOpen);
+  return (
+    <RNView ref={ref} collapsable={false} style={{ flexShrink: 0, ...NO_STACK } as never}>
+      <Press onPress={press} label="Add a model" title="Ask another model too, and compare" {...({ "aria-expanded": open } as object)} width={PLUS} height={PLUS} alignItems="center" justifyContent="center" borderRadius={999} box={({ hovered }) => ({ backgroundColor: open ? t.mix(t.v("accent"), 13, "transparent") : hovered ? t.v("fill-ghost-hover") : "transparent" })}>
+        <Icon name="plus" size={14} color={String(t.v("accent"))} />
+      </Press>
+    </RNView>
+  );
+}
+
+type PillsLook = "full" | "short" | "folded";
+interface PillsProps {
+  t: Tokens;
+  names: readonly AskName[];
+  look: PillsLook;
+  addable: boolean;
+  canDrop: (id: string) => boolean;
+  downOf: (one: AskName) => RouteDown | undefined;
+  /** What the card is open on. */
+  open: string | undefined;
+  onOpen: (key: string) => (at: FloatRect) => void;
+  onDrop: (id: string) => void;
+}
+
+/** The models a message goes to, in the model chip's place: a pill each, or one chip for them all. */
+function ModelPills({ t, names, look, addable, canDrop, downOf, open, onOpen, onDrop }: PillsProps): JSX.Element {
+  if (look === "folded") {
+    const down = names.map(downOf).find((each) => each !== undefined);
+    return (
+      <View flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+        <PillPart t={t} label={`${names.length} models`} title={names.map((one) => `${one.name} (${one.sub})`).join(", ")} on={open !== undefined && open !== NEW_MODEL} bad={down !== undefined} onOpen={onOpen(ASK_LIST)} left right={!addable}>
+          {names.map((one) => (
+            <BrandIcon key={one.id} name={one.maker} size={13} ink="tok-hint" />
+          ))}
+          <Txt spec={{ ...PILL_NAME, color: down !== undefined ? "bad" : "text" }} numberOfLines={1}>
+            {`${names.length} models`}
+          </Txt>
+        </PillPart>
+        {addable ? (
+          <PillPart t={t} label="Add a model" title="Ask another model too" on={open === NEW_MODEL} onOpen={onOpen(NEW_MODEL)} right>
+            <Icon name="plus" size={14} color={String(t.v("accent"))} />
+          </PillPart>
+        ) : null}
+      </View>
+    );
+  }
+  return (
+    <View flexDirection="row" alignItems="center" gap={4} flexShrink={0}>
+      {names.map((one) => (
+        <ModelPill key={one.id} t={t} one={one} words={look === "full" && names.length < NAMES_ALONE} down={downOf(one)} open={open === one.id} onOpen={onOpen(one.id)} onDrop={canDrop(one.id) ? () => onDrop(one.id) : undefined} />
+      ))}
+      {addable ? (
+        <PillPart t={t} label="Add a model" title="Ask another model too" on={open === NEW_MODEL} onOpen={onOpen(NEW_MODEL)} left right>
+          <Icon name="plus" size={14} color={String(t.v("accent"))} />
+          {look === "full" ? (
+            <Txt spec={{ ...PILL_NAME, color: "accent" }} numberOfLines={1}>
+              Model
+            </Txt>
+          ) : null}
+        </PillPart>
+      ) : null}
+    </View>
+  );
+}
+
+const PILL_NAME = { voice: "app" as const, scale: 12 / 12.5, weight: 500 };
+
+/** One model of several. Two of one name say by what they differ, however little room there is. */
+function ModelPill({ t, one, words, down, open, onOpen, onDrop }: { t: Tokens; one: AskName; words: boolean; down: RouteDown | undefined; open: boolean; onOpen: (at: FloatRect) => void; onDrop: (() => void) | undefined }): JSX.Element {
+  const [ref, press] = useOpener(onOpen);
+  const bad = down !== undefined;
+  const small = words ? one.sub : one.tag;
+  return (
+    <RNView ref={ref} collapsable={false} style={{ flexShrink: 0, ...NO_STACK } as never}>
+      <View
+        flexDirection="row"
+        alignItems="center"
+        height={30}
+        borderWidth={1}
+        borderStyle="solid"
+        borderRadius={999}
+        borderColor={(bad ? t.mix(t.v("bad"), 45, "transparent") : open ? t.v("accent") : t.v("line")) as never}
+        backgroundColor={(bad ? t.mix(t.v("bad"), 10, "transparent") : open ? t.mix(t.v("accent"), 13, "transparent") : "transparent") as never}
+      >
+        <Press onPress={press} label={`${one.name}, ${one.sub}`} title={bad ? `${one.model} — ${down.why}` : `${one.model} · ${one.sub}`} {...({ "aria-expanded": open } as object)} flexDirection="row" alignItems="center" gap={6} height={28} paddingLeft={10} paddingRight={onDrop !== undefined ? 2 : 10} borderRadius={999}>
+          {bad ? <Icon name="alert" size={13} color={String(t.v("bad"))} /> : <BrandIcon name={one.maker} size={13} ink="tok-hint" />}
+          <Txt spec={{ ...PILL_NAME, color: bad ? "bad" : "text" }} ellip maxWidth={170}>
+            {one.name}
+          </Txt>
+          {small !== undefined && small !== "" ? (
+            <Txt spec={{ ...PILL_NAME, weight: 400, color: "dim" }} ellip maxWidth={150}>
+              {small}
+            </Txt>
+          ) : null}
+        </Press>
+        {onDrop !== undefined ? (
+          <Press onPress={onDrop} label={`Do not ask ${one.name}`} title="Do not ask this one" width={22} height={28} marginRight={4} alignItems="center" justifyContent="center" borderRadius={999}>
+            {({ hovered }) => <Icon name="cross" size={11} color={String(t.v(hovered ? "text" : "tok-hint"))} />}
+          </Press>
+        ) : null}
+      </View>
+    </RNView>
+  );
+}
+
+/** A piece of the joined bar the folded chip is, drawn as the permission stack's segments are; alone, a pill. */
+function PillPart({ t, label, title, on, bad = false, onOpen, left = false, right = false, children }: { t: Tokens; label: string; title: string; on: boolean; bad?: boolean; onOpen: (at: FloatRect) => void; left?: boolean; right?: boolean; children: ReactNode }): JSX.Element {
+  const [ref, press] = useOpener(onOpen);
+  const l = left ? 999 : 0;
+  const r = right ? 999 : 0;
+  return (
+    <RNView ref={ref} collapsable={false} style={{ flexShrink: 0, ...NO_STACK } as never}>
+      <Press
+        onPress={press}
+        label={label}
+        title={title}
+        {...({ "aria-expanded": on } as object)}
+        flexDirection="row"
+        alignItems="center"
+        gap={5}
+        height={30}
+        paddingHorizontal={10}
+        borderTopLeftRadius={l}
+        borderBottomLeftRadius={l}
+        borderTopRightRadius={r}
+        borderBottomRightRadius={r}
+        box={({ hovered }) => ({ backgroundColor: bad ? t.mix(t.v("bad"), 10, "transparent") : on ? t.mix(t.v("accent"), 13, "transparent") : hovered ? t.v("fill-ghost-selected") : t.v("panel-2") })}
+      >
+        {children}
+      </Press>
+    </RNView>
+  );
+}
 
 /** The chips before the stack, whose words drop in steps; the stack is the Permissions and Tools chips now (decision 0023 §4.1). */
 const FOOT_CHIPS = ["model", "thinking"] as const;

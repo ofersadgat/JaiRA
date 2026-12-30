@@ -2,13 +2,13 @@
 id: ui/components/composer
 type: ui-component
 status: shipped
-updated: 2026-10-02
+updated: 2026-12-30
 realizes: [ux/patterns/button-says-what-will-happen, ux/patterns/pick-from-what-exists, ux/patterns/arm-the-cut-then-confirm, ux/patterns/second-deliberate-step-for-irreversible]
 serves: [product/chat-with-agents, product/steer-agents-mid-task, product/rewind-to-where-it-went-wrong, product/try-another-direction]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
 reuses: [ui/components/composer-setting-chip, ui/components/model-cascade, ui/components/icon]
 implemented_by: [packages/universal/src/components/chat/Composer.tsx, packages/universal/src/components/run/RunConversation.tsx, packages/app/src/renderer/composerModel.ts, packages/app/src/renderer/composerDrafts.ts]
-verified_by: [packages/app/test/composer.test.ts, packages/app/shots/parityWorld.mts#conversation, packages/app/shots/parityWorld.mts#run-leaf, packages/app/shots/parityWorld.mts#composer-context, packages/app/shots/parityWorld.mts#artifact-prompt]
+verified_by: [packages/app/test/composer.test.ts, packages/app/shots/parityWorld.mts#conversation, packages/app/shots/parityWorld.mts#run-leaf, packages/app/shots/parityWorld.mts#composer-context, packages/app/shots/parityWorld.mts#artifact-prompt, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts, packages/client/src/specimens/modelPickerSpecimens.tsx#composer-several]
 mockups: [ui/assets/composer/empty.html, ui/assets/composer/composing.html, ui/assets/composer/busy.html, ui/assets/composer/disabled.html, ui/assets/composer/error.html, ui/assets/composer/armed.html]
 siblings: [ui/components/activity-strip, ui/components/composer-setting-chip, ui/components/transcript, ui/components/environment-bar]
 ---
@@ -32,6 +32,7 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 - **Text.** The app face at 13.5/12.5 of the app size with line height 1.55, placeholder in `--tok-hint`. It starts 54px tall and grows with its content to 40% of the window height, then scrolls.
 - **Mention list.** While a path is being typed after `@`, a `--panel` card with a lifted shadow and 10px corners just above the shell, holding up to eight matching project paths, each centred on its line in the app face.
 - **Footer.** Left to right: the four [composer-setting-chip](composer-setting-chip.md)s, an amber note when a setting cannot be known before the run, the free space, the live words, the 26px paperclip in `--dim`, the 30px round `--bad` stop with a `--panel` square, and the 30px round `--accent` send with a `--panel` arrow that greys to `--panel-2` when nothing can be sent.
+- **Several models.** In a chat, a `+` after the model chip adds another model to ask (decision 0036). With two or more the model and thinking chips give way to a pill per model, its mark, name and route, with a `×`, then `+ Model`; with less room names alone, then one chip, `3 models`, whose card `Asking 3` lists each with its thinking. The exact measures are the header of `Composer.tsx`.
 - **Banner.** When a chat message's edit, fork or rewind is armed, one line above the ring on a 10% wash of `--accent`, or of `--bad` for a rewind: the sentence in `--dim` ending in an ellipsis, a ghost `Cancel`, and for a rewind a filled red `Rewind`.
 
 ## Every state keeps the ring and changes the buttons at the end of the footer
@@ -62,6 +63,8 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 | `×` on a pill | Removes that file | The pill is gone |
 | Stop | Stops the turn in flight; in a run that is running or asking, cancels the task | The host's status line changes |
 | A chip | Opens its popover, as [composer-setting-chip](composer-setting-chip.md) describes | The popover above the chip |
+| `+` after the model | Opens the [model picker](model-cascade.md) to add a model, four at most | A pill for it |
+| `×` on a model's pill | Asks that one no more, from the next message | The pill is gone |
 | `Cancel` on a banner | Disarms and empties the box | The banner is gone |
 | `Rewind` on a banner | Deletes from the cut | The banner is gone and the thread ends at the cut |
 
@@ -69,7 +72,7 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 
 | Where | String |
 | --- | --- |
-| Placeholder | `Ask for more changes…` in a run · `Ask for a change, or a question about the code…` to start a chat · `Reply…` · `Say this instead…` · `Start the new conversation with…` |
+| Placeholder | `Ask for more changes…` in a run · `Ask for a change, or a question about the code…` to start a chat · `Reply…` · `Reply to all {n}` while several models answer · `Say this instead…` · `Start the new conversation with…` |
 | Disabled placeholder | `This conversation cannot be continued.` · `Select a run to continue its conversation.` · `Finding somewhere for this conversation to run…` · `This conversation starts when a workspace has room.` |
 | Send tooltip | `Enter to send, Shift+Enter for a new line` · `Enter to send — this joins the turn in flight` while busy |
 | Send, stop and paperclip names | `Send` · `Stop` with tooltip `Stop this turn` · `Attach files` |

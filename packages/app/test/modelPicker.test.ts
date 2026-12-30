@@ -16,6 +16,7 @@ import {
   pickerPath,
   pickerWide,
   pinRowsOf,
+  effortsOf,
   repoint,
   routeGroupsOf,
   versionCostOf,
@@ -142,6 +143,28 @@ describe("a route's families", () => {
   it("holds only what does everything asked, with no default, whose model nobody can say", () => {
     expect(familiesOf("claude-cli", MODELS, { input: ["image"], output: [] }).map((f) => f.name)).toEqual(["Opus"]);
     expect(familiesOf("my-agent", MODELS, NONE)).toEqual([]);
+  });
+});
+
+describe("the library's own facts", () => {
+  const rows: PickModel[] = [
+    { id: "openai/one-of-theirs", input: ["text"], output: ["text"], canonical: "the-model", efforts: ["low", "high"], released: 1_790_000_000 },
+    { id: "codex-cli/spelled-otherwise", input: ["text"], output: ["text"], canonical: "the-model" },
+    { id: "codex-cli/an-alias", input: ["text"], output: ["text"], canonical: "the-model", runs: "the-model" },
+    { id: "openai/takes-none", input: ["text"], output: ["text"], efforts: [] },
+  ];
+
+  it("say which rows are one model, whatever their ids look like", () => {
+    expect(repoint("codex-cli", "openai/one-of-theirs", rows)).toBe("codex-cli/spelled-otherwise");
+    expect(repoint("openai", "codex-cli/spelled-otherwise", rows)).toBe("openai/one-of-theirs");
+    expect(repoint("openai", "codex-cli/an-alias", rows)).toBeUndefined();
+  });
+
+  it("say what levels a model takes, on an agent's route as on its maker's", () => {
+    expect(effortsOf("openai/one-of-theirs", rows)).toEqual(["low", "high"]);
+    expect(effortsOf("codex-cli/one-of-theirs", rows)).toEqual(["low", "high"]);
+    expect(effortsOf("codex-cli/takes-none", rows)).toEqual([]);
+    expect(effortsOf("codex-cli/spelled-otherwise", rows)).toBeUndefined();
   });
 });
 

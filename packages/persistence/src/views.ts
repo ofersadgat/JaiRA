@@ -73,7 +73,8 @@ export function taskSummaries(project: Project, only?: ReadonlySet<string>): Tas
       simulations.add(meta.id);
       continue;
     }
-    const above = meta.origin?.taskId ?? meta.parentTaskId;
+    // Another model's copy of a conversation (decision 0036) is no work the conversation started.
+    const above = meta.origin?.kind === "compare" ? undefined : (meta.origin?.taskId ?? meta.parentTaskId);
     if (above !== undefined) under.set(above, (under.get(above) ?? 0) + 1);
   }
   // The events task a started task names, when the one that started it has since been replaced (the
@@ -242,6 +243,8 @@ export function taskOriginOf(project: Project, row: TaskRuntimeRow, meta?: TaskM
       label:
         made.kind === "adopt"
           ? `as ${made.key}`
+          : made.kind === "compare"
+            ? "another model's answers"
           : made.kind === "started"
             ? `started by events · ${made.key}${made.event !== undefined && made.event.summary.length > 0 ? ` · ${made.event.summary}` : ""}`
             : `element ${made.index + 1} of ${made.key}${made.item !== undefined ? ` (${made.item})` : ""}`,
@@ -752,7 +755,7 @@ function markMade(project: Project, taskId: string, nodes: readonly InstanceNode
     }
     if (node.operation !== undefined || !isTaskId(node.instanceId)) continue;
     const origin = project.tasks.tryRead(node.instanceId)?.origin;
-    if (origin?.taskId === taskId) node.made = { taskId: node.instanceId, kind: origin.kind };
+    if (origin?.taskId === taskId && origin.kind !== "compare") node.made = { taskId: node.instanceId, kind: origin.kind };
   }
 }
 
@@ -914,7 +917,8 @@ export function instanceAddresses(project: Project, taskId: string): Map<string,
  * recently updated task runs — the "open the app and see a board" case.
  */
 export function boardView(project: Project, level?: string, options?: ViewOptions): BoardView {
-  const summaries = taskSummaries(project);
+  // Another model's copy of a conversation (decision 0036) is drawn in the conversation, on no board.
+  const summaries = taskSummaries(project).filter((s) => s.origin?.kind !== "compare");
   const newest = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)[0];
   const workflow = newest?.workflow ?? "";
   const resolved = shapeFor(project, workflow, newest?.snapshotHash, options);
@@ -1068,6 +1072,7 @@ export function taskDetailView(project: Project, taskId: string, options?: ViewO
     createdAt: meta?.createdAt ?? new Date(row.createdAt).toISOString(),
     ...(meta?.inputs !== undefined ? { inputs: meta.inputs } : {}),
     ...(meta?.chatSettings !== undefined ? { chatSettings: meta.chatSettings } : {}),
+    ...(meta?.asked !== undefined && meta.asked.length > 0 ? { asked: meta.asked } : {}),
     ...(origin !== undefined ? { origin } : {}),
     ...(waitingFor.length > 0 ? { waitingFor } : {}),
     instances: run.instances,

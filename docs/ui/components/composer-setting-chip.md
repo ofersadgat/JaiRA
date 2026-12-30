@@ -2,7 +2,7 @@
 id: ui/components/composer-setting-chip
 type: ui-component
 status: shipped
-updated: 2026-11-18
+updated: 2026-12-30
 realizes: [ux/patterns/inherited-unless-set-here, ux/patterns/pick-from-what-exists]
 serves: [product/chat-with-agents, product/steer-agents-mid-task, product/risky-actions-wait-for-approval, product/agents-act-only-where-allowed, product/bring-your-own-models-and-agents]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
@@ -19,7 +19,7 @@ A borderless rounded chip in the composer's footer, a small grey glyph and a dim
 
 ## A setting chip changes one setting for one message
 
-**Use when.** A message is about to be sent and the person checks or changes what it runs under: its model, how hard it thinks, and the stack of permission sets it is judged under — which sets, in which order, and the conversation's own lines (which tools it is offered and what each may do). Model, Thinking, then the stack, always in that order.
+**Use when.** A message is about to be sent and the person checks or changes what it runs under: its model, how hard it thinks, and the stack of permission sets it is judged under — which sets, in which order, and the conversation's own lines (which tools it is offered and what each may do). Model, Thinking, then the stack, always in that order. With several models asked at once, Model and Thinking give way to a pill per model (see [composer](composer.md)).
 
 **Do not use when.** The setting belongs to a process, a project or every project: the settings screens and the state's own form edit it. The choice is one of a few verbs on an item: use a [context-menu](context-menu.md). The words pick a preset in a settings row: use [preset-chips](preset-chips.md).
 

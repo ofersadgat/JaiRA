@@ -6,7 +6,7 @@
 import type { JsonValue } from "@declarative-ai/json";
 import type { InputProvenance } from "./adopt";
 import type { StoredConnectUndo } from "./connect";
-import type { ChatSettings } from "./operationVocabulary";
+import type { ChatSettings, ReasoningDecl } from "./operationVocabulary";
 
 export type TaskStatus =
   | "queued"
@@ -107,6 +107,12 @@ export interface TaskMeta {
    */
   chatSettings?: ChatSettings;
   /**
+   * The other models this conversation's messages were asked of (decision 0036), each with the copy of
+   * the conversation it answered in and which messages it was asked. One with no `until` is still being
+   * asked. A copy itself never has any.
+   */
+  asked?: readonly AskedModel[];
+  /**
    * The scripted answers (`fake` rules) a run of this task was started with — a test's, a demo's — kept
    * so every later start of it, a resume after a restart included, is answered the same way and never
    * reaches a model. Absent for a task that runs on real models.
@@ -127,6 +133,30 @@ export interface TaskMeta {
    */
   reported?: { file: string; pid: number; cwd: string };
   createdAt: string; // ISO 8601
+}
+
+/**
+ * One other model a conversation's messages were asked of — see {@link TaskMeta.asked}. Messages are
+ * counted from 0, the opening one, and count the same in the conversation and in every copy of it: a copy
+ * begins as the conversation stood, and is sent each message it is sent.
+ */
+export interface AskedModel {
+  /** The composer's choice it answers for — `AlsoModel.id`. */
+  id: string;
+  /** Its copy of the conversation. */
+  task: string;
+  /** The first message it was asked. */
+  from: number;
+  /** The first message it was NOT asked: one answer was chosen, or its model was taken out. */
+  until?: number;
+  /** The model and thinking it was last asked under; absent for one asked under the project's default. */
+  model?: string;
+  reasoning?: ReasoningDecl;
+}
+
+/** The other models a conversation's next message is still asked of. */
+export function askedNow(asked: readonly AskedModel[] | undefined): AskedModel[] {
+  return (asked ?? []).filter((one) => one.until === undefined);
 }
 
 /** What started a task — see {@link TaskMeta.startedBy}. */
@@ -197,9 +227,11 @@ export interface TaskProvenance {
    * as its child (decision 0010 §4, the rulings of 2026-09-25) — `taskId` is the events task, `key`
    * the automation (the calling state's key), `occurrence` which firing of it, `index` which call of
    * its operation list. A fresh task in its own workspace, filed under the events task as a
-   * `task` child is, and mirrored into its journal the same way.
+   * `task` child is, and mirrored into its journal the same way. `compare`: another model's copy of a
+   * conversation (decision 0036) — `taskId` is the conversation the person sees, `key` which of the
+   * composer's models it answers for. It works in that conversation's workspace, and is drawn only in it.
    */
-  kind: "split" | "task" | "adopt" | "started";
+  kind: "split" | "task" | "adopt" | "started" | "compare";
   /** The task whose list made this one. */
   taskId: string;
   /** The mount key the list was on, in that task. */
@@ -325,9 +357,18 @@ export const DYNAMIC_WORKFLOW_PREFIX = "dynamic/";
 /**
  * True for a task the Chat view owns — one the Chat view STARTED, whatever workflow it runs (decision
  * 0021). A dynamic workflow is not one (since 2026-11-19): it records how work was moved, and holds no
- * conversation of its own.
+ * conversation of its own. Nor is another model's copy of a conversation (decision 0036): it is read
+ * inside the one it answers beside, and listed nowhere.
  */
-export function isConversation(task: { workflow: string; startedBy?: TaskStartedBy | undefined }): boolean {
+export function isConversation(task: { workflow: string; startedBy?: TaskStartedBy | undefined; origin?: { kind?: string | undefined } | undefined }): boolean {
+  return startedFromChat(task) && task.origin?.kind !== "compare";
+}
+
+/**
+ * True for a task the Chat view started, another model's copy of one included: what is said in it is
+ * the person's, though it may be no conversation of its own ({@link isConversation}).
+ */
+export function startedFromChat(task: { startedBy?: TaskStartedBy | undefined }): boolean {
   return task.startedBy?.by === "chat";
 }
 
@@ -349,20 +390,21 @@ export interface ChildLink {
  */
 export function parentTaskOf(task: ChildLink): string | undefined {
   const kind = task.origin?.kind;
-  if (kind === "task" || kind === "adopt" || kind === "started") return task.origin!.taskId;
+  if (kind === "task" || kind === "adopt" || kind === "started" || kind === "compare") return task.origin!.taskId;
   if (task.origin !== undefined) return undefined;
   return task.parentTaskId;
 }
 
 /**
  * A child that is drawn only INSIDE its parent — a mount's element, on the board of the state that
- * mounted it; a task a conversation or the events task started, in that one's transcript or column —
+ * mounted it; a task a conversation or the events task started, in that one's transcript or column;
+ * another model's copy of a conversation (decision 0036), beside that conversation's own answers —
  * never as a row of its own in a project's task list (`rootsBoard`). Its state is its parent's to show:
  * counted on its own as well, it lit the Tasks tab for a row the list could not draw.
  */
 export function drawnInsideParent(task: ChildLink, present: (taskId: string) => boolean): boolean {
   const kind = task.origin?.kind;
-  return kind === "task" || (kind === "started" && present(task.origin!.taskId));
+  return kind === "task" || ((kind === "started" || kind === "compare") && present(task.origin!.taskId));
 }
 
 /**

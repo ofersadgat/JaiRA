@@ -687,6 +687,7 @@ import {
   type CatalogStatusView,
   type ModelParametersView,
   isConversation,
+  startedFromChat,
   openingOf,
   openingTitleOf,
   isPermissionSetMarkKey,
@@ -947,6 +948,8 @@ import type {
 import { changeLogOf, EMPTY_CHANGE_LOG, toolDisplayOf, type TaskChangeLog } from "@jaira/shared";
 import { ensureLocalSettingsIgnored, forgetRepositoryIdentity, personalProjectSettingsFileOf, readRepositoryIdentities, readRepositoryIdentity } from "@jaira/persistence";
 import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
+import { askedNow, MAX_ASKED_MODELS, settingsForAlso, settingsForProgram, type AlsoModel, type AskedModel } from "@jaira/shared";
+import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
 import { fanOutHostFor } from "./fanOut";
 import { Fleet, TAILNET_HEALTH } from "./fleet";
@@ -1528,6 +1531,9 @@ type ChatOrigin = {
   /** Sent NOW — "Send now anyway", or the reset it waited for — so a spent account does not hold it again. */
   now?: boolean;
 };
+
+/** The key of a conversation's own answers, once another model's were chosen over them (`TaskProvenance.key`). */
+const OWN_ANSWER = "own";
 
 /** An approval as the renderer sees it (the hub's request, minus internals). */
 /**
@@ -2890,6 +2896,11 @@ export class AppService {
     // at what the conversation would say now, and what it would start is no task of anybody's.
     if (open.project.tasks.tryRead(fromTask)?.simulation !== undefined) {
       return { task_id: "", error: `not started: '${request.workflow}' — a simulation's pass starts nothing` };
+    }
+    // Nor does another model's copy of a conversation (decision 0036): the lessons of what the person
+    // says are the conversation's own to learn, once, not once for every model that heard it.
+    if (open.project.tasks.tryRead(fromTask)?.origin?.kind === "compare") {
+      return { task_id: "", error: `not started: '${request.workflow}' — this is another model's copy of a conversation, which starts nothing itself` };
     }
     const inputs = request.inputs ?? {};
     // A child of the program, through the link every started task has (`startChildOf`): filed under the
@@ -4384,6 +4395,10 @@ export class AppService {
   async relocateConversation(request: { taskId: string; project: string; target: RunTarget; /** Tests: the model the run is picked up with. */ fake?: JsonValue }): Promise<{ taskId: string; project: string }> {
     const { taskId } = request;
     const from = request.project;
+    // The models answer side by side in ONE workspace (decision 0036): one of them is chosen first.
+    if (parseRemoteProjectKey(from) === undefined && askedNow(this.session(from).project.tasks.tryRead(taskId)?.asked).length > 0) {
+      throw this.refusal("run", "this conversation is being asked of several models: continue with one of them before moving it");
+    }
     const to = await this.moveTargetOf(from, request.target);
     // Still waiting for a workspace: sent to this one, as a choice made before it starts is.
     if (this.placement.queue().some((q) => q.taskId === taskId)) return this.runQueuedOn(taskId, from, to);
@@ -7539,6 +7554,7 @@ export class AppService {
       });
       // A start that got through settles the question, whatever it was last time.
       this.moduleApprovals.delete(request.taskId);
+      this.startOtherModels(open, request);
       return started;
     } catch (e) {
       // Stashed, then RETHROWN unchanged. The renderer's contract does not move — it still gets the
@@ -7584,7 +7600,9 @@ export class AppService {
     const root = bundleFor(open.project, meta.workflow)?.states;
     const declared = root?.[meta.workflow]?.inputs;
     if (declared === undefined || !("settings" in declared)) return;
-    open.project.tasks.write({ ...meta, inputs: { ...(meta.inputs ?? {}), settings: overrides as unknown as JsonValue } });
+    const own = settingsForProgram(overrides);
+    if (Object.keys(own).length === 0) return;
+    open.project.tasks.write({ ...meta, inputs: { ...(meta.inputs ?? {}), settings: own as unknown as JsonValue } });
   }
 
   /**
@@ -8270,7 +8288,7 @@ export class AppService {
     // the message the person typed, passed through its `input()`, and the thread draws it as theirs.
     // The limits board rides with the stores: every call below reports what it sends and every limit
     // reading it hears (`SessionStores.limits`).
-    const recordStore = sessionStoreFor(project, { taskId }, isConversation(started.meta) && isProgramBundle(started.bundle) ? undefined : "workflow");
+    const recordStore = sessionStoreFor(project, { taskId }, startedFromChat(started.meta) && isProgramBundle(started.bundle) ? undefined : "workflow");
     // A call this run continues — cut when the app closed, or by a stop — goes on from its own record.
     const session = {
       ...sessionServicesFor({ inner: recordStore }),
@@ -9183,6 +9201,8 @@ export class AppService {
     const open = this.session(request.project);
     const taskId = request.taskId;
     if (!this.isProgramConversation(open, taskId)) return { ended: false };
+    // Ended while several models were being asked (decision 0036): the others end with it, unlearned from.
+    this.stopAsking(open, taskId);
     const live = open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taskId);
     if (live !== undefined) return { ended: open.hub.submit(live.requestId, null) };
     if (open.live.has(taskId)) {
@@ -9220,9 +9240,10 @@ export class AppService {
     fromQueue = false,
   ): Promise<(ChatTurnResult & { instanceId: string; index: number; steered?: boolean; queued?: QueuedMessageView; waits?: boolean }) | undefined> {
     const taskId = request.taskId;
+    const own = request.overrides !== undefined ? settingsForProgram(request.overrides) : undefined;
     const answer: JsonValue = {
       text: request.message,
-      ...(request.overrides !== undefined && Object.keys(request.overrides).length > 0 ? { settings: request.overrides as unknown as JsonValue } : {}),
+      ...(own !== undefined && Object.keys(own).length > 0 ? { settings: own as unknown as JsonValue } : {}),
     };
     const live = open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taskId);
     // A RUNNING task not yet parked — a call in flight, or a run the app is resuming on its own at open —
@@ -9238,6 +9259,9 @@ export class AppService {
     if (o !== undefined && (o.tools !== undefined || o.permissions !== undefined || o.permissionSet !== undefined)) {
       this.changeChatSettings({ taskId, overrides: o, ...(request.project !== undefined ? { project: request.project } : {}) });
     }
+    // The other models it is asked of (decision 0036) are asked as the conversation takes the message:
+    // here when it waits for one, and by `drainQueued` when it is held behind a reply.
+    if (live !== undefined || stored !== undefined) this.askOtherModels(open, taskId, request.message, request.overrides);
     if (live !== undefined) {
       // A lesson that changed the conversation's workflow while it waited is taken NOW, from the wait
       // (decision 0029 §3): `input()` is the boundary every version shares, and the wait has done
@@ -9260,7 +9284,10 @@ export class AppService {
     // clears it as the run starts (`runFromStart`), and the run asks again, which is what takes the queue.
     // One rule for every way a run can be cut — no wait need be found, and none can be lost (2026-12-04: a
     // stored question deleted by a resume that refused left the next messages queued for no run at all).
-    if (status === "interrupted" && !reopened) {
+    // So is one CUT in the middle of a reply that other models are to be asked too (decision 0036): they
+    // begin as the conversation stands when it takes the message, which is after that reply is made again.
+    const cutWithOthers = status !== undefined && isTerminalStatus(status) && (request.overrides?.also?.length ?? 0) > 0 && endedMidReply(open.project, taskId);
+    if ((status === "interrupted" || cutWithOthers) && !reopened) {
       const queued = this.queued.add(open.key, taskId, request.message, request.overrides);
       await this.resumeTask({
         taskId,
@@ -9508,6 +9535,9 @@ export class AppService {
    */
   cancelChatTurn(request: { taskId: string; project?: string }): { canceled: boolean } {
     const open = this.session(request.project);
+    // Every model it is asking (decision 0036): the button stops what is going, in whichever column.
+    const others = askedNow(open.project.tasks.tryRead(request.taskId)?.asked).map((one) => this.cancelChatTurn({ ...request, taskId: one.task }).canceled);
+    if (others.includes(true) && open.liveCalls.ofTask(request.taskId).length === 0) return { canceled: true };
     // A PROGRAM's reply is a call of its run (decision 0029 §2), and stopping it stops that call — never
     // the program, which goes on to wait for the next message: ended early where the transport can end
     // a turn (it settles with what it said), else canceled, a failure the program catches.
@@ -9535,6 +9565,204 @@ export class AppService {
     const interrupted = await open.liveCalls.interrupt(request.taskId, request.target, request.reason);
     if (interrupted > 0) open.liveFlush.get(request.taskId)?.();
     return { interrupted };
+  }
+
+  // --- asking several models (decision 0036) --------------------------------------
+
+  /** How many messages a conversation has been sent — what `AskedModel` counts by. */
+  private messagesSent(open: ProjectSession, taskId: string): number {
+    const thread = this.wholeThread({ taskId, project: this.refOfSession(open) });
+    if (thread === null || thread.session.turns.length === 0) return 0;
+    return thread.points.length + 1;
+  }
+
+  /** What one of the other models could not do, said in the log: the conversation's own answer goes on without it. */
+  private otherModelFailed(open: ProjectSession, taskId: string, model: string, error: unknown): void {
+    this.log({ level: "error", source: "run", message: `${model} could not be asked: ${(error as Error).message}`, project: open.key, taskId, ...stackDetail(error) });
+  }
+
+  /**
+   * The conversation takes a message, and so does each of the other models it is asked of (`also`): one
+   * already being asked is sent it, in its own copy; one just added gets its copy first, cut where the
+   * conversation stands now, before the message; one taken out is asked no more, and stopped.
+   *
+   * The copies are made here, at once; what they do with the message goes on by itself, so the
+   * conversation's own answer waits for none of them.
+   */
+  private askOtherModels(open: ProjectSession, taskId: string, message: string, settings: ChatSettings | undefined): void {
+    const meta = open.project.tasks.tryRead(taskId);
+    if (meta === undefined || meta.origin?.kind === "compare") return;
+    const also = (settings?.also ?? []).slice(0, MAX_ASKED_MODELS - 1);
+    const now = askedNow(meta.asked);
+    if (also.length === 0 && now.length === 0) return;
+    const project = this.refOfSession(open);
+    const at = this.messagesSent(open, taskId);
+    const out = now.filter((one) => !also.some((a) => a.id === one.id));
+    const asked = askedUntil(meta.asked ?? [], out.map((one) => one.task), at);
+    const sends: Array<() => Promise<unknown>> = [];
+    also.forEach((one, index) => {
+      const overrides = settingsForAlso(settings ?? {}, one);
+      const said: Pick<AskedModel, "model" | "reasoning"> = { model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) };
+      const standing = asked.findIndex((a) => a.until === undefined && a.id === one.id && open.project.tasks.tryRead(a.task) !== undefined);
+      if (standing >= 0) {
+        const { task, id, from } = asked[standing]!;
+        asked[standing] = { id, task, from, ...said };
+        sends.push(() => this.sendChatMessage({ taskId: task, instanceId: "", message, overrides, project }));
+        return;
+      }
+      const cut = lastInputAsked(open.project, taskId);
+      if (cut === undefined) throw this.refusal("run", "this conversation has no place to ask another model from");
+      const copy = copyTaskPrefix(open.project, taskId, cut.seq, { standing: "startable", ofLiveTask: true, branch: null, origin: { kind: "compare", taskId, key: one.id, index } }).taskId;
+      const made = open.project.tasks.read(copy);
+      open.project.tasks.write({ ...made, chatSettings: overrides, ...(meta.scripted !== undefined ? { scripted: meta.scripted } : {}) });
+      asked.push({ id: one.id, task: copy, from: at, ...said });
+      sends.push(async () => {
+        await this.resumeTask({ taskId: copy, project });
+        await this.sendChatMessage({ taskId: copy, instanceId: "", message, overrides, project });
+      });
+    });
+    open.project.tasks.write({ ...open.project.tasks.read(taskId), asked });
+    for (const one of out) this.letCopyGo(open, one.task);
+    this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
+    sends.forEach((send, i) => void send().catch((e: unknown) => this.otherModelFailed(open, taskId, also[i]!.model, e)));
+  }
+
+  /**
+   * A conversation has STARTED, and other models are to answer its opening message too: each in a task
+   * made as this one was, in the workspace this one was placed in, and started there.
+   */
+  private startOtherModels(open: ProjectSession, request: StartRunRequest): void {
+    const also = (request.overrides?.also ?? []).slice(0, MAX_ASKED_MODELS - 1);
+    const meta = also.length > 0 ? open.project.tasks.tryRead(request.taskId) : undefined;
+    if (meta === undefined || !isConversation(meta) || meta.asked !== undefined) return;
+    const project = this.refOfSession(open);
+    const { settings: _own, ...inputs } = meta.inputs ?? {};
+    const asked: AskedModel[] = [];
+    const starts: Array<() => Promise<unknown>> = [];
+    also.forEach((one, index) => {
+      const overrides = settingsForAlso(request.overrides!, one);
+      const copy = createTask(open.project, {
+        title: meta.title,
+        workflow: meta.workflow,
+        inputs,
+        ...(meta.inputProvenance !== undefined ? { inputProvenance: meta.inputProvenance } : {}),
+        ...(meta.labels !== undefined ? { labels: meta.labels } : {}),
+        startedBy: { by: "chat" },
+        parentTaskId: meta.id,
+        origin: { kind: "compare", taskId: meta.id, key: one.id, index },
+      });
+      asked.push({ id: one.id, task: copy.id, from: 0, model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) });
+      starts.push(() => this.startTask({ taskId: copy.id, project, overrides, ...(request.fake !== undefined ? { fake: request.fake } : {}) }));
+    });
+    open.project.tasks.write({ ...open.project.tasks.read(meta.id), asked });
+    this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
+    starts.forEach((start, i) => void start().catch((e: unknown) => this.otherModelFailed(open, meta.id, also[i]!.model, e)));
+  }
+
+  /** A model's copy is asked nothing more: what it was doing stops, and what waited for it goes. It is kept, to read. */
+  private letCopyGo(open: ProjectSession, taskId: string): void {
+    this.queued.dropTask(open.key, taskId);
+    for (const item of this.waiting.list({ project: open.key, taskId })) void this.waiting.act(item.id, "drop").catch(() => undefined);
+    const status = open.project.runtime.get(taskId)?.status;
+    if (status !== undefined && !isTerminalStatus(status)) this.cancelTaskIn(open, taskId);
+  }
+
+  /** The conversation goes on with its own model alone, from its next message. */
+  private stopAsking(open: ProjectSession, taskId: string, at = this.messagesSent(open, taskId)): void {
+    const meta = open.project.tasks.tryRead(taskId);
+    const now = askedNow(meta?.asked);
+    if (meta === undefined || now.length === 0) return;
+    const { chatSettings, ...rest } = meta;
+    const own = chatSettings !== undefined ? settingsForProgram(chatSettings) : {};
+    open.project.tasks.write({ ...rest, ...(Object.keys(own).length > 0 ? { chatSettings: own } : {}), asked: askedUntil(meta.asked!, now.map((one) => one.task), at) });
+    for (const one of now) this.letCopyGo(open, one.task);
+    this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
+    this.publishFor(open, { type: "store:invalidate", scope: "task", taskId });
+  }
+
+  /**
+   * Go on with one of the models being asked — see `chat:continueWith`.
+   *
+   * The conversation's own answer: the others are stopped, and nothing else moves. A copy's: the copy IS
+   * the conversation from here. It takes the name, the place in the lists, the workspace and what was
+   * queued, and the task that was the conversation becomes one of the copies beside it, so what every
+   * model said is still there to read.
+   */
+  async continueWith(request: { taskId: string; with: string; project?: string }): Promise<{ taskId: string }> {
+    const open = this.session(request.project);
+    const project = open.project;
+    const lead = project.tasks.tryRead(request.taskId);
+    const now = askedNow(lead?.asked);
+    if (lead === undefined || now.length === 0) throw this.refusal("run", "this conversation is not being asked of several models");
+    if (request.with !== lead.id && !now.some((one) => one.task === request.with)) throw this.refusal("run", "that answer is not one of this conversation's");
+    // Counted on both: the one not chosen may still be on the message the other has answered.
+    const at = Math.max(this.messagesSent(open, lead.id), this.messagesSent(open, request.with));
+    if (request.with === lead.id) {
+      this.stopAsking(open, lead.id, at);
+      return { taskId: lead.id };
+    }
+    const chosen = project.tasks.read(request.with);
+    const held = this.queued.list({ project: open.key, taskId: lead.id });
+    const rowOfLead = project.runtime.get(lead.id);
+    const { origin: _copyOf, parentTaskId: _under, asked: _none, ...own } = chosen;
+    const { asked: _was, branch, chatSettings, ...left } = lead;
+    const settings = own.chatSettings !== undefined ? settingsForProgram(own.chatSettings) : undefined;
+    const when = Date.now();
+    project.tasks.write({
+      ...own,
+      title: lead.title,
+      createdAt: lead.createdAt,
+      ...(branch !== undefined ? { branch } : {}),
+      ...(settings !== undefined ? { chatSettings: settings } : {}),
+      asked: askedOfChosen(lead, chosen.id, at),
+    });
+    project.runtime.forgetFork(chosen.id, when);
+    // The worktree is the conversation's, and there is one: it goes with it.
+    if (branch !== undefined) project.runtime.setBranch(chosen.id, branch, when);
+    if (rowOfLead?.worktreePath !== undefined) {
+      project.runtime.setWorktree(chosen.id, rowOfLead.worktreePath, when);
+      project.runtime.clearWorktree(lead.id, when);
+    }
+    project.tasks.write({
+      ...left,
+      ...(chatSettings !== undefined ? { chatSettings: settingsForProgram(chatSettings) } : {}),
+      parentTaskId: chosen.id,
+      origin: { kind: "compare", taskId: chosen.id, key: OWN_ANSWER, index: 0 },
+    });
+    project.runtime.setParent(lead.id, chosen.id, when);
+    for (const one of lead.asked ?? []) {
+      const copy = one.task === chosen.id ? undefined : project.tasks.tryRead(one.task);
+      if (copy?.origin === undefined) continue;
+      project.tasks.write({ ...copy, parentTaskId: chosen.id, origin: { ...copy.origin, taskId: chosen.id } });
+      project.runtime.setParent(copy.id, chosen.id, when);
+    }
+    for (const id of [lead.id, ...now.map((one) => one.task).filter((id) => id !== chosen.id)]) this.letCopyGo(open, id);
+    // What was written while they answered is this one's to take now, under its own model.
+    for (const item of held) this.queued.add(open.key, chosen.id, item.text, settings);
+    const parked = held.length > 0 ? open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === chosen.id) : undefined;
+    if (parked !== undefined) this.drainQueued(open.key, parked.requestId, chosen.id);
+    this.titleConversation(open, chosen.id, open.fakeRules.get(chosen.id));
+    this.log({ level: "info", source: "run", message: `'${lead.title}' goes on with ${now.find((one) => one.task === chosen.id)?.model ?? "another model"}`, project: open.key, taskId: chosen.id });
+    this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
+    this.publishFor(open, { type: "store:invalidate", scope: "board" });
+    this.publishFor(open, { type: "store:invalidate", scope: "task", taskId: chosen.id });
+    return { taskId: chosen.id };
+  }
+
+  /** Every other model's copy of a conversation, its own answers included once another was chosen. */
+  private copiesOf(open: ProjectSession, taskId: string): string[] {
+    return open.project.tasks.list().filter((meta) => meta.origin?.kind === "compare" && meta.origin.taskId === taskId).map((meta) => meta.id);
+  }
+
+  /** A conversation taken back to before some of its messages: a model asked only those is forgotten with them. */
+  private async forgetAskedSince(open: ProjectSession, taskId: string): Promise<void> {
+    const meta = open.project.tasks.tryRead(taskId);
+    if (meta?.asked === undefined) return;
+    const sent = this.messagesSent(open, taskId);
+    const gone = meta.asked.filter((one) => one.from >= sent);
+    const kept = meta.asked.filter((one) => one.from < sent).map((one) => (one.until !== undefined && one.until > sent ? { ...one, until: sent } : one));
+    open.project.tasks.write({ ...meta, asked: kept });
+    for (const one of gone) await this.deleteTask(one.task, this.refOfSession(open)).catch(() => undefined);
   }
 
   // --- queued messages (decision 0033 §9) ---------------------------------------
@@ -9612,7 +9840,13 @@ export class AppService {
     const session = this.sessions.get(key);
     const head = session === undefined ? undefined : this.queued.first(session.key, taskId);
     if (session === undefined || head === undefined) return;
-    const answer: JsonValue = { text: head.text, ...(head.settings !== undefined ? { settings: head.settings as unknown as JsonValue } : {}) };
+    const answer: JsonValue = { text: head.text, ...(head.settings !== undefined ? { settings: settingsForProgram(head.settings) as unknown as JsonValue } : {}) };
+    try {
+      this.askOtherModels(session, taskId, head.text, head.settings);
+    } catch (e) {
+      // The conversation still answers: a message already taken is not held back for the others.
+      this.log({ level: "error", source: "run", message: `the other models could not be asked: ${(e as Error).message}`, project: key, taskId, ...stackDetail(e) });
+    }
     if (session.hub.submit(requestId, answer)) this.queued.remove(head.id);
   }
 
@@ -10744,11 +10978,14 @@ export class AppService {
     // What the person takes back — their messages past the point — kept for the improver after the cut,
     // which deletes them (decision 0029 §8).
     const taken = isConversation(meta) ? this.messagesFrom(taskId, request.at, request.project) : [];
+    // Several models being asked (decision 0036): taken back is the conversation's own, and it goes on alone.
+    this.stopAsking(session, taskId);
     const cut = cutTaskJournal(session.project, taskId, request.at);
     if (taken.length > 0) recordHostRow(session.project, taskId, { type: REWOUND_EVENT, taken });
     // Rewinding past a mirror row UN-ADOPTS (decision 0005 §2): the task that stood for that child
     // goes back to being its own, and the parent runs the child itself from here.
     releaseUnmirroredAdoptions(session.project, taskId);
+    await this.forgetAskedSince(session, taskId);
     // What a cut call STARTED goes with it (decision 0029 §2): a program conversation's `start_task`
     // made a task of its own, filed under the call, and taking the call back takes that task back —
     // stopped and deleted, as a cut takes back what a message did in the conversation's own run. Not
@@ -11316,7 +11553,10 @@ export class AppService {
       void this.processes.stop(key).catch(() => undefined);
       return { taskId };
     }
-    return this.cancelTaskIn(this.session(project), taskId);
+    const open = this.session(project);
+    // The other models it is asking stop with it (decision 0036): the button is over all of them.
+    for (const one of askedNow(open.project.tasks.tryRead(taskId)?.asked)) this.letCopyGo(open, one.task);
+    return this.cancelTaskIn(open, taskId);
   }
 
   /**
@@ -12706,7 +12946,10 @@ export class AppService {
       const result = await removeWorktree(session.project, taskId, { force: true });
       if (!result.removed) throw this.refusal("run", `could not remove the task's worktree: ${result.reason}`);
     }
+    const copies = this.copiesOf(session, taskId);
     deleteTask(session.project, taskId);
+    // The other models' answers to it (decision 0036) are read only in it, so they go with it.
+    for (const copy of copies) await this.deleteTask(copy, project).catch((e: unknown) => this.log({ level: "warn", source: "run", message: `another model's copy could not be deleted: ${(e as Error).message}`, project: session.key, taskId: copy }));
     // It waits for nothing now — and nobody waits on it: what a cut conversation of it was left asking
     // is held here, apart from the rows that just went, and the strip reads it from here.
     this.dropRecoveredAsks(session, (r) => r.taskId === taskId);

@@ -227,6 +227,17 @@ export class RuntimeStore {
     this.logTask(taskId);
   }
 
+  /**
+   * A copy stops being one: the point it was cut at is forgotten, so it says nothing of having been
+   * forked. Another model's copy of a conversation that became the conversation (decision 0036).
+   */
+  forgetFork(taskId: string, nowMs: number): void {
+    this.db
+      .prepare(`UPDATE task_runtime SET parent_task_id = NULL, forked_at_seq = NULL, fork_boundary_seq = NULL, updated_at = ? WHERE task_id = ? AND ${OWNED_BY}`)
+      .run(nowMs, taskId, this.workspace);
+    this.logTask(taskId);
+  }
+
   /** The branch a task is bound to, when it was bound AFTER creation — a task taking up the workspace of one it adopts. */
   setBranch(taskId: string, branch: string, nowMs: number): void {
     const res = this.db.prepare(`UPDATE task_runtime SET branch = ?, updated_at = ? WHERE task_id = ? AND ${OWNED_BY}`).run(branch, nowMs, taskId, this.workspace);

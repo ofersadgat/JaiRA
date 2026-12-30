@@ -154,13 +154,21 @@ function rowsOf(route: string, models: readonly PickModel[]): PickModel[] {
   return [...own, ...models.filter((m) => tierOf(m.id).route === borrows).map((m) => ({ ...m, id: `${route}/${m.id.slice(borrows.length + 1)}` }))];
 }
 
-/** When each model came out, by {@link modelKeyOf}: an agent's rows give no date, and the provider's do. */
+/**
+ * What makes two rows one model: the library's id for it (`canonical`), and the name read from its own id
+ * where the library says none (an older engine) — or says another model's, as an alias's row does.
+ */
+const samenessOf = (m: PickModel): string[] => {
+  const name = modelNameOf(m.id);
+  return [...(m.canonical !== undefined && m.runs === undefined ? [`= ${m.canonical} ${name.variant ?? ""}`] : []), modelKeyOf(name)];
+};
+
+/** When each model came out, by {@link samenessOf}: an agent's rows give no date, and the provider's do. */
 function releasesOf(models: readonly PickModel[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of models) {
     if (m.released === undefined) continue;
-    const key = modelKeyOf(modelNameOf(m.id));
-    out.set(key, Math.min(out.get(key) ?? Infinity, m.released));
+    for (const key of samenessOf(m)) out.set(key, Math.min(out.get(key) ?? Infinity, m.released));
   }
   return out;
 }
@@ -206,7 +214,7 @@ export function familiesOf(route: string, models: readonly PickModel[], needs: P
       had.row.released ??= m.released;
       continue;
     }
-    const at = m.released ?? released.get(key);
+    const at = m.released ?? samenessOf(m).map((each) => released.get(each)).find((each) => each !== undefined);
     const now = name.latest && m.runs !== undefined ? modelNameOf(ranBy(route, name.maker, m.runs)).version : undefined;
     byKey.set(key, {
       name,
@@ -272,9 +280,19 @@ export const familyInForce = (families: readonly PickFamily[], current: string):
  */
 export function repoint(route: string, model: string, models: readonly PickModel[]): string | undefined {
   if (tierOf(model).leaf === "") return undefined;
-  const key = modelKeyOf(modelNameOf(model));
   const rows = rowsOf(route, models);
-  return (rows.find((m) => m.id === model) ?? rows.find((m) => modelKeyOf(modelNameOf(m.id)) === key))?.id;
+  // As its own route knows it: that row says which model it is. One no list has is read from its id.
+  const same = samenessOf(rowsOf(tierOf(model).route, models).find((m) => m.id === model) ?? { id: model, input: [], output: [] });
+  return (rows.find((m) => m.id === model) ?? same.map((key) => rows.find((m) => samenessOf(m).includes(key))).find((m) => m !== undefined))?.id;
+}
+
+/**
+ * The thinking levels a model takes, as the library's catalog has them — its own row's, else the same
+ * model's on the route it borrows from; empty where it takes none, `undefined` where nobody says.
+ */
+export function effortsOf(id: string, models: readonly PickModel[]): readonly string[] | undefined {
+  const { route } = tierOf(id);
+  return [...models.filter((m) => m.id === id), ...rowsOf(route, models).filter((m) => m.id === id)].find((m) => m.efforts !== undefined)?.efforts;
 }
 
 // --- the words on a row ----------------------------------------------------------------------------------
@@ -381,19 +399,37 @@ export const WIDE_WINDOW = 780;
 
 export const pickerWide = (phone: boolean, composer: number, window: number): boolean => !phone && composer >= WIDE_ROOM && window >= WIDE_WINDOW;
 
-/** Where the single column stands: the pins and routes, one route's families, or one family's versions. */
-export type PickerAt = { at: "routes" } | { at: "families"; route: string } | { at: "versions"; route: string; family: string };
+/**
+ * Where the single column stands: the pins and routes, one route's families, or one family's versions —
+ * and, where several models are asked (decision 0036), the list of them and one's thinking levels.
+ */
+export type PickerAt = { at: "asking" } | { at: "thinking" } | { at: "routes" } | { at: "families"; route: string } | { at: "versions"; route: string; family: string };
+
+/** What the lists are for, where a model is one of several: how many are asked, and the one being changed (none: one is being added). */
+export interface PickerAsked {
+  count: number;
+  name: string | undefined;
+}
+
+/** What a pick will do, as the picker is headed. */
+export const pickerTitle = (asked: PickerAsked | undefined): string => (asked === undefined ? "Model" : asked.name === undefined ? "Add a model" : asked.count > 1 ? `Change ${asked.name}` : "Model");
 
 /** The path to where it stands, each step with where pressing it goes; the last is where it is. */
-export function pickerPath(at: PickerAt, familyName: string | undefined): { label: string; to: PickerAt }[] {
-  const path: { label: string; to: PickerAt }[] = [{ label: "Model", to: { at: "routes" } }];
+export function pickerPath(at: PickerAt, familyName: string | undefined, asked?: PickerAsked): { label: string; to: PickerAt }[] {
+  if (at.at === "asking" || at.at === "thinking") {
+    const list = { label: `Asking ${asked?.count ?? 1}`, to: { at: "asking" } as const };
+    return at.at === "asking" ? [list] : [list, { label: `${asked?.name ?? "Model"} thinking`, to: at }];
+  }
+  const path: { label: string; to: PickerAt }[] = [{ label: pickerTitle(asked), to: { at: "routes" } }];
   if (at.at !== "routes") path.push({ label: at.route, to: { at: "families", route: at.route } });
   if (at.at === "versions") path.push({ label: familyName ?? at.family, to: at });
   return path;
 }
 
-/** One step back, or nowhere from the first. */
-export function pickerBack(at: PickerAt): PickerAt | undefined {
+/** One step back, or nowhere from the first — which, of several models, is the list of them. */
+export function pickerBack(at: PickerAt, asked?: PickerAsked): PickerAt | undefined {
+  if (at.at === "thinking") return { at: "asking" };
+  if (at.at === "routes" && asked !== undefined && asked.count > 1) return { at: "asking" };
   if (at.at === "versions") return { at: "families", route: at.route };
   return at.at === "families" ? { at: "routes" } : undefined;
 }

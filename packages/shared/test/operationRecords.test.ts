@@ -87,7 +87,7 @@ describe("a record as a conversation draws it", () => {
   const prompt: OperationRecordView = {
     recordId: "r1",
     status: "completed",
-    request: { kind: "prompt", functionRef: "user:x#ask", user: "What changed?", system: "Be brief.", messages: [{ role: "user", content: "a long history" }], tools: [{ name: "Read" }] },
+    request: { kind: "prompt", functionRef: "user:x#ask", user: "What changed?", system: "Be brief.", config: { model: "a/b", reasoning: { effort: "high" }, temperature: 1 }, messages: [{ role: "user", content: "a long history" }], tools: [{ name: "Read" }] },
     // As the engine records one: the answer, why it finished and the transcript it answered in, in `value`.
     result: { value: { value: "Two files.", finishReason: "stop", model: "m", entries: [{ kind: "tool", name: "Read" }] } },
     startedAt: 1,
@@ -96,7 +96,7 @@ describe("a record as a conversation draws it", () => {
 
   it("keeps a model call's prompt and answer, and not its history or transcript", () => {
     const lean = leanRecordOf(prompt);
-    expect(lean.request).toEqual({ kind: "prompt", functionRef: "user:x#ask", user: "What changed?", system: "Be brief." });
+    expect(lean.request).toEqual({ kind: "prompt", functionRef: "user:x#ask", user: "What changed?", system: "Be brief.", config: { model: "a/b", reasoning: { effort: "high" } } });
     expect(lean.result).toEqual({ value: { value: "Two files.", finishReason: "stop", model: "m" } });
     expect({ ...lean, request: undefined, result: undefined }).toEqual({ ...prompt, request: undefined, result: undefined });
     // Read as a call, it says the same: its name, kind, status and the answer a conversation draws.

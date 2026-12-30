@@ -13,7 +13,8 @@
  *
  * Each root below is followed through every type it names in `packages/shared/src`, and each one found
  * is written with its doc comment, as declared. A type alias that reads a VALUE (`typeof X[number]`) is
- * written as the type it comes to, since the value does not travel. A name that resolves anywhere else
+ * written as the type it comes to, since the value does not travel. A member marked `@engine` is left
+ * out: the engine acts on it, and no script is ever handed it. A name that resolves anywhere else
  * than `packages/shared/src` or TypeScript's own library is refused, rather than left dangling.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -76,7 +77,9 @@ export function generate() {
   }
 
   /** Every named type a declaration's own text refers to. */
+  const engines = (node) => ts.isPropertySignature(node) && ts.getJSDocTags(node).some((tag) => tag.tagName.text === "engine");
   const follow = (node) => {
+    if (engines(node)) return;
     if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
       const at = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
       let symbol = checker.getSymbolAtLocation(at);
@@ -106,7 +109,11 @@ export function generate() {
       body = `export type ${declaration.name.text} = ${checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias)};`;
     } else {
       follow(declaration);
-      const text = declaration.getText();
+      let text = declaration.getText();
+      // What only the engine reads goes, with its own doc comment.
+      for (const member of ts.isInterfaceDeclaration(declaration) ? declaration.members.filter(engines) : []) {
+        text = text.replace(new RegExp(`\\s*${member.getFullText().trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), "");
+      }
       body = /^export\s/.test(text) ? text : `export ${text}`;
     }
     written.push(`${doc !== undefined ? `${doc}\n` : ""}${body}`);

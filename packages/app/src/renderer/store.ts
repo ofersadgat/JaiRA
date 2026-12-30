@@ -3471,6 +3471,20 @@ export function useApp() {
         }
       },
       /**
+       * One of several models' answers chosen (decision 0036). Choosing another model's makes ITS copy the
+       * conversation: the lists are read again before it is answered, so whoever shows the conversation
+       * can open what it is now. A refusal is answered, as a rewind's is.
+       */
+      continueWith: async (taskId: string, answer: string, project?: string): Promise<{ taskId: string } | { failure: string }> => {
+        try {
+          const chosen = await invoke("chat:continueWith", { taskId, with: answer, ...(project !== undefined ? { project } : {}) });
+          await Promise.all([project === SHARED_SESSION ? refreshSharedTasks() : refreshTasks(), refreshBoard()]);
+          return chosen;
+        } catch (e) {
+          return { failure: e instanceof Error ? e.message : String(e) };
+        }
+      },
+      /**
        * The Chat view's rewind: the conversation is cut before a message and stays the one being read.
        * A refusal is ANSWERED rather than kept on `chat.error`, which only the start page draws — the
        * thread says it under its own box. `stop` false is the rewind somebody waits for: `busy` while

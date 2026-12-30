@@ -219,6 +219,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "chat:queue": ((request: Parameters<typeof service.listQueued>[0]) => service.listQueued(request)) as Handler,
     "task:interrupt": ((request: Parameters<typeof service.interruptCall>[0]) => service.interruptCall(request)) as Handler,
     "chat:queueAct": ((request: Parameters<typeof service.actOnQueued>[0]) => service.actOnQueued(request)) as Handler,
+    "chat:continueWith": ((request: Parameters<typeof service.continueWith>[0]) => service.continueWith(request)) as Handler,
     "chat:end": ((request: Parameters<typeof service.endConversation>[0]) => service.endConversation(request)) as Handler,
     "terminal:list": ((request: Parameters<typeof service.terminalList>[0]) => service.terminalList(request)) as Handler,
     "terminal:read": ((request: Parameters<typeof service.terminalRead>[0]) => service.terminalRead(request)) as Handler,

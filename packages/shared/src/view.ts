@@ -5,7 +5,7 @@
  * directly"), so every one of them must survive an IPC round-trip as JSON.
  */
 import type { ContextReading, JsonValue } from "@declarative-ai/json";
-import type { TaskStartedBy, TaskStatus } from "./task";
+import type { AskedModel, TaskStartedBy, TaskStatus } from "./task";
 import type { InputProvenance } from "./adopt";
 import type { FastForwardView, SettledByView } from "./fastForward";
 import type { WorkflowOutcome } from "./workflowTools";
@@ -494,6 +494,8 @@ export interface TaskDetail {
   inputs?: Record<string, JsonValue>;
   /** What the task's composer is set to — see `TaskMeta.chatSettings`. What a composer opens with. */
   chatSettings?: ChatSettings;
+  /** The other models its messages were asked of, and the copy each answered in — see `TaskMeta.asked`. */
+  asked?: readonly AskedModel[];
   /** Where this task was forked from, when it is a fork — see {@link TaskOrigin}. */
   origin?: TaskOrigin;
   /** The dependencies still unfinished — non-empty means the task is holding. See {@link Holding}. */
@@ -1978,7 +1980,7 @@ export interface TaskOrigin {
    * What made the copy. A `fork` is a person's verb; `split` and `task` are a fan-out's (decision
    * 0003). Absent means `fork`, which is every origin projected before the field existed.
    */
-  kind?: "fork" | "split" | "task" | "adopt" | "started";
+  kind?: "fork" | "split" | "task" | "adopt" | "started" | "compare";
   taskId: string;
   /** The parent's title, when the parent is still there to have one. */
   title?: string;

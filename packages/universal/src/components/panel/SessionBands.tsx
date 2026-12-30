@@ -9,6 +9,7 @@ import { InkContext, Press, Txt, appCh, edge, lengthToken, padToken, useHover } 
 import { useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { anchorRectOf } from "../floats/anchor";
+import { BandLayout, type BandLook } from "./BandLayout";
 import { Icon } from "./Icon";
 import { RailedRows } from "./Rail";
 import { InNoteContext } from "./noteContext";
@@ -22,13 +23,8 @@ import { OneLine } from "@mist-weaver-framework/ui";
  * them, the rail beside it all. The page's rows are `pageRowsOf` and `markedRowsOf` (`sessionRows.ts`),
  * what a fork side is called `sideName`, the pieces and notes `sessionBands.ts`'. How it looks:
  *
- *   a band             relative column; several sessions at once are columns, or tabs (its rows 4 apart)
- *   columns            the sessions side by side, equal, top-aligned, gap 12
- *   the layout toggle  absolute, top −2, right 0, a 1px --line box, radius 6, clipped, hidden until the
- *                      band is hovered; its buttons padding 3 7 on --panel, --dim (on: --panel-2, --text),
- *                      the glyph 13
- *   the tabs           row, gap 2, 60 right; a tab at most 220, 1px --line but the bottom, radius 8 8 0 0,
- *                      --bg, padding 4 12, data 11/12 --dim (on: --panel, --text)
+ *   a band             relative column; several sessions at once are columns, or tabs (`BandLayout.tsx`),
+ *                      a tab's words data 11/12 --dim (on: --text)
  *   a sheet            --panel, 1px --line, radius 12 (a torn side 2), 0 1 3 rgba(15,20,30,.06)
  *   a torn edge        row, centred, gap 8, padding 3 10, --dim, --accent 5%; a --rule between it and the
  *                      body; its teeth an 8px path, --accent 45% into --line, 1.25 wide; the label app
@@ -620,10 +616,8 @@ function Band({
   scope: string;
   render: (piece: SessionPiece) => ReactNode;
 }): JSX.Element {
-  const t = useTokens();
-  const [layout, setLayout] = useState<"columns" | "tabs" | null>(null);
+  const [layout, setLayout] = useState<BandLook | null>(null);
   const [tab, setTab] = useState(0);
-  const [hovered, hover] = useHover();
   const sheet = (segment: SessionSegment, named = true): JSX.Element => (
     <Sheet key={segment.key} segment={segment} named={named} starter={onOpenWorkflow === undefined ? undefined : starters.get(segment.key)} onOpenWorkflow={onOpenWorkflow} readingOf={readingOf} forks={forks} goTo={goTo} asking={asking} shut={shut} onToggle={onToggle} onSetShut={onSetShut} scope={scope} render={render} />
   );
@@ -634,68 +628,20 @@ function Band({
       </View>
     );
   }
-  const chosen = layout ?? (band.segments.length <= 2 ? "columns" : "tabs");
-  const shown = Math.min(tab, band.segments.length - 1);
-  const toggle = (which: "columns" | "tabs", first: boolean): JSX.Element => (
-    <Press
-      onPress={() => setLayout(which)}
-      title={which === "columns" ? "Side by side" : "Tabbed"}
-      {...({ "aria-pressed": chosen === which } as object)}
-      flexDirection="row"
-      alignItems="center"
-      paddingVertical={3}
-      paddingHorizontal={7}
-      backgroundColor={t.v(chosen === which ? "panel-2" : "panel") as never}
-      {...(first ? {} : (edge(t, { left: 0 }) as object))}
-    >
-      <Icon name={which} size={13} color={String(t.v(chosen === which ? "text" : "dim"))} />
-    </Press>
-  );
   return (
-    // Tabbed, the band's rows (the tabs, the sheet) are 4 apart.
-    <View position="relative" flexDirection="column" width="100%" minWidth={0} {...(chosen === "tabs" ? { gap: 4 } : {})} {...(hover as object)}>
-      <View position="absolute" top={-2} right={0} zIndex={1} flexDirection="row" borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={6} overflow="hidden" opacity={hovered || !isWeb ? 1 : 0}>
-        {toggle("columns", true)}
-        {toggle("tabs", false)}
-      </View>
-      {chosen === "tabs" ? (
-        <>
-          <View role="tablist" flexDirection="row" gap={2} minWidth={0} paddingRight={60}>
-            {band.segments.map((segment, i) => (
-              <Press
-                key={segment.key}
-                role="tab"
-                onPress={() => setTab(i)}
-                {...({ "aria-selected": i === shown } as object)}
-                flexGrow={0}
-                flexShrink={1}
-                minWidth={0}
-                maxWidth={220}
-                paddingVertical={4}
-                paddingHorizontal={12}
-                borderTopLeftRadius={8}
-                borderTopRightRadius={8}
-                backgroundColor={t.v(i === shown ? "panel" : "bg") as never}
-                {...(edge(t, { top: 1, right: 1, left: 1 }) as object)}
-              >
-                <Txt spec={{ voice: "data", scale: 11 / 12, color: i === shown ? "text" : "dim" }} ellip textAlign="center">
-                  {tabNameOf(segment)}
-                </Txt>
-              </Press>
-            ))}
-          </View>
-          {sheet(band.segments[shown]!, false)}
-        </>
-      ) : (
-        <View flexDirection="row" alignItems="flex-start" gap={12} minWidth={0}>
-          {band.segments.map((segment) => (
-            <View key={segment.key} flex={1} flexBasis={0} minWidth={0}>
-              {sheet(segment)}
-            </View>
-          ))}
-        </View>
+    <BandLayout
+      keys={band.segments.map((segment) => segment.key)}
+      look={layout ?? (band.segments.length <= 2 ? "columns" : "tabs")}
+      onLook={setLayout}
+      shown={tab}
+      onShow={setTab}
+      tab={(i, on) => (
+        <Txt spec={{ voice: "data", scale: 11 / 12, color: on ? "text" : "dim" }} ellip textAlign="center">
+          {tabNameOf(band.segments[i]!)}
+        </Txt>
       )}
-    </View>
+      sheet={(i, tabbed) => sheet(band.segments[i]!, !tabbed)}
+    />
   );
 }
 

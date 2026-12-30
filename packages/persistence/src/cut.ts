@@ -54,7 +54,7 @@ import { createHash } from "node:crypto";
 import { hashOperation, scopedOperationId } from "@declarative-ai/exec";
 import { uuidv7, type EngineEvent } from "@declarative-ai/hw";
 import { createLogger } from "@declarative-ai/log";
-import { PROCESS_NOTE_EVENTS, refusal, remoteBranchName, type SplitEntry, type TaskProvenance, type TaskStatus } from "@jaira/shared";
+import { PROCESS_NOTE_EVENTS, refusal, remoteBranchName, startedFromChat, type SplitEntry, type TaskProvenance, type TaskStatus } from "@jaira/shared";
 import { CHAT_INSTANCE_PREFIX } from "@jaira/runtime";
 import type { Project } from "./project";
 import { sessionStoreFor } from "./project";
@@ -547,6 +547,9 @@ export function forkTask(project: Project, taskId: string, seq: number, options:
       ...(meta.inputs !== undefined ? { inputs: meta.inputs } : {}),
       // What the conversation's composer was left at: the copy is the same conversation up to the cut.
       ...(meta.chatSettings !== undefined ? { chatSettings: meta.chatSettings } : {}),
+      // …and still the person's: a copy of a conversation is a conversation, in the Chat list with its
+      // words marked as theirs. Not an element of a split, which is the work of the run that made it.
+      ...(startedFromChat(meta) && (options.origin === undefined || options.origin.kind === "compare") ? { startedBy: meta.startedBy! } : {}),
       ...(options.branch === undefined ? (meta.branch !== undefined ? { branch: meta.branch } : {}) : options.branch === null ? {} : { branch: options.branch }),
       parentTaskId: options.parentTaskId ?? taskId,
       ...(options.origin !== undefined ? { origin: options.origin } : {}),

@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { ScrollView, TextInput, useWindowDimensions } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import type { ModelPin, SettingOrigin } from "@jaira/shared/browser";
+import { REASONING_EFFORTS, type ModelPin, type SettingOrigin } from "@jaira/shared/browser";
+import { ASK_LIST, NEW_MODEL, type AskName } from "@jaira/ui/askedModels";
 import { modalitiesOf, originWordsOf, tierOf, type PickModel } from "@jaira/ui/composerCards";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { accountFor, useLimits, useNow } from "@jaira/ui/limitsStore";
 import {
   DEFAULT_FAMILY,
+  effortsOf,
   familiesOf,
   familyInForce,
   findModels,
@@ -14,6 +16,7 @@ import {
   newestOf,
   pickerBack,
   pickerPath,
+  pickerTitle,
   pickerWide,
   pinRowsOf,
   pinWordsOf,
@@ -26,6 +29,7 @@ import {
   type ModelHit,
   type PickFamily,
   type PickVersion,
+  type PickerAsked,
   type PickerAt,
   type PinRow,
 } from "@jaira/ui/modelPicker";
@@ -60,6 +64,15 @@ import { ModelWindow, RouteLeft } from "./UsageCards";
  *   its first list     the pins two across, 46 tall; the routes in their groups, 44; a family 46 with its
  *                      newest at the end; a version 50 with a pin 42 wide
  *   what Find found    a row to a model, its routes as buttons after it (narrow: under it)
+ *
+ * Where a message may be asked of several models (decision 0036) it is headed by what a pick does — "Add a
+ * model", "Change Opus 5.6" — and has besides:
+ *
+ *   wide, its foot     10 under the columns: "Thinking for {name}", app 11.5/12.5 --dim, then the levels, 26
+ *                      tall, padding 0 9, radius 7 (in force --accent 13%, --accent)
+ *   narrow, the list   "Asking {n}", as tall as it is: a model 56 — its mark 17, its name over its route, its
+ *                      level a pill 34 tall, × 40 wide — a --panel-2 line under it; "Add a model" 50, --accent
+ *   narrow, the levels 46 each, the one in force ticked
  */
 
 const NAME = { voice: "app" as const, scale: 12 / 12.5, weight: 500, lineHeight: 1.25 };
@@ -82,6 +95,26 @@ function useModelPins(): [readonly ModelPin[], (pin: ModelPin) => void] {
   return [own, (pin) => setOwn((was) => withPinToggled(was, pin))];
 }
 
+/** The models a message is asked of, as the picker edits them: one of them, one more, or the list. */
+export interface PickerAsking {
+  names: readonly AskName[];
+  /** The model a pick changes, by its id; `NEW_MODEL`: one is added; `ASK_LIST`: opened on the list. */
+  edit: string;
+  onEdit: (edit: string) => void;
+  canAdd: boolean;
+  canDrop: (id: string) => boolean;
+  onDrop: (id: string) => void;
+  onLevel: (id: string, level: string) => void;
+}
+
+/** Where the single column opens for a model: at its family's versions, on its route. */
+function placeOfModel(model: string, familiesFor: (route: string) => PickFamily[]): PickerAt {
+  const { route } = tierOf(model);
+  if (route === "") return { at: "routes" };
+  const family = familyInForce(familiesFor(route), model);
+  return family === undefined || family.key === DEFAULT_FAMILY ? { at: "families", route } : { at: "versions", route, family: family.key };
+}
+
 export function ModelPicker({
   anchor,
   room,
@@ -92,6 +125,7 @@ export function ModelPicker({
   models,
   current,
   effort,
+  asking,
   onReset,
   onClose,
   onPick,
@@ -108,6 +142,8 @@ export function ModelPicker({
   current: string;
   /** The thinking level in force, which a pin keeps. */
   effort: string | undefined;
+  /** Set where several models may be asked. */
+  asking?: PickerAsking | undefined;
   onReset: () => void;
   onClose: () => void;
   onPick: (model: string, effort?: string) => void;
@@ -119,7 +155,13 @@ export function ModelPicker({
   const [needs, setNeeds] = useState(NONE);
   const [query, setQuery] = useState("");
   // Wide or not is settled as it opens: a picker that changed shape under the pointer would lose its place.
-  const [wide] = useState(() => pickerWide(phone, room, win.width));
+  // The list of the models asked has no columns: from it, the lists are one at a time.
+  const [wide] = useState(() => pickerWide(phone, room, win.width) && asking?.edit !== ASK_LIST);
+  const several = asking !== undefined && asking.names.length > 1;
+  const edited = asking?.names.find((one) => one.id === asking.edit);
+  const asked: PickerAsked | undefined = asking === undefined ? undefined : { count: asking.names.length, name: edited?.name };
+  // The library's, by model. Where it does not know them, every level there is: the call lowers one it lacks.
+  const levels: readonly string[] = edited === undefined ? [] : (effortsOf(edited.model, models) ?? REASONING_EFFORTS);
   const pins = pinRowsOf(kept, routes, models, current, effort);
   const pinned = new Set(pins.map((p) => p.model));
   const groups = useMemo(() => routeGroupsOf(routes, models), [routes, models]);
@@ -131,6 +173,7 @@ export function ModelPicker({
     familiesFor: (route) => familiesOf(route, models, needs, [current, ...pinned]),
     models,
     current,
+    effort,
     route: tierOf(current).route,
     pins,
     pinned,
@@ -148,22 +191,27 @@ export function ModelPicker({
       ))}
     </View>
   );
+  const [at, setAt] = useState<PickerAt>(() => (asking?.edit === ASK_LIST ? { at: "asking" } : several && edited !== undefined ? placeOfModel(edited.model, shared.familiesFor) : { at: "routes" }));
   if (wide) {
+    const thinks = several || asking?.edit === NEW_MODEL;
     return (
-      <ChipCard anchor={anchor} label="Model" origin={origin} from={from} onReset={onReset} onClose={onClose} width={Math.min(WIDE, win.width - 24)} maxWidth={win.width - 16}>
+      <ChipCard anchor={anchor} label={pickerTitle(asked)} origin={origin} from={from} onReset={onReset} onClose={onClose} width={Math.min(WIDE, win.width - 24)} maxWidth={win.width - 16}>
         {/* Over the card's own head, hard right: the 0.58 more is where a button set inline sits on the body's strut (measured). */}
         <View position="absolute" top={9.58} right={12}>
           {filters}
         </View>
         {note}
-        <Columns {...shared} height={Math.max(180, Math.min(COLUMNS, space - 100 - (note != null ? 90 : 0)))} />
+        <Columns key={asking?.edit ?? "model"} {...shared} height={Math.max(180, Math.min(COLUMNS, space - 100 - (note != null ? 90 : 0) - (thinks ? 36 : 0)))} />
+        {thinks && asking !== undefined ? <ThinkingRow of={edited} levels={levels} onLevel={asking.onLevel} /> : null}
       </ChipCard>
     );
   }
   const words = origin !== undefined && origin !== "override" ? originWordsOf(origin, from).text : undefined;
+  // The list of the models asked and one's levels are as tall as what is in them; every other list keeps one height.
+  const tall = at.at === "asking" ? 60 + (asking?.names.length ?? 0) * 56 + (asking?.canAdd === true ? 50 : 0) : at.at === "thinking" ? 60 + Math.max(1, levels.length) * 46 : NARROW_TALL;
   return (
-    <ChipCard anchor={anchor} label="Model" onClose={onClose} bare width={Math.min(NARROW, win.width - 16)} maxWidth={win.width - 16} height={Math.max(240, Math.min(NARROW_TALL, space))}>
-      <Single {...shared} filters={filters} onUnfilter={() => setNeeds(NONE)} note={note} foot={words !== undefined ? <CardHint>{words}</CardHint> : null} onReset={origin === "override" ? onReset : undefined} onClose={onClose} phone={phone} />
+    <ChipCard anchor={anchor} label={pickerTitle(asked)} onClose={onClose} bare width={Math.min(NARROW, win.width - 16)} maxWidth={win.width - 16} height={Math.min(tall, Math.max(240, space))}>
+      <Single {...shared} at={at} setAt={setAt} asking={asking} several={asked} levels={levels} filters={filters} onUnfilter={() => setNeeds(NONE)} note={note} foot={words !== undefined ? <CardHint>{words}</CardHint> : null} onReset={origin === "override" ? onReset : undefined} onClose={onClose} phone={phone} />
     </ChipCard>
   );
 }
@@ -173,6 +221,7 @@ interface Shared {
   familiesFor: (route: string) => PickFamily[];
   models: readonly PickModel[];
   current: string;
+  effort: string | undefined;
   /** The route in force. */
   route: string;
   pins: readonly PinRow[];
@@ -244,7 +293,8 @@ function Columns({ height, ...p }: Shared & { height: number }): JSX.Element {
                       onHover={() => show(r)}
                       onPress={() => {
                         // With no hover to look with, the first press on another route shows it.
-                        const there = !hover && r !== route ? undefined : repoint(r, p.current, p.models);
+                        // So does any on the way to one more model: there is none yet to carry over.
+                        const there = p.current === "" || (!hover && r !== route) ? undefined : repoint(r, p.current, p.models);
                         show(r);
                         if (there !== undefined && there !== p.current) p.onPick(there);
                       }}
@@ -310,27 +360,30 @@ function Columns({ height, ...p }: Shared & { height: number }): JSX.Element {
 
 // --- one column and a path -------------------------------------------------------------------------------
 
-function Single({ filters, onUnfilter, note, foot, onReset, onClose, phone, ...p }: Shared & { filters: ReactNode; onUnfilter: () => void; note?: ReactNode; foot: ReactNode; onReset?: (() => void) | undefined; onClose: () => void; phone: boolean }): JSX.Element {
+function Single({ at, setAt, asking: asks, several, levels, filters, onUnfilter, note, foot, onReset, onClose, phone, ...p }: Shared & { at: PickerAt; setAt: (at: PickerAt) => void; asking: PickerAsking | undefined; several: PickerAsked | undefined; levels: readonly string[]; filters: ReactNode; onUnfilter: () => void; note?: ReactNode; foot: ReactNode; onReset?: (() => void) | undefined; onClose: () => void; phone: boolean }): JSX.Element {
   const t = useTokens();
-  const [at, setAt] = useState<PickerAt>({ at: "routes" });
   const [asking, setFinding] = useState(false);
   // A filter goes on narrowing the lists after Find is left, so its row stays up to say so.
   const finding = asking || p.asked;
-  const families = at.at === "routes" ? [] : p.familiesFor(at.route);
+  const families = at.at === "families" || at.at === "versions" ? p.familiesFor(at.route) : [];
   const family = at.at === "versions" ? families.find((f) => f.key === at.family) : undefined;
   const go = (to: PickerAt): void => {
     setAt(to);
     p.setQuery("");
     setFinding(false);
   };
-  const back = pickerBack(at);
-  const path = pickerPath(at, family?.name);
-  // A choice is the end of it here: the card covers the message it is for.
+  const back = pickerBack(at, several);
+  const path = pickerPath(at, family?.name, several);
+  // A choice is the end of it here: the card covers the message it is for. Of several, it is one in their
+  // list, which is where the next is added.
   const pick = (model: string, effort?: string): void => {
     p.onPick(model, effort);
-    onClose();
+    if (asks !== undefined && (asks.names.length > 1 || asks.edit === NEW_MODEL)) go({ at: "asking" });
+    else onClose();
   };
-  const found = finding && p.query.trim() !== "";
+  /** The list of the models asked, or one's levels: nothing in them to find. */
+  const listed = at.at === "asking" || at.at === "thinking";
+  const found = !listed && finding && p.query.trim() !== "";
   return (
     <View flexDirection="column" flexGrow={1} flexShrink={1} minHeight={0}>
       <View flexDirection="row" alignItems="center" height={46} flexShrink={0} paddingHorizontal={4} {...(edge(t, { bottom: 1 }) as object)}>
@@ -361,27 +414,74 @@ function Single({ filters, onUnfilter, note, foot, onReset, onClose, phone, ...p
             </Press>
           ) : null}
         </View>
-        <HeadButton
-          icon="search"
-          label="Find a model"
-          on={finding}
-          onPress={() => {
-            setFinding(!finding);
-            p.setQuery("");
-            if (finding) onUnfilter();
-          }}
-        />
+        {listed ? null : (
+          <HeadButton
+            icon="search"
+            label="Find a model"
+            on={finding}
+            onPress={() => {
+              setFinding(!finding);
+              p.setQuery("");
+              if (finding) onUnfilter();
+            }}
+          />
+        )}
         <HeadButton icon="cross" label="Close" onPress={onClose} />
       </View>
-      {finding ? (
+      {finding && !listed ? (
         <View flexDirection="row" alignItems="center" gap={8} paddingVertical={8} paddingHorizontal={10} flexShrink={0} {...(edge(t, { bottom: 1 }) as object)}>
-          <FindBox value={p.query} onChange={p.setQuery} big={phone} auto={asking} onEnter={() => enterPicks(p.hits, at.at === "routes" ? p.route : at.route, pick)} />
+          <FindBox value={p.query} onChange={p.setQuery} big={phone} auto={asking} onEnter={() => enterPicks(p.hits, at.at === "families" || at.at === "versions" ? at.route : p.route, pick)} />
           {filters}
         </View>
       ) : null}
-      <Rows key={found ? "found" : at.at === "routes" ? "routes" : at.at === "families" ? `families:${at.route}` : `versions:${at.route}:${at.family}`} grow>
+      <Rows key={found ? "found" : at.at === "asking" || at.at === "thinking" || at.at === "routes" ? at.at : at.at === "families" ? `families:${at.route}` : `versions:${at.route}:${at.family}`} grow>
         {found ? (
           <Found {...p} stacked onWay={(id) => pick(id)} />
+        ) : at.at === "asking" ? (
+          asks === undefined ? null : (
+            <AskList
+              asks={asks}
+              onChange={(one) => {
+                asks.onEdit(one.id);
+                go(placeOfModel(one.model, p.familiesFor));
+              }}
+              onThinking={(one) => {
+                asks.onEdit(one.id);
+                go({ at: "thinking" });
+              }}
+              onAdd={() => {
+                asks.onEdit(NEW_MODEL);
+                go({ at: "routes" });
+              }}
+            />
+          )
+        ) : at.at === "thinking" ? (
+          levels.length === 0 ? (
+            <Txt spec={SMALL_BIG} padding={8}>
+              this model takes no thinking level
+            </Txt>
+          ) : (
+            levels.map((level) => (
+              <Row
+                key={level}
+                height={46}
+                live={level === p.effort}
+                onPress={() => {
+                  asks?.onLevel(asks.edit, level);
+                  go({ at: "asking" });
+                }}
+              >
+                {() => (
+                  <>
+                    <Tick on={level === p.effort} />
+                    <Name lit big>
+                      {level}
+                    </Name>
+                  </>
+                )}
+              </Row>
+            ))
+          )
         ) : at.at === "routes" ? (
           <>
             {note != null ? <View padding={5}>{note}</View> : null}
@@ -448,6 +548,81 @@ function Single({ filters, onUnfilter, note, foot, onReset, onClose, phone, ...p
         )}
       </Rows>
     </View>
+  );
+}
+
+// --- several models --------------------------------------------------------------------------------------
+
+/** Under the columns: how hard the model being changed thinks. While one is being added, what the row is for. */
+function ThinkingRow({ of, levels, onLevel }: { of: AskName | undefined; levels: readonly string[]; onLevel: (id: string, level: string) => void }): JSX.Element {
+  const t = useTokens();
+  const words = { voice: "app" as const, scale: 11.5 / 12.5, color: "dim" };
+  return (
+    <View flexDirection="row" alignItems="center" gap={8} height={26} marginTop={10}>
+      <Icon name="think" size={13} color={String(t.v("tok-hint"))} />
+      <Txt spec={words} flexShrink={0} numberOfLines={1}>
+        {of === undefined ? "Pick a model to ask it too. How hard it thinks is set here." : levels.length === 0 ? `${of.name} takes no thinking level` : `Thinking for ${of.name}`}
+      </Txt>
+      {of === undefined || levels.length === 0 ? null : (
+        <Sideways>
+          {levels.map((level) => {
+            const on = level === of.effort;
+            return (
+              <Press key={level} onPress={() => onLevel(of.id, level)} label={`${of.name}: ${level}`} {...({ "aria-pressed": on } as object)} height={26} paddingHorizontal={9} justifyContent="center" borderRadius={7} box={({ hovered }) => ({ backgroundColor: on ? t.mix(t.v("accent"), 13, "transparent") : hovered ? t.mix(t.v("text"), 7, "transparent") : "transparent" })}>
+                {({ hovered }) => (
+                  <Txt spec={{ ...words, color: on ? "accent" : hovered ? "text" : "dim" }} numberOfLines={1}>
+                    {level}
+                  </Txt>
+                )}
+              </Press>
+            );
+          })}
+        </Sideways>
+      )}
+    </View>
+  );
+}
+
+/** The models a message is asked of, one under another, each changed, set or taken out where it stands. */
+function AskList({ asks, onChange, onThinking, onAdd }: { asks: PickerAsking; onChange: (one: AskName) => void; onThinking: (one: AskName) => void; onAdd: () => void }): JSX.Element {
+  const t = useTokens();
+  return (
+    <>
+      {asks.names.map((one) => (
+        <View key={one.id} flexDirection="row" alignItems="center" height={56} flexShrink={0} {...(edge(t, { bottom: 1 }, "panel-2") as object)}>
+          <Press onPress={() => onChange(one)} label={`Change ${one.name}`} title={one.model} flexDirection="row" alignItems="center" gap={11} flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} height={55} paddingLeft={8} paddingRight={6} borderRadius={7}>
+            <BrandIcon name={one.maker} size={17} ink="tok-hint" />
+            <View flexDirection="column" gap={1} flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0}>
+              <Txt spec={BIG} ellip>
+                {one.name}
+              </Txt>
+              <Txt spec={SMALL_BIG} ellip>
+                {one.route}
+              </Txt>
+            </View>
+          </Press>
+          <Press onPress={() => onThinking(one)} label={`How hard ${one.name} thinks: ${one.effort ?? "its default"}`} flexDirection="row" alignItems="center" gap={6} height={34} paddingHorizontal={11} borderRadius={999} flexShrink={0} backgroundColor={t.v("panel-2") as never}>
+            <Icon name="think" size={13} color={String(t.v("dim"))} />
+            <Txt spec={{ ...SMALL_BIG, color: "dim" }} numberOfLines={1}>
+              {one.effort ?? "default"}
+            </Txt>
+          </Press>
+          {asks.canDrop(one.id) ? (
+            <Press onPress={() => asks.onDrop(one.id)} label={`Do not ask ${one.name}`} title="Do not ask this one" width={40} height={44} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={8}>
+              {({ hovered }) => <Icon name="cross" size={14} color={String(t.v(hovered ? "text" : "dim"))} />}
+            </Press>
+          ) : (
+            <View width={8} />
+          )}
+        </View>
+      ))}
+      {asks.canAdd ? (
+        <Press onPress={onAdd} label="Add a model" flexDirection="row" alignItems="center" gap={11} width="100%" height={50} flexShrink={0} paddingHorizontal={8} borderRadius={7} box={({ hovered }) => ({ backgroundColor: hovered ? t.mix(t.v("text"), 7, "transparent") : "transparent" })}>
+          <Icon name="plus" size={17} color={String(t.v("accent"))} />
+          <Txt spec={{ ...BIG, color: "accent" }}>Add a model</Txt>
+        </Press>
+      ) : null}
+    </>
   );
 }
 

@@ -200,6 +200,23 @@ export function closePane(split: SplitState, pane: number, emptied = false): Spl
   return { panes: rest, focus: 0, tab: 0, changed: null, here: split.here };
 }
 
+/**
+ * A conversation goes on as another task — the answer chosen was another model's copy of it (decision
+ * 0036). It is the same conversation, so it stands wherever the old one did, in every history and as what
+ * the room stands on: ‹ does not come back to a copy nobody chose.
+ */
+export function wentOnAs(split: SplitState, taskId: string, as: PanelEntry): SplitState {
+  const isOld = (entry: PaneEntry): boolean => entry.kind === "task" && entry.taskId === taskId;
+  if (!isOld(split.here) && !split.panes.some((path) => [...path.entries, ...path.ahead].some(isOld))) return split;
+  const renamed = (entries: readonly PaneEntry[]): PaneEntry[] =>
+    entries.map((entry) => (isOld(entry) ? as : entry)).filter((entry, i, all) => i === 0 || entry.key !== all[i - 1]!.key);
+  return {
+    ...split,
+    panes: split.panes.map((path) => ({ entries: renamed(path.entries), ahead: renamed(path.ahead) })),
+    here: isOld(split.here) ? as : split.here,
+  };
+}
+
 /** Only this pane: the other closes. */
 export function onlyPane(split: SplitState, pane: number): SplitState {
   return isSplit(split) ? closePane(split, pane === 0 ? 1 : 0) : split;

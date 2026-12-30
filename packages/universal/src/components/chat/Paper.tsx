@@ -16,12 +16,12 @@ import { Pulse } from "@mist-weaver-framework/ui";
  *   the sheet   900 at most, centred, --panel, 1px --line, radius 12, clipped;
  *               a shadow 0 1 3 rgba(15,20,30,.06) (dark: rgba(0,0,0,.35))
  */
-export function Paper({ children, minHeight }: { children: ReactNode; minHeight?: number | undefined }): JSX.Element {
+export function Paper({ children, minHeight, snug = false }: { children: ReactNode; minHeight?: number | undefined; /** More of the page follows close under it (the answers of several models): no taller than what it holds, nothing left under it. */ snug?: boolean | undefined }): JSX.Element {
   const t = useTokens();
   const look = useLook();
-  if (useContext(FlatPageContext)) return <FlatPaper>{children}</FlatPaper>;
+  if (useContext(FlatPageContext)) return <FlatPaper snug={snug}>{children}</FlatPaper>;
   return (
-    <View paddingTop={14} paddingHorizontal={16} paddingBottom={22} backgroundColor={t.v("bg") as never} {...(minHeight !== undefined ? { minHeight } : {})}>
+    <View paddingTop={14} paddingHorizontal={16} paddingBottom={snug ? 0 : 22} backgroundColor={t.v("bg") as never} {...(minHeight !== undefined && !snug ? { minHeight } : {})}>
       <Sheet dark={look.scheme === "dark"}>{children}</Sheet>
     </View>
   );
@@ -123,7 +123,7 @@ export const PageItemContext = createContext<{ offset: number; count: (children:
 /** A child of a sheet that draws its own slices (a thread on a page): not put in one. */
 export const DRAWS_SLICES = Symbol("draws its own slices");
 
-function FlatPaper({ children }: { children: ReactNode }): JSX.Element {
+function FlatPaper({ children, snug }: { children: ReactNode; snug: boolean }): JSX.Element {
   const t = useTokens();
   const page = useContext(PageItemContext);
   const offset = page?.offset ?? 0;
@@ -183,9 +183,7 @@ function FlatPaper({ children }: { children: ReactNode }): JSX.Element {
       {drawn}
       <View
         {...(sheet as object)}
-        minHeight={22}
-        flexGrow={1}
-        marginBottom={22}
+        {...(snug ? { height: 12 } : { minHeight: 22, flexGrow: 1, marginBottom: 22 })}
         borderBottomLeftRadius={12}
         borderBottomRightRadius={12}
         {...(edge(t, { right: 1, bottom: 1, left: 1 }) as object)}

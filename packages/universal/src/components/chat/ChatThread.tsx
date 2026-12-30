@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
 import { KEPT, armingText, replyPlaceholder, useChatThread } from "@jaira/ui/chatThreadModel";
@@ -12,13 +12,20 @@ import { clockOf } from "@jaira/ui/runActivityModel";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { askingCallIdOf, type ProgramCall } from "@jaira/ui/programCalls";
+import { comparePartsOf, comparisonsOf, replyToAll } from "@jaira/ui/askedModels";
+import { keepDraft } from "@jaira/ui/composerDrafts";
+import { taskPaneEntryOf, wentOnAs } from "@jaira/ui/splitModel";
+import type { TranscriptEntry } from "@jaira/ui/transcript";
+import { askedNow, type AskedModel } from "@jaira/shared/browser";
 import { GateSurface } from "../panel/Gate";
 import { Composer, RouteFixes } from "./Composer";
 import { useMentions } from "@jaira/ui/chatMentions";
 import { FlatPageContext, LiveStatusLine, LiveStatusPill, Paper } from "./Paper";
 import { useShell, useShellOrNull } from "../../app/shell";
+import { splitView } from "../../app/viewState";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
-import { QuestionSurface } from "../floats/QuestionSurface";
+import { AnswerSources, Answers, AskedMark, type OwnAnswers } from "./Answers";
+import { Asks } from "./Asks";
 import { InlineHost } from "../panel/RunTranscript";
 import { ForkMark, OriginMark } from "../panel/SessionBands";
 import { WaitingHost } from "./Waiting";
@@ -50,6 +57,11 @@ import { SeenWhileShown } from "../../app/SeenWhileShown";
  *                    over transparent, app 12/12.5, --dim (a rewind: --bad's)
  *   an error         900 at most, 6 below, padding 6 12, radius 8, --bad 12% over transparent, --bad,
  *                    app 12/12.5
+ *
+ * Several models asked (decision 0036): each message asked of them ends its sheet, and their answers stand
+ * under it, across the page (`Answers.tsx`), until one is chosen; from there the thread is that one's, with
+ * a mark that brings the others back. The box says "Reply to all" meanwhile, and nothing is edited, forked
+ * or interrupted for a queued message: each model's copy is sent what the conversation is sent.
  *
  * With it: the approval and question asked inline (`InlineHost`), a message waiting for the allowance
  * (`Waiting.tsx`), a conversation that divided (`ForkMark`) or was forked from another (`OriginMark`),
@@ -106,7 +118,47 @@ export function ChatThread({
   const lookedAt = shell.chat.unseenHold !== undefined && shell.chat.unseenHold === surface.taskId ? () => surface.onLooked?.(shell.chat.unseenHold!) : undefined;
   const jumpIf = away ? { onJump: jump } : {};
   const live = surface.live ?? m.afterglow;
-  const runs = useChildRunHost(surface, (to) => jumpRef.current(to), m.status !== null && place === "pill" ? <LiveStatusPill status={m.status} {...jumpIf} /> : undefined, {
+  // The models its messages were asked of besides its own (decision 0036), and whether they still are.
+  const asked = surface.detail?.asked ?? NO_ASKED;
+  const stretches = useMemo(() => comparisonsOf(asked), [asked]);
+  const comparing = askedNow(asked).length > 0;
+  const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(NONE_SHOWN);
+  // Whose copies are read: those still asked, and those of a stretch brought back.
+  const sources = useMemo(() => stretches.flatMap((one) => (one.until === undefined || unfolded.has(one.from) ? one.members : [])), [stretches, unfolded]);
+  const [refused, setRefused] = useState<string | null>(null);
+  const choosingOne = useRef(false);
+  // The conversation goes on as another task: that one stands where this did, and what was being typed goes with it.
+  const goTo = (taskId: string): void => {
+    wentFrom.set(taskId, m.taskId);
+    if (m.draft !== "") keepDraft(`chat:${taskId}`, m.draft);
+    splitView.set(wentOnAs(splitView.get(), m.taskId, taskPaneEntryOf(taskId, m.project)));
+    surface.onOpen(taskId, m.project);
+  };
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
+  // Chosen in another window: this one is left on a copy, and goes to the conversation it is a copy of.
+  const copyOf = surface.detail?.taskId === m.taskId && surface.detail.origin?.kind === "compare" ? surface.detail.origin.taskId : undefined;
+  useEffect(() => {
+    if (copyOf !== undefined && wentFrom.get(m.taskId) !== copyOf) goToRef.current(copyOf);
+  }, [copyOf, m.taskId]);
+  const goOnWith = (answer: string): void => {
+    if (surface.onContinueWith === undefined || choosingOne.current) return;
+    choosingOne.current = true;
+    setRefused(null);
+    void surface
+      .onContinueWith(m.taskId, answer, m.project)
+      .then((chosen) => {
+        if ("failure" in chosen) return setRefused(chosen.failure);
+        if (chosen.taskId === m.taskId) return;
+        goToRef.current(chosen.taskId);
+      })
+      .finally(() => {
+        choosingOne.current = false;
+      });
+  };
+  // One line can speak for one agent: with several at it, each says so in its own answer.
+  const saysStatus = m.status !== null && !comparing;
+  const runs = useChildRunHost(surface, (to) => jumpRef.current(to), saysStatus && m.status !== null && place === "pill" ? <LiveStatusPill status={m.status} {...jumpIf} /> : undefined, {
     session: m.thread?.session ?? null,
     entries: m.entries,
     live,
@@ -129,7 +181,7 @@ export function ChatThread({
   const offer = surface.onStartQueuedIn !== undefined ? startNowOf(m.queued, env.view?.machines.find((machine) => machine.self)?.id) : undefined;
   const startNow = offer !== undefined && surface.onStartQueuedIn !== undefined ? { offer, onStart: surface.onStartQueuedIn, faces: facesOf(env.view) } : undefined;
   const placed = placement !== undefined ? <PlacementSummary summary={placement} faces={facesOf(env.view)} clock={clockOf} startNow={startNow} /> : null;
-  const narrated = m.status !== null ? { narrated: true } : {};
+  const narrated = saysStatus ? { narrated: true } : {};
   const doomed = m.doomedFrom !== undefined ? { doomedFrom: m.doomedFrom } : {};
   // What the agent is blocked on — the command it waits to run, the question it asked — drawn where the
   // turn is arriving, under what it said before asking. Keyed on the request.
@@ -142,31 +194,119 @@ export function ChatThread({
     runs.ownGate && gate !== undefined && onGate !== undefined && !m.entries.some((entry) => entry.kind === "tool" && entry.callId === gate.callId) ? gate : undefined;
   const asking =
     (ownApproval && !m.approvalInThread) || ownQuestion || strayGate !== undefined ? (
-      <>
-        {strayGate !== undefined ? (
-          <InlineHost>
-            <AskSpot key={strayGate.requestId} id={strayGate.requestId}>
-              <GateSurface pending={strayGate} onSubmit={(value) => onGate!(strayGate.requestId, value)} plain />
-            </AskSpot>
-          </InlineHost>
-        ) : null}
-        {ownApproval && !m.approvalInThread && surface.approval !== undefined ? (
-          <InlineHost>
-            <AskSpot key={surface.approval.requestId} id={surface.approval.requestId}>
-              <ApprovalSurface pending={surface.approval} onDecide={(decision, scope, extras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras)} />
-            </AskSpot>
-          </InlineHost>
-        ) : null}
-        {ownQuestion && surface.question !== undefined ? (
-          <InlineHost>
-            <AskSpot key={surface.question.requestId} id={surface.question.requestId}>
-              <QuestionSurface pending={surface.question} onSubmit={(answers) => surface.onQuestion!(surface.question!.requestId, answers)} />
-            </AskSpot>
-          </InlineHost>
-        ) : null}
-      </>
+      <Asks surface={surface} gate={strayGate} approval={ownApproval && !m.approvalInThread ? surface.approval : undefined} question={ownQuestion ? surface.question : undefined} />
     ) : null;
   const plain = m.split === null && (m.seam === null || m.seam.own.length === 0);
+  const unsent =
+    m.unsentHere.length > 0 ? (
+      // Not taken by the conversation (`ChatThreadView.unsent`): the queued message's bubble,
+      // with Send again — above what is queued, which was sent after it.
+      <View paddingHorizontal={16} paddingBottom={m.queuedMessages.length > 0 ? 0 : 12} minWidth={0}>
+        {m.unsentHere.map((one) => (
+          <QueuedMessage key={one.id} about="unsent" message={one.message} why={one.reason} since={one.at ?? 0} waiting onSendNow={() => m.resendUnsent(one)} onEdit={() => m.editUnsent(one)} onDelete={m.deleteUnsentOf(one)} />
+        ))}
+      </View>
+    ) : null;
+  const held =
+    m.queuedMessages.length > 0 ? (
+      // Queued for the program's next `input()` (decision 0033 §9), in the transcript's column.
+      <View paddingHorizontal={16} paddingBottom={12} minWidth={0}>
+        {m.queuedMessages.map((item, i) => (
+          <QueuedMessage
+            key={item.id}
+            about="reply"
+            message={item.text}
+            since={item.at}
+            waiting
+            onEdit={() => m.editQueued(item)}
+            onDelete={() => m.actOnQueued(item.id, "drop")}
+            {...(!comparing && (m.steerable || m.queueActs[item.id] === "sending") ? { onSendNow: () => m.actOnQueued(item.id, "sendNow") } : {})}
+            // On the one the program takes next: it is what an interrupt lets through.
+            {...(!comparing && i === 0 && m.answering && m.runningCalls.length > 0 ? { onInterrupt: () => m.interruptFor(item) } : {})}
+            {...(m.queueActs[item.id] !== undefined ? { sendingNow: m.queueActs[item.id] } : {})}
+          />
+        ))}
+      </View>
+    ) : null;
+  const edit = comparing ? {} : { onEdit: m.edit };
+  const own: OwnAnswers = { m, model: m.plan?.effective.model ?? "", effort: m.overrides.reasoning?.effort, live, asking };
+  /**
+   * The thread's `entries` where some of its messages were asked of several models: a sheet up to each such
+   * message, its answers under it, and so on. `end`: the last of the conversation, where what is arriving
+   * is drawn; `name` tells one such stretch of the page from another; `over` and `under`: what stands above and below on its first and last sheet.
+   */
+  const compared = (name: string, entries: TranscriptEntry[], at: { end: boolean; viewport: number | undefined; over?: ReactNode; under?: ReactNode; more?: (() => void) | undefined }): ReactNode => {
+    const parts = comparePartsOf(entries, m.thread, asked, unfolded);
+    const drawn = parts.map((part, i) => {
+      const lastPart = i === parts.length - 1;
+      if (part.kind === "mark") {
+        const from = part.comparison.from;
+        return (
+          <AskedMark
+            key={`${name}:${part.key}`}
+            comparison={part.comparison}
+            shown={part.shown}
+            onShow={(show) =>
+              setUnfolded((was) => {
+                const next = new Set(was);
+                if (show) next.add(from);
+                else next.delete(from);
+                return next;
+              })
+            }
+          />
+        );
+      }
+      if (part.kind === "answers") {
+        const before = parts[i - 1];
+        return (
+          <Answers
+            key={`${name}:${part.key}`}
+            own={own}
+            k={part.k}
+            question={before?.kind === "thread" ? before.entries.at(-1) : undefined}
+            entries={part.own}
+            asked={part.asked}
+            last={part.last && at.end}
+            onContinue={part.open && part.last && surface.onContinueWith !== undefined ? goOnWith : undefined}
+          />
+        );
+      }
+      return (
+        <Paper key={`${name}:${part.key}`} minHeight={at.viewport} snug={!lastPart}>
+          {i === 0 ? at.over : null}
+          <AgentTranscript
+            session={m.thread?.session ?? null}
+            entries={part.entries}
+            {...(at.end && part.end ? { live, working: m.answering } : {})}
+            {...(i === 0 && at.more !== undefined ? { onEarlier: at.more } : {})}
+            artifacts={m.artifacts}
+            {...edit}
+            scope={m.taskId}
+            {...narrated}
+            {...doomed}
+          />
+          {at.end && part.end ? asking : null}
+          {lastPart ? at.under : null}
+        </Paper>
+      );
+    });
+    if (parts.at(-1)?.kind !== "thread" && at.under !== undefined && at.under !== null) {
+      drawn.push(
+        <Paper key={`${name}:under`} snug>
+          <View paddingTop={12}>{at.under}</View>
+        </Paper>,
+      );
+    }
+    return (
+      <>
+        {drawn}
+        {/* The page's own foot, under answers as under a sheet. */}
+        {at.end && parts.at(-1)?.kind !== "thread" ? <View key={`${name}:foot`} height={22} flexShrink={0} /> : null}
+      </>
+    );
+  };
+  const anyCompared = stretches.length > 0 && !m.reading && m.queued === undefined && m.entries.length > 0;
   // The subagent walked into, and what it asks: its approval at its call's row where a summary draws it
   // (`askDrawnAtItsCall`), else under its page; a gate one of its calls asked under that call's row, or
   // under the page when no row holds it — never nowhere.
@@ -204,6 +344,7 @@ export function ChatThread({
   return (
     <NoticeActContext.Provider value={m.noticeAct}>
     <PictureSizesContext.Provider value={pictureSizes}>
+    <AnswerSources asked={sources} project={m.project} onOpen={surface.onOpen}>
     <View flex={1} minHeight={0} minWidth={0} flexDirection="column" {...lookProps(lookedAt)}>
       {/* On screen is read: the task this conversation is, in every list at once. */}
       <SeenWhileShown taskId={surface.taskId} />
@@ -238,6 +379,15 @@ export function ChatThread({
         >
           {(viewport) => (
             <>
+              {anyCompared ? (
+                compared("page", m.split !== null ? m.split.shared : m.seam !== null ? m.seam.shared : m.entries, {
+                  end: plain,
+                  viewport,
+                  over: placed !== null ? <OverTranscript>{placed}</OverTranscript> : null,
+                  under: plain && (unsent !== null || held !== null) ? <>{unsent}{held}</> : null,
+                  more: m.earlier,
+                })
+              ) : (
               <Paper minHeight={viewport}>
                 {m.queued !== undefined ? (
                   // Not started: the message it will open with, not sent until it has somewhere to run — in
@@ -263,44 +413,20 @@ export function ChatThread({
                     {...doomed}
                   />
                 )}
-                {m.unsentHere.length > 0 ? (
-                  // Not taken by the conversation (`ChatThreadView.unsent`): the queued message's bubble,
-                  // with Send again — above what is queued, which was sent after it.
-                  <View paddingHorizontal={16} paddingBottom={m.queuedMessages.length > 0 ? 0 : 12} minWidth={0}>
-                    {m.unsentHere.map((one) => (
-                      <QueuedMessage key={one.id} about="unsent" message={one.message} why={one.reason} since={one.at ?? 0} waiting onSendNow={() => m.resendUnsent(one)} onEdit={() => m.editUnsent(one)} onDelete={m.deleteUnsentOf(one)} />
-                    ))}
-                  </View>
-                ) : null}
-                {m.queuedMessages.length > 0 ? (
-                  // Queued for the program's next `input()` (decision 0033 §9), in the transcript's column.
-                  <View paddingHorizontal={16} paddingBottom={12} minWidth={0}>
-                    {m.queuedMessages.map((item, i) => (
-                      <QueuedMessage
-                        key={item.id}
-                        about="reply"
-                        message={item.text}
-                        since={item.at}
-                        waiting
-                        onEdit={() => m.editQueued(item)}
-                        onDelete={() => m.actOnQueued(item.id, "drop")}
-                        {...(m.steerable || m.queueActs[item.id] === "sending" ? { onSendNow: () => m.actOnQueued(item.id, "sendNow") } : {})}
-                        // On the one the program takes next: it is what an interrupt lets through.
-                        {...(i === 0 && m.answering && m.runningCalls.length > 0 ? { onInterrupt: () => m.interruptFor(item) } : {})}
-                        {...(m.queueActs[item.id] !== undefined ? { sendingNow: m.queueActs[item.id] } : {})}
-                      />
-                    ))}
-                  </View>
-                ) : null}
+                {unsent}
+                {held}
                 {plain ? asking : null}
               </Paper>
+              )}
               {m.split === null && m.seam !== null && m.origin !== undefined ? (
                 <>
                   {/* Where this conversation came from — the same torn edge an edit's seam uses. */}
                   <ChatFork>
                     <OriginMark origin={m.origin} onGo={() => surface.onOpen(m.origin!.taskId, m.project)} />
                   </ChatFork>
-                  {m.seam.own.length > 0 ? (
+                  {m.seam.own.length > 0 && anyCompared ? (
+                    compared("own", m.seam.own, { end: true, viewport, under: unsent !== null || held !== null ? <>{unsent}{held}</> : null })
+                  ) : m.seam.own.length > 0 ? (
                     <Paper minHeight={viewport}>
                       <AgentTranscript session={m.thread?.session ?? null} entries={m.seam.own} live={live} working={m.answering} artifacts={m.artifacts} onEdit={m.edit} scope={m.taskId} {...narrated} {...doomed} />
                       {asking}
@@ -313,6 +439,9 @@ export function ChatThread({
                   <ChatFork>
                     <ForkMark sides={m.split.branches} shown={m.shown.key} onShow={m.setBranch} note="a message was replaced here" />
                   </ChatFork>
+                  {anyCompared && m.shown.key === KEPT ? (
+                    compared("side", m.shown.entries, { end: true, viewport, under: unsent !== null || held !== null ? <>{unsent}{held}</> : null })
+                  ) : (
                   <Paper minHeight={viewport}>
                     <AgentTranscript
                       // Each side is drawn from its own end (`earlier.ts`), not from where the last one stood.
@@ -327,6 +456,7 @@ export function ChatThread({
                     />
                     {m.shown.key === KEPT ? asking : null}
                   </Paper>
+                  )}
                 </>
               ) : null}
             </>
@@ -409,13 +539,17 @@ export function ChatThread({
           </View>
         ) : null}
         {m.error !== null ? <ChatError text={m.error} route={m.errorRoute} /> : null}
+        {refused !== null ? <ChatError text={refused} /> : null}
         {m.titleError !== null ? <ChatError text={m.titleError.text} route={m.titleError.route} /> : null}
         {m.choosing !== null ? (
           <InterruptChoices calls={m.runningCalls} withMessage={m.choosing.reason !== undefined} onPick={(call) => m.interrupt(call, m.choosing!.reason)} onCancel={m.cancelChoosing} />
         ) : null}
         <Composer
           plan={m.queued !== undefined || m.stranded ? m.startPlan : (m.plan ?? null)}
-          busy={m.sending > 0 || m.answering}
+          busy={m.sending > 0 || m.answering || (comparing && askedNow(asked).some((one) => (surface.producing[one.task] ?? 0) > 0))}
+          // A program's conversation can be asked of several (a copy of one, read by itself, cannot).
+          several={(m.program || m.queued !== undefined) && !m.ended && !m.stranded && m.origin?.kind !== "compare"}
+          comparing={comparing}
           joinable={m.thread !== null}
           overrides={m.queued !== undefined ? m.queuedSettings : m.overrides}
           // Waiting, a chip changes the start it waits for; while it is being placed, nothing can.
@@ -426,7 +560,7 @@ export function ChatThread({
           onStop={m.stop}
           // The empty box's Stop ends it while it waits for the next message; ended, it takes nothing more.
           onEnd={m.arming === null ? m.end : undefined}
-          placeholder={replyPlaceholder(m.arming, m.stranded)}
+          placeholder={comparing && m.arming === null && (m.overrides.also?.length ?? 0) > 0 ? replyToAll(1 + m.overrides.also!.length) : replyPlaceholder(m.arming, m.stranded)}
           // Never disabled for being stranded: what is sent there starts a new conversation (`m.send`).
           {...(m.queued !== undefined
             ? { disabled: m.queued.phase === "waiting" ? "This conversation starts when a workspace has room." : "Finding somewhere for this conversation to run…" }
@@ -434,7 +568,7 @@ export function ChatThread({
               ? { disabled: "This conversation has ended." }
               : {})}
           tray={tray}
-          head={m.status !== null && place === "composer" && runs.walkedIn === null && runs.walkedSub === null ? <LiveStatusLine status={m.status} {...jumpIf} /> : undefined}
+          head={saysStatus && m.status !== null && place === "composer" && runs.walkedIn === null && runs.walkedSub === null ? <LiveStatusLine status={m.status} {...jumpIf} /> : undefined}
           usage={{ context: m.lastContext, total: m.contextTotal, onCompact: m.onCompact, cost: m.thread?.costUsd }}
           stack={{ project: m.project, ...(surface.taskId !== null ? { taskId: surface.taskId } : {}) }}
           saveLayers={keepLayersOf(surface.hasProject)}
@@ -444,10 +578,19 @@ export function ChatThread({
       {runs.pills}
       </View>
     </View>
+    </AnswerSources>
     </PictureSizesContext.Provider>
     </NoticeActContext.Provider>
   );
 }
+
+/**
+ * Each conversation that goes on from another, by the one it was: what is held of it may still be from when
+ * it was a copy of that one, and read as such the two would send each other back and forth.
+ */
+const wentFrom = new Map<string, string>();
+const NO_ASKED: readonly AskedModel[] = [];
+const NONE_SHOWN: ReadonlySet<number> = new Set();
 
 /** What went wrong, over the box. */
 export function ChatError({ text, route }: { text: string; route?: string | undefined }): JSX.Element {

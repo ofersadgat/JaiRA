@@ -2251,6 +2251,14 @@ export interface IpcContract {
    */
   "chat:cancel": { request: { taskId: string; project?: string }; response: { canceled: boolean } };
   /**
+   * Go on with ONE of the models a conversation is being asked of (decision 0036): `with` is the task it
+   * answered in — the conversation itself, or one of its copies (`TaskMeta.asked`). The others are stopped
+   * and kept, to read; the next message goes to this one alone. Answers with the task that is the
+   * conversation from here: the copy, when a copy was chosen, which takes the conversation's name and
+   * place in the lists.
+   */
+  "chat:continueWith": { request: { taskId: string; with: string; project?: string }; response: { taskId: string } };
+  /**
    * The messages queued for a program conversation's next `input()` (decision 0033 §9), oldest first,
    * and whether its running reply can take one now — which is when "Send now" is offered.
    */
@@ -3269,6 +3277,7 @@ export const IPC_CHANNELS = [
   "chat:startPlan",
   "chat:send",
   "chat:cancel",
+  "chat:continueWith",
   "chat:queue",
   "chat:queueAct",
   "task:interrupt",

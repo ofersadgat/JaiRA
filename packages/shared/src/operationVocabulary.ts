@@ -422,6 +422,40 @@ export interface ChatSettings {
    * lowered block still arrives as.
    */
   permissionSet?: ChatPermissionSetDecl;
+  /**
+   * The OTHER models each message is asked of, beside {@link model}, in the order the composer lists
+   * them (decision 0036): at most {@link MAX_ASKED_MODELS} with it. Every one answers in a copy of the
+   * conversation of its own, under the same tools and permissions; see `TaskMeta.asked`. The engine's to
+   * read, never the conversation's program, which is handed one model like any other
+   * ({@link settingsForProgram}).
+   *
+   * @engine
+   */
+  also?: readonly AlsoModel[];
+}
+
+/** One other model a conversation's messages are asked of — see {@link ChatSettings.also}. */
+export interface AlsoModel {
+  /** Which of the composer's choices this is: it stays when its model or its thinking is changed. */
+  id: string;
+  model: string;
+  reasoning?: ReasoningDecl;
+}
+
+/** How many models one message may be asked of, the conversation's own included. */
+export const MAX_ASKED_MODELS = 4;
+
+/** The settings a conversation's PROGRAM is handed: the composer's, without what is the engine's to act on. */
+export function settingsForProgram(settings: ChatSettings): ChatSettings {
+  if (settings.also === undefined) return settings;
+  const { also: _engine, ...own } = settings;
+  return own;
+}
+
+/** The settings one of the other models is asked under: the conversation's own, with its model and thinking in place. */
+export function settingsForAlso(settings: ChatSettings, one: Pick<AlsoModel, "model" | "reasoning">): ChatSettings {
+  const { also: _engine, model: _model, reasoning: _reasoning, ...rest } = settings;
+  return { ...rest, model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) };
 }
 
 
@@ -456,7 +490,7 @@ export type ChatLiveState = "idle" | "steerable" | "busy";
 /** What the composer renders: the settings a message would run under, and where each came from. */
 export interface ChatPlanView {
   settings: ChatSettings;
-  origin: Record<keyof ChatSettings, SettingOrigin>;
+  origin: Record<Exclude<keyof ChatSettings, "also">, SettingOrigin>;
   /** The state whose operation supplied the inherited half. Absent ⇒ nothing did. */
   from?: string;
   /**
@@ -493,9 +527,11 @@ export interface ChatPlanView {
     /**
      * `levels`: the model's reasoning levels in a few words (`low–max`, `no thinking level`), when known.
      * `released` (seconds), `price` (dollars per million tokens) and `runs` (what an alias resolves to now)
-     * are the catalog's, each absent where it does not say.
+     * are the catalog's, each absent where it does not say. So are `canonical` (the library's id for the
+     * model itself, the same on every route), `efforts` (the thinking levels it takes, ascending; empty:
+     * none; absent: not known) and `defaultEffort` — absent altogether from an engine older than they are.
      */
-    models: Array<{ id: string; input: string[]; output: string[]; levels?: string; released?: number; price?: { input: number; output: number }; runs?: string }>;
+    models: Array<{ id: string; input: string[]; output: string[]; levels?: string; canonical?: string; efforts?: string[]; defaultEffort?: string; released?: number; price?: { input: number; output: number }; runs?: string }>;
     /**
      * Every permission set on this project's search path, references followed — what the Permissions card's
      * rows and its bucket picker are drawn from (decision 0007 §5). Absent from a plan built before

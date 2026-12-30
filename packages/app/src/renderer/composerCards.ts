@@ -25,6 +25,10 @@ export interface PickModel {
   output: string[];
   /** An agent's own row: its reasoning levels in a few words (`low–max`). */
   levels?: string;
+  /** The library's id for the model itself, the same on every route; the thinking levels it takes (none: `[]`), and its own default. */
+  canonical?: string;
+  efforts?: string[];
+  defaultEffort?: string;
   /** When it came out, in seconds; dollars per million tokens; what an alias runs now. Absent where the catalog does not say. */
   released?: number;
   price?: { input: number; output: number };

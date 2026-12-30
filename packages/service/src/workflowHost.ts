@@ -194,7 +194,8 @@ export function createWorkflowHost(deps: WorkflowHostDeps): WorkflowToolHost {
     for (let grew = true; grew; ) {
       grew = false;
       for (const meta of metas) {
-        if (out.has(meta.id)) continue;
+        // Another model's copy of the conversation (decision 0036) is not work it started.
+        if (out.has(meta.id) || meta.origin?.kind === "compare") continue;
         const via = meta.origin !== undefined && out.has(meta.origin.taskId) ? (meta.origin.kind === "adopt" ? "adopted" : "made") : meta.parentTaskId !== undefined && out.has(meta.parentTaskId) ? "child" : undefined;
         if (via === undefined) continue;
         out.set(meta.id, via);

@@ -2,13 +2,13 @@
 id: ui/components/concurrent-band
 type: ui-component
 status: shipped
-updated: 2026-10-01
+updated: 2026-12-30
 realizes: [ux/patterns/nested-under-what-caused-it]
 serves: [product/watch-agents-work-live, product/complete-record-of-every-run, product/large-work-splits-into-independent-pieces, product/read-comfortably]
-surfaces: [ui/surfaces/run-conversation, ui/surfaces/run-view, ui/surfaces/task-context]
+surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/run-view, ui/surfaces/task-context]
 reuses: [ui/components/session-sheet, ui/components/icon]
-implemented_by: [packages/universal/src/components/panel/SessionBands.tsx, packages/app/src/renderer/sessionBands.ts, packages/app/src/renderer/sessionRows.ts]
-verified_by: [packages/app/test/sessionPanels.test.ts, packages/app/test/sessionBands.test.ts, packages/client/src/specimens/transcriptSpecimens.tsx#session-bands]
+implemented_by: [packages/universal/src/components/panel/BandLayout.tsx, packages/universal/src/components/panel/SessionBands.tsx, packages/universal/src/components/chat/Answers.tsx, packages/app/src/renderer/askedModels.ts, packages/app/src/renderer/sessionBands.ts, packages/app/src/renderer/sessionRows.ts]
+verified_by: [packages/app/test/sessionPanels.test.ts, packages/app/test/sessionBands.test.ts, packages/client/src/specimens/transcriptSpecimens.tsx#session-bands, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts]
 mockups: [ui/assets/concurrent-band/columns.html, ui/assets/concurrent-band/tabs.html]
 siblings: [ui/components/session-sheet, ui/components/run-step-note, ui/components/state-rail]
 ---
@@ -29,6 +29,16 @@ Two or more session sheets that ran at the same time, drawn across one row of a 
 - **Columns.** An equal-width grid with 12px between columns, each sheet top-aligned and each with its own gutter line naming its session.
 - **Tabs.** A row of tabs 2px apart above the sheet, each in the data face at 0.92 of the data base, 4px by 12px, 8px top corners, a 1px `--line` border with no bottom edge. Resting tabs are `--bg` with `--dim` words; the chosen tab is `--panel` with `--text` words, joining the sheet under it. The sheet under the tabs has no gutter line, because the tab names it. The row keeps 60px clear at the right for the switch.
 - **Switch.** Two 13px icons, columns and tabs, in a bordered box with 6px corners, pinned just above the band's top right. The chosen icon sits on `--panel-2` in `--text`, the other on `--panel` in `--dim`. At rest it is invisible.
+
+## In a chat it holds the answers of several models to one message
+
+One message asked of several models (decision 0036) has their answers in a band under it, the conversation's own first. The same two layouts and the same switch, with these differences:
+
+- **Whose it is.** The model's mark, its name at weight 600, its route and thinking in `--dim`, and at the right how long it took. As tabs, the tab has the name.
+- **Width.** Up to 560px an answer beside each other, 900px as tabs. On a phone, and where an answer would be under 260px, always tabs, with no switch.
+- **Choosing.** Under each answer to the last message, `Continue with this one`. The others then fold away behind `Asked {n} models` · `Show`, and `Hide the others` once shown.
+
+The exact measures are the header of `Answers.tsx`.
 
 ## The band has a columns look and a tabs look
 

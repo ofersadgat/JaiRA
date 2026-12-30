@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ModelInfo, type CatalogSource, type ModelInfoInterface } from "@declarative-ai/llm";
+import { ModelInfo, parametersFromNames, type CatalogSource, type ModelInfoInterface } from "@declarative-ai/llm";
 import type { ProbeResult } from "@jaira/shared";
 import { CATALOG_RETRY_MS, CATALOG_STALE_MS, CatalogRefresher, catalogSources, embeddedModelsSource, knownModels, localModelsSource, type CatalogStore, type PlannedSource } from "../src";
 import type { SecretResolver } from "../src/secrets";
@@ -225,6 +225,14 @@ describe("knownModels", () => {
     const row = (id: string) => knownModels().find((m) => m.id === id);
     expect(row("openrouter/test/dated-1.0")).toMatchObject({ released: 1_790_000_000, price: { input: 4, output: 20 } });
     expect(row("codex-cli/test-alias")?.runs).toBe("test-runs-this");
+    expect(row("codex-cli/test-alias")?.canonical).toBe("test-runs-this");
+    expect(row("openrouter/test/dated-1.0")?.canonical).toBe("dated-1-0");
+    // The thinking levels are the library's, by model.
+    ModelInfo.instance.upsert({ route: "codex-cli", model: "test-thinks", parameters: parametersFromNames([], { reasoning: { efforts: ["low", "high"], defaultEffort: "high", budget: false } }) });
+    ModelInfo.instance.upsert({ route: "codex-cli", model: "test-does-not", parameters: parametersFromNames([]) });
+    expect(row("codex-cli/test-thinks")).toMatchObject({ efforts: ["low", "high"], defaultEffort: "high" });
+    expect(row("codex-cli/test-does-not")?.efforts).toEqual([]);
+    expect(row("codex-cli/test-plain")).not.toHaveProperty("efforts");
     // Nothing is made up where it does not.
     for (const field of ["released", "price", "runs"]) expect(row("codex-cli/test-plain")).not.toHaveProperty(field);
   });

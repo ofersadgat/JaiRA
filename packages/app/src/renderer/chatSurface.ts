@@ -172,6 +172,12 @@ export interface ChatSurface {
   /** A second conversation sharing everything before `seq`, with `message` as its next turn ("task:fork"). */
   onFork: (taskId: string, seq: number, message: string, overrides?: ChatSettings, project?: string) => Promise<string | null>;
   /**
+   * Go on with one of the models being asked (decision 0036, "chat:continueWith"): `answer` is the task
+   * whose answers were chosen, the conversation's own among them. It answers the task that is the
+   * conversation from here — another one, when another model's was chosen — or why it could not be done.
+   */
+  onContinueWith?: (taskId: string, answer: string, project?: string) => Promise<ContinueOutcome>;
+  /**
    * The command approval the open conversation's agent is blocked on, and the question it asked — drawn
    * inline under what it said before asking, as the task panel draws them. A conversation always
    * renders inline; before this they were drawn only when the same task was open in the Tasks view,
@@ -199,6 +205,9 @@ export interface ChatSurface {
   walkedChain?: ReadonlyArray<{ call: string; name: string; host?: string }> | undefined;
   onWalkIntoSubagent: (chain: ReadonlyArray<{ call: string; name: string; host?: string }> | null, at?: { instanceId: string; stateId: string }) => void;
 }
+
+/** How choosing an answer ended — see `ChatSurface.onContinueWith`. */
+export type ContinueOutcome = { taskId: string } | { failure: string };
 
 type Actions = ReturnType<typeof useApp>["actions"];
 
@@ -300,6 +309,7 @@ export function chatSurfaceOf(
     onCancelRun: actions.cancelTask,
     onRewind: actions.rewindConversation,
     onFork: actions.forkConversation,
+    onContinueWith: actions.continueWith,
     approval: askOfTask(state.approvals, state.chat.taskId),
     onApproval: actions.decideApproval,
     question: state.chat.taskId === null ? undefined : state.questions.find((q) => q.taskId === state.chat.taskId),

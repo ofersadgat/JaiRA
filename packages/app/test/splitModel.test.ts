@@ -43,6 +43,7 @@ import {
   taskPaneEntryOf,
   trailOf,
   walkTo,
+  wentOnAs,
   zoneAt,
   type PaneEntry,
   type PanePath,
@@ -140,6 +141,19 @@ describe("the panes", () => {
     const walked = pushPath(path(task("a")), entry);
     expect(keys(walked.entries)).toEqual(["task:a", "subagent:i-1:c1"]);
     expect(keys(paneBack(walked).entries)).toEqual(["task:a"]);
+  });
+});
+
+describe("a conversation that goes on as another task", () => {
+  it("stands wherever the old one did, and ‹ does not come back to it", () => {
+    const split: SplitState = { ...NO_SPLIT, panes: [path(ROOM, task("t-0"), task("t-1")), { entries: [task("t-1")], ahead: [task("t-0"), task("t-1")] }], here: task("t-1") };
+    const now = wentOnAs(split, "t-1", task("t-2"));
+    expect(paths(now)).toEqual([["room", "task:t-0", "task:t-2"], ["task:t-2"]]);
+    expect(keys(now.panes[1]!.ahead)).toEqual(["task:t-0", "task:t-2"]);
+    expect(now.here.key).toBe("task:t-2");
+    // Once, where both stood next to each other.
+    expect(paths(wentOnAs({ ...split, panes: [path(task("t-1"), task("t-2"))] }, "t-1", task("t-2")))).toEqual([["task:t-2"]]);
+    expect(wentOnAs(split, "t-9", task("t-2"))).toBe(split);
   });
 });
 

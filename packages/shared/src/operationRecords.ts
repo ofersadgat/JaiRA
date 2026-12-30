@@ -117,7 +117,7 @@ export function readCall(record: OperationRecordView): ReadCall {
 /**
  * A record as a conversation draws it (`run:records` with `lean`). A model call keeps what
  * {@link readCall} and a conversation read of it — its kind and reference, the prompt it was given
- * (`user`, `system`) and what it answered — its value, why it finished, its model — and drops the
+ * (`user`, `system`), the model and thinking it was asked of — and what it answered — its value, why it finished, its model — and drops the
  * rest: the history it was sent and the transcript it answered in (the answer's `entries`), which grow
  * with the conversation and are read only where one call is looked into. Any other call is kept whole:
  * its arguments and answer are what it is.
@@ -127,6 +127,10 @@ export function leanRecordOf(record: OperationRecordView): OperationRecordView {
   if (request?.["kind"] !== "prompt") return record;
   const kept: Record<string, JsonValue> = {};
   for (const key of ["kind", "functionRef", "user", "system"]) if (request[key] !== undefined) kept[key] = request[key] as JsonValue;
+  // Whose answer it is, said beside another model's (decision 0036): the rest of the settings stay behind.
+  const config = objectOf(request["config"]);
+  const asked = Object.fromEntries(["model", "reasoning"].flatMap((key) => (config?.[key] !== undefined ? [[key, config[key] as JsonValue]] : [])));
+  if (Object.keys(asked).length > 0) kept["config"] = asked;
   const result = objectOf(record.result);
   const { request: _request, result: _result, ...rest } = record;
   return {

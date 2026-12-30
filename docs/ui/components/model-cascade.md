@@ -8,7 +8,7 @@ serves: [product/chat-with-agents, product/bring-your-own-models-and-agents]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
 reuses: [ui/components/icon]
 implemented_by: [packages/universal/src/components/chat/ModelPicker.tsx, packages/universal/src/components/chat/ComposerCards.tsx, packages/app/src/renderer/modelPicker.ts, packages/app/src/renderer/composerCards.ts, packages/app/src/renderer/brands.ts]
-verified_by: [packages/app/test/modelPicker.test.ts, packages/app/test/composer.test.ts, packages/app/shots/model-picker.mts, packages/app/shots/parityWorld.mts#composer-model, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-side, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-phone]
+verified_by: [packages/app/test/modelPicker.test.ts, packages/app/test/composer.test.ts, packages/app/shots/model-picker.mts, packages/app/shots/parityWorld.mts#composer-model, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-side, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-phone, packages/app/shots/ask-several.mts]
 mockups: [ui/assets/model-cascade/in-force.html, ui/assets/model-cascade/grouped.html, ui/assets/model-cascade/filtered.html, ui/assets/model-cascade/empty.html]
 siblings: [ui/components/composer-setting-chip, ui/components/context-menu, ui/components/llm-config-form]
 ---
@@ -33,6 +33,7 @@ The exact measures are the header of `ModelPicker.tsx`.
 - **Pins.** A model, its route and the thinking level it was pinned with, as one button. They are the engine's settings (`modelPins`), so a phone and the desktop have the same ones.
 - **Find.** A box at the end of the pins. What it finds is each model once, with its routes as the buttons that pick it. It is another way in, not the first one.
 - **Filters.** `IN` and `OUT` at the card's top right: every list holds only models that take and give all that is chosen. In one column they stand beside Find, whose row stays up while one is on.
+- **Which model, of several.** Opened from the composer's `+` it is headed `Add a model`, and from a model's pill `Change {name}`. With several asked, a row at its foot sets that model's thinking: `Thinking for {name}`.
 - **Where the message is.** The route, family and version in force sit on a 13% `--accent` wash, and the version has a `✓` in `--ok`. What the pointer is on is a 7% `--text` wash, so both stay visible while it wanders.
 
 ## Three columns where there is room, and one with a path where there is not

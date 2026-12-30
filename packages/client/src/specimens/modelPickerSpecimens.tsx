@@ -12,6 +12,9 @@ import type { Specimen } from "./registry";
  *  - `model-picker-side` — one as wide as a side panel, which has one column and a path;
  *  - `model-picker-phone` — a phone's.
  *
+ *  - `composer-several` and its three others — a message asked of two models and of three, with less room,
+ *    and on a phone (decision 0036).
+ *
  * A pick, a pin and a thinking level all take, held by the page.
  */
 
@@ -299,8 +302,8 @@ const MODELS: ChatPlanView["available"]["models"] = CATALOG.trim()
     };
   });
 
-function Stage({ width, phone = false }: { width: number; phone?: boolean }): JSX.Element {
-  const [overrides, setOverrides] = useState<ChatSettings>({ model: "claude-cli/claude-opus-5-5", reasoning: { effort: "high" } });
+function Stage({ width, phone = false, also }: { width: number; phone?: boolean; also?: ChatSettings["also"] }): JSX.Element {
+  const [overrides, setOverrides] = useState<ChatSettings>({ model: "claude-cli/claude-opus-5-5", reasoning: { effort: "high" }, ...(also !== undefined ? { also } : {}) });
   const plan = {
     settings: overrides,
     origin: { model: "override", reasoning: "override", tools: "unset", permissions: "unset" },
@@ -312,14 +315,21 @@ function Stage({ width, phone = false }: { width: number; phone?: boolean }): JS
   return (
     <PhoneContext.Provider value={phone}>
       <View width={width} height={640} justifyContent="flex-end">
-        <Composer plan={plan} overrides={overrides} onOverrides={setOverrides} onSend={() => undefined} value="" onValue={() => undefined} placeholder="Ask for more changes…" />
+        <Composer plan={plan} overrides={overrides} onOverrides={setOverrides} onSend={() => undefined} value="" onValue={() => undefined} placeholder={also !== undefined ? `Reply to all ${also.length + 1}` : "Ask for more changes…"} several={also !== undefined} />
       </View>
     </PhoneContext.Provider>
   );
 }
 
+const ONE_MORE: ChatSettings["also"] = [{ id: "a", model: "codex-cli/gpt-6.3-astra", reasoning: { effort: "high" } }];
+const TWO_MORE: ChatSettings["also"] = [...ONE_MORE, { id: "b", model: "anthropic/claude-opus-5-6" }];
+
 export const MODEL_PICKER_SPECIMENS: Record<string, Specimen> = {
   "model-picker": { width: 900, rn: () => <Stage width={900} /> },
   "model-picker-side": { width: 400, rn: () => <Stage width={400} /> },
   "model-picker-phone": { width: 390, rn: () => <Stage width={390} phone /> },
+  "composer-several": { width: 900, rn: () => <Stage width={900} also={ONE_MORE} /> },
+  "composer-several-three": { width: 900, rn: () => <Stage width={900} also={TWO_MORE} /> },
+  "composer-several-side": { width: 400, rn: () => <Stage width={400} also={TWO_MORE} /> },
+  "composer-several-phone": { width: 390, rn: () => <Stage width={390} phone also={ONE_MORE} /> },
 };

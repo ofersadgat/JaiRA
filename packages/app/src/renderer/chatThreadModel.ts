@@ -1163,6 +1163,9 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   return {
     taskId,
     project,
+    /** Whether it is a program's conversation (decision 0029), and its calls' records: which model answered what. */
+    program,
+    records,
     reading,
     earlier,
     queued,

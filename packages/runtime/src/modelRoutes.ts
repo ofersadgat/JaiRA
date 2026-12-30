@@ -800,6 +800,12 @@ export interface KnownModel {
   released?: number;
   /** Dollars per million tokens, in and out. */
   price?: { input: number; output: number };
+  /** The library's id for the model itself, the same on every route that serves it (`canonicalId`). */
+  canonical: string;
+  /** The thinking levels it takes, ascending: none where it takes no level, absent where the catalog does not know. */
+  efforts?: string[];
+  /** The level it thinks at when none is asked for, when its source says. */
+  defaultEffort?: string;
   /** What an alias row runs now (`claude-cli/opus` → `claude-opus-5-5`), in the catalog's own spelling. */
   runs?: string;
 }
@@ -814,6 +820,7 @@ export function knownModels(): KnownModel[] {
     .map((row) => {
       const id = keyForModel(row);
       const levels = PROVIDER_ROUTES.has(row.route) ? undefined : levelsSummary(id);
+      const takes = ModelInfo.instance.paramAcceptance(id);
       return {
         id,
         // Defaulted rather than left empty: every model takes text and answers with it, and a filter
@@ -821,6 +828,9 @@ export function knownModels(): KnownModel[] {
         input: [...(row.modalities?.input ?? ["text"])],
         output: [...(row.modalities?.output ?? ["text"])],
         ...(levels !== undefined ? { levels } : {}),
+        canonical: row.canonicalId ?? canonicalIdFor(row.model),
+        ...(takes.efforts !== undefined ? { efforts: [...takes.efforts] } : {}),
+        ...(takes.defaultEffort !== undefined ? { defaultEffort: takes.defaultEffort } : {}),
         ...(row.releasedAt !== undefined ? { released: row.releasedAt } : {}),
         ...(row.inputPerMillion !== undefined && row.outputPerMillion !== undefined ? { price: { input: row.inputPerMillion, output: row.outputPerMillion } } : {}),
         // Only where it says more than the id does: an alias, whose canonical id is another model's.

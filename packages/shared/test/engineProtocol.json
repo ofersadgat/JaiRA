@@ -291,6 +291,7 @@
     "project:join",
     "chat:queue",
     "chat:queueAct",
+    "chat:continueWith",
     "task:interrupt",
     "workspace:sync",
     "workspace:syncRun",

@@ -135,6 +135,7 @@ export function ChatStart({ surface }: { surface: ChatSurface }): JSX.Element {
           busy={surface.busy}
           overrides={overrides}
           onOverrides={setOverrides}
+          several
           placeholder="Ask for a change, or a question about the code…"
           draftKey={`chat:new:${project ?? ""}`}
           onSend={(message) => void surface.onNew(message, overrides, runAs ?? undefined)}
