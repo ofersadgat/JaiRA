@@ -172,7 +172,8 @@ describe("a value the line writes out several of (amended 2026-12-29)", () => {
   it("does not take a parameter for the variable of its name outside", () => {
     expect(takeApart("$x = 'ls'; & { param($x) & $x foo } rm", "powershell").commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
     expect(readingsOf("$x = 'ls'; & { param($x) & $x foo } rm", "powershell")[0]!.commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
-    expect(readingsOf("$x = 'ls'; function f($x) { & $x foo }; f rm", "powershell")[0]!.commands.find((c) => c.tokens.includes("foo"))!.dynamic).toBe(true);
+    // A function's is what its calls hand it.
+    expect(readingsOf("$x = 'ls'; function f($x) { & $x foo }; f rm", "powershell").map((r) => r.commands.map((c) => c.tokens.join(" ")))).toEqual([["rm foo"]]);
   });
 
   it("does the same in POSIX", () => {
@@ -202,6 +203,84 @@ describe("a value the line writes out several of (amended 2026-12-29)", () => {
     expect(each(`foreach ($a in 'x','y') { foreach ($b in ${list(40)}) { git $a; git push $a $b } }`)).toEqual(["?"]);
     expect(readingsOf(`foreach ($a in 'x','y') { foreach ($b in ${list(40)}) { git $a; git push $a $b } }`, "powershell").map((r) => r.commands[0]!.tokens.join(" "))).toEqual(["git x", "git y"]);
     expect(first("foreach ($e in 'git','ls') { & $e x }", "powershell").dynamic).toBe(true);
+  });
+});
+
+describe("a function's parameters, by its calls (amended 2026-12-29)", () => {
+  /** The first command of each reading, once each; a word nobody knows with a `?`. */
+  const runs = (line: string, dialect: "powershell" | "posix" = "powershell"): string[] =>
+    [...new Set(readingsOf(line, dialect, { env: ENV }).map((r) => (r.commands[0]?.words ?? []).map((w) => w.value + (w.dynamic === true ? "?" : "")).join(" ")))];
+
+  it("reads the body once for each call, its arguments together", () => {
+    expect(runs("function f($a, $b) { git $a $b }; f push main; f log dev")).toEqual(["git push main", "git log dev"]);
+    expect(runs("function f { param([Parameter(Mandatory=$true)][string]$p) git push $p }; f -p main")).toEqual(["git push main"]);
+    expect(runs("filter f($p) { git push $p }; 'x' | f main")).toEqual(["git push main"]);
+    // Sixty calls of three parameters are sixty readings, not sixty cubed.
+    const calls = Array.from({ length: 60 }, (_, k) => `f a${k} b${k} c${k}`).join("; ");
+    expect(runs(`function f($a, $b, $c) { git $a $b $c }; ${calls}`)).toHaveLength(60);
+  });
+
+  it("binds them as PowerShell does", () => {
+    const f = (list: string, call: string): string[] => runs(`function f(${list}) { git x $p $q }; ${call}`);
+    expect(f("$p, $q", "f -q 1 a")).toEqual(["git x a 1"]);
+    expect(f("$path, $q", "f -pa a b").at(0)).toBe("git x $p? b");
+    expect(f("[switch]$s, $p, $q", "f -s a b")).toEqual(["git x a b"]);
+    expect(f("[int]$p = 3, $q = 'd'", "f")).toEqual(["git x 3 d"]);
+    expect(f("$p, $q", "$e = ''; f $e b")).toEqual(["git x b"]);
+    // `0x10` is 16 by the time it is there; a type or an attribute may change more than that.
+    expect(f("$p, $q", "f 0x10 b")).toEqual(["git x $p? b"]);
+    expect(f("[IO.FileInfo]$p, $q", "f a b")).toEqual(["git x $p? b"]);
+    expect(f("[Alias('z')]$p, $q", "f a b")).toEqual(["git x $p? $q?"]);
+  });
+
+  it("reads `$args`, one of them or all", () => {
+    expect(runs("function f { git push $args }; f origin main; f")).toEqual(["git push origin main", "git push"]);
+    expect(runs("function f { git @args }; f push --force")).toEqual(["git push --force"]);
+    expect(runs("function f { & $args[0] x }; f git; f rm")).toEqual(["git x", "rm x"]);
+    // A block has an `$args` of its own.
+    expect(runs("function f { & { git push $args } main }; f --force")).toEqual(["git push $args?"]);
+  });
+
+  it("reads a list, a call in a loop, and a call made of another's parameters", () => {
+    expect(runs("function f($p) { foreach ($x in $p) { git push $x } }; f a, b")).toEqual(["git push a", "git push b"]);
+    expect(runs("function f($p) { git push $p }; foreach ($d in 'a', 'b') { f $d }")).toEqual(["git push a", "git push b"]);
+    expect(runs("function g($y) { git push $y }; function f($x) { g \"$x/z\" }; f a; f b")).toEqual(["git push a/z", "git push b/z"]);
+  });
+
+  it("leaves them unknown when a call is not followed, or the body changes them", () => {
+    const body = "function f($p) { git push $p }; ";
+    for (const rest of ["", "f @x", "& $z a; f b", "Set-Alias k f; k a; f b", "f (Get-Content x)", "f -nope a", "$x = $function:f; f b", "iex 'f a'; f b"]) {
+      expect(runs(body + rest)[0], rest).toBe("git push $p?");
+    }
+    for (const change of ["$p = \"x$p\"", "$script:p = 1", "& { param($p) ls }"]) expect(runs(`function f($p) { git push $p; ${change} }; f a`)[0], change).toBe("git push $p?");
+    expect(runs("function f($token) { git push $token }; f abc")).toEqual(["git push $token?"]);
+    expect(runs("function f($p) { f \"$p/a\"; git push $p }; f b").some((r) => r.includes("?"))).toBe(true);
+    // What a callee does not name itself is its caller's: not the line's variable of that name.
+    expect(runs("$p = 'x'; function g { git push $p }; function f($p) { g }; f a")).toEqual(["git push $p?"]);
+  });
+
+  it("does the same in POSIX", () => {
+    const posix = (line: string): string[] => runs(line, "posix");
+    for (const head of ["f() {", "function f {", "function f() {", "f ()\n{"]) expect(posix(`${head} git push $1 "\${2}"; }; f a b; f c d`), head).toEqual(["git push a b", "git push c d"]);
+    expect(posix('f() { git push "$@"; }; f origin main; f')).toEqual(["git push origin main", "git push"]);
+    expect(posix("f() { echo hi; git push; }; f")).toEqual(["echo hi"]);
+    expect(posix("g() { git push $1; }; f() { g $1/z; }; f a; f b")).toEqual(["git push a/z", "git push b/z"]);
+    const nested = readingsOf("f() { echo $(git push $1); }; f a; f b", "posix").map((r) => r.commands.at(-1)!.tokens.join(" "));
+    expect(nested).toEqual(["git push a", "git push b"]);
+    const local = readingsOf('f() { local b=$1; git push "$b"; }; f a; f c', "posix").map((r) => r.commands.at(-1)!.tokens.join(" "));
+    expect([...new Set(local)]).toEqual(["git push a", "git push c"]);
+    for (const line of ["f() { git push $1; }; f *.txt", "f() { git push $1; }; f $Z", "f() { git push $1; shift; }; f a", "f() { git push $1; }; export -f f; f a", "f() { git push $1; }; eval 'f x'; f a", "f() { git push $1; }", "git push $1"]) {
+      expect(posix(line)[0], line).toBe("git push $1?");
+    }
+  });
+
+  it("makes no request of a call that surely runs the function", () => {
+    const programs = (line: string): string[] => takeApart(line, "posix").commands.map((c) => c.program);
+    expect(programs("git() { ls; }; git push --force")).toEqual(["ls"]);
+    expect(programs("if x; then git() { ls; }; fi; git push --force")).toEqual(["x", "ls", "git"]);
+    expect(programs("false && git() { ls; }; git push --force")).toEqual(["false", "ls", "git"]);
+    expect(programs("git() { ls; }; unset -f git; git push --force").at(-1)).toBe("git");
+    expect(programs("(git() { ls; }); git push --force")).toEqual(["ls", "git"]);
   });
 });
 

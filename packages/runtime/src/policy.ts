@@ -1028,6 +1028,32 @@ export function decideCommand(policy: JairaPolicy, line: string, dialect: Comman
 }
 
 /**
+ * The directories a request may act in besides the one the line is in where it is written, for a line that
+ * defines functions: inside one, every directory the line is in from there on; past one that changes
+ * directory, every one the line is ever in. `undefined` when the line changes directory nowhere that matters.
+ */
+function directoriesOf(taken: TakenApart, dialect: CommandDialect, from: string, options: DecideCommandOptions): ((span: TextSpan) => string[]) | undefined {
+  const functions = taken.functions ?? [];
+  const moves: Array<{ at: number; to: string }> = [];
+  let here = from;
+  for (const request of taken.requests) {
+    if (request.kind !== "command" || !DIRECTORY_CHANGERS.includes(request.command.program)) continue;
+    const written = classifyRequest(request, dialect)?.paths[0];
+    if (written === undefined) continue;
+    const target = options.expand?.(written) ?? written;
+    here = isAbsolutePath(target) ? target : absolutize(target, here);
+    moves.push({ at: request.span.start, to: here });
+  }
+  if (moves.length === 0) return undefined;
+  const moving = functions.filter((fn) => moves.some((move) => move.at >= fn.start && move.at < fn.end));
+  return (span) => {
+    if (moving.some((fn) => span.start >= fn.end)) return [...new Set([from, ...moves.map((move) => move.to)])];
+    const own = functions.find((fn) => inside(span, fn));
+    return own === undefined ? [] : [...new Set(moves.filter((move) => move.at >= own.start).map((move) => move.to))];
+  };
+}
+
+/**
  * One decision for a line judged once for each value its variables may have (`readingsOf`; decision 0007
  * §4, amended 2026-12-29): the strictest reading's, over the parts of them all. A part every reading
  * holds alike is one part; one a chosen value changes is a part for each value, beside the others.
@@ -1094,6 +1120,9 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
   const unlooked: TextSpan[] = [];
   // What a backgrounded line starts (decision 0032): each request, with where it acts.
   const started: Array<{ command?: ParsedCommand; where: PartPlaces }> = [];
+  // A function's body acts where it is CALLED, and one that changes directory moves what follows its call:
+  // each is judged in every directory the line is in from there on, and the strictest answer decides.
+  const elsewhere = here !== undefined && taken.functions !== undefined ? directoriesOf(taken, dialect, here, options) : undefined;
   for (const request of taken.requests) {
     if (unlooked.some((span) => inside(request.span, span))) continue;
     const classified = classifyRequest(request, dialect);
@@ -1106,7 +1135,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
     // `find docs -exec rm {} +` removes under `docs`: `{}` stands for the places the find walks.
     if (classified.command?.program === "find" && classified.via?.at(-1) !== "find") findRoots = classified.paths.length > 0 ? classified.paths : ["."];
     else if (classified.via?.at(-1) === "find" && classified.paths.includes("{}")) classified.paths = classified.paths.flatMap((p) => (p === "{}" ? findRoots : [p]));
-    const where = partPlacesOf(classified, here, runs?.map((run) => run.dir), placeOptions, options.expand);
+    let where = partPlacesOf(classified, here, runs?.map((run) => run.dir), placeOptions, options.expand);
     // What a backgrounded line starts, for its `shell --run_in_background` part below: every request but a
     // runner that opens what it runs (that comes next, as requests of its own) and what is no request.
     if (options.background === true && opened === undefined && classified.noRequest !== true && classified.kind !== "env") {
@@ -1148,7 +1177,16 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
       }
       continue;
     }
-    const judged = judgePart(policy, classified, options, here, where);
+    let judged = judgePart(policy, classified, options, here, where);
+    for (const dir of elsewhere?.(request.span) ?? []) {
+      if (judged === undefined || judged.verdict === "denied") break;
+      if (dir === here) continue;
+      const there = partPlacesOf(classified, dir, runs?.map((run) => run.dir), placeOptions, options.expand);
+      const answer = judgePart(policy, classified, options, dir, there);
+      if (answer === undefined || !isStricter(answer.verdict, judged.verdict)) continue;
+      judged = answer;
+      where = there;
+    }
     // `cd infra && rm x` is about `infra/x`: the directory moves for what follows it on the line.
     if (classified.noRequest === true && DIRECTORY_CHANGERS.includes(classified.command?.program ?? "") && classified.paths[0] !== undefined && here !== undefined) {
       const target = options.expand?.(classified.paths[0]) ?? classified.paths[0];

@@ -16,7 +16,10 @@
  *  - a .NET call (`[IO.File]::WriteAllText(…)`, `(Get-Item x).Delete()`) or a property set on an object
  *    is code nobody can read off the line — a `code` request, the subject `script` — unless it is a
  *    call that changes nothing (`POWERSHELL_PURE_METHODS`, `POWERSHELL_PURE_STATICS`);
- *  - `function`, `filter`, `class` define what a name runs, and `using module` loads code.
+ *  - `class` and `enum` define what a name is, and `using module` loads code.
+ *
+ * A `function` or `filter` is its body, taken apart where it is written, its parameters read as what the line's
+ * calls hand them (`shellVariables.ts`). A call of one is no request of its own: its body's are what it does.
  *
  * A line PowerShell itself would refuse to parse — an unterminated string, a missing brace, `<` — is
  * unparsed. PowerShell runs none of a script it cannot parse, and the policy asks rather than allows.
@@ -28,8 +31,8 @@
  */
 import type { TextSpan } from "./commandParts";
 import type { ShellRequest } from "./shellCommand";
-import { POWERSHELL_PURE_METHODS, POWERSHELL_PURE_STATICS, isHarmlessVariable } from "./shellTables";
-import type { VariableScope } from "./shellVariables";
+import { POWERSHELL_ALIASES, POWERSHELL_PURE_METHODS, POWERSHELL_PURE_STATICS, isHarmlessVariable } from "./shellTables";
+import { setIn, type CallArgument, type FunctionCall, type FunctionReads, type VariableScope } from "./shellVariables";
 import type { ShellToken, ShellWalk } from "./shellWords";
 
 export interface PowerShellHooks {
@@ -40,6 +43,93 @@ export interface PowerShellHooks {
    * `$env:TEMP`. Absent, every variable is decided when the line runs.
    */
   scope?: VariableScope;
+  /** The text defines a function, name and body, here. */
+  defined?(span: TextSpan): void;
+}
+
+/** One parameter of a function: what a value it is given becomes, and what it is without one. */
+interface Parameter {
+  /** Lowercase. */
+  name: string;
+  /** `text`: as given. `string`: the same, a list made one string. `number`: when it is written as one. `list`: one value is a list of it. `other`: a type that may change it. */
+  kind: "text" | "string" | "number" | "list" | "switch" | "other";
+  /** Its default, when that is a literal; `null` when it is anything else. */
+  given?: string | null;
+}
+
+const NUMBER_TYPES = new Set(["int", "int32", "int64", "long", "double", "single", "float", "decimal", "byte", "uint32", "uint64"]);
+
+/** A number written the one way PowerShell writes it back: `5` — not `05`, `0x10` or `1.0`. */
+const isPlainNumber = (value: string): boolean => /^(?:0|-?[1-9]\d{0,8})$/.test(value);
+
+/** `-Path x` names the parameter `path`: in any case, or by the start of it no other shares. */
+function parameterNamed(written: string, list: readonly Parameter[]): Parameter | undefined {
+  const name = written.slice(1).toLowerCase();
+  const exact = list.find((p) => p.name === name);
+  if (exact !== undefined) return exact;
+  const some = list.filter((p) => p.name.startsWith(name));
+  return some.length === 1 ? some[0] : undefined;
+}
+
+/**
+ * What each of a function's parameters is in one call, and what is left over for `$args` — named ones
+ * first, then the rest in order, as PowerShell binds them. A name in neither is not known; `undefined`
+ * when nothing is: a parameter named that is none of them, or named twice.
+ */
+function boundIn(list: readonly Parameter[], call: FunctionCall): { values: Map<string, CallArgument>; rest: CallArgument[] } | undefined {
+  const given = new Map<string, CallArgument>();
+  const loose: CallArgument[] = [];
+  for (let k = 0; k < call.args.length; k++) {
+    const arg = call.args[k]!;
+    if (arg.name === undefined || list.length === 0) {
+      loose.push(arg);
+      continue;
+    }
+    const parameter = parameterNamed(arg.name, list);
+    if (parameter === undefined || given.has(parameter.name)) return undefined;
+    const next = call.args[k + 1];
+    if (parameter.kind === "switch") {
+      if (next?.bound === true) k++;
+      given.set(parameter.name, {});
+      continue;
+    }
+    if (next === undefined || next.name !== undefined) return undefined;
+    given.set(parameter.name, next);
+    k++;
+  }
+  const values = new Map<string, CallArgument>();
+  for (const parameter of list) {
+    const { name, kind } = parameter;
+    const arg = given.get(name) ?? (kind === "switch" ? undefined : loose.shift());
+    if (kind === "switch" || kind === "other") continue;
+    if (arg === undefined) {
+      const without = parameter.given === undefined ? (kind === "text" || kind === "string" ? "" : null) : parameter.given;
+      if (without !== null) values.set(name, { value: without });
+    } else if (kind === "text") values.set(name, arg);
+    else if (kind === "list") values.set(name, arg.items !== undefined ? { items: arg.items } : arg);
+    else if (arg.value !== undefined && (kind === "string" || isPlainNumber(arg.value))) values.set(name, arg);
+  }
+  return { values, rest: loose };
+}
+
+/** What a function's body reads off a call: its parameters, less the ones `changed` in it, and `$args`. `list` undefined: not read. */
+function readsOf(list: readonly Parameter[] | undefined, changed: ReadonlySet<string>): FunctionReads {
+  const names = new Set((list ?? []).map((p) => p.name).filter((name) => !changed.has(name)));
+  return {
+    has: (key) => list !== undefined && (names.has(key) || /^args(?:\[\d+\])?$/.test(key)),
+    read: (call, key) => {
+      const bound = boundIn(list!, call);
+      if (bound === undefined || names.has(key)) return bound?.values.get(key);
+      const rest = bound.rest.map((arg) => (arg.bound === true ? undefined : (arg.value ?? arg.name)));
+      const nth = /^args\[(\d+)\]$/.exec(key);
+      if (nth !== null) {
+        const value = rest[Number(nth[1])];
+        return value !== undefined ? { value } : undefined;
+      }
+      if (rest.some((value) => value === undefined)) return undefined;
+      return rest.length === 1 ? { value: rest[0]!, items: [rest[0]!] } : { items: rest as string[] };
+    },
+  };
 }
 
 /** A line PowerShell would refuse to parse. */
@@ -136,6 +226,12 @@ class Parser {
   unparsed: string | undefined;
   /** The regions the parser is inside, outermost first (`{…}`, `$(…)`): what each request was opened out of. */
   private readonly marks: string[] = [];
+  /** How many script blocks handed to something else (`Start-Job { … }`, `$x = { … }`) the walk is in: where they run, the line's functions may not be. */
+  private elsewhere = 0;
+  /** How many script blocks the walk is in, inside the function being read: each has an `$args` of its own. */
+  private blocks = 0;
+  /** The command being read runs the blocks it is handed right here (`ForEach-Object { … }`). */
+  private runsBlocks = false;
 
   constructor(
     private readonly text: string,
@@ -383,13 +479,19 @@ class Parser {
     let nothing = false;
     // `& { … }`, `. { … }`: the block runs here — and was taken apart where it was written.
     let block = false;
+    // The words as a function is handed them: an empty variable is an argument to it.
+    const handed: ShellToken[] = [];
+    const outer = this.runsBlocks;
     if (lead !== undefined && this.text[this.i] === "{") {
-      this.region(1, "}", "{…}");
+      this.runsBlocks = true;
+      this.scriptBlock();
       block = true;
     } else {
       nothing = this.emptyReference() !== undefined;
-      words.push(this.generic());
+      words.push(this.word());
+      handed.push(words[0]!);
     }
+    this.runsBlocks = !block && /^(?:%|\?|foreach|foreach-object|where|where-object)$/i.test(words[0]!.value);
     let element = false;
     for (;;) {
       this.blanks();
@@ -404,32 +506,109 @@ class Parser {
       if (this.redirect()) continue;
       if (ch === "<") throw new Syntax("the '<' operator is reserved for future use");
       if (this.text.startsWith("--%", this.i) && (this.text[this.i + 3] === undefined || isBlank(this.text[this.i + 3]) || this.text[this.i + 3] === "\n")) {
-        words.push(...this.verbatim());
+        const rest = this.verbatim();
+        words.push(...rest);
+        handed.push(...rest);
         continue;
       }
       // An empty variable alone is no argument.
       const past = this.emptyReference();
       if (past !== undefined) {
         this.readThrough(this.i, { end: past, value: "" });
+        handed.push({ type: "word", value: "", ...this.span(this.i, past), map: [], ...(element ? { element: true } : {}) });
         this.i = past;
         element = false;
         continue;
       }
-      const tokens = this.argument();
+      const tokens = this.allArguments() ?? this.argument();
+      // `ForEach-Object -Parallel { … }` runs its block in a session of its own.
+      if (tokens.some((t) => t.parameter === true && /^-(?:pa|as)/i.test(t.value))) this.runsBlocks = false;
       if (element) {
-        tokens[0] = { ...tokens[0]!, element: true };
+        if (tokens[0] !== undefined) tokens[0] = { ...tokens[0], element: true };
         element = false;
       }
       words.push(...tokens);
+      handed.push(...tokens);
     }
+    this.runsBlocks = outer;
     if (element) throw new Syntax("a value is missing after ','");
-    if (!block && !nothing && words.length > 0) this.merge(this.hooks.argv(words, this.viaNow(), this.depth));
+    if (block || nothing || words.length === 0 || this.calls(handed)) return;
+    this.merge(this.hooks.argv(words, this.viaNow(), this.depth));
+  }
+
+  /**
+   * A command as a call of the function of its name, if the line defines one: what its parameters are.
+   * True when that function is surely what runs, so that its body — judged where it is written — is
+   * everything this does. An alias of the name comes before it.
+   */
+  private calls(words: readonly ShellToken[]): boolean {
+    const scope = this.hooks.scope;
+    const head = words[0]!;
+    if (scope === undefined) return false;
+    if (head.dynamic === true) {
+      if (head.early !== true) scope.callsAny();
+      return false;
+    }
+    let call: FunctionCall | undefined = { args: [] };
+    for (const word of words.slice(1)) {
+      // `@params`: any arguments at all.
+      if (word.dynamic === true && /^@[\w:?]+$/.test(word.value)) call = undefined;
+      if (call === undefined) break;
+      const known = word.dynamic !== true && word.code !== true && !(/^[-+.]?\d/.test(word.value) && NUMBER.exec(word.value.replace(/^[-+]/, ""))?.[0].length === word.value.replace(/^[-+]/, "").length && !isPlainNumber(word.value));
+      const last = call.args.at(-1);
+      if (word.element === true && last !== undefined && last.name === undefined) {
+        const items = last.items ?? (last.value !== undefined ? [last.value] : undefined);
+        const { bound } = last;
+        call.args[call.args.length - 1] = { ...(items !== undefined && known ? { items: [...items, word.value] } : {}), ...(bound === true ? { bound } : {}) };
+      } else if (word.parameter === true) call.args.push({ name: word.value });
+      else call.args.push({ ...(known ? { value: word.value } : {}), ...(word.bound === true ? { bound: true as const } : {}) });
+    }
+    scope.calls(head.value, call, words.some((word) => word.early === true));
+    return this.elsewhere === 0 && scope.surely(head.value) && !Object.hasOwn(POWERSHELL_ALIASES, head.value.toLowerCase());
+  }
+
+  /** `$args` or `@args` standing alone in a function's body, every one known: each a word of its own. */
+  private allArguments(): ShellToken[] | undefined {
+    const scope = this.hooks.scope;
+    const from = this.i;
+    const m = /^([$@])args(?=[\s;|)}]|$)/i.exec(this.text.slice(from, from + 6));
+    if (m === null || scope === undefined || scope.frame === undefined || this.blocks > 0) return undefined;
+    const items = scope.items("args");
+    if (items === undefined) return undefined;
+    this.i += m[0].length;
+    const span = this.span(from, this.i);
+    scope.record({ span, name: m[0], value: items.join(" ") });
+    return items.map((value, k) => ({
+      type: "word" as const,
+      value,
+      ...span,
+      map: Array.from({ length: value.length }, (_, c) => this.at(from + Math.min(c, m[0].length - 1))),
+      ...(m[1] === "$" && k > 0 ? { element: true } : {}),
+    }));
+  }
+
+  /** A script block at `this.i`, taken apart where it is written. */
+  private scriptBlock(): void {
+    const away = this.runsBlocks ? 0 : 1;
+    this.elsewhere += away;
+    this.blocks++;
+    this.region(1, "}", "{…}");
+    this.blocks--;
+    this.elsewhere -= away;
+  }
+
+  /** {@link generic}, marked when it is made of a variable nothing is listed for yet. */
+  private word(): ShellToken {
+    const scope = this.hooks.scope;
+    if (scope === undefined) return this.generic();
+    const { read, early } = scope.reading(() => this.generic());
+    return early ? { ...read, early: true } : read;
   }
 
   /** One argument: a parameter (`-Path`, `-Path:x` — two words), or a word. */
   private argument(): ShellToken[] {
     if (isDash(this.text[this.i]) && /[A-Za-z_?]/.test(this.text[this.i + 1] ?? "")) return this.parameter();
-    return [this.generic()];
+    return [this.word()];
   }
 
   /** `-Name`, and `-Name:value` with its value marked `bound`. Any of PowerShell's dashes, written as `-`. */
@@ -441,13 +620,13 @@ class Parser {
     if (isQuote(this.text[j])) return [this.generic()];
     const map = [this.at(from)];
     for (let k = from + 1; k < j; k++) map.push(this.at(k));
-    const flag: ShellToken = { type: "word", value: `-${this.text.slice(from + 1, j)}`, start: this.at(from), end: this.end(j), map };
+    const flag: ShellToken = { type: "word", value: `-${this.text.slice(from + 1, j)}`, start: this.at(from), end: this.end(j), map, parameter: true };
     this.i = j;
     if (this.text[j] !== ":") return [flag];
     this.i++;
     this.blanks();
     if (this.endsCommand() || this.text[this.i] === ",") throw new Syntax(`a value is missing after '${flag.value}:'`);
-    return [flag, { ...this.generic(), bound: true }];
+    return [flag, { ...this.word(), bound: true }];
   }
 
   /** `--%`: the rest of the line, to a newline or a `|`, goes to the program as it is written. */
@@ -533,7 +712,7 @@ class Parser {
     const c = this.text[this.i];
     const n = this.text[this.i + 1];
     if (c === "{") {
-      this.region(1, "}", "{…}");
+      this.scriptBlock();
       code = true;
       keep(from, this.i);
       return token();
@@ -579,7 +758,7 @@ class Parser {
     if (c === "$") {
       // `& $e …` after `$e = "…"`: the word is the value — unless a member or an index of it is taken.
       // An empty one is left as it is written, for whoever reads the word alone (`command`).
-      const ref = this.certainAt(this.i);
+      const ref = this.nthArgument(this.i) ?? this.certainAt(this.i);
       if (ref !== undefined && ref.value !== "" && !this.memberAt(ref.end)) {
         add(this.readThrough(this.i, ref));
         this.i = ref.end;
@@ -660,8 +839,18 @@ class Parser {
       name = m[0];
       end = j + 1 + m[0].length;
     }
+    // A block's own `$args`, not the function's it is written in.
+    if (this.blocks > 0 && name.toLowerCase() === "args") return undefined;
     const value = scope.value(name);
     return value === undefined ? undefined : { end, value };
+  }
+
+  /** `$args[0]` at `j`, in a function's body. */
+  private nthArgument(j: number): { end: number; value: string } | undefined {
+    const m = /^\$args\[(\d+)\]/i.exec(this.text.slice(j, j + 12));
+    if (m === null || this.blocks > 0) return undefined;
+    const value = this.hooks.scope?.value(`args[${m[1]}]`);
+    return value === undefined ? undefined : { end: j + m[0].length, value };
   }
 
   /** The reference standing alone at `this.i`, when its value is empty: where it ends. */
@@ -943,7 +1132,7 @@ class Parser {
 
   /** Read from `from` again without consuming or requesting anything: that text was taken apart already. */
   private aside<T>(from: number, read: () => T | undefined): T | undefined {
-    const { i, unparsed } = this;
+    const { i, unparsed, elsewhere, blocks, runsBlocks } = this;
     const requests = this.requests.length;
     const marks = this.marks.length;
     this.i = from;
@@ -955,6 +1144,9 @@ class Parser {
     } finally {
       this.i = i;
       this.unparsed = unparsed;
+      this.elsewhere = elsewhere;
+      this.blocks = blocks;
+      this.runsBlocks = runsBlocks;
       this.requests.length = requests;
       this.marks.length = marks;
     }
@@ -1069,8 +1261,12 @@ class Parser {
       else if (c === "$") {
         if (!this.dollar()) throw new Syntax("unexpected '$'");
       } else if (c === "(") this.region(1, ")", "(…)");
-      else if (c === "{") this.region(1, "}", "{…}");
-      else if (c === "[") {
+      else if (c === "{") {
+        const outer = this.runsBlocks;
+        this.runsBlocks = false;
+        this.scriptBlock();
+        this.runsBlocks = outer;
+      } else if (c === "[") {
         if (!operand) {
           this.region(1, "]", "[…]");
           continue;
@@ -1479,6 +1675,8 @@ class Parser {
         return;
       case "function":
       case "filter":
+        this.definition(from);
+        return;
       case "workflow":
       case "configuration": {
         // It defines what a name runs for the rest of the line; the body is taken apart all the same.
@@ -1555,6 +1753,120 @@ class Parser {
       default:
         throw new Syntax(`unexpected '${word}'`);
     }
+  }
+
+  /** `function name(…) { … }`, past its keyword: its body, read as its calls run it. */
+  private definition(from: number): void {
+    const scope = this.hooks.scope;
+    this.blanks();
+    const written = /^[^\s({]*/.exec(this.text.slice(this.i))![0];
+    this.i += written.length;
+    const name = written.replace(/^(?:global|script|local|private):/i, "");
+    if (name === "") throw new Syntax("a function's name is missing");
+    this.blanks();
+    let list: Parameter[] | undefined = [];
+    if (this.text[this.i] === "(") {
+      const open = this.i;
+      this.region(1, ")", "(…)");
+      list = this.parametersAt(open + 1, this.i - 1);
+    }
+    this.lines();
+    // Its `param` block, and where what it does begins.
+    const bodyFrom = this.i;
+    const block = this.paramBlockAt(bodyFrom);
+    if (block !== undefined) list = block.list;
+    const codeFrom = block?.end ?? bodyFrom + 1;
+    const end = this.aside(bodyFrom, () => {
+      this.skipBraces();
+      return this.i;
+    });
+    const { blocks, runsBlocks } = this;
+    this.blocks = 0;
+    this.runsBlocks = false;
+    scope?.enterFunction(name, readsOf(end === undefined ? undefined : list, end === undefined ? new Set() : setIn(this.text.slice(codeFrom, end))));
+    try {
+      this.body();
+    } finally {
+      scope?.leaveFunction();
+    }
+    this.blocks = blocks;
+    this.runsBlocks = runsBlocks;
+    // What it changes was looked for in the wrong text: nothing is known of its parameters.
+    if (end !== undefined && end !== this.i) scope?.calls(name, undefined, false);
+    scope?.defines(name);
+    this.hooks.defined?.(this.span(from, this.i));
+  }
+
+  /** The `param(…)` a body at `j` begins with: its parameters — `undefined` when they were not read — and where it ends. */
+  private paramBlockAt(j: number): { list: Parameter[] | undefined; end: number } | undefined {
+    const block = this.aside(j, () => {
+      if (this.text[this.i] !== "{") return undefined;
+      this.i++;
+      this.lines();
+      const attributes = this.i;
+      this.attributes();
+      const positional = !/positionalbinding/i.test(this.text.slice(attributes, this.i));
+      if (this.keyword() !== "param") return undefined;
+      this.i += "param".length;
+      this.lines();
+      if (this.text[this.i] !== "(") return undefined;
+      const open = this.i;
+      this.region(1, ")", "(…)");
+      return { positional, open, end: this.i };
+    });
+    return block === undefined ? undefined : { list: block.positional ? this.parametersAt(block.open + 1, block.end - 1) : undefined, end: block.end };
+  }
+
+  /** The parameters written `from`…`to`; `undefined` when one says something of itself this does not follow. */
+  private parametersAt(from: number, to: number): Parameter[] | undefined {
+    return this.aside(from, () => {
+      const out: Parameter[] = [];
+      for (;;) {
+        this.lines();
+        if (this.i >= to) return out;
+        let kind: Parameter["kind"] = "text";
+        while (this.text[this.i] === "[") {
+          const type = this.typeLiteral().toLowerCase().replace(/^system\./, "");
+          this.lines();
+          if (/^parameter\s*\(\s*(?:mandatory(?:\s*=\s*\$true)?)?\s*\)$/.test(type)) continue;
+          if (type === "string") kind = "string";
+          else if (type === "object" || type === "psobject") kind = "text";
+          else if (type === "switch" || type === "management.automation.switchparameter") kind = "switch";
+          else if (type === "string[]" || type === "object[]" || type === "array") kind = "list";
+          else if (NUMBER_TYPES.has(type)) kind = "number";
+          else if (/^[\w.]+(?:\[\])?$/.test(type)) kind = "other";
+          // `[Alias('p')]`, `[Parameter(Position = 1)]`: how it is bound is not what its place says.
+          else return undefined;
+        }
+        const name = /^\$(?:\{([^}`:]+)\}|([A-Za-z0-9_]+))/.exec(this.text.slice(this.i, this.i + 258));
+        if (name === null) return undefined;
+        this.i += name[0].length;
+        this.lines();
+        const parameter: Parameter = { name: (name[1] ?? name[2]!).toLowerCase(), kind };
+        if (this.text[this.i] === "=") {
+          this.i++;
+          this.lines();
+          const start = this.i;
+          for (let depth = 0; this.i < to && (depth > 0 || this.text[this.i] !== ","); ) {
+            const c = this.text[this.i]!;
+            if (isQuote(c)) {
+              this.quoted();
+              continue;
+            }
+            if ("([{".includes(c)) depth++;
+            else if (")]}".includes(c)) depth--;
+            this.i++;
+          }
+          this.hooks.scope?.begins();
+          const written = this.text.slice(start, this.i).trim();
+          const value = isPlainNumber(written) ? written : this.literalAt(start, this.i);
+          parameter.given = value === undefined || this.hooks.scope?.chose === true ? null : value;
+        }
+        out.push(parameter);
+        if (this.i < to && this.text[this.i] !== ",") return undefined;
+        this.i++;
+      }
+    });
   }
 
   /** `foreach ($x in …) { … }` — PowerShell 7's `-Parallel` and `-ThrottleLimit n` read past. */

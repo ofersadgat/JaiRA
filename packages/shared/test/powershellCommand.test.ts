@@ -167,9 +167,16 @@ describe("PowerShell that acts without a command", () => {
     expect(pieces("$files.Where({ $_.Length -gt 0 }); $files.ForEach('Delete')")).toEqual(["code «$files.ForEach('Delete')»"]);
   });
 
-  it("treats what defines a name as not modelled, and still judges what its body runs", () => {
-    expect(takeApart("function git { Remove-Item -Recurse * }; git status", "powershell")).toMatchObject({ unparsed: true, reason: "'function' is not modelled" });
-    expect(pieces("function git { Remove-Item -Recurse * }; git status")).toEqual(["unparsed «function git { Remove-Item -Recurse * }»", "command «Remove-Item -Recurse *»", "command «git status»"]);
+  it("reads a function as what its body runs, and a call of it as nothing more", () => {
+    expect(takeApart("function git { Remove-Item -Recurse * }; git status", "powershell").unparsed).toBe(false);
+    expect(pieces("function git { Remove-Item -Recurse * }; git status")).toEqual(["command «Remove-Item -Recurse *»"]);
+    // An alias comes before a function of its name; a function defined in a branch may not be there, nor one in another session.
+    expect(pieces("function r { git log }; r x")).toEqual(["command «git log»", "command «r x»"]);
+    expect(pieces("if ($c) { function git { ls } }; git push --force").at(-1)).toBe("command «git push --force»");
+    expect(pieces("function git { ls }; Start-Job { git push --force }")).toContain("command «git push --force»");
+    expect(pieces("function git { ls }; 1..2 | ForEach-Object { git push }")).not.toContain("command «git push»");
+    expect(takeApart("class A { }; git status", "powershell")).toMatchObject({ unparsed: true, reason: "'class' is not modelled" });
+    expect(takeApart("workflow w { ls }; w", "powershell")).toMatchObject({ unparsed: true, reason: "'workflow' is not modelled" });
     expect(pieces("using module ./Evil.psm1")).toEqual(["unvouched «using module ./Evil.psm1»"]);
     expect(pieces("using namespace System.IO; git status")).toEqual(["command «git status»"]);
   });

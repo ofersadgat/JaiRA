@@ -18,6 +18,11 @@
  * `$i++`) leaves the variable unknown. What it is before anything sets it is on the list too, unless a
  * place that surely ran first set it.
  *
+ * A function's PARAMETERS are variables like any others, and each CALL the text makes is a place that sets
+ * them all (amended 2026-12-29 (later)): `function f($p) { rm $p }; f a; f b` is read once for each call, its
+ * arguments together ({@link FunctionCall}). A call this does not follow — `& $x`, a splat, an alias — leaves
+ * them unknown, and so does a function nothing is seen to call.
+ *
  * Never:
  *  - a name that looks like a secret's — its value would be drawn in the approval for anybody to read;
  *  - a variable the shell keeps itself (`$PWD`, `$_`, `$args`, `%ERRORLEVEL%`);
@@ -107,7 +112,24 @@ const POWERSHELL_ENVIRONMENT = /(?<![$\w{])env:|setenvironmentvariable|\[(?:syst
 
 /** POSIX that can set a variable this does not follow. */
 const POSIX_UNFOLLOWED =
-  /(?<![\w./$-])(?:eval|source|read|declare|typeset|local|readonly|unset|getopts|mapfile|readarray|let|set|select|printf|export\s+-n)(?![\w.-])|\(\(|(?:^|[\n;&|(){}]|\b(?:then|do|else)\b)\s*\.\s+\S/;
+  /(?<![\w./$-])(?:eval|source|read|declare|typeset|local(?=\s+-)|readonly|unset|getopts|mapfile|readarray|let|set|select|printf|export\s+-n)(?![\w.-])|\(\(|(?:^|[\n;&|(){}]|\b(?:then|do|else)\b)\s*\.\s+\S/;
+
+/**
+ * PowerShell that can call a function, or change what its name runs, where no call is written: the
+ * `function:` drive, `Get-Command`, an alias, and the `--%` that ends PowerShell's reading of a line.
+ */
+const POWERSHELL_CALLS_UNFOLLOWED = /function:|(?<![\w-])(?:get-command|gcm|set-alias|new-alias|sal|nal)(?![\w-])|--%/i;
+
+/**
+ * POSIX that can call a function where no call is written, change what its name runs, or change its
+ * arguments under it (`shift`, `set --`) — and `case`, whose `)` closes nothing.
+ */
+const POSIX_CALLS_UNFOLLOWED =
+  /(?<![\w./$-])(?:eval|source|set|shift|alias|trap|unset|case|select|coproc|command_not_found_handle|export\s+-[a-z]*f)(?![\w.-])|(?:^|[\n;&|(){}]|\b(?:then|do|else)\b)\s*\.\s+\S/;
+
+/** A POSIX function's name where it is defined, up to its body. Group 1 after `function`, group 2 before `()`. */
+export const POSIX_DEFINITION = /(?:function[ \t]+([^\s;&|<>()$`'"\\{}=]+)(?:[ \t]*\([ \t]*\))?|([A-Za-z_][^\s;&|<>()$`'"\\{}=]*)[ \t]*\([ \t]*\))\s*(?=\{\s|\()/.source;
+const POWERSHELL_DEFINITION = /(?<![\w$.-])(?:function|filter)\s+(?:(?:global|script|local|private):)?([^\s({]+)/gi;
 
 /** cmd that sets a variable — and so changes what `%X%` is, on a line of its own after it. */
 const CMD_UNFOLLOWED = /(?<![\w-])(?:set|call|setlocal)(?![\w-])/i;
@@ -209,6 +231,46 @@ export class VariableChoices {
   }
 }
 
+/** One argument a call hands a function: its value, or its elements when it is a list; neither when not known. */
+export interface CallArgument {
+  value?: string;
+  items?: string[];
+  /** A PowerShell parameter's name, dash first (`-Path`): the argument after it is its value. */
+  name?: string;
+  /** The value a PowerShell parameter was given with a colon (`-Path:x`). */
+  bound?: true;
+}
+
+/** One call of a function. `open`: arguments past these that nobody can count (a glob, an unquoted `$x`). */
+export interface FunctionCall {
+  args: CallArgument[];
+  open?: true;
+}
+
+/** What a function's body reads off the call that runs it. */
+export interface FunctionReads {
+  /** Whether `key` is one of its parameters — or of what the shell keeps its arguments in — and not changed in its body. */
+  has(key: string): boolean;
+  /** What `key` is in `call`; undefined when that is not known. */
+  read(call: FunctionCall, key: string): { value?: string; items?: string[] } | undefined;
+}
+
+/** A function whose body is being read: where its calls are listed. */
+export interface FunctionFrame {
+  key: string;
+  reads: FunctionReads;
+}
+
+/** A POSIX function's `$1`…, and all of them at once as `@`. */
+export const POSITIONAL: FunctionReads = {
+  has: (key) => /^(?:[1-9]\d*|@)$/.test(key),
+  read: ({ args, open }, key) => {
+    if (key === "@") return open === true || args.some((a) => a.value === undefined) ? undefined : { items: args.map((a) => a.value!) };
+    const arg = args[Number(key) - 1];
+    return arg ?? (open === true ? undefined : { value: "" });
+  },
+};
+
 /** What one text does to its variables, as far as this follows it. */
 interface Analysis {
   /** Nothing on the text is certain: it can set variables a way this does not follow. */
@@ -223,31 +285,45 @@ interface Analysis {
   environmentAll: boolean;
   /** POSIX: `IFS` is touched, so no unquoted value can be said to stay one word. */
   splitting: boolean;
+  /** The functions the text defines (by key). */
+  functions: Set<string>;
+  /** It may call them, or change what their names run, a way this does not follow. */
+  callsUnfollowed: boolean;
 }
 
 const bump = (map: Map<string, number>, key: string): void => {
   map.set(key, (map.get(key) ?? 0) + 1);
 };
 
-/** Every variable a parameter list names — `param($x)`, `function f($x)`: the caller sets it, not the text. */
-function parametersOf(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(/\bparam\s*\(|\b(?:function|filter|workflow|configuration)\s+[^\s({]+\s*\(/gi)) {
+/** Where the text writes a parameter list — `param($x)`, `function f($x)` — up to its `)`. */
+function parameterLists(text: string): Array<[number, number]> {
+  return [...text.matchAll(/\bparam\s*\(|\b(?:function|filter|workflow|configuration)\s+[^\s({]+\s*\(/gi)].map((m) => {
     let depth = 1;
     let end = m.index + m[0].length;
     for (; end < text.length && depth > 0; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
-    for (const name of text.slice(m.index, end).matchAll(POWERSHELL_REFERENCE)) out.push((name[1] ?? name[2]!).toLowerCase());
-  }
-  return out;
+    return [m.index, end];
+  });
+}
+
+/** The variables (by key) a PowerShell text may set, one way or another. */
+export function setIn(text: string): ReadonlySet<string> {
+  const { assigned, touched } = analysePowerShell(text);
+  return new Set([...assigned.keys(), ...touched]);
 }
 
 function analysePowerShell(text: string): Analysis {
-  const out: Analysis = { all: POWERSHELL_UNFOLLOWED.test(text), assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: POWERSHELL_ENVIRONMENT.test(text), splitting: false };
+  const out: Analysis = { all: POWERSHELL_UNFOLLOWED.test(text), assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: POWERSHELL_ENVIRONMENT.test(text), splitting: false, functions: new Set([...text.matchAll(POWERSHELL_DEFINITION)].map((m) => m[1]!.toLowerCase())), callsUnfollowed: POWERSHELL_CALLS_UNFOLLOWED.test(text) };
+  const lists = parameterLists(text);
   for (const m of text.matchAll(POWERSHELL_REFERENCE)) {
     const name = m[1] ?? m[2]!;
     const at = m.index;
     const before = text.slice(0, at);
     const after = text.slice(at + m[0].length);
+    // A parameter's: the caller sets it, and `= x` after it is its default.
+    if (lists.some(([from, to]) => at >= from && at < to)) {
+      out.touched.add(name.toLowerCase());
+      continue;
+    }
     const assigning = POWERSHELL_ASSIGNS.test(after) || /(?<![\w-])(?:\+\+|--)$/.test(before);
     const colon = name.indexOf(":");
     const drive = colon > 0 ? name.slice(0, colon).toLowerCase() : undefined;
@@ -263,7 +339,6 @@ function analysePowerShell(text: string): Analysis {
     } else if (assigning) bump(out.assigned, own);
     else if (/^\s+in\b/i.test(after) && /foreach\s*\(\s*$/i.test(before)) bump(out.assigned, own);
   }
-  for (const name of parametersOf(text)) out.touched.add(name);
   // `$a, $b = 'x', 'y'`: each is set, and only the last is written before the `=`.
   for (const m of text.matchAll(/(?:\$\{?\w+\}?\s*,\s*)+\$\{?\w+\}?\s*=(?!=)/g)) for (const name of m[0].matchAll(/\w+/g)) out.touched.add(name[0].toLowerCase());
   return out;
@@ -271,7 +346,7 @@ function analysePowerShell(text: string): Analysis {
 
 function analysePosix(text: string): Analysis {
   const all = POSIX_UNFOLLOWED.test(text);
-  const out: Analysis = { all, assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: all, splitting: /\bIFS\b/.test(text) };
+  const out: Analysis = { all, assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: all, splitting: /\bIFS\b/.test(text), functions: new Set([...text.matchAll(new RegExp(`(?:^|[\\s;&|(){}])${POSIX_DEFINITION}`, "g"))].map((m) => (m[1] ?? m[2])!)), callsUnfollowed: POSIX_CALLS_UNFOLLOWED.test(text) };
   for (const m of text.matchAll(/(?:^|[\s;&|(){}`])([A-Za-z_][A-Za-z0-9_]*)\+?=/g)) bump(out.assigned, m[1]!);
   for (const m of text.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)/g)) bump(out.assigned, m[1]!);
   // `${X:=y}` assigns, `${X:-y}` reads something else: no reference with an operator is certain.
@@ -282,7 +357,7 @@ function analysePosix(text: string): Analysis {
 
 function analyseCmd(text: string): Analysis {
   const all = CMD_UNFOLLOWED.test(text);
-  return { all, assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: all, splitting: false };
+  return { all, assigned: new Map(), touched: new Set(), environment: new Set(), environmentAll: all, splitting: false, functions: new Set(), callsUnfollowed: true };
 }
 
 /**
@@ -298,6 +373,8 @@ export class VariableScope {
   private set = new Set<string>();
   /** Where the walk found each variable set, by where that is written. */
   private readonly places = new Map<string, Set<number>>();
+  /** The functions whose bodies the walk is in, innermost last. */
+  private readonly frames: FunctionFrame[] = [];
 
   constructor(
     readonly dialect: VariableDialect,
@@ -308,7 +385,10 @@ export class VariableScope {
     private readonly choices?: VariableChoices,
     /** The text shares its parent's variables — a POSIX `$( … )` — of which these were surely set where it stands. */
     private readonly shares?: ReadonlySet<string>,
+    /** The function whose body that text stands in. */
+    inside?: FunctionFrame,
   ) {
+    if (inside !== undefined) this.frames.push(inside);
     this.id = `${parent === undefined ? 0 : parent.depth + 1}\n${dialect}\n${text}\n`;
     this.analysis = dialect === "powershell" ? analysePowerShell(text) : dialect === "posix" ? analysePosix(text) : analyseCmd(text);
   }
@@ -342,6 +422,18 @@ export class VariableScope {
     if (this.choices === undefined) return;
     this.choices.early = false;
     this.choices.chose = false;
+  }
+
+  /** One word, read, and whether it was made of what the next look may know. What {@link begins} began goes on. */
+  reading<T>(read: () => T): { read: T; early: boolean } {
+    const { choices } = this;
+    if (choices === undefined) return { read: read(), early: false };
+    const before = choices.early;
+    choices.early = false;
+    const out = { read: read(), early: false };
+    out.early = choices.early;
+    choices.early = before || out.early;
+    return out;
   }
 
   /** Whether a value was asked for, since {@link begins}, that another reading has another of. */
@@ -416,9 +508,90 @@ export class VariableScope {
     return this.env(name) ?? "";
   }
 
+  // --- functions ------------------------------------------------------------------------------
+
+  /** What a function is listed under: no variable's name. */
+  private functionKey(name: string): string {
+    return `${this.key(name)}()`;
+  }
+
+  /** The text that defines the function `name` as this one would run it, and whether it surely has by now. */
+  private definer(name: string, set: ReadonlySet<string> = this.set): { scope: VariableScope; sure: boolean } | undefined {
+    if (this.analysis.functions.has(this.key(name))) return { scope: this, sure: set.has(this.functionKey(name)) && !this.analysis.callsUnfollowed };
+    if (this.shares === undefined || this.dialect !== "posix") return undefined;
+    const held = this.parent?.definer(name, this.shares);
+    return held !== undefined && this.analysis.callsUnfollowed ? { ...held, sure: false } : held;
+  }
+
+  /** The body of `name` is read from here to {@link leaveFunction}: what it reads is what its calls hand it. */
+  enterFunction(name: string, reads: FunctionReads): void {
+    this.frames.push({ key: this.id + this.functionKey(name), reads });
+  }
+
+  leaveFunction(): void {
+    this.frames.pop();
+  }
+
+  /** The function whose body the walk is in, for a text inside this one. */
+  get frame(): FunctionFrame | undefined {
+    return this.analysis.callsUnfollowed ? undefined : this.frames.at(-1);
+  }
+
+  /** `name` runs what its body says from here on. */
+  defines(name: string): void {
+    this.set.add(this.functionKey(name));
+  }
+
+  /** Whether `name` surely runs a function of the line's here — whose body is judged where it is written. */
+  surely(name: string): boolean {
+    return this.definer(name)?.sure === true && !(this.dialect === "powershell" && this.analysis.all);
+  }
+
+  /**
+   * The text calls `name`, if a function has that name: one more place that sets its parameters.
+   * `call` undefined: nobody can say with what. `early`: an argument is made of a variable nothing is
+   * listed for yet ({@link gives}).
+   */
+  calls(name: string, call: FunctionCall | undefined, early: boolean): void {
+    const definer = this.definer(name);
+    if (definer === undefined || this.choices === undefined || early) return;
+    this.choices.known.add(definer.scope.id + this.functionKey(name), call === undefined ? {} : { values: [JSON.stringify(call)] });
+  }
+
+  /** The text runs something decided when the line runs: it could be any function. */
+  callsAny(): void {
+    for (const name of this.analysis.functions) this.calls(name, undefined, false);
+    if (this.shares !== undefined) this.parent?.callsAny();
+  }
+
+  /** What the function being read is handed as `key`, when it is one of its parameters: the reading's call says. */
+  private handed(key: string): { value?: string; items?: string[] } | undefined {
+    const frame = this.frame;
+    const { choices } = this;
+    if (frame === undefined || choices === undefined) return undefined;
+    const entry = choices.known.get(frame.key);
+    if (entry === undefined) {
+      choices.early = true;
+      return undefined;
+    }
+    if (entry.open) return undefined;
+    const calls = [...entry.values];
+    return frame.reads.read(JSON.parse(calls.length === 1 ? calls[0]! : choices.pick(frame.key, calls)) as FunctionCall, key);
+  }
+
+  /** Whether `key` is a parameter of the function being read. */
+  private isHanded(key: string): boolean {
+    return this.frames.at(-1)?.reads.has(key) === true;
+  }
+
   /** Every value a loop over `name` may give, when all of them are listed. */
   items(name: string): string[] | undefined {
     const key = this.key(name);
+    if (this.isHanded(key)) {
+      if ((this.dialect === "powershell" && this.analysis.all) || looksSecret(name)) return undefined;
+      const handed = this.handed(key);
+      return handed?.items ?? (handed?.value !== undefined ? [handed.value] : undefined);
+    }
     if (this.choices === undefined || !this.listed(name, key)) return undefined;
     const entry = this.choices.known.get(this.id + key);
     if (entry === undefined) this.choices.early = true;
@@ -435,9 +608,12 @@ export class VariableScope {
    * `HOME` in POSIX, `TEMP` in cmd. `undefined` leaves the reference decided when the line runs.
    */
   value(name: string): string | undefined {
+    // A POSIX function's `$1`: nothing that sets a variable sets it.
+    if (this.dialect === "posix" && this.isHanded(name)) return this.handed(name)?.value;
     if (this.analysis.all || name.length === 0 || looksSecret(name)) return undefined;
     const key = this.key(name);
     if (this.dialect === "powershell") {
+      if (this.isHanded(key)) return this.handed(key)?.value;
       if (key.startsWith("env:")) return this.analysis.touched.has(key) ? undefined : this.fromEnvironment(name.slice(4));
       if (key.includes(":") || POWERSHELL_AUTOMATIC.has(key)) return undefined;
       return this.values.get(key) ?? this.oneOf(name, key, this.set);

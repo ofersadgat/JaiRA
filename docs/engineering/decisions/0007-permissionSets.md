@@ -1054,3 +1054,17 @@ The person, 2026-12-29: "if an unknown argument exists, then we should look at t
 - **A word past an unknown one is not the subcommand:** `git $x status` does not match `git status`.
 
 Tests: `policy` (the strictest line, what a word can still be, where it is no flag, what still asks, the reason, answers for this run, background starts).
+
+### Amended 2026-12-29 (last): a function's parameters are what its calls hand it
+
+The person, 2026-12-29, of a line that asked with "command could not be parsed ('function' is not modelled)": "should we fix this?", then "the full fix for both makes sense. that being said, I thought we already handled situations like this […] Didnt we essentially accumulate all commands and all possible completions of those commands to check what permission to use? With that, what does some separate rule here add?" It added nothing but a question. A function's body was judged where it was written already; its parameters were the one kind of variable the lists of the amendments above left out.
+
+- **Each call is a place that sets the parameters,** all of them together: `function f($p) { rm $p }; f a; f b` is read once for each call, so sixty calls of three parameters are sixty readings. A call may be made of a loop's variable or of another function's parameters. `function` and `filter` no longer leave a line unparsed; `class`, `enum`, `workflow` and `configuration` still do.
+- **PowerShell binds them as it does:** by name or the start of one, then in order, a default where one is a literal, the rest `$args` (also `$args[0]`, `@args`). **POSIX** has `$1`…, `"$@"`, and `local x=$1`, for `f() { … }` and `function f { … }` alike.
+- **Unknown, so the strictest line it could match,** when nothing is seen to call the function; when a call is not followed (`& $x`, a splat, an alias, `eval`, `export -f`); when the body changes the parameter (`shift`, `$p = …`); when a type or an attribute may change it; and from the first unquoted glob or unknown word of a POSIX call on.
+- **A call that surely runs the function is no request:** `function git { ls }; git push --force` runs `ls`. It stays one when the function is defined in a branch, when an alias of the name comes first (`r`), and in a block that runs in another session (`Start-Job { … }`).
+- **A body acts where it is called.** On a line that changes directory after defining a function, its body is judged in every directory the line is in from there on; past one that changes directory itself, everything is judged in every directory the line is ever in. The strictest answer decides.
+
+Replayed over 6,779 logged commands: of the 94 that define a function, 47 no longer ask under `full` (the other 47 set `PATH` or call `r`), `read-only` lets through 5 that only read, and no other line changed.
+
+Tests: `shellVariables` (the calls, the binding, what stays unknown, both shells), `powershellCommand`, `policy` (the strictest call decides, the directories).

@@ -20,6 +20,12 @@ export interface ShellToken {
   element?: boolean;
   /** The value a PowerShell parameter was given with a colon (`-Path:x`): its parameter's, never positional. */
   bound?: boolean;
+  /** A PowerShell parameter's name, written as one (`-Path`) — not a value that begins with a dash. */
+  parameter?: boolean;
+  /** Made of a variable nothing is listed for yet: the next look at the line may know it. */
+  early?: boolean;
+  /** The first word of a command that surely runs a function the line defines, whose body is judged where it is written. */
+  own?: boolean;
 }
 
 /** What taking one text apart found. */
