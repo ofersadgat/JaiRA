@@ -169,10 +169,11 @@ describe("opening and creating projects", () => {
   it("sets up a directory that is not yet a project, and opens it", async () => {
     const fresh = mkdtempSync(join(tmpdir(), "jaira-app-fresh-"));
     try {
-      // The gap this closes: `open` refuses a directory with no `.jaira/`, and until `init` existed
-      // the only ways to make one were the CLI and a startup argument — so a running app pointed at
-      // a new checkout was stuck there.
-      await expect(service.open(fresh)).rejects.toThrow(/not a JaiRA project/);
+      // A folder with no `.jaira/` opens as it is (the person, 2026-12-29): being in the list of open
+      // workspaces is what makes it a project, and `.jaira/` is made when JaiRA first writes there.
+      // `init` still sets one up whole, workflows folder and all.
+      await service.open(fresh);
+      expect(existsSync(join(fresh, ".jaira"))).toBe(false);
 
       await service.init(fresh);
 

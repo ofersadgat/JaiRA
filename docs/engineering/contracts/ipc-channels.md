@@ -397,7 +397,7 @@ These are [app-shell](../units/app-shell.md).
 | Condition | Response | Caller does |
 | --- | --- | --- |
 | `project` names a project that is not open, or is absent while none or several are open | rejects `project '<ref>' is not open`, `no project is open` or `several projects are open, so this call must name one`; the browse reads that fall back instead are in [view-addressing](../units/view-addressing.md) | name an open project |
-| `project:open` of a directory without `.jaira/` | rejects `<dir> is not a JaiRA project (no .jaira/ — run 'jaira init')` | call `project:inspect`, then offer `project:init` |
+| `project:open` of a directory without `.jaira/` | opens it as it is: `.jaira/` and its `.gitignore` are made when JaiRA first writes there (2026-12-29); a directory that is not there rejects `<dir> does not exist` | none needed |
 | A task read names an unknown task | rejects `unknown task '<id>' in <projectDir>` | read from the project that holds it |
 | A state id or path resolves outside its root | rejects `'<stateId>' does not name a state inside the <layer> workflows directory` or `'<path>' is not inside the <layer> root` | fix the address |
 | `workflow:write` with text that is not JSON | rejects `not valid JSON: <message>`; nothing is written | fix the text |

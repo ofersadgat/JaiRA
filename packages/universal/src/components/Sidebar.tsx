@@ -16,8 +16,10 @@ import type { MenuItem } from "@jaira/ui/crumbModel";
 import { usePhone } from "../app/phone";
 import { Pills } from "./Pills";
 import { Icon } from "./panel/Icon";
-import { TileRing } from "./StatusRing";
-import { ProjectIconPlate, useProjectIcon } from "./ProjectIcon";
+import { useRing } from "./StatusRing";
+import { useProjectIcon } from "./ProjectIcon";
+import { lettersOf } from "@mist-weaver-framework/projects";
+import { ProjectIconPlate, ProjectTile as Tile, RailBadge, type RingKind } from "@mist-weaver-framework/projects/ui";
 import { contextMenuProps, pressWasLift, tip } from "@mist-weaver-framework/ui";
 
 /**
@@ -778,29 +780,8 @@ function RailIcon({ on, glyph }: { on: boolean; glyph: string }): JSX.Element {
  */
 function RoomTile({ ring, glyph, on }: { ring: SidebarProject["ring"]; glyph: string; on: boolean }): JSX.Element {
   const t = useTokens();
-  return (
-    <View marginHorizontal={-5} marginTop={-5} marginBottom={-2}>
-      <TileRing
-        items={ring}
-        size={44}
-        on={on}
-        letters={glyph}
-        tile={(body, tint) => (
-          <View
-            width={34}
-            height={34}
-            borderRadius={10}
-            alignItems="center"
-            justifyContent="center"
-            {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, on ? "accent" : "line") as object)}
-            backgroundColor={(tint ?? (on ? t.v("tint-accent") : t.v("panel"))) as never}
-          >
-            {body}
-          </View>
-        )}
-      />
-    </View>
-  );
+  const drawn = useRing(ring);
+  return <Tile letters={glyph} on={on} hue={String(t.v("accent"))} onGround={String(t.v("tint-accent"))} ring={drawn.ring} ringLabel={drawn.label} />;
 }
 
 /**
@@ -810,34 +791,8 @@ function RoomTile({ ring, glyph, on }: { ring: SidebarProject["ring"]; glyph: st
  */
 function ProjectTile({ p, on }: { p: SidebarProject; on: boolean }): JSX.Element {
   const t = useTokens();
-  const hue = colorOf(t, p.hue);
-  const icon = useProjectIcon(p.project);
-  return (
-    <View marginHorizontal={-5} marginTop={-5} marginBottom={-2}>
-      <TileRing
-        items={p.ring}
-        size={44}
-        on={on}
-        icon={icon}
-        letters={p.label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toLowerCase() || "·"}
-        tile={(body, tint) => (
-          <View
-            width={34}
-            height={34}
-            borderRadius={10}
-            alignItems="center"
-            justifyContent="center"
-            {...(edge(t, { top: on ? 1.5 : 1, right: on ? 1.5 : 1, bottom: on ? 1.5 : 1, left: on ? 1.5 : 1 }, on ? hue : "line") as object)}
-            // The state's colour fills the tile (the person, 2026-11-15); the open project keeps its hue
-            // on the tile's edge, and its ground where nothing is going on.
-            backgroundColor={(tint ?? (on ? t.mix(hue, 22, "transparent") : t.v("panel"))) as never}
-          >
-            {body}
-          </View>
-        )}
-      />
-    </View>
-  );
+  const drawn = useRing(p.ring);
+  return <Tile letters={lettersOf(p.label)} on={on} hue={colorOf(t, p.hue)} ring={drawn.ring} ringLabel={drawn.label} icon={useProjectIcon(p.project)} />;
 }
 
 /** One of the open project's rooms, under its tile while the panel is shut. */
@@ -869,27 +824,8 @@ function ViewIcon({ v, on, onPress }: { v: SidebarView; on: boolean; onPress: ()
 
 /** The most urgent thing waiting in a rail item, as a count in its colour over the item's top right. */
 function Badge({ counts }: { counts: PillCounts | undefined }): JSX.Element | null {
-  const t = useTokens();
   const worst = worstOf(counts);
-  if (worst === null) return null;
-  return (
-    <View
-      position="absolute"
-      top={1}
-      right={6}
-      minWidth={16}
-      height={16}
-      paddingHorizontal={4}
-      borderRadius={8}
-      alignItems="center"
-      justifyContent="center"
-      backgroundColor={t.v(INK[worst.kind] ?? "dim") as never}
-      pointerEvents="none"
-      {...((tip(`${worst.n ?? ""} ${worst.kind}`.trim())) as object)}
-    >
-      <Txt spec={{ voice: "data", scale: 0.7, weight: 700, color: "panel", lineHeight: { px: 12 }, tabular: true }}>{worst.n !== undefined ? String(worst.n) : "•"}</Txt>
-    </View>
-  );
+  return worst === null ? null : <RailBadge kind={worst.kind as RingKind} n={worst.n} />;
 }
 
 /** The panel's head: a name, what goes beside it, and the room's verbs. */

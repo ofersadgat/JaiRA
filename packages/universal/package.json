@@ -13,6 +13,7 @@
     "css": "node scripts/pruneCss.mjs"
   },
   "dependencies": {
+    "@mist-weaver-framework/projects": "file:../../../mist-weaver-framework/packages/projects",
     "@mist-weaver-framework/canvas": "file:../../../mist-weaver-framework/packages/canvas",
     "@mist-weaver-framework/connections": "file:../../../mist-weaver-framework/packages/connections",
     "@mist-weaver-framework/permissions": "file:../../../mist-weaver-framework/packages/permissions",

@@ -6,7 +6,7 @@ import { agoOf } from "@jaira/ui/chatListModel";
 import { TASK_WHENS, TASK_WHEN_LABELS, cardWhenOf, standingOf, unseenKindOf, type TaskSection, type TaskWhen } from "@jaira/ui/taskListModel";
 import { flatRows, nestProcessRows, originLabelOf, processBadgeOf, processWordOf, type NestedRow, type ProcessNest } from "@jaira/ui/processTaskModel";
 import { ProcessGlyph } from "../process/ProcessBits";
-import { RING_INK } from "../StatusRing";
+import { RING_INK } from "@mist-weaver-framework/projects/ui";
 import { ProcessPlaces } from "../process/ProcessCardFace";
 import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";

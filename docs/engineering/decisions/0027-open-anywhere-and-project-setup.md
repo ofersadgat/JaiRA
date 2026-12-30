@@ -2,7 +2,7 @@
 id: engineering/decisions/0027-open-anywhere-and-project-setup
 type: decision
 status: built
-updated: 2026-11-21
+updated: 2026-12-29
 decides_for: [engineering/decisions/0013-machines, engineering/decisions/0026-settings-follow-the-person, engineering/units/forge-integrations, engineering/units/tool-policy, engineering/units/project-config]
 ---
 
@@ -293,6 +293,27 @@ container. `use: "docker"` (an `image`, or a Dockerfile as `file`) and `use: "de
   approved), and the setup's open steps bring it up again with its start commands.
 - **Where it cannot.** A Windows host, or from inside WSL: refused with why, in the plan (`cannot`)
   and when it runs. Without Docker the plan says `cannot`, unless an earlier step installs it.
+
+### 10. A folder is a project by being listed, and `.jaira/` is made at the first write (2026-12-29)
+
+The person, 2026-12-29: "if jaira is set up, topodiff should use the jaira project/workspace definition
+instead of having its own. along with that, it should have the same project/workspace idea that the
+other apps have", and "if the project/workspace is defined but no jaira folder exists, jaira (or whatever
+app) should create it when it needs to do a write to a file in that folder".
+
+- **One list, every app.** The folders open on a machine are `projects` in `~/.jaira/user-settings.json`.
+  topodiff and Inklings read and write that same list when JaiRA is set up
+  (`@mist-weaver-framework/projects` `openWorkspaceList`), so a folder opened in one is open in all; without
+  JaiRA each keeps its own file in the same shape. What a project is (a repository known by its remote),
+  how clones group, the person's order, finding a project's icon and drawing its tile are that package's,
+  moved out of JaiRA.
+- **Listed is enough.** Open, and the restore at start, take a listed folder with no `.jaira/` as it is:
+  nothing is written there for being opened, the restore forgets only a folder that is gone, and the
+  "Set up JaiRA in …?" question is no more. `.jaira/` and its `.gitignore` are made before the first file
+  JaiRA keeps there (`Project.ensureLayout`), and the workspace id stays in the database until then. The
+  CLI still refuses a folder with no `.jaira/`: it was not opened as a project, it is where a command ran.
+- **Seen while it runs.** The engine watches the list and opens what another app adds to it. A folder
+  another app takes out of the list stays open here: closing it would stop work running in it.
 
 ## Built
 

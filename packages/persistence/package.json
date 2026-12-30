@@ -19,6 +19,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@mist-weaver-framework/projects": "file:../../../mist-weaver-framework/packages/projects",
     "@declarative-ai/exec": "file:../../../declarative-ai/packages/exec",
     "@declarative-ai/hw": "file:../../../declarative-ai/packages/hw",
     "@declarative-ai/hw-ui": "file:../../../declarative-ai/packages/hw-ui",

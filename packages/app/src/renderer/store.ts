@@ -366,15 +366,6 @@ export interface AppState {
   notice: string | null;
   /** The tasks waiting here for a workspace with room (decision 0013 §5). */
   queue: QueuedPlacement[];
-  /**
-   * A directory somebody chose to open that is not a project yet, held until they answer.
-   *
-   * Not an error, which is the point of it having its own field. A folder with no `.jaira/` is how
-   * every project starts, so the answer to picking one is an offer to set it up — `project:init` on
-   * the same path — and not a red toast quoting the message `project:open` throws. Null when there is
-   * no such question outstanding.
-   */
-  initPrompt: string | null;
   busy: boolean;
 
   // --- settings, executors and workflow authoring ---------------------------
@@ -1011,7 +1002,6 @@ const EMPTY: AppState = {
   error: null,
   notice: null,
   queue: [],
-  initPrompt: null,
   busy: false,
   // The layout starts EMPTY rather than at the defaults: an absent id means "whatever this control
   // opens at", so the first paint is the default layout without this having to restate what those
@@ -3173,8 +3163,10 @@ export function useApp() {
       openOnMachine: async (machine: string, dir: string, mode: "open" | "init") => {
         patch({ busy: true, error: null });
         try {
-          const what = mode === "open" ? await invoke("project:inspect", { dir, machine }) : null;
-          await invoke(mode === "init" || what?.project === false ? "project:init" : "project:open", { dir, machine });
+          // A folder is opened as it is (2026-12-29): `.jaira/` is made when JaiRA first writes there. A
+          // machine running an older JaiRA still refuses one without it, and is asked to set it up instead.
+          if (mode === "init") await invoke("project:init", { dir, machine });
+          else await invoke("project:open", { dir, machine }).catch((e: unknown) => (/not a JaiRA project/.test(String((e as Error)?.message ?? e)) ? invoke("project:init", { dir, machine }) : Promise.reject(e)));
           patch({ busy: false });
           await refreshAll();
         } catch (e) {
@@ -3920,49 +3912,21 @@ export function useApp() {
       openProject: async (dir: string) => {
         patch({ busy: true, error: null });
         try {
-          // Asked before opening, so "not a project yet" can be an offer rather than a failure —
-          // see {@link AppState.initPrompt}. An already-open project is opened again anyway: main
-          // answers with the session it has, which is the cheapest way to say "you are already
-          // there" without this having to know.
-          const what = await invoke("project:inspect", { dir });
-          if (!what.project) {
-            patch({ busy: false, initPrompt: what.dir });
-            return;
-          }
-          await invoke("project:open", { dir: what.dir });
+          // A folder is a project by being opened (the person, 2026-12-29: "if the project/workspace is
+          // defined but no jaira folder exists, jaira should create it when it needs to do a write"), so
+          // nothing is asked first. An already-open project is opened again anyway: main answers with the
+          // session it has.
+          await invoke("project:open", { dir });
           patch({ busy: false, selected: null });
           await refreshAll();
         } catch (e) {
           fail(e);
         }
       },
-      /**
-       * Set up the folder the person was offered, and open it.
-       *
-       * The path comes from {@link AppState.initPrompt} rather than from the click, so the directory
-       * written into is the one the dialog named — a second argument would be a second chance to
-       * disagree with what was on screen.
-       */
-      initProject: async () => {
-        const dir = ref.current.initPrompt;
-        if (dir === null) return;
-        patch({ busy: true, error: null, initPrompt: null });
-        try {
-          await invoke("project:init", { dir });
-          patch({ busy: false, selected: null });
-          await refreshAll();
-        } catch (e) {
-          fail(e);
-        }
-      },
-      dismissInit: () => patch({ initPrompt: null }),
       /**
        * Pick a directory, then open or set up whatever was picked.
        *
-       * Two round trips rather than one channel that does both, so the failure has a path in it: a
-       * folder chosen for "open" that turns out not to be a project fails with its own name in the
-       * message, and the offer to set it up instead is a second click rather than a silent write
-       * into a directory somebody only meant to look at.
+       * "New project…" (`init`) writes a whole layout there; "Open" opens the folder as it is.
        */
       chooseProject: async (mode: "open" | "init") => {
         patch({ busy: true, error: null });
@@ -3971,17 +3935,6 @@ export function useApp() {
           if (picked === null) {
             patch({ busy: false });
             return;
-          }
-          // "Open" on a folder that is not a project yet asks rather than fails: picking a checkout
-          // that has never been set up is how a project starts, and refusing it was the app telling
-          // someone to go and run `jaira init` in a terminal. "New project…" already means "write a
-          // layout here", so it does not ask.
-          if (mode === "open") {
-            const what = await invoke("project:inspect", { dir: picked.dir });
-            if (!what.project) {
-              patch({ busy: false, initPrompt: what.dir });
-              return;
-            }
           }
           await invoke(mode === "init" ? "project:init" : "project:open", { dir: picked.dir });
           patch({ busy: false, selected: null });

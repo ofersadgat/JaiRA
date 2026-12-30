@@ -17,6 +17,7 @@
     "src"
   ],
   "dependencies": {
+    "@mist-weaver-framework/projects": "file:../../../mist-weaver-framework/packages/projects",
     "@declarative-ai/exec": "file:../../../declarative-ai/packages/exec",
     "@declarative-ai/hw": "file:../../../declarative-ai/packages/hw",
     "@declarative-ai/json": "file:../../../declarative-ai/packages/json",

@@ -6,17 +6,9 @@
  * Pure, so the grouping is testable without drawing the sidebar.
  */
 import { projectNameOf, type BoardCard, type BoardColumn, type BoardView, type ProjectSummary } from "@jaira/shared/browser";
+import { groupOf, groupProjects as groupShared, movedProjectOrder, orderedGroups, projectOrderKeyOf, type ProjectGroup as SharedGroup } from "@mist-weaver-framework/projects";
 
-export interface ProjectGroup {
-  /** The key the group is addressed by: its primary workspace's — this machine's first clone, if any. */
-  key: string;
-  label: string;
-  /** Beside the name: how many machines and workspaces, or which machine a lone remote one is on. */
-  where?: string;
-  identity?: string;
-  kind: ProjectSummary["kind"];
-  members: ProjectSummary[];
-}
+export type ProjectGroup = SharedGroup<ProjectSummary>;
 
 const tail = (dir: string): string => projectNameOf(dir);
 
@@ -29,83 +21,12 @@ export function dirOf(project: string): string {
   return match === null ? project : decodeURIComponent(match[1]!);
 }
 
+/** The workspaces as projects (`@mist-weaver-framework/projects`), another machine's named by its folder. */
 export function groupProjects(projects: readonly ProjectSummary[], grouped: boolean): ProjectGroup[] {
-  const buckets = new Map<string, ProjectSummary[]>();
-  for (const p of projects) {
-    const bucket = grouped && p.identity !== undefined ? `id:${p.identity}` : `p:${p.project}`;
-    const list = buckets.get(bucket);
-    if (list === undefined) buckets.set(bucket, [p]);
-    else list.push(p);
-  }
-  const groups: ProjectGroup[] = [];
-  for (const members of buckets.values()) {
-    // This machine's clones first, then the others, each in the order the engine listed them.
-    const ordered = [...members.filter(isSelf), ...members.filter((m) => !isSelf(m))];
-    const primary = ordered[0]!;
-    const machines = new Set(ordered.map((m) => m.machine?.id ?? "self"));
-    const remote = !isSelf(primary);
-    const where =
-      ordered.length > 1
-        ? `${machines.size} machine${machines.size === 1 ? "" : "s"} · ${ordered.length} workspaces`
-        : remote
-          ? `${primary.machine!.label}${primary.machine!.state === "online" ? "" : ` · ${primary.machine!.state}`}`
-          : undefined;
-    groups.push({
-      key: primary.project,
-      label: ordered.length > 1 && primary.identity !== undefined ? projectNameOf(primary.identity) : remote ? tail(dirOf(primary.project)) : primary.label,
-      ...(where !== undefined ? { where } : {}),
-      ...(primary.identity !== undefined ? { identity: primary.identity } : {}),
-      kind: primary.kind,
-      members: ordered,
-    });
-  }
-  return groups;
+  return groupShared(projects, grouped, dirOf);
 }
 
-/**
- * What `ui.projectOrder` names a project by: its repository when clones are grouped (so it keeps its
- * place whichever clone is its primary), else its workspace.
- */
-export function projectOrderKeyOf(group: ProjectGroup, grouped: boolean): string {
-  return grouped && group.identity !== undefined ? `id:${group.identity}` : group.key;
-}
-
-/**
- * The groups in the order the person dragged them into (`ui.projectOrder`): those it names first, in
- * its order, then the rest as the engine listed them. Stable, so no order at all changes nothing.
- */
-export function orderedGroups(groups: readonly ProjectGroup[], order: readonly string[] | undefined, grouped: boolean): ProjectGroup[] {
-  if (order === undefined || order.length === 0) return [...groups];
-  const place = new Map(order.map((key, i) => [key, i]));
-  const rank = (g: ProjectGroup): number => place.get(projectOrderKeyOf(g, grouped)) ?? order.length;
-  return groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map(({ g }) => g);
-}
-
-/**
- * `ui.projectOrder` after the project at `from` in `shown` (the order the sidebar draws, keys by
- * `projectOrderKeyOf`) was dropped on the one at `to`: it takes that one's place, the ones between
- * moving up or down by one. Keys of projects not shown keep their places in the stored order; a shown
- * project the order did not name yet is named, where it is drawn. `undefined` when nothing moves.
- */
-export function movedProjectOrder(stored: readonly string[] | undefined, shown: readonly string[], from: number, to: number, limit = Infinity): string[] | undefined {
-  if (from === to || shown[from] === undefined || shown[to] === undefined) return undefined;
-  // Everything the order knows, with the shown projects it did not name yet after them — which is
-  // where `orderedGroups` draws those.
-  const known = new Set(stored ?? []);
-  const full = [...new Set([...(stored ?? []), ...shown.filter((key) => !known.has(key))])];
-  const moving = shown[from]!;
-  const target = shown[to]!;
-  const rest = full.filter((key) => key !== moving);
-  const at = rest.indexOf(target);
-  rest.splice(from < to ? at + 1 : at, 0, moving);
-  return rest.slice(0, limit);
-}
-
-/** The group a workspace belongs to. */
-export function groupOf(groups: readonly ProjectGroup[], project: string | null): ProjectGroup | undefined {
-  if (project === null) return undefined;
-  return groups.find((g) => g.members.some((m) => m.project === project));
-}
+export { groupOf, movedProjectOrder, orderedGroups, projectOrderKeyOf };
 
 /**
  * Where a card runs, for a group of more than one workspace: the machine's name, and the folder too

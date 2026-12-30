@@ -408,6 +408,7 @@ export async function snapshotWithModules(
   if (entries.length === 0 && ui.pending.length > 0) throw new ApprovalRequired(approvalRefusalMessage(ui.pending), ui.pending);
   if (entries.length === 0) {
     const withUi: WorkflowBundle = ui.digest !== undefined ? { ...bundle, moduleDigest: ui.digest } : bundle;
+    project.ensureLayout();
     const snap = await ensureSnapshot(project.paths.snapshotsDir, withUi, ui.frozen.size > 0 ? { uiFunctions: ui.frozen } : {});
     return { hash: snap.hash, dir: snap.dir, bundle: withUi };
   }
@@ -429,6 +430,7 @@ export async function snapshotWithModules(
   // Both digests in the one value the snapshot hash covers, so editing a component is a new version.
   const digest = ui.digest !== undefined ? createHash("sha256").update(`${frozen.digest}\n${ui.digest}`).digest("hex") : frozen.digest;
   const withDigest: WorkflowBundle = { ...bundle, moduleDigest: digest };
+  project.ensureLayout();
   const snap = await ensureSnapshot(project.paths.snapshotsDir, withDigest, { modules: frozen.emitted, ...(ui.frozen.size > 0 ? { uiFunctions: ui.frozen } : {}) });
   return { hash: snap.hash, dir: snap.dir, bundle: withDigest };
 }

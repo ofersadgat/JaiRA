@@ -39,7 +39,6 @@ A card centred over a `--scrim` that covers the whole [app window](app-window.md
 | A task's `Delete…` | `Delete "{title}"?` | | `This deletes the task, every run it made, and its worktree — uncommitted work included. None of it comes back.` | `Delete`, destroying |
 | Deleting several tasks | `Delete {n} tasks?`, `task` for one | | `This deletes each task, every run it made, and its worktree — uncommitted work included. None of it comes back.` | `Delete`, destroying |
 | A conversation's `Delete…` | `Delete "{title}"?` | | `This deletes the conversation and everything said in it. None of it comes back.` | `Delete`, destroying |
-| Opening a folder that is not a project | `Set up JaiRA in {folder name}?` | | `{folder} is not a JaiRA project yet. Setting it up creates a .jaira/ folder there for its workflows, settings and run history. Nothing else in the folder is touched.` | `Set up project` |
 | A state's `Duplicate…` | `Duplicate '{state id}'` | `New state id`, `{state id}-copy` | | `Duplicate` |
 | A state's `Rename…` | `Rename '{state id}'` | `New state id`, `{state id}` | `A state's id is its path, and every state that names it as a child names this id.` | `Rename` |
 | A state's `Delete` | `Delete '{state id}'?` | | `{absolute path}` | `Delete`, destroying |

@@ -134,7 +134,7 @@ machine-settings.json
 
 | Condition | Response | Caller does |
 | --- | --- | --- |
-| A directory has no `.jaira/` | `openProject` refuses `<dir> is not a JaiRA project (no .jaira/ — run 'jaira init')` | run `jaira init` or open another directory |
+| A directory has no `.jaira/` | `openProject` refuses `<dir> is not a JaiRA project (no .jaira/ — run 'jaira init')` unless the open is `listed` — the app's, for a folder in the list of open workspaces — which opens it with nothing written; `.jaira/` and its `.gitignore` are made at the first write (`Project.ensureLayout`: a task's file, a run's snapshot, a setting), and the workspace id stays in the database until then | the CLI: run `jaira init`; the app: none needed |
 | A task on the shared root names a branch | `createTask` refuses `a shared task cannot be bound to a branch — the shared root is not a checkout` | create the task without a branch |
 | `JAIRA_HOME` is unset under `VITEST` | `defaultBaseDir` throws, naming how to run the suite | run the tests from the repository root |
 | `--home` has no value | the CLI exits 2 with `--home needs a directory`; the app ignores the flag | pass a directory |

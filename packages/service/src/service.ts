@@ -20,7 +20,9 @@ import {
   renameSync,
   rmSync,
   statSync,
+  unwatchFile,
   watch,
+  watchFile,
   writeFileSync,
   type FSWatcher,
   type Dirent,
@@ -31,7 +33,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createImproveHost } from "./improveHost";
-import { ICON_LOOK_GAP_MS, findProjectIcon, iconSrcOf, type FoundIcon } from "./projectIcon";
+import { ICON_LOOK_GAP_MS, findProjectIcon, iconSrcOf, type FoundIcon } from "@mist-weaver-framework/projects/node";
 import { callPlacesOf, type DispatchedCall } from "./chatCallPlaces";
 import { versionSourceFor } from "./versionSource";
 import { passTurnsOf, sandboxedPermissionSet, SIMULATION_SET } from "./simulation";
@@ -4867,7 +4869,9 @@ export class AppService {
     const key = sessionKey(dir);
     const already = this.sessions.get(key);
     if (already !== undefined) return { dir: already.dir, recovered: [] };
-    const project = openProject(dir, { baseDir: this.baseDir });
+    // Listed: a folder the person opened, here or in another app over the same list, is a project whether
+    // or not it has a `.jaira/` yet — that is made when JaiRA first writes there.
+    const project = openProject(dir, { baseDir: this.baseDir, listed: true });
     // js/ts function modules (SPEC §7.5), built once for the process: the TypeScript compiler is the
     // single `await`, and everything after it is synchronous — which is what lets the SYNC
     // `loadBundle` behind every view consult it. Idempotent, so opening a second project costs
@@ -4944,8 +4948,8 @@ export class AppService {
    * flashes an empty shell over work that was never closed.
    *
    * Best-effort per entry, and the failures are treated differently. A directory that is gone from a
-   * filesystem that is plainly THERE — deleted, moved, or its `.jaira/` removed, with its parent
-   * still on disk — is FORGOTTEN, because it will never open again and retrying it every start would
+   * filesystem that is plainly THERE — deleted or moved, with its parent still on disk — is FORGOTTEN
+   * (a folder with no `.jaira/` is kept: being listed is what makes it a project, 2026-12-29), because it will never open again and retrying it every start would
    * keep an error on the screen about a folder the person got rid of on purpose. Everything else is
    * logged and KEPT: a locked database, or a whole drive that is not mounted this morning, is a
    * temporary condition, and permanent amnesia is the wrong punishment for it. That is the one
@@ -4959,7 +4963,7 @@ export class AppService {
     const opened: string[] = [];
     const forgotten: string[] = [];
     for (const dir of this.readSettings().projects) {
-      if (!isProject(dir)) {
+      if (!existsSync(dir)) {
         if (existsSync(dirname(dir))) forgotten.push(dir);
         else {
           this.log({
@@ -5000,9 +5004,41 @@ export class AppService {
     if (forgotten.length > 0) this.writeSettings({ projects: this.readSettings().projects.filter((dir) => !forgotten.includes(dir)) });
     this.wakeSharedEvents();
     return { opened, forgotten };
+    this.watchProjectList();
   }
 
   /**
+  /** Whether the list of open workspaces is being watched for folders other apps open. */
+  private listWatched: (() => void) | undefined;
+
+  /**
+   * Open what another app adds to the list of open workspaces while JaiRA runs. topodiff and Inklings
+   * keep their open folders in this same list (`@mist-weaver-framework/projects` `openWorkspaceList`),
+   * so a folder opened there is a tile here without a restart. A folder taken OUT of the list by
+   * another app is left open: closing it would stop the work running in it, and that is asked here.
+   */
+  private watchProjectList(): void {
+    if (this.listWatched !== undefined || this.closed) return;
+    const file = jairaBasePaths(this.baseDir).userSettingsFile;
+    const changed = (now: { mtimeMs: number }, before: { mtimeMs: number }): void => {
+      if (now.mtimeMs === before.mtimeMs || this.closed) return;
+      let listed: string[];
+      try {
+        listed = this.readSettings().projects;
+      } catch {
+        return;
+      }
+      for (const dir of listed) {
+        if (this.sessions.has(sessionKey(dir)) || !existsSync(dir)) continue;
+        this.open(dir, { remember: false }).catch((e: unknown) =>
+          this.log({ level: "warn", source: "project", message: `could not open ${dir}, listed by another app: ${(e as Error).message}`, project: sessionKey(dir), ...stackDetail(e) }),
+        );
+      }
+    };
+    watchFile(file, { interval: 1000 }, changed);
+    this.listWatched = () => unwatchFile(file, changed);
+  }
+
    * What a directory IS, before anything is done to it.
    *
    * The read behind "this folder is not a project yet — set it up?". Without it the only way to
@@ -5306,6 +5342,8 @@ export class AppService {
     // Terminal. Set FIRST, so a read arriving during the drain cannot re-open what is being closed.
     this.closed = true;
     // Live shells are their own process groups: they would outlive the engine.
+    this.listWatched?.();
+    this.listWatched = undefined;
     clearInterval(this.shellReaper);
     this.shells.closeAll("was closed when the app quit");
     // What `open_app` started closes with the app: each window asked, the rest ended (decision 0019 §The harness).
@@ -7255,7 +7293,7 @@ export class AppService {
   private readonly icons = new Map<string, { at: number; setting: string | false | undefined; icon: FoundIcon | undefined }>();
 
   /**
-   * The picture that stands for a project (`projectIcon.ts`): the one its settings name, else the one
+   * The picture that stands for a project (`findProjectIcon`, `@mist-weaver-framework/projects/node`): the one its settings name, else the one
    * found in it. A checkout's only — the shared root is the machine's, and has no icon of its own.
    */
   private iconOf(session: ProjectSession): FoundIcon | undefined {

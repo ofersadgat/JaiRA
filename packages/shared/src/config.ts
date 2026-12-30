@@ -366,7 +366,7 @@ export interface JairaConfig {
  *
  * `icon` is the picture that stands for it wherever it is named (its tile, its chip, the head of the
  * address): a file in the project, as a path from its root, or `false` for none — its two letters.
- * Absent, the engine looks for one in the places an icon conventionally lives (`projectIcon.ts`).
+ * Absent, the engine looks for one in the places an icon conventionally lives (`findProjectIcon`, `@mist-weaver-framework/projects/node`).
  * Layered like every setting: in the project's own `settings.json` it is the project's for everybody
  * who clones it, and in a person's layer for the project it is theirs alone.
  */

@@ -1,6 +1,6 @@
+export type { ProjectIconPicture };
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { View } from "@tamagui/core";
-import { Img, naturalSizeOf } from "@mist-weaver-framework/ui";
+import { measurePicture, type ProjectIconPicture } from "@mist-weaver-framework/projects/ui";
 import { iconRefsFor, type ProjectIconRef } from "@jaira/ui/projectIconModel";
 import { useView, useViews } from "@jaira/ui/useView";
 
@@ -14,23 +14,16 @@ import { useView, useViews } from "@jaira/ui/useView";
  *                icon drawn in dark strokes on nothing (a favicon) is a hole in a dark window otherwise
  *   the picture  whole, inside the plate, in its own shape (a wide logo is not stretched square)
  *
- * The picture is the engine's to find (`projectIcon.ts`) and is asked for once per version
+ * The picture is the engine's to find (`findProjectIcon`, `@mist-weaver-framework/projects/node`) and is asked for once per version
  * (`project:icon`); which workspace's a project draws is `iconRefsOf`. They are held ONCE, at the top
  * of the frame (`ProjectIcons`), and read from there by every mark: a list of two hundred conversations
  * draws two hundred chips, and each holding its own view would be four hundred listeners on the store.
  *
+ * The plate and the picture's measuring are the package's (`@mist-weaver-framework/projects/ui`).
+ *
  * A project is given its picture only when the picture is in hand and its size known, so one without
  * an icon — or whose picture will not load — keeps its letters, with no blank in between.
  */
-export interface ProjectIconPicture {
-  src: string;
-  width: number;
-  height: number;
-}
-
-/** The plate's ground: the same in every theme and palette, as an app icon's own ground is. */
-const PLATE = "#f2efe8";
-
 const NONE: Readonly<Record<string, ProjectIconPicture>> = Object.freeze({});
 
 const Pictures = createContext<Readonly<Record<string, ProjectIconPicture>>>(NONE);
@@ -68,11 +61,7 @@ export function ProjectIcons({ children }: { children: ReactNode }): JSX.Element
         measuring.current.delete(key);
         if (mounted.current) setMeasured((n) => n + 1);
       };
-      naturalSizeOf(
-        src,
-        (width, height) => settle(width > 0 && height > 0 ? { width, height } : null),
-        () => settle(null),
-      );
+      measurePicture(src, settle);
     });
   }, [asked, held]);
   // The list is read again on every change to any task: the same pictures are then the same object, so
@@ -106,18 +95,4 @@ export function ProjectIcons({ children }: { children: ReactNode }): JSX.Element
 export function useProjectIcon(project: string | undefined): ProjectIconPicture | undefined {
   const pictures = useContext(Pictures);
   return project === undefined ? undefined : pictures[project];
-}
-
-/** The icon on its plate, `size` square. */
-export function ProjectIconPlate({ icon, size, radius }: { icon: ProjectIconPicture; size: number; radius: number }): JSX.Element {
-  const scale = Math.min(size / icon.width, size / icon.height);
-  const width = Math.round(icon.width * scale * 100) / 100;
-  const height = Math.round(icon.height * scale * 100) / 100;
-  // A picture that fills the plate takes its corners too: not every platform clips a child to them.
-  const fills = width >= size - 0.5 && height >= size - 0.5;
-  return (
-    <View width={size} height={size} borderRadius={radius} flexShrink={0} alignItems="center" justifyContent="center" overflow="hidden" backgroundColor={PLATE as never}>
-      <Img src={icon.src} alt="" style={{ width, height, ...(fills ? { borderRadius: radius } : {}) }} />
-    </View>
-  );
 }

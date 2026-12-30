@@ -20,6 +20,8 @@ export class TaskFileStore {
   constructor(
     private readonly tasksDir: string,
     private readonly changed?: (taskId: string, removed: boolean) => void,
+    /** Before a write: the project's `.jaira/` made, when it has none yet (`Project.ensureLayout`). */
+    private readonly prepare?: () => void,
   ) {}
 
   private file(taskId: string): string {
@@ -27,6 +29,7 @@ export class TaskFileStore {
   }
 
   write(meta: TaskMeta): void {
+    this.prepare?.();
     mkdirSync(this.tasksDir, { recursive: true });
     writeFileSync(this.file(meta.id), JSON.stringify(meta, null, 2) + "\n", "utf8");
     this.changed?.(meta.id, false);

@@ -7,7 +7,8 @@ import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "./Menu";
 import { Pills } from "./Pills";
 import { colorOf } from "./Sidebar";
-import { ProjectIconPlate, useProjectIcon } from "./ProjectIcon";
+import { useProjectIcon } from "./ProjectIcon";
+import { ProjectIconPlate } from "@mist-weaver-framework/projects/ui";
 
 /** How wide a crumb's pills may run — two of them, as a sidebar row's narrowest. */
 const CRUMB_PILL_BUDGET = 90;

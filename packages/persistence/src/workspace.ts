@@ -19,7 +19,7 @@
 import { createLogger } from "@declarative-ai/log";
 import { refusal, type JairaPaths } from "@jaira/shared";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { JairaDb } from "./db";
 
@@ -64,6 +64,10 @@ export function workspaceIdOf(paths: Pick<JairaPaths, "workspaceIdFile">): strin
  */
 export function workspaceIdFor(db: JairaDb, paths: Pick<JairaPaths, "workspaceIdFile" | "projectDir" | "tasksDir">): string {
   const mint = (id: string = randomUUID()): string => {
+    // A listed folder with no `.jaira/` yet is not written to for being opened: its id is the one the
+    // database registers it under (`registerWorkspace`), found again by its directory at the next open,
+    // and the file is written then, once `.jaira/` exists.
+    if (!existsSync(dirname(dirname(paths.workspaceIdFile)))) return id;
     mkdirSync(dirname(paths.workspaceIdFile), { recursive: true });
     writeFileSync(paths.workspaceIdFile, `${id}\n`, "utf8");
     return id;

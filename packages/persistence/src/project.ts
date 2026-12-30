@@ -45,7 +45,7 @@ import { RemoteHandleStore } from "./remoteHandles";
 import { EventWaitStore, RepoWatchStore } from "./repoWatch";
 import { SqliteEventLog } from "./eventLog";
 import { RuntimeStore } from "./runtime";
-import { readRepositoryIdentity } from "./repositoryIdentity";
+import { readRepositoryIdentity } from "@mist-weaver-framework/projects/node";
 import { ensureLocalLayerIgnored, LOCAL_LAYER_IGNORE } from "./fileLayers";
 import { TaskFileStore } from "./taskStore";
 import { registerWorkspace, workspaceIdFor, workspaceIdOf } from "./workspace";
@@ -75,6 +75,14 @@ export interface Project {
   config: JairaConfig;
   db: JairaDb;
   tasks: TaskFileStore;
+  /**
+   * Make the project's `.jaira/` and its `.gitignore`, if it has none yet, before something is written
+   * there. A folder is a project by being in the list of open workspaces (`@mist-weaver-framework/projects`),
+   * not by having `.jaira/`: the person, 2026-12-29, "if the project/workspace is defined but no jaira
+   * folder exists, jaira should create it when it needs to do a write to a file in that folder". Its
+   * own writers call it (a task's file, a run's snapshot); nothing for a replica or the shared root.
+   */
+  ensureLayout: () => void;
   runtime: RuntimeStore;
   events: SqliteEventLog;
   /** The command audit trail (DESIGN §4.2, §10.2). */
@@ -415,9 +423,9 @@ export function layerFilesOf(paths: JairaPaths): string[] {
   ];
 }
 
-// A project's repository identity — `readRepositoryIdentity` — is read in `repositoryIdentity.ts`, which
+// A project's repository identity — `readRepositoryIdentity` — is read by `@mist-weaver-framework/projects/node`, which
 // the permission sets' layer roots read too without reaching for everything a project opens.
-export { readRepositoryIdentity } from "./repositoryIdentity";
+export { readRepositoryIdentity } from "@mist-weaver-framework/projects/node";
 
 /**
  * The person's settings for this project — `<base>/projects/<key>/personal-settings.json`, keyed by its
@@ -454,11 +462,18 @@ export function openProject(
      * there is not interrupted by a window reading its copy here.
      */
     replica?: boolean;
+    /**
+     * A folder in the list of open workspaces: a project whether or not it has a `.jaira/` yet, which is
+     * made when JaiRA first writes there (`Project.ensureLayout`). Without it, a folder with no `.jaira/`
+     * is refused, as the CLI wants for the folder it was started in.
+     */
+    listed?: boolean;
   },
 ): Project {
   const paths = jairaPaths(projectDir, opts?.baseDir, opts?.builtInDir);
   if (!existsSync(paths.jairaDir)) {
-    throw refusal(log, `${paths.projectDir} is not a JaiRA project (no .jaira/ — run 'jaira init')`);
+    if (opts?.listed !== true) throw refusal(log, `${paths.projectDir} is not a JaiRA project (no .jaira/ — run 'jaira init')`);
+    if (!existsSync(paths.projectDir)) throw refusal(log, `${paths.projectDir} does not exist`);
   }
   initBase(paths.base.baseDir);
   // A replica is another machine's to move; its owner does, and the copy follows.
@@ -493,8 +508,22 @@ function openAt(
   //
   // The same two directories `initProject` guarantees under it, and no more — the JSONL directories
   // belong to their writers, and only a file-backed concern gets one (see below).
-  mkdirSync(paths.snapshotsDir, { recursive: true });
-  mkdirSync(paths.tasksDir, { recursive: true });
+  //
+  // Only where `.jaira/` is already: a listed folder without one gets it on its first write
+  // (`ensureLayout`), not for being opened. One that has it and lost its `.gitignore` — made by a write
+  // that came before the rule, or by hand — has it written again before anything else lands there.
+  const laidOut = existsSync(paths.jairaDir);
+  if (laidOut) {
+    mkdirSync(paths.snapshotsDir, { recursive: true });
+    mkdirSync(paths.tasksDir, { recursive: true });
+    if (kind === "project" && !replica && !existsSync(join(paths.jairaDir, ".gitignore"))) ensureLocalSettingsIgnored(paths.jairaDir);
+  }
+  let ensured = laidOut;
+  const ensureLayout = (): void => {
+    if (ensured || kind !== "project" || replica) return;
+    ensureLocalSettingsIgnored(paths.jairaDir);
+    ensured = true;
+  };
   // The one database, in the shared root (decision 0013 §4) — created with its directory when this is
   // the first workspace this machine opens.
   mkdirSync(dirname(paths.dbFile), { recursive: true });
@@ -548,7 +577,7 @@ function openAt(
   // A task's file is not in the database: its writes reach the change log from here (decision 0018).
   // Its removal is the task's deletion too — after the runtime row's, whose tombstone it must not
   // turn back into a change.
-  const tasks = new TaskFileStore(paths.tasksDir, replica ? undefined : (taskId, removed) => touch(db, "task", taskId, taskId, removed));
+  const tasks = new TaskFileStore(paths.tasksDir, replica ? undefined : (taskId, removed) => touch(db, "task", taskId, taskId, removed), ensureLayout);
   // The conversations made before decision 0021 said what they were by their workflow's id — see there.
   if (!replica) tasks.stampConversations();
 
@@ -575,6 +604,7 @@ function openAt(
     config,
     db,
     tasks,
+    ensureLayout,
     runtime,
     events: new SqliteEventLog(db, journalDir),
     commands: new CommandLog(db),

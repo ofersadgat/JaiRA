@@ -56,7 +56,7 @@ It deliberately does not own:
 
 | # | Invariant | Asserted by |
 | --- | --- | --- |
-| 1 | A directory with no `.jaira/` is refused with a message naming `jaira init` | `lifecycle.test.ts` "initProject creates the .jaira layout with a default config, idempotently" |
+| 1 | A directory with no `.jaira/` is refused with a message naming `jaira init`, unless the open is `listed`: then it opens with nothing written into it, and its first task makes `.jaira/` with the `.gitignore` | `listedProject.test.ts` "opens without anything written into it, and its first task makes .jaira/ with its .gitignore", "is refused when not listed, and when it is not there at all" |
 | 2 | Running `initProject` on an initialised project succeeds and leaves the layout whole | `lifecycle.test.ts` "initProject creates the .jaira layout with a default config, idempotently" |
 | 3 | `initProject` never overwrites an existing `settings.json` | unasserted |
 | 4 | A missing `system/` is regenerated on open rather than failing it | `lifecycle.test.ts` "regenerates a missing system/ on open" |

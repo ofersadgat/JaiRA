@@ -4,33 +4,7 @@
  * the project key of a workspace on another machine.
  */
 import { describe, expect, it } from "vitest";
-import { engineUrlOf, hostOfUrl, normalizePairingCode, parseRemoteProjectKey, projectNameOf, remoteProjectKey, repositoryIdentity } from "../src/machines";
-
-describe("a repository's identity", () => {
-  it("is the same for every way its remote is written", () => {
-    for (const url of [
-      "git@github.com:ofersadgat/JaiRA.git",
-      "https://github.com/ofersadgat/JaiRA",
-      "https://ofer@GitHub.com/ofersadgat/JaiRA.git/",
-      "ssh://git@github.com:22/ofersadgat/JaiRA.git",
-      "git://github.com/ofersadgat/JaiRA.git",
-    ]) {
-      expect(repositoryIdentity(url), url).toBe("github.com/ofersadgat/JaiRA");
-    }
-    expect(repositoryIdentity("git@gitlab.com:mistlabs/group/jaira.git")).toBe("gitlab.com/mistlabs/group/jaira");
-  });
-
-  it("is nothing for what is not a remote", () => {
-    expect(repositoryIdentity("")).toBeUndefined();
-    expect(repositoryIdentity("file:///c/src/jaira")).toBeUndefined();
-    expect(repositoryIdentity("not a url")).toBeUndefined();
-  });
-
-  it("names a project by its last part", () => {
-    expect(projectNameOf("github.com/ofersadgat/JaiRA")).toBe("JaiRA");
-    expect(projectNameOf("C:\\src\\jaira-2")).toBe("jaira-2");
-  });
-});
+import { engineUrlOf, hostOfUrl, normalizePairingCode, parseRemoteProjectKey, remoteProjectKey } from "../src/machines";
 
 describe("addresses and codes", () => {
   it("turns a typed address into the engine's WebSocket URL", () => {

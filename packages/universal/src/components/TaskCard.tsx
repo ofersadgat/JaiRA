@@ -12,7 +12,7 @@ import { MachineChip } from "./MachineChip";
 import { NextChips } from "./NextChips";
 import { Pill } from "./Pill";
 import { Svg } from "@mist-weaver-framework/ui";
-import { RING_INK } from "./StatusRing";
+import { RING_INK } from "@mist-weaver-framework/projects/ui";
 import { CountChip, useProcessIndexHere } from "./process/ProcessBits";
 import { ProcessCardFace } from "./process/ProcessCardFace";
 import { contextMenuProps, pressWasLift, tip as tipProps, useMenuPress } from "@mist-weaver-framework/ui";

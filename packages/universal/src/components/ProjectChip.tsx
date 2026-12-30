@@ -2,7 +2,8 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import { Txt, edge, useTokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "./Sidebar";
-import { ProjectIconPlate, useProjectIcon } from "./ProjectIcon";
+import { useProjectIcon } from "./ProjectIcon";
+import { ProjectIconPlate } from "@mist-weaver-framework/projects/ui";
 
 /**
  * A project's chip: its name on its hue, with its icon before it — or, for a project without one (and

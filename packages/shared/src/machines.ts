@@ -250,40 +250,8 @@ export function normalizePairingCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-/**
- * A repository's identity across clones and machines (decision 0013 §4): its remote URL with the scheme,
- * credentials, port, `.git` and the host's case taken off. `git@github.com:Me/Repo.git`,
- * `https://me@github.com/Me/Repo` and `ssh://git@github.com:22/Me/Repo.git` are all `github.com/Me/Repo`.
- * The path keeps its case: some forges treat it as significant. Undefined for something that is not a
- * remote URL.
- */
-export function repositoryIdentity(remoteUrl: string): string | undefined {
-  let text = remoteUrl.trim();
-  if (text === "") return undefined;
-  // scp-like: user@host:path
-  const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(text);
-  if (scp !== null && !/^[a-z]+:\/\//i.test(text)) text = `ssh://${scp[1]}/${scp[2]}`;
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol === "file:") return undefined;
-  const host = url.hostname.toLowerCase();
-  const path = decodeURIComponent(url.pathname)
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "")
-    .replace(/^\/+/, "");
-  if (host === "" || path === "") return undefined;
-  return `${host}/${path}`;
-}
-
-/** The last part of an identity or directory: what a grouped project is called. */
-export function projectNameOf(identityOrDir: string): string {
-  const parts = identityOrDir.split(/[\\/]/).filter((p) => p !== "");
-  return parts[parts.length - 1] ?? identityOrDir;
-}
+/** A repository's identity and a project's name: the same in every app (`@mist-weaver-framework/projects`). */
+export { projectNameOf, repositoryIdentity } from "@mist-weaver-framework/projects";
 
 const REMOTE_PREFIX = "jaira-machine://";
 

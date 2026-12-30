@@ -61,7 +61,7 @@ import {
   type WorkflowLayer,
 } from "@jaira/shared";
 import { definitionExists } from "@jaira/runtime";
-import { readRepositoryIdentity } from "./repositoryIdentity";
+import { readRepositoryIdentity } from "@mist-weaver-framework/projects/node";
 import { readWorkflowFiles } from "./snapshots";
 
 /** One layer root: which layer, where, the explicit root a reference names it by, and how a person reads it. */
