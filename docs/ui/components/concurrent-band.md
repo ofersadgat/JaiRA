@@ -8,7 +8,7 @@ serves: [product/watch-agents-work-live, product/complete-record-of-every-run, p
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/run-view, ui/surfaces/task-context]
 reuses: [ui/components/session-sheet, ui/components/icon]
 implemented_by: [packages/universal/src/components/panel/BandLayout.tsx, packages/universal/src/components/panel/SessionBands.tsx, packages/universal/src/components/chat/Answers.tsx, packages/app/src/renderer/askedModels.ts, packages/app/src/renderer/sessionBands.ts, packages/app/src/renderer/sessionRows.ts]
-verified_by: [packages/app/test/sessionPanels.test.ts, packages/app/test/sessionBands.test.ts, packages/client/src/specimens/transcriptSpecimens.tsx#session-bands, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts]
+verified_by: [packages/app/test/sessionPanels.test.ts, packages/app/test/sessionBands.test.ts, packages/client/src/specimens/transcriptSpecimens.tsx#session-bands, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts, packages/app/shots/ask-several-native.mts]
 mockups: [ui/assets/concurrent-band/columns.html, ui/assets/concurrent-band/tabs.html]
 siblings: [ui/components/session-sheet, ui/components/run-step-note, ui/components/state-rail]
 ---
@@ -35,6 +35,7 @@ Two or more session sheets that ran at the same time, drawn across one row of a 
 One message asked of several models (decision 0036) has their answers in a band under it, the conversation's own first. The same two layouts and the same switch, with these differences:
 
 - **Whose it is.** The model's mark, its name at weight 600, its route and thinking in `--dim`, and at the right how long it took. As tabs, the tab has the name.
+- **The switch** stands 12px above the sheets, clear of how long the last answer took.
 - **Width.** Up to 560px an answer beside each other, 900px as tabs. On a phone, and where an answer would be under 260px, always tabs, with no switch.
 - **Choosing.** Under each answer to the last message, `Continue with this one`. The others then fold away behind `Asked {n} models` · `Show`, and `Hide the others` once shown.
 

@@ -24,7 +24,7 @@
  * managed-server supervision; this hands it its options and stays out of the way.
  */
 import { existsSync, statSync } from "node:fs";
-import { canonicalIdFor, keyForModel, ModelInfo } from "@declarative-ai/llm";
+import { canonicalIdFor, keyForModel, ModelInfo, type ModelNaming } from "@declarative-ai/llm";
 import { levelsSummary } from "./modelLevels";
 import type { ModelRouterOptions } from "@declarative-ai/llm";
 import { AGENT_DEFAULT_MODEL, AgentApiExecutor, type AgentQuery } from "@declarative-ai/agents-api";
@@ -802,6 +802,8 @@ export interface KnownModel {
   price?: { input: number; output: number };
   /** The library's id for the model itself, the same on every route that serves it (`canonicalId`). */
   canonical: string;
+  /** What it is called, with its family and version — the picker's columns. */
+  naming: ModelNaming;
   /** The thinking levels it takes, ascending: none where it takes no level, absent where the catalog does not know. */
   efforts?: string[];
   /** The level it thinks at when none is asked for, when its source says. */
@@ -829,6 +831,7 @@ export function knownModels(): KnownModel[] {
         output: [...(row.modalities?.output ?? ["text"])],
         ...(levels !== undefined ? { levels } : {}),
         canonical: row.canonicalId ?? canonicalIdFor(row.model),
+        naming: ModelInfo.instance.naming(id),
         ...(takes.efforts !== undefined ? { efforts: [...takes.efforts] } : {}),
         ...(takes.defaultEffort !== undefined ? { defaultEffort: takes.defaultEffort } : {}),
         ...(row.releasedAt !== undefined ? { released: row.releasedAt } : {}),

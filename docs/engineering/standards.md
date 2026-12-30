@@ -2,7 +2,7 @@
 id: engineering/standards
 type: standing
 status: proposed
-updated: 2026-10-01
+updated: 2026-12-30
 ---
 
 # Code standards
@@ -63,6 +63,13 @@ to, when a name is allowed to be long.
 
 ## UI
 
+- **Both windows, always.** What the app draws works in Electron's window and in JaiRA for Windows
+  (react-native-windows), and a change to it is finished when it was seen working in both: the same steps
+  run in each, by `packages/app/shots/driver.mts` and `packages/app/shots/nativeDriver.mts`. One
+  implementation, in `packages/universal`; no feature behind `isWeb`, which leaves JaiRA for Windows out
+  (hover, tooltips, right-clicks and keys are `isDesktop`'s and its helpers'). A window that could not be
+  run is named in the report as not checked. How:
+  [building.md](../ui/building.md#in-jaira-for-windows).
 - **Nothing floats in place.** A popover, submenu, dropdown, completion list,
   hover card or tooltip is drawn in a layer over the window: `MenuLayer`
   (`packages/universal/src/components/MenuLayer.tsx`: `<body>` on web, a
@@ -98,3 +105,4 @@ the code.
 | 2026-08-04 | Created with the rules already enforced; the rest left as headings | The docs tree was created |
 | 2026-09-25 | *Nothing floats in place* (UI) | Popovers kept coming up covered or clipped — the latest was the Tools card's mode picker cut off by the category it opened in |
 | 2026-10-01 | *Nothing floats in place* names the universal tree's layer and float, and the scenes that show one | The DOM renderer was deleted (decision 0015): `popover.tsx` serves the islands only, and `shots/floats.mts` went with the page it drove |
+| 2026-12-30 | *Both windows, always* (UI) | The person: "the electron UI and the native UI should always be kept in sync". The model picker had passed every check in Electron, and in JaiRA for Windows pressing a family did nothing |

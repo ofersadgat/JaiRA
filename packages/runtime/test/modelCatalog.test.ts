@@ -226,6 +226,8 @@ describe("knownModels", () => {
     expect(row("openrouter/test/dated-1.0")).toMatchObject({ released: 1_790_000_000, price: { input: 4, output: 20 } });
     expect(row("codex-cli/test-alias")?.runs).toBe("test-runs-this");
     expect(row("codex-cli/test-alias")?.canonical).toBe("test-runs-this");
+    // Its name, family and version are the library's too.
+    expect(row("anthropic/claude-opus-5-5")?.naming).toMatchObject({ short: "Opus 5.5", family: "Opus", version: "5.5" });
     expect(row("openrouter/test/dated-1.0")?.canonical).toBe("dated-1-0");
     // The thinking levels are the library's, by model.
     ModelInfo.instance.upsert({ route: "codex-cli", model: "test-thinks", parameters: parametersFromNames([], { reasoning: { efforts: ["low", "high"], defaultEffort: "high", budget: false } }) });

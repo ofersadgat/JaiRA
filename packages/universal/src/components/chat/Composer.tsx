@@ -478,7 +478,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   // and as one chip.
   const routes = plan?.available.routes ?? NO_ROUTES;
   const models = plan?.available.models ?? NO_MODELS;
-  const asked = askNamesOf(askSlotsOf(several ? overrides : EMPTY_SETTINGS, current, settings.reasoning?.effort));
+  const asked = askNamesOf(askSlotsOf(several ? overrides : EMPTY_SETTINGS, current, settings.reasoning?.effort), models);
   const many = asked.length > 1;
   const addable = several && canAskMore(asked);
   const plusWidth = addable && !many && !folded ? PLUS + 5 : 0;

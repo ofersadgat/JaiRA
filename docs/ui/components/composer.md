@@ -8,7 +8,7 @@ serves: [product/chat-with-agents, product/steer-agents-mid-task, product/rewind
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
 reuses: [ui/components/composer-setting-chip, ui/components/model-cascade, ui/components/icon]
 implemented_by: [packages/universal/src/components/chat/Composer.tsx, packages/universal/src/components/run/RunConversation.tsx, packages/app/src/renderer/composerModel.ts, packages/app/src/renderer/composerDrafts.ts]
-verified_by: [packages/app/test/composer.test.ts, packages/app/shots/parityWorld.mts#conversation, packages/app/shots/parityWorld.mts#run-leaf, packages/app/shots/parityWorld.mts#composer-context, packages/app/shots/parityWorld.mts#artifact-prompt, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts, packages/client/src/specimens/modelPickerSpecimens.tsx#composer-several]
+verified_by: [packages/app/test/composer.test.ts, packages/app/shots/parityWorld.mts#conversation, packages/app/shots/parityWorld.mts#run-leaf, packages/app/shots/parityWorld.mts#composer-context, packages/app/shots/parityWorld.mts#artifact-prompt, packages/app/test/askedModels.test.ts, packages/app/shots/ask-several.mts, packages/app/shots/ask-several-native.mts, packages/client/src/specimens/modelPickerSpecimens.tsx#composer-several]
 mockups: [ui/assets/composer/empty.html, ui/assets/composer/composing.html, ui/assets/composer/busy.html, ui/assets/composer/disabled.html, ui/assets/composer/error.html, ui/assets/composer/armed.html]
 siblings: [ui/components/activity-strip, ui/components/composer-setting-chip, ui/components/transcript, ui/components/environment-bar]
 ---

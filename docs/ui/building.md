@@ -2,12 +2,14 @@
 
 How to add or change something the app draws. There is **one implementation of every feature**: the
 universal tree in `packages/universal` (Tamagui over react-native, and react-native-web in a browser),
-drawn by the desktop's window, by a browser tab and natively by a phone (decision
+drawn by the desktop's window, by a browser tab, and natively by JaiRA for Windows and a phone (decision
 [0015](../engineering/decisions/0015-one-universal-client.md)). The DOM renderer it was copied from was
 deleted on 2026-10-01; the last commit that has it is tagged `dom-renderer-final`.
 
-Two rules decide most of what follows:
+Three rules decide most of what follows:
 
+- **It works in both windows.** Electron's and JaiRA for Windows are kept in sync: a feature is done when it
+  was seen working in both (see [In JaiRA for Windows](#in-jaira-for-windows)).
 - **A component draws; a module decides.** Anything a component would work out — which rows, what a label
   says, whether Save is offered — is a pure function in `packages/app/src/renderer` (`@jaira/ui`), with a
   test. The component calls it.
@@ -133,7 +135,10 @@ One file serves both wherever it can. Where it cannot:
   pairs: `MenuLayer`, `Lift`, `Turn`, `Img`, `floats/TipLayer`, `floats/InlineGlyph`, `floats/keyboard`,
   `form/SuggestLayer`, `form/Range`, `panel/Svg`, `panel/HoverLayer`, `chat/Pulse`, `canHover`, `islands/Island`, `tokens`,
   `clipboard`, `app/windowPage`.
-- **`isWeb`** (from `@tamagui/core`) for a line or two inside one file.
+- **`isWeb`** (from `@tamagui/core`) for a line or two inside one file, about the DOM itself. It is false in
+  JaiRA for Windows, which has a mouse and a keyboard: what those do is asked by `isDesktop`, `hoverProps`,
+  `tip`, `contextMenuProps`, `useCanHover` and `onWindowKey` (`@mist-weaver-framework/ui`), and what a
+  platform lacks is mended there, in its `.windows.ts` files.
 - **DOM code never reaches a phone.** Anything that touches `document`, a DOM event or a DOM-only package
   goes in a `.web.tsx`. `node packages/client/scripts/nativeGraph.mjs` (part of `npm run typecheck`) walks
   what Metro would bundle and names any DOM-only package it reaches, with the chain of imports that
@@ -300,6 +305,36 @@ npx tsx packages/app/shots/pair.mts --port 9301 --accept --scene <name>     # ke
 - **Logic**: `npx vitest run packages/app/test/<name>.test.ts`. **Types**: `npx tsc --noEmit -p
   packages/universal`, `-p packages/client`, `-p packages/app`, or `npm run typecheck` for everything.
 - `packages/app/shots/README.md` lists every rig and what each proves.
+
+### In JaiRA for Windows
+
+None of the above runs react-native-windows. A change to what is drawn or pressed is run there too, with
+the same steps as in Electron, before it is called done:
+
+```bash
+npm run dev:native                                  # once: makes the development build (windows/x64/Dev)
+npm --workspace @jaira/app run build                # the engine, and Electron's page
+npm --workspace @jaira/windows run start            # leave running: Metro, serving this checkout
+npx tsx packages/app/shots/ask-several-native.mts   # a rig to copy: about a minute
+```
+
+- **`nativeDriver.mts`** is `driver.mts` for the native window: it opens a copy of the development build on a
+  world's own engine, finds things by name or text in React's tree, presses them with a real pointer
+  message, types, resizes and photographs. The person's screen, pointer and own window are not touched.
+  `JAIRA_NATIVE_BUILD` names a build kept elsewhere (a worktree has none: the main checkout's).
+- **Press it, do not only look at it.** A picture of a list that is drawn right says nothing of whether its
+  rows can be pressed.
+- **Open the pictures**, beside Electron's of the same step.
+
+What was right in Electron and wrong there, so far:
+
+| In the code | In JaiRA for Windows |
+| --- | --- |
+| `onMouseEnter` given to a `Press` | The press never arrives: the box inside takes it. The hover goes on a box around the `Press` (`hoverProps`) |
+| A `key` that draws a list anew on a press in it | The keyboard goes with the row pressed, and Escape and every shortcut are dead until the next press |
+| `opacity={hovered \|\| !isWeb ? 1 : 0}` | What should come on hover is always there: `!isDesktop` |
+| `boxShadow` on a box with round corners | The shadow is square and its corners stand out grey: in a browser only (`isWeb`) |
+| `overflowY: "auto"` on a `View` | The list is cut and does not scroll: a `ScrollView` |
 
 ## The phone
 

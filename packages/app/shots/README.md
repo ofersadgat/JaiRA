@@ -118,6 +118,8 @@ npx tsx packages/app/shots/pair.mts --port 9301 --record-coverage          # wha
 
 | Script | What it does | Why kept |
 | --- | --- | --- |
+| `nativeDriver.mts`, `nativeWindow.ps1` | The same for JaiRA for Windows: a copy of the development build on a world's own engine, found in React's tree, pressed and typed with window messages, photographed. Never the person's screen, pointer or window. | What a rig of the native window stands on (`docs/ui/building.md`, "In JaiRA for Windows"). |
+| `ask-several.mts`, `ask-several-native.mts` | The model picker, one message asked of several models, Reply to all and going on with one, in Electron and in JaiRA for Windows. | A feature works in both windows: the pair to copy. |
 | `driver.mts` | Launches or attaches to the app over CDP: evaluate, IPC, click, type, photograph, hold still, wait until settled. | What every rig stands on. The `ui` option and `--ui=dom` are gone: the app has one page. |
 | `world.mts` | Builds a scratch project and base root, and the scripted replies that park a run at its gate. | The world of every rig. |
 | `parityWorld.mts` | The gate's world (its seed) and its 121 scenes; `PAGE`, `SPECIMEN_PAGE`, `GOLDENS_WORLD`. | The scenes. Reached by text, role, title, test id only; the DOM-class branches are removed. |

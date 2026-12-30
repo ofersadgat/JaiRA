@@ -1,4 +1,6 @@
+import { ModelInfo } from "@declarative-ai/llm";
 import { describe, expect, it } from "vitest";
+import type { PickModel } from "../src/renderer/composerCards";
 import type { AskedModel, ChatSettings } from "@jaira/shared";
 import {
   OWN_MODEL,
@@ -66,7 +68,9 @@ describe("the models the composer asks", () => {
 });
 
 describe("what each model is called", () => {
-  const named = (...asked: [string, string?][]) => askNamesOf(asked.map(([model, effort], i) => ({ id: String(i), model, effort })));
+  const row = (id: string): PickModel => ({ id, input: [], output: [], naming: ModelInfo.instance.naming(id) });
+  const MODELS = [OPUS, ASTRA, RELAYED].map(row);
+  const named = (...asked: [string, string?][]) => askNamesOf(asked.map(([model, effort], i) => ({ id: String(i), model, effort })), MODELS);
 
   it("by its name, with its way and thinking under it", () => {
     expect(named([OPUS, "high"], [ASTRA])).toMatchObject([

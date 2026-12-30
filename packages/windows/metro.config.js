@@ -15,6 +15,7 @@
  *   system's bundle and the WebView that hosts the island pages).
  * - jsonc-parser's and mdurl's entries, and Monaco's diff computer stub, as the client's (see there).
  */
+const fs = require("node:fs");
 const path = require("node:path");
 const { windowsMetroConfig } = require("@mist-weaver-framework/windows/metro");
 
@@ -26,10 +27,24 @@ const UI_PEERS = ["@tamagui/core", "react-native-svg", "react-native-gesture-han
 const frameworkFile = /[\\/]mist-weaver-framework[\\/]packages[\\/]/;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\\/g, "[\\\\/]");
 
+/**
+ * Where a sibling repository's packages are linked from, and the `node_modules` that link stands in: beside
+ * this checkout and its own — or, in a git worktree under `.claude/worktrees`, the main checkout's, whose
+ * `node_modules` a worktree resolves up to.
+ */
+function linked(name) {
+  for (let dir = root; ; dir = path.dirname(dir)) {
+    const modules = path.join(dir, "node_modules");
+    const link = path.join(modules, name);
+    if (fs.existsSync(link)) return [path.resolve(fs.realpathSync(link), "../.."), modules];
+    if (path.dirname(dir) === dir) return [];
+  }
+}
+
 module.exports = windowsMetroConfig({
   here,
   appRoot: root,
-  watchFolders: [path.resolve(root, "../declarative-ai"), path.resolve(root, "../mist-weaver-framework")],
+  watchFolders: [...new Set([...linked("@declarative-ai/json"), ...linked("@mist-weaver-framework/ui")])].filter((dir) => dir !== path.join(root, "node_modules")),
   nodeModulesPaths: [path.join(client, "node_modules")],
   aliases: [
     ["@jaira/shared/browser", path.join(root, "packages/shared/src/browser.ts")],

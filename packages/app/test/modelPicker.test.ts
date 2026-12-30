@@ -2,6 +2,7 @@
  * What the model picker works out (`modelPicker.ts`): one model known by three spellings, the families and
  * versions a route offers, moving a pick to another route, Find, the pins, and the single column's path.
  */
+import { DEFAULT_MODELS, ModelInfo, type ModelInfoInterface } from "@declarative-ai/llm";
 import { describe, expect, it } from "vitest";
 import { MODEL_PIN_LIMIT, parseSettings } from "@jaira/shared/browser";
 import type { PickModel } from "../src/renderer/composerCards";
@@ -27,8 +28,16 @@ import {
 
 const SEP = Date.UTC(2026, 8, 25) / 1000;
 const DEC = Date.UTC(2026, 11, 10) / 1000;
-const m = (id: string, more: Partial<PickModel> = {}): PickModel => ({ id, input: ["text"], output: ["text"], ...more });
+/** Named as the engine names a row: by the library, from its own catalog. */
+const catalog = new ModelInfo<readonly ModelInfoInterface[]>(DEFAULT_MODELS.map((row) => ({ ...row })));
+const m = (id: string, more: Partial<PickModel> = {}): PickModel => {
+  const [route = "", ...rest] = id.split("/");
+  if (more.runs !== undefined) catalog.upsert({ route, model: rest.join("/"), canonicalId: more.runs });
+  return { id, input: ["text"], output: ["text"], naming: catalog.naming(id), ...more };
+};
 const NONE = { input: [], output: [] };
+const nameOf = (id: string) => modelNameOf(id, [m(id)]);
+const titleOf = (id: string) => modelTitleOf(id, [m(id)]);
 
 const MODELS: PickModel[] = [
   m("claude-cli/default", { runs: "claude-opus-5-5", levels: "low–max" }),
@@ -58,7 +67,7 @@ const labels = (route: string, family: string, keep: string[] = []): string[] | 
     .find((f) => f.name === family)
     ?.versions.map((v) => v.label);
 
-describe("a model's id is read as a maker, a family and a version", () => {
+describe("a model is a maker, a family and a version, as the library has it", () => {
   it.each([
     ["claude-cli/claude-opus-5-5", "Opus", "5.5"],
     ["openrouter/anthropic/claude-opus-5.5", "Opus", "5.5"],
@@ -66,25 +75,32 @@ describe("a model's id is read as a maker, a family and a version", () => {
     ["anthropic/claude-3-5-sonnet", "Sonnet", "3.5"],
     ["anthropic/claude-opus-4-0", "Opus", "4"],
     ["anthropic/claude-opus-4-20250514", "Opus", "4"],
-    ["claude-cli/opus", "Opus", "latest"],
     ["openai/gpt-6.2-astra-pro", "Astra", "6.2 Pro"],
-    ["openai/gpt-5-mini", "GPT", "5 mini"],
-    ["openai/gpt-oss-120b", "OSS", "120b"],
-    ["openrouter/openai/o3-mini", "o series", "o3 mini"],
+    ["openai/gpt-5-mini", "Mini", "5"],
+    ["openai/gpt-oss-120b", "oss", "120b"],
+    ["openrouter/openai/o3-mini", "o series", "o3-mini"],
     ["openrouter/~openai/gpt-sol-latest", "Sol", "latest"],
-    ["openrouter/qwen/qwen3.8-27b", "Qwen", "3.8 27b"],
-    ["openrouter/z-ai/glm-5.3-flash", "GLM", "5.3 flash"],
-    ["local/llama3.3:70b", "Llama", "3.3:70b"],
+    ["openrouter/z-ai/glm-5.3-flash", "GLM", "5.3 Flash"],
+    ["local/llama3.3:70b", "llama", "3.3:70b"],
   ])("%s", (id, family, version) => {
-    expect(modelNameOf(id)).toMatchObject({ family, version });
+    expect(nameOf(id)).toMatchObject({ family, version });
+  });
+
+  it("is what its maker's row says where an agent is asked for one its menu does not list", () => {
+    expect(modelTitleOf("claude-cli/claude-opus-5-6", [m("anthropic/claude-opus-5-6")])).toBe("Opus 5.6");
+  });
+
+  it("is its id where no row, or an older engine's, says", () => {
+    expect(modelTitleOf("openrouter/x/y-1", [])).toBe("y-1");
+    expect(modelNameOf("openai/some-model", [{ id: "openai/some-model", input: [], output: [] }])).toMatchObject({ family: "some-model", version: "some-model", maker: "openai" });
   });
 
   it("names it in full where no column says its family", () => {
-    expect(modelTitleOf("claude-cli/claude-opus-5-6")).toBe("Opus 5.6");
-    expect(modelTitleOf("openrouter/openai/gpt-6.2-astra-pro")).toBe("GPT-6.2 Astra Pro");
-    expect(modelTitleOf("openrouter/openai/o3-mini")).toBe("o3 mini");
-    expect(modelTitleOf("openrouter/scaledown/summarize")).toBe("summarize");
-    expect(modelTitleOf("codex-cli/default")).toBe("Default");
+    expect(titleOf("claude-cli/claude-opus-5-6")).toBe("Opus 5.6");
+    expect(titleOf("openrouter/openai/gpt-6.2-astra-pro")).toBe("GPT-6.2 Astra Pro");
+    expect(titleOf("openrouter/openai/o3-mini")).toBe("o3-mini");
+    expect(titleOf("openrouter/scaledown/summarize")).toBe("Summarize");
+    expect(titleOf("codex-cli/default")).toBe("Default");
   });
 });
 
@@ -101,7 +117,7 @@ describe("the routes are grouped by how they are paid for", () => {
 describe("a route's families", () => {
   it("lists an agent's own menu and its maker's list as one, each model once, the alias first", () => {
     expect(labels("claude-cli", "Opus")).toEqual(["latest", "5.6", "5.5"]);
-    expect(familiesOf("claude-cli", MODELS, NONE).map((f) => f.name)).toEqual(["Default", "Opus", "Haiku", "Fable"]);
+    expect(familiesOf("claude-cli", MODELS, NONE).map((f) => f.name)).toEqual(["Default", "Opus", "Fable", "Haiku"]);
   });
 
   it("dates an agent's row from the provider's, and says what an alias runs", () => {
@@ -133,11 +149,11 @@ describe("a route's families", () => {
 
   it("puts the newest first, a plain version before its Pro", () => {
     expect(labels("openai", "Astra")).toEqual(["6.3", "6.2", "6.2 Pro"]);
-    expect(labels("openrouter", "Gemini")).toEqual(["4 carbon", "4 argon", "flash latest"]);
+    expect(labels("openrouter", "Gemini")).toEqual(["4 Carbon", "4 Argon", "Flash Latest"]);
   });
 
-  it("leads a relay with the makers that have no route of their own, and tells two of one name apart", () => {
-    expect(familiesOf("openrouter", MODELS, NONE).map((f) => f.name)).toEqual(["Gemini", "Grok", "DeepSeek", "DeepSeek · tngtech", "Opus"]);
+  it("leads with the family whose newest model is newest, and tells two of one name apart", () => {
+    expect(familiesOf("openrouter", MODELS, NONE).map((f) => f.name)).toEqual(["Gemini", "DeepSeek", "DeepSeek · tngtech", "Grok", "Opus"]);
   });
 
   it("holds only what does everything asked, with no default, whose model nobody can say", () => {
@@ -195,7 +211,7 @@ describe("Find", () => {
 
   it("lists a model once, with every route to it", () => {
     expect(find("opus 5.5")).toEqual(["Opus 5.5: claude-cli openrouter"]);
-    expect(find("ARGON gemini")).toEqual(["Gemini 4 argon: openrouter"]);
+    expect(find("ARGON gemini")).toEqual(["Gemini 4 Argon: openrouter"]);
   });
 
   it("lists a batch copy only when it is asked for", () => {

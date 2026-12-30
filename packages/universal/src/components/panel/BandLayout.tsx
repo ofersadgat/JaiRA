@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
-import { Press, edge, useHover, useTokens } from "@mist-weaver-framework/ui";
+import { View } from "@tamagui/core";
+import { Press, edge, isDesktop, useHover, useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 
 /** How several things that ran at once are laid across a page. */
@@ -14,8 +14,8 @@ export type BandLook = "columns" | "tabs";
  * holds is theirs. How it looks:
  *
  *   columns            side by side, equal, top-aligned, gap 12
- *   the switch         absolute, top −2, right 0, a 1px --line box, radius 6, clipped, hidden until the
- *                      band is hovered; its buttons padding 3 7 on --panel, --dim (on: --panel-2, --text),
+ *   the switch         absolute, top −2 (or `switchTop`), right 0, a 1px --line box, radius 6, clipped, hidden until the
+ *                      band is hovered (where nothing hovers, always there); its buttons padding 3 7 on --panel, --dim (on: --panel-2, --text),
  *                      the glyph 13
  *   the tabs           row, gap 2, 60 right, the sheet 4 under; a tab at most 220, 1px --line but the
  *                      bottom, radius 8 8 0 0, --bg, padding 4 12 (on: --panel)
@@ -28,6 +28,7 @@ export function BandLayout({
   shown,
   onShow,
   fixed = false,
+  switchTop = -2,
   tab,
   sheet,
 }: {
@@ -39,6 +40,8 @@ export function BandLayout({
   onShow: (at: number) => void;
   /** A phone's: tabs, and nothing to switch to. */
   fixed?: boolean;
+  /** Where the switch stands, for sheets with words at their top right that it would cover. */
+  switchTop?: number;
   tab: (at: number, on: boolean) => ReactNode;
   /** A sheet; `tabbed`: under its tab, which has said whose it is. */
   sheet: (at: number, tabbed: boolean) => ReactNode;
@@ -85,7 +88,7 @@ export function BandLayout({
     // Tabbed, the band's rows (the tabs, the sheet) are 4 apart.
     <View position="relative" flexDirection="column" width="100%" minWidth={0} {...(look === "tabs" && !fixed ? { gap: 4 } : {})} {...(hover as object)}>
       {fixed ? null : (
-        <View position="absolute" top={-2} right={0} zIndex={1} flexDirection="row" borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={6} overflow="hidden" opacity={hovered || !isWeb ? 1 : 0}>
+        <View position="absolute" top={switchTop} right={0} zIndex={1} flexDirection="row" borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={6} overflow="hidden" opacity={hovered || !isDesktop ? 1 : 0}>
           {toggle("columns", true)}
           {toggle("tabs", false)}
         </View>

@@ -8,7 +8,7 @@
  * (`ChatSettings.model`, `reasoning`); the others are `ChatSettings.also`.
  */
 import { MAX_ASKED_MODELS, type AlsoModel, type AskedModel, type ChatCallPlace, type ChatSettings, type OperationRecordView, type ReasoningDecl } from "@jaira/shared/browser";
-import { tierOf } from "./composerCards";
+import { tierOf, type PickModel } from "./composerCards";
 import { modelNameOf, modelTitleOf } from "./modelPicker";
 import type { TranscriptEntry } from "./transcript";
 
@@ -94,12 +94,12 @@ export interface AskName {
 }
 
 /** Every model asked, by the name it goes by among the others. */
-export function askNamesOf(slots: readonly { id: string; model: string; effort?: string | undefined }[]): AskName[] {
+export function askNamesOf(slots: readonly { id: string; model: string; effort?: string | undefined }[], models: readonly PickModel[]): AskName[] {
   const named = slots.map(({ id, model, effort }) => {
-    const { route, maker } = modelNameOf(model);
+    const { route, maker } = modelNameOf(model, models);
     const own = tierOf(model).leaf;
     // An agent's default is whatever its CLI picks: the agent is the only name it has.
-    const name = model === "" ? "No model" : own === "default" || own === "" ? route || model : modelTitleOf(model);
+    const name = model === "" ? "No model" : own === "default" || own === "" ? route || model : modelTitleOf(model, models);
     return { id, model, name, route, maker, effort, sub: [route === name ? "default" : route, effort].filter((word) => word !== undefined && word !== "").join(" · ") };
   });
   return named.map((one, index) => {

@@ -1,8 +1,9 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
-import { View } from "@tamagui/core";
+import { View, isWeb } from "@tamagui/core";
 import type { AskedModel } from "@jaira/shared/browser";
 import { answersLayoutOf, answersWidthOf, answeredBy, askNamesOf, columnsFit, OWN_MODEL, roundAt, tookOf, type AnswersLayout, type AskName, type Comparison } from "@jaira/ui/askedModels";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
+import type { PickModel } from "@jaira/ui/composerCards";
 import { useChatThread, type ChatThreadModel } from "@jaira/ui/chatThreadModel";
 import { durationWords } from "@jaira/ui/panelViewsModel";
 import { askingCallIdOf, CallGateContext, CallInterruptContext } from "@jaira/ui/programCalls";
@@ -81,6 +82,7 @@ function useAnswering(task: string | undefined): Answering | undefined {
 }
 
 const NO_SUBSCRIBE = () => () => undefined;
+const NO_MODELS: readonly PickModel[] = [];
 
 /**
  * The copies whose answers are on the page, each read once however many of the page's messages it
@@ -154,7 +156,8 @@ export function Answers({
   const read = (): string => JSON.stringify(asked.map((one) => whoAnswered(one, feeds?.get(one.task), k)));
   const others = useSyncExternalStore(feeds?.subscribe ?? NO_SUBSCRIBE, read, read);
   const mine = answeredBy(question, own.m.thread?.calls, own.m.records) ?? { model: own.model, ...(own.effort !== undefined ? { effort: own.effort } : {}) };
-  const names = useMemo(() => askNamesOf([{ id: OWN_MODEL, ...mine }, ...(JSON.parse(others) as Array<{ id: string; model: string; effort?: string }>)]), [mine.model, mine.effort, others]); // eslint-disable-line react-hooks/exhaustive-deps
+  const models = own.m.plan?.available.models ?? NO_MODELS;
+  const names = useMemo(() => askNamesOf([{ id: OWN_MODEL, ...mine }, ...(JSON.parse(others) as Array<{ id: string; model: string; effort?: string }>)], models), [mine.model, mine.effort, others, models]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = names.length;
   const layout = answersLayoutOf(count, phone || !columnsFit(room, count), chosen);
   return (
@@ -163,6 +166,7 @@ export function Answers({
         keys={[own.m.taskId, ...asked.map((one) => one.task)]}
         look={layout}
         onLook={setChosen}
+        switchTop={layout === "columns" ? -12 : -2}
         shown={tab}
         onShow={setTab}
         fixed={phone || !columnsFit(room, count)}
@@ -306,7 +310,9 @@ function Sheet({ name, tabbed, at, took, onContinue, children }: { name: AskName
       borderRadius={12}
       {...(tabbed && at === 0 ? { borderTopLeftRadius: 0 } : {})}
       {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
-      {...({ boxShadow: dark ? "0px 1px 3px rgba(0, 0, 0, 0.35)" : "0px 1px 3px rgba(15, 20, 30, 0.06)" } as object)}
+      // In a browser alone, as the page's own sheet (`Paper.tsx`): react-native-windows draws it square, and
+      // its corners stood out grey behind the rounded ones.
+      {...((isWeb ? { boxShadow: dark ? "0px 1px 3px rgba(0, 0, 0, 0.35)" : "0px 1px 3px rgba(15, 20, 30, 0.06)" } : {}) as object)}
     >
       <View flexDirection="row" alignItems="center" gap={7} minWidth={0} paddingTop={11} paddingHorizontal={14}>
         {tabbed ? (

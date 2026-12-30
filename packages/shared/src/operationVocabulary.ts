@@ -531,7 +531,7 @@ export interface ChatPlanView {
      * model itself, the same on every route), `efforts` (the thinking levels it takes, ascending; empty:
      * none; absent: not known) and `defaultEffort` — absent altogether from an engine older than they are.
      */
-    models: Array<{ id: string; input: string[]; output: string[]; levels?: string; canonical?: string; efforts?: string[]; defaultEffort?: string; released?: number; price?: { input: number; output: number }; runs?: string }>;
+    models: Array<{ id: string; input: string[]; output: string[]; levels?: string; canonical?: string; naming?: { name: string; short: string; family: string; version: string; latest: boolean; variant?: string; runs?: { short: string; version: string } }; efforts?: string[]; defaultEffort?: string; released?: number; price?: { input: number; output: number }; runs?: string }>;
     /**
      * Every permission set on this project's search path, references followed — what the Permissions card's
      * rows and its bucket picker are drawn from (decision 0007 §5). Absent from a plan built before

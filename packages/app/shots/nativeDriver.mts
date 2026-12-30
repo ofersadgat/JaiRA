@@ -1,0 +1,278 @@
+/**
+ * JaiRA for Windows (react-native-windows), driven as `driver.mts` drives Electron's window: found by what
+ * it says, pressed, typed into and photographed. A feature works in both windows or it is not done
+ * (AGENTS.md), and this is how the native one is checked without the person's screen or pointer.
+ *
+ * What it needs:
+ *  - the development build, whose exe takes a test's mouse: `npm run dev:native` has made
+ *    `packages/windows/windows/x64/Dev`. It is run from a copy, so a window of the person's own is left be;
+ *  - Metro on 8081 serving the checkout to be checked: `npm --workspace @jaira/windows run start`;
+ *  - an engine already up on `world.home` (an `App.launch` of the same world): a native window is a client.
+ *
+ * Things are found in React's tree over Hermes's debugger (Metro relays it), by their accessible name, title
+ * or text, and pressed where the native tree says they stand — so a thing drawn under another, or off the
+ * window, is not pressed by mistake for being in the tree: {@link NativeApp.press} gives a real pointer.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { World } from "./world.mjs";
+
+const WINDOWS = resolve(import.meta.dirname, "../../windows");
+const METRO = "http://localhost:8081";
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** What a thing is found by: its accessible name (whole, or its start with `starts`), or the text it draws. */
+export interface Find {
+  label?: string;
+  text?: string;
+  /** A box to type in. */
+  box?: true;
+  starts?: boolean;
+  /** The one to take of several, from the end when negative. */
+  nth?: number;
+}
+
+/** In the window: every host view that matches, on the window, innermost first for a text. Run by Hermes. */
+const FINDER = `(function (q) {
+  var hook = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__, out = [], ui = globalThis.nativeFabricUIManager;
+  var is = function (s, want) { return typeof s === "string" && (q.starts ? s.indexOf(want) === 0 : s === want); };
+  /** All a text draws, its nested ones' with it: a match marked in a title is a text within a text. */
+  var textOf = function (f) {
+    var said = "", stack = f.child ? [f.child] : [];
+    while (stack.length) { var c = stack.pop(); if (c.sibling) stack.push(c.sibling); if (c.tag === 6) said += c.memoizedProps; else if (c.child) stack.push(c.child); }
+    return said || (f.memoizedProps && typeof f.memoizedProps.children === "string" ? f.memoizedProps.children : "");
+  };
+  var boxOf = function (f) {
+    var node = f.stateNode && (f.stateNode.node || (f.stateNode.canonical && f.stateNode.canonical.node));
+    if (!node) return null;
+    var b = ui.getBoundingClientRect(node, true);
+    return b && b[2] > 0 && b[3] > 0 ? { x: b[0], y: b[1], w: b[2], h: b[3] } : null;
+  };
+  hook.renderers.forEach(function (_, id) { hook.getFiberRoots(id).forEach(function (root) {
+    var stack = [{ f: root.current, dim: false }];
+    while (stack.length) {
+      var top = stack.pop(), f = top.f;
+      for (; f; f = f.sibling) {
+        var p = f.memoizedProps, dim = top.dim;
+        if (p && typeof p === "object") {
+          // A copy kept to be measured (a bar's folded and unfolded faces) is not on the window.
+          var style = Object.assign.apply(null, [{}].concat(Array.isArray(p.style) ? p.style.flat(9) : p.style || {}));
+          if (p.opacity === 0 || style.opacity === 0 || p["aria-hidden"] === true || p.accessibilityElementsHidden === true || p.importantForAccessibility === "no-hide-descendants") dim = true;
+          if (typeof f.type === "string" && !dim) {
+            var hit = q.box ? /TextInput$/.test(f.type) : q.label !== undefined ? is(p.accessibilityLabel, q.label) || is(p["aria-label"], q.label) : /Text$|Paragraph$/.test(f.type) && is(textOf(f), q.text) || (/TextInput$/.test(f.type) && !p.value && !p.text && is(p.placeholder, q.text));
+            if (hit) { var b = boxOf(f); if (b) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: p.accessibilityLabel || p["aria-label"] || null, off: p.accessibilityState && p.accessibilityState.disabled === true || p["aria-disabled"] === true }); }
+          }
+        }
+        if (f.child) stack.push({ f: f.child, dim: dim });
+      }
+    }
+  }); });
+  return JSON.stringify(out);
+})`;
+
+export interface Found {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string | null;
+  off: boolean;
+}
+
+export class NativeApp {
+  private id = 0;
+  private readonly pending = new Map<number, (reply: { result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }) => void>();
+  private readonly answers: ((line: string) => void)[] = [];
+  readonly complaints: string[] = [];
+  private scale = 1;
+  private width = 0;
+  private height = 0;
+
+  private constructor(
+    private readonly exe: ChildProcess,
+    private readonly win32: ChildProcess,
+    private readonly out: string,
+  ) {}
+
+  /** Open one on `world`'s engine, at a size in points. */
+  static async launch(world: World, options: { out: string; width?: number; height?: number; build?: string }): Promise<NativeApp> {
+    if (!(await fetch(`${METRO}/status`).then((r) => r.ok, () => false))) throw new Error("no Metro on 8081: start `npm --workspace @jaira/windows run start` in the checkout to be checked");
+    const build = options.build ?? process.env["JAIRA_NATIVE_BUILD"] ?? join(WINDOWS, "windows/x64/Dev");
+    if (!existsSync(join(build, "JaiRA.exe"))) throw new Error(`no development build at ${build}: \`npm run dev:native\` makes one (or name one in JAIRA_NATIVE_BUILD)`);
+    const copy = join(tmpdir(), "jaira-native-check");
+    if (!existsSync(join(copy, "JaiRA.exe")) || statSync(join(copy, "JaiRA.exe")).mtimeMs !== statSync(join(build, "JaiRA.exe")).mtimeMs) {
+      cpSync(build, copy, { recursive: true, preserveTimestamps: true, filter: (from) => !/\.pdb$|WebView2$|[\\/]sourcemaps$/.test(from) });
+    }
+    mkdirSync(options.out, { recursive: true });
+    const seen = new Set((await NativeApp.targets()).map((t) => t.webSocketDebuggerUrl));
+    const exe = spawn(join(copy, "JaiRA.exe"), [], {
+      cwd: copy,
+      // Never an engine of its own, and never the person's: only the world's.
+      env: { ...process.env, JAIRA_HOME: world.home, JAIRA_ENGINE_COMMAND: "cmd.exe /c exit 1", JAIRA_JS: "dev", JAIRA_DEBUGGER: "on" },
+      stdio: "ignore",
+    });
+    const win32 = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "nativeWindow.ps1")], { stdio: ["pipe", "pipe", "inherit"] });
+    const app = new NativeApp(exe, win32, options.out);
+    let rest = "";
+    const ready = new Promise<string>((r) => app.answers.push(r));
+    win32.stdout!.on("data", (d: Buffer) => {
+      const lines = (rest + String(d)).split(/\r?\n/);
+      rest = lines.pop()!;
+      for (const line of lines) app.answers.shift()?.(line);
+    });
+    try {
+      await ready;
+      await app.until(async () => (await app.ask(`window ${exe.pid}`)) !== "none", "the native window", 60);
+      await app.resize(options.width ?? 1280, options.height ?? 860);
+      let url: string | undefined;
+      await app.until(async () => (url = (await NativeApp.targets()).map((t) => t.webSocketDebuggerUrl).find((u) => !seen.has(u))) !== undefined, "its debugger", 90);
+      const WebSocket = createRequire(join(WINDOWS, "package.json"))("ws") as new (url: string, options: object) => { on(e: string, f: (d: unknown) => void): void; send(s: string): void };
+      const ws = new WebSocket(url!, { headers: { Origin: METRO } });
+      await new Promise<void>((done, fail) => (ws.on("open", () => done()), ws.on("error", (e) => fail(e as Error))));
+      ws.on("message", (d) => {
+        const m = JSON.parse(String(d)) as { id?: number; method?: string; params?: { type?: string; args?: { value?: unknown; description?: string }[] } };
+        if (m.id !== undefined) app.pending.get(m.id)?.(m as never);
+        else if (m.method === "Runtime.consoleAPICalled" && m.params?.type === "error") app.complaints.push((m.params.args ?? []).map((a) => String(a.value ?? a.description ?? "")).join(" ").slice(0, 400));
+      });
+      app.say = (s) => ws.send(s);
+      void app.cdp("Runtime.enable");
+    } catch (e) {
+      app.close();
+      throw e;
+    }
+    return app;
+  }
+
+  private say: (s: string) => void = () => undefined;
+  private static async targets(): Promise<{ webSocketDebuggerUrl: string }[]> {
+    return fetch(`${METRO}/json/list`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }[]>, () => []);
+  }
+
+  private cdp(method: string, params: object = {}): Promise<{ result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }> {
+    const id = ++this.id;
+    return new Promise((done, fail) => {
+      const late = setTimeout(() => (this.pending.delete(id), fail(new Error(`the native window did not answer ${method} in 20 s`))), 20_000);
+      this.pending.set(id, (reply) => (clearTimeout(late), this.pending.delete(id), done(reply)));
+      this.say(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  private ask(command: string): Promise<string> {
+    return new Promise((done) => (this.answers.push(done), this.win32.stdin!.write(`${command}\n`)));
+  }
+
+  async evaluate<T>(expression: string): Promise<T> {
+    const reply = await this.cdp("Runtime.evaluate", { expression, returnByValue: true });
+    if (reply.result?.exceptionDetails !== undefined) throw new Error(`the native window threw: ${JSON.stringify(reply.result.exceptionDetails).slice(0, 600)}`);
+    return reply.result?.result?.value as T;
+  }
+
+  /** What matches and stands on the window, top to bottom. */
+  async find(what: Find): Promise<Found[]> {
+    const all = JSON.parse(await this.evaluate<string>(`${FINDER}(${JSON.stringify(what)})`)) as Found[];
+    // The part of it that is on the window: a box may run on under the window's edge.
+    return all
+      .map((b) => {
+        const [x, y] = [Math.max(0, b.x), Math.max(0, b.y)];
+        return { ...b, x, y, w: Math.min(this.width, b.x + b.w) - x, h: Math.min(this.height, b.y + b.h) - y };
+      })
+      .filter((b) => b.w > 1 && b.h > 1)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+
+  async until(ok: () => Promise<boolean>, what: string, seconds = 30): Promise<void> {
+    const end = Date.now() + seconds * 1000;
+    while (Date.now() < end) {
+      if (this.exe.exitCode !== null) throw new Error(`JaiRA for Windows ended (${this.exe.exitCode}) before ${what}`);
+      if (await ok()) return;
+      await sleep(200);
+    }
+    throw new Error(`still waiting for ${what} after ${seconds} s`);
+  }
+
+  shows(text: string): Promise<boolean> {
+    return this.find({ text, starts: true }).then((found) => found.length > 0);
+  }
+
+  async says(text: string, seconds?: number): Promise<void> {
+    await this.until(() => this.shows(text), `"${text}"`, seconds);
+  }
+
+  /** Press what matches, as a pointer does: over it, down, up. */
+  async press(what: Find): Promise<void> {
+    // Once it has stood still: a bar still laying itself out moves the thing from under the pointer.
+    let at: Found | undefined;
+    let still = 0;
+    await this.until(async () => {
+      const was = at;
+      at = (await this.find(what)).at(what.nth ?? 0);
+      still = at !== undefined && was !== undefined && at.x === was.x && at.y === was.y && at.w === was.w ? still + 1 : 0;
+      return still >= 2;
+    }, `${what.label ?? what.text ?? "a box"} to press`, 20);
+    const x = Math.round((at!.x + at!.w / 2) * this.scale);
+    const y = Math.round((at!.y + at!.h / 2) * this.scale);
+    for (const [message, held] of [[0x0200, 0], [0x0201, 1], [0x0202, 0]] as const) {
+      await this.ask(`mouse ${x} ${y} ${message} ${held}`);
+      await sleep(60);
+    }
+    await sleep(350);
+  }
+
+  /** The box with these words before its text is (`placeholder`) given the keyboard, and typed into: as a pointer in it, which only the window in front keeps. */
+  async typeInto(placeholder: string, text: string): Promise<void> {
+    const took = await this.evaluate<boolean>(`(function (want) {
+      var hook = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__, took = false;
+      hook.renderers.forEach(function (_, id) { hook.getFiberRoots(id).forEach(function (root) {
+        var stack = [root.current];
+        while (stack.length) for (var f = stack.pop(); f; f = f.sibling) {
+          var p = f.memoizedProps, node = f.stateNode && f.stateNode.canonical && f.stateNode.canonical.publicInstance;
+          if (typeof f.type === "string" && /TextInput$/.test(f.type) && p.placeholder && p.placeholder.indexOf(want) === 0 && node) {
+            var b = node.getBoundingClientRect();
+            if (b.width > 0) { node.focus(); took = true; }
+          }
+          if (f.child) stack.push(f.child);
+        }
+      }); });
+      return took;
+    })(${JSON.stringify(placeholder)})`);
+    if (!took) throw new Error(`no box says "${placeholder}"`);
+    await sleep(200);
+    await this.type(text);
+  }
+
+  async type(text: string): Promise<void> {
+    for (const c of text) if ((await this.ask(`char ${c.codePointAt(0)}`)) !== "ok") throw new Error("nothing in the native window has the keyboard");
+    await sleep(300);
+  }
+
+  /** A key by its virtual code: 13 Enter, 27 Escape. */
+  async key(code: number): Promise<void> {
+    await this.ask(`key ${code}`);
+    await sleep(300);
+  }
+
+  async resize(width: number, height: number): Promise<void> {
+    await this.ask(`size ${width} ${height}`);
+    await sleep(500);
+    const [, scale, w, h] = (await this.ask(`window ${this.exe.pid}`)).split(" ").map(Number);
+    this.scale = scale!;
+    this.width = w! / scale!;
+    this.height = h! / scale!;
+  }
+
+  async shot(name: string): Promise<void> {
+    await sleep(400);
+    const said = await this.ask(`shot ${join(this.out, `${name}.png`)}`);
+    if (said !== "ok") throw new Error(`no picture of the native window: ${said}`);
+  }
+
+  /** Ended at once: closed politely, a window may stop the engine it is a client of. */
+  close(): void {
+    this.exe.kill("SIGKILL");
+    this.win32.stdin?.end();
+    this.win32.kill();
+  }
+}

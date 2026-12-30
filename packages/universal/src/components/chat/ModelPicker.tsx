@@ -34,7 +34,7 @@ import {
   type PinRow,
 } from "@jaira/ui/modelPicker";
 import { modelWindowOf } from "@jaira/ui/usageCards";
-import { ENTER_KEEPS_FOCUS, Press, TITLE_BAND, Txt, edge, font, placeholderColor, scrollbarProps, useCanHover, useHover, useTokens, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { ENTER_KEEPS_FOCUS, Press, TITLE_BAND, Txt, edge, font, hoverProps, placeholderColor, scrollbarProps, useCanHover, useHover, useTokens, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
 import { Icon } from "../panel/Icon";
@@ -192,6 +192,11 @@ export function ModelPicker({
     </View>
   );
   const [at, setAt] = useState<PickerAt>(() => (asking?.edit === ASK_LIST ? { at: "asking" } : several && edited !== undefined ? placeOfModel(edited.model, shared.familiesFor) : { at: "routes" }));
+  // The columns start over on another of the models, but not on the one a pick in them has just added:
+  // drawn anew, they lost their scroll, and on Windows the keyboard went with the row pressed, so Escape no
+  // longer closed the card (2026-12-30).
+  const place = useRef({ edit: asking?.edit, at: 0, adding: false });
+  if (place.current.edit !== asking?.edit) place.current = { edit: asking?.edit, at: place.current.at + (place.current.adding ? 0 : 1), adding: false };
   if (wide) {
     const thinks = several || asking?.edit === NEW_MODEL;
     return (
@@ -201,7 +206,15 @@ export function ModelPicker({
           {filters}
         </View>
         {note}
-        <Columns key={asking?.edit ?? "model"} {...shared} height={Math.max(180, Math.min(COLUMNS, space - 100 - (note != null ? 90 : 0) - (thinks ? 36 : 0)))} />
+        <Columns
+          key={place.current.at}
+          {...shared}
+          onPick={(model, level) => {
+            place.current.adding = asking?.edit === NEW_MODEL;
+            onPick(model, level);
+          }}
+          height={Math.max(180, Math.min(COLUMNS, space - 100 - (note != null ? 90 : 0) - (thinks ? 36 : 0)))}
+        />
         {thinks && asking !== undefined ? <ThinkingRow of={edited} levels={levels} onLevel={asking.onLevel} /> : null}
       </ChipCard>
     );
@@ -696,11 +709,12 @@ function Caption({ children }: { children: string }): JSX.Element {
 function Row({ height, on = false, live, title, onPress, onHover, children }: { height: number; on?: boolean; live: boolean; title?: string; onPress: () => void; onHover?: () => void; children: (lit: boolean) => ReactNode }): JSX.Element {
   const t = useTokens();
   const hover = useCanHover();
-  return (
+  const looks = hover && onHover !== undefined;
+  const pressed = (
     <Press
       onPress={onPress}
       {...(title !== undefined ? { title } : {})}
-      {...(hover && onHover !== undefined ? { onMouseEnter: onHover, onFocus: onHover } : {})}
+      {...(looks ? { onFocus: onHover } : {})}
       {...({ "aria-current": live ? "true" : undefined } as object)}
       flexDirection="row"
       alignItems="center"
@@ -715,6 +729,15 @@ function Row({ height, on = false, live, title, onPress, onHover, children }: { 
     >
       {({ hovered }) => children(hovered || on || live)}
     </Press>
+  );
+  // The hover on a box around the pressable, never on the pressable: there it is its inner box's, which on
+  // Windows then takes the press for itself, and a family pressed was only looked at (2026-12-30).
+  return looks ? (
+    <View flexShrink={0} {...hoverProps(onHover, () => undefined)}>
+      {pressed}
+    </View>
+  ) : (
+    pressed
   );
 }
 

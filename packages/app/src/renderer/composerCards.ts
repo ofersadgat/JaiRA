@@ -29,6 +29,8 @@ export interface PickModel {
   canonical?: string;
   efforts?: string[];
   defaultEffort?: string;
+  /** What it is called and the parts of that, by the library (`ModelNaming`). Absent from an engine older than it. */
+  naming?: { name: string; short: string; family: string; version: string; latest: boolean; variant?: string; runs?: { short: string; version: string } };
   /** When it came out, in seconds; dollars per million tokens; what an alias runs now. Absent where the catalog does not say. */
   released?: number;
   price?: { input: number; output: number };

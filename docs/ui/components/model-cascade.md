@@ -8,7 +8,7 @@ serves: [product/chat-with-agents, product/bring-your-own-models-and-agents]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
 reuses: [ui/components/icon]
 implemented_by: [packages/universal/src/components/chat/ModelPicker.tsx, packages/universal/src/components/chat/ComposerCards.tsx, packages/app/src/renderer/modelPicker.ts, packages/app/src/renderer/composerCards.ts, packages/app/src/renderer/brands.ts]
-verified_by: [packages/app/test/modelPicker.test.ts, packages/app/test/composer.test.ts, packages/app/shots/model-picker.mts, packages/app/shots/parityWorld.mts#composer-model, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-side, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-phone, packages/app/shots/ask-several.mts]
+verified_by: [packages/app/test/modelPicker.test.ts, packages/app/test/composer.test.ts, packages/app/shots/model-picker.mts, packages/app/shots/parityWorld.mts#composer-model, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-side, packages/client/src/specimens/modelPickerSpecimens.tsx#model-picker-phone, packages/app/shots/ask-several.mts, packages/app/shots/ask-several-native.mts]
 mockups: [ui/assets/model-cascade/in-force.html, ui/assets/model-cascade/grouped.html, ui/assets/model-cascade/filtered.html, ui/assets/model-cascade/empty.html]
 siblings: [ui/components/composer-setting-chip, ui/components/context-menu, ui/components/llm-config-form]
 ---
@@ -28,7 +28,8 @@ What the composer's Model chip opens: the models the person pinned in a row, the
 The exact measures are the header of `ModelPicker.tsx`.
 
 - **Routes.** Grouped by how they are paid for: `Your plans`, `Your keys`, `Relay`, `On this machine`, `Other`. A row is the brand mark, the route's name, and what is left of its allowance where that is known.
-- **Families.** `Opus`, `Sonnet`, `Astra`, `Gemini`: the mark of who makes it, its name, and how many versions it has. An agent's route starts with `Default`. A relay's start with the makers that have no route of their own.
+- **Families.** `Opus`, `Sonnet`, `Astra`, `Gemini`: the mark of who makes it, its name, and how many versions it has. An agent's route starts with `Default`. After it, the family whose newest model is newest comes first.
+- **Names.** A model's name, its family and its version are the library's (`ModelInfo.naming`, on each row the engine hands over as `naming`), so a model it learns of is named with nothing written here. The words are the maker's own: `Haiku`, `Flash`, `Codex` and `Mini` are families. A model it has no name for is called by its id.
 - **Versions.** The newest first, each with the month it came out under it, what it costs at the end (`your plan` on an agent's route, `$4 / $20` a million tokens in and out on a key's, or its own allowance when it has one), and a pin. `latest` leads, over what it runs now. OpenRouter's `:batch` and `:tee` copies are folded under the model they copy, and found by name.
 - **Pins.** A model, its route and the thinking level it was pinned with, as one button. They are the engine's settings (`modelPins`), so a phone and the desktop have the same ones.
 - **Find.** A box at the end of the pins. What it finds is each model once, with its routes as the buttons that pick it. It is another way in, not the first one.
