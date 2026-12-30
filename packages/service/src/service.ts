@@ -1,3 +1,7 @@
+import { hiddenBecause, parseAppView, withHidden, type AppView } from "@mist-weaver-framework/projects";
+
+/** JaiRA's name in each app's view of the shared list of open workspaces (`workspaceViews`). */
+const JAIRA_VIEW = "jaira";
 import { execFileSync } from "node:child_process";
 import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarget } from "./deviceAttention";
 /**
@@ -5004,11 +5008,10 @@ export class AppService {
     });
     if (forgotten.length > 0) this.writeSettings({ projects: this.readSettings().projects.filter((dir) => !forgotten.includes(dir)) });
     this.wakeSharedEvents();
-    return { opened, forgotten };
     this.watchProjectList();
+    return { opened, forgotten };
   }
 
-  /**
   /** Whether the list of open workspaces is being watched for folders other apps open. */
   private listWatched: (() => void) | undefined;
 
@@ -5040,6 +5043,31 @@ export class AppService {
     this.listWatched = () => unwatchFile(file, changed);
   }
 
+  /** JaiRA's own view of the open workspaces: what it hides, and whether only folders with `.jaira/`. */
+  projectView(): AppView {
+    return this.projectViewOf();
+  }
+
+  private projectViewOf(): AppView {
+    return parseAppView(this.readSettings().workspaceViews?.[JAIRA_VIEW]);
+  }
+
+  /** Hide a project or a workspace in JaiRA's rail, or show it again; it stays open, and the other apps still show it. */
+  hideInView(key: string, hidden: boolean): void {
+    this.setProjectView(withHidden(this.projectViewOf(), key, hidden));
+  }
+
+  /** Show only the workspaces with a `.jaira/`, or every one. */
+  filterView(onlyWithFile: boolean): void {
+    this.setProjectView({ ...this.projectViewOf(), onlyWithFile });
+  }
+
+  private setProjectView(view: AppView): void {
+    this.writeSettings({ workspaceViews: { ...(this.readSettings().workspaceViews ?? {}), [JAIRA_VIEW]: view } });
+    this.publish({ type: "store:invalidate", scope: "tasks" });
+  }
+
+  /**
    * What a directory IS, before anything is done to it.
    *
    * The read behind "this folder is not a project yet — set it up?". Without it the only way to
@@ -5342,9 +5370,9 @@ export class AppService {
   async close(): Promise<void> {
     // Terminal. Set FIRST, so a read arriving during the drain cannot re-open what is being closed.
     this.closed = true;
-    // Live shells are their own process groups: they would outlive the engine.
     this.listWatched?.();
     this.listWatched = undefined;
+    // Live shells are their own process groups: they would outlive the engine.
     clearInterval(this.shellReaper);
     this.shells.closeAll("was closed when the app quit");
     // What `open_app` started closes with the app: each window asked, the rest ended (decision 0019 §The harness).
@@ -7285,6 +7313,18 @@ export class AppService {
     // Every paired machine's workspaces (decision 0013 §4): forwarded to, by their keys.
     out.push(...this.federation.remoteProjects());
     const rank = (kind: ProjectSummary["kind"]): number => (kind === "user" ? 0 : 1);
+    // What JaiRA hides of them (Settings → Projects, a tile's menu): marked, not left out, so Settings can
+    // list them to show again. Another machine's folder is not looked into: its `.jaira/` is unknown.
+    const view = this.projectViewOf();
+    const dirOfKey = (key: string): string => parseRemoteProjectKey(key)?.dir ?? key;
+    for (let i = 0; i < out.length; i++) {
+      const p = out[i]!;
+      if (p.kind !== "user") continue;
+      const local = parseRemoteProjectKey(p.project) === undefined;
+      const laidOut = local ? existsSync(join(p.project, ".jaira")) : undefined;
+      const why = hiddenBecause(view, p, dirOfKey, local ? () => laidOut === true : undefined);
+      out[i] = { ...p, ...(laidOut !== undefined ? { laidOut } : {}), ...(why !== undefined ? { hiddenBy: why } : {}) };
+    }
     return out.sort((a, b) => (rank(a.kind) === rank(b.kind) ? a.label.localeCompare(b.label) : rank(a.kind) - rank(b.kind)));
   }
 

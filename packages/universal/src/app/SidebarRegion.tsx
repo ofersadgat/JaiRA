@@ -119,7 +119,9 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
   const [finding, setFinding] = useState<Record<string, boolean>>({});
   const grouped = ui.groupWorkspaces !== false;
   // In the order the person dragged the sidebar's projects into (`ui.projectOrder`), the rest as the engine lists them.
-  const groups = useMemo(() => orderedGroups(groupProjects(state.projects, grouped), ui.projectOrder, grouped), [state.projects, grouped, ui.projectOrder]);
+  // Only what JaiRA shows: a project or a workspace hidden here (Settings → Projects, its tile's menu) stays open, and other apps show it.
+  const shown = useMemo(() => state.projects.filter((p) => p.hiddenBy === undefined), [state.projects]);
+  const groups = useMemo(() => orderedGroups(groupProjects(shown, grouped), ui.projectOrder, grouped), [shown, grouped, ui.projectOrder]);
   const projectHues = useMemo(() => Object.fromEntries(state.projects.map((p, i) => [p.project, hueOf(p.kind, i)])), [state.projects]);
   const rooms = roomCountsOf(state.projects, state.allConversations, groups, state.at, ui.seen);
   /** All chats' ring in the rail: every conversation's ring on one, as a project's tile holds its tasks'. */
@@ -224,6 +226,8 @@ export function ShellSidebar({ phone }: { phone?: PhoneSidebar | undefined } = {
         copy: (text) => void copyText(text),
         ...(unseen !== undefined && Object.values(unseen.counts).some((n) => typeof n === "number" && n > 0) ? { markSeen: () => unseen.onSeen?.() } : {}),
         setIcon: (workspace, shown) => void actions.setProjectIcon(workspace, shown),
+        hide: (key) => void actions.hideProject(key, true),
+        showAll: () => actions.setSection("projects"),
         ...(g.kind === "user" ? { remove: () => setProjectAsk(removeAsk(g, () => {
           setProjectAsk(null);
           void actions.removeProject(g.members.map((m) => m.project));

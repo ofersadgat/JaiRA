@@ -9,6 +9,7 @@ import { AppearancePage } from "../components/settings/AppearancePage";
 import { ConnectionsPage } from "../components/settings/ConnectionsPage";
 import { SettingsLayerContext } from "../components/settings/layers";
 import { MachinesPage } from "../components/settings/MachinesPage";
+import { ProjectsPage } from "../components/settings/ProjectsPage";
 import { DataPage, RunsPage } from "../components/settings/RunsPage";
 import { ModelsPage } from "../components/settings/ModelsPage";
 import { AboutPage } from "../components/settings/AboutPage";
@@ -77,6 +78,8 @@ export function SettingsView(): JSX.Element {
   const page: ReactNode =
     section === "appearance" ? (
       <AppearancePage />
+    ) : section === "projects" ? (
+      <ProjectsPage />
     ) : section === "machines" ? (
       <MachinesPage />
     ) : section === "runs" ? (

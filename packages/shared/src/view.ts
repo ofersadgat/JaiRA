@@ -1338,6 +1338,15 @@ export interface ProjectSummary {
    * icons). Without one it is drawn as its two letters.
    */
   icon?: string | false;
+  /**
+   * Why JaiRA does not show it in the rail (Settings → Projects, or its tile's menu): the workspace hidden,
+   * its project hidden, or no `.jaira/` while JaiRA shows only folders with one. Absent: shown. Every app
+   * over the framework shares the list of open workspaces and hides what it likes from it
+   * (`@mist-weaver-framework/projects` `views.ts`); hidden here, it stays open and the others still show it.
+   */
+  hiddenBy?: "workspace" | "project" | "file";
+  /** `.jaira/` is there: the file JaiRA's filter asks for. Absent on another machine's workspace. */
+  laidOut?: boolean;
   /** `shared` is the selected root as a project — the machine's, not a checkout. See `SHARED_SESSION`. */
   kind: "user" | "shared";
   tasks: number;

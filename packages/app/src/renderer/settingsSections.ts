@@ -22,7 +22,7 @@ import { healthCounts } from "./updatesModel";
 import type { SettingsSection } from "./store";
 
 /** The glyph each page wears in the sidebar (`SettingsSections.tsx` draws them). */
-export type SettingsIconName = "appearance" | "connections" | "machines" | "models" | "tools" | "runs" | "data" | "about";
+export type SettingsIconName = "appearance" | "projects" | "connections" | "machines" | "models" | "tools" | "runs" | "data" | "about";
 
 export interface SettingsPageMeta {
   id: SettingsSection;
@@ -36,6 +36,8 @@ export interface SettingsPageMeta {
 
 export const SECTIONS: readonly SettingsPageMeta[] = [
   { id: "appearance", label: "Appearance", icon: "appearance", purpose: "How JaiRA looks.", layered: true },
+  // Which open projects the rail shows (the person, 2026-12-29): the shared list's, JaiRA's own view of it; not layered.
+  { id: "projects", label: "Projects", icon: "projects", purpose: "Which of the open projects and workspaces JaiRA shows. Every app here shares the list; each hides what it likes.", layered: false },
   { id: "connections", label: "Connections", icon: "connections", purpose: "What JaiRA can reach, and as whom.", layered: true },
   // The machines that share your projects (decision 0013): this machine's own, so not layered, like About.
   { id: "machines", label: "Machines", icon: "machines", purpose: "The machines that share your projects: this one, and the ones it is paired with.", layered: false },
@@ -67,6 +69,7 @@ export const DEFAULT_CONFIG_LAYER: ConfigLayer = "base";
  */
 export const SETTINGS_ICONS: Record<SettingsIconName, string[]> = {
   appearance: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M12 3v18"],
+  projects: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"],
   connections: ["M9 3v5", "M15 3v5", "M6 8h12v3a6 6 0 0 1-12 0Z", "M12 17v4"],
   machines: ["M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M8 20h8", "M12 16v4"],
   models: ["m12 3 8 4.5v9L12 21l-8-4.5v-9Z", "M12 12l8-4.5", "M12 12v9", "M12 12 4 7.5"],

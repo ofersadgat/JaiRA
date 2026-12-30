@@ -312,6 +312,15 @@ app) should create it when it needs to do a write to a file in that folder".
   "Set up JaiRA in …?" question is no more. `.jaira/` and its `.gitignore` are made before the first file
   JaiRA keeps there (`Project.ensureLayout`), and the workspace id stays in the database until then. The
   CLI still refuses a folder with no `.jaira/`: it was not opened as a project, it is where a command ran.
+- **Each app shows what it likes.** The person, 2026-12-29: "every app should have the ability to
+  show/hide projects/workspaces so that they can limit what the user sees to what they care about. That
+  should be in the settings as well as a right click menu", and "every app should show every
+  project/workspace unless its hidden. We can optionally have a setting to also filter projects/workspaces
+  which dont have the appropriate file". Each app's view sits beside the list, under `workspaceViews` by the
+  app's name: what it hides (a project by its repository, a workspace by its folder) and whether it shows
+  only folders with its own file (`.jaira/` here). JaiRA's engine marks each listed workspace with why
+  JaiRA hides it (`ProjectSummary.hiddenBy`), the rail leaves those out, and `project:hide`,
+  `project:filter` and `project:view` change and read the view: a tile's menu, and Settings → Projects.
 - **Seen while it runs.** The engine watches the list and opens what another app adds to it. A folder
   another app takes out of the list stays open here: closing it would stop work running in it.
 

@@ -1913,6 +1913,15 @@ export interface IpcContract {
    * machine's workspace is closed and forgotten there.
    */
   "project:close": { request: { project: string }; response: { closed: boolean } };
+  /** What JaiRA shows of the open workspaces (Settings → Projects): what it hides, and whether only folders with `.jaira/`. */
+  "project:view": { request: void; response: { hidden: string[]; onlyWithFile: boolean } };
+  /**
+   * Hide a project (`projectViewKey`) or a workspace (`workspaceViewKey`) in JaiRA, or show it again. Only
+   * JaiRA's rail: it stays open, its work goes on, and topodiff and Inklings still show it.
+   */
+  "project:hide": { request: { key: string; hidden: boolean }; response: void };
+  /** Show only the workspaces with a `.jaira/`, or every one. */
+  "project:filter": { request: { onlyWithFile: boolean }; response: void };
   /**
    * One project's tasks. Absent `project` ⇒ the focused one, and no project open is an ERROR.
    *
@@ -3212,6 +3221,9 @@ export const IPC_CHANNELS = [
   "project:inspect",
   "project:current",
   "project:close",
+  "project:view",
+  "project:hide",
+  "project:filter",
   "task:list",
   "task:all",
   "sync:since",

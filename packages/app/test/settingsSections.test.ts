@@ -8,12 +8,12 @@ import { DEFAULT_CONFIG_LAYER, SECTIONS, settingsFrameOf, settingsLeadParts } fr
 
 describe("the Settings pages", () => {
   it("are one list, in the order a person sets things up", () => {
-    expect(SECTIONS.map((page) => page.id)).toEqual(["appearance", "connections", "machines", "models", "tools", "runs", "data", "about"]);
-    expect(SECTIONS.map((page) => page.label)).toEqual(["Appearance", "Connections", "Machines", "Models", "Tools", "Runs", "Data & history", "About"]);
+    expect(SECTIONS.map((page) => page.id)).toEqual(["appearance", "projects", "connections", "machines", "models", "tools", "runs", "data", "about"]);
+    expect(SECTIONS.map((page) => page.label)).toEqual(["Appearance", "Projects", "Connections", "Machines", "Models", "Tools", "Runs", "Data & history", "About"]);
   });
 
   it("are all layered but Machines and About, the last — both this machine's own", () => {
-    expect(SECTIONS.filter((page) => !page.layered).map((page) => page.id)).toEqual(["machines", "about"]);
+    expect(SECTIONS.filter((page) => !page.layered).map((page) => page.id)).toEqual(["projects", "machines", "about"]);
     expect(SECTIONS.at(-1)?.id).toBe("about");
   });
 

@@ -29,6 +29,7 @@
  * Here rather than beside the rest of the `.jaira/` layout because the renderer needs it and
  * `paths.ts` is Node-only; it is re-exported from there, where the layout lives.
  */
+import { parseWorkspaceViews, type AppView } from "@mist-weaver-framework/projects";
 import type { LogLevel, LogOverride, LogPolicy } from "./view";
 import type { SecretSource } from "./executors";
 import { FORGE_PROVIDERS, type ForgeProviderKind } from "./forge";
@@ -223,6 +224,13 @@ export interface JairaSettings {
    * longer name a project are dropped rather than raised (see `AppService.restore`).
    */
   projects: string[];
+  /**
+   * What each app over the framework shows of {@link projects}, by the app's name (`jaira`, `topodiff`,
+   * `inklings`): what it hides, and whether only folders with its own file (`@mist-weaver-framework/projects`
+   * `views.ts`). Every app shows every open folder unless it hides it (the person, 2026-12-29). Kept
+   * whole for the apps JaiRA does not know, which write theirs here too.
+   */
+  workspaceViews?: Record<string, AppView>;
   /**
    * What the app keeps in its log, and what it drops before writing — see {@link LogPolicy}.
    *
@@ -845,7 +853,14 @@ export function parseSettings(raw: unknown): JairaSettings {
     logging: parseLogPolicy(doc["logging"]),
     ...(typeof baseDir === "string" && baseDir.length > 0 ? { baseDir } : {}),
     ...withForgeSignIns(doc["forgeSignIns"]),
+    ...withViews(doc["workspaceViews"]),
   };
+}
+
+/** Every app's view of the open workspaces, kept so JaiRA's own writes of this file do not drop the others'. */
+function withViews(raw: unknown): { workspaceViews?: Record<string, AppView> } {
+  const views = parseWorkspaceViews(raw);
+  return Object.keys(views).length > 0 ? { workspaceViews: views } : {};
 }
 
 /**

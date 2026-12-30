@@ -12,6 +12,7 @@ import type { AskSpec, MenuItem } from "./menuTypes";
 import { iconChoiceOf } from "./projectIconModel";
 import { SELF_MACHINE, machineOf } from "./scopeModel";
 import { dirOf, type ProjectGroup } from "./workspaceGroups";
+import { projectNameOf, projectViewKey, workspaceViewKey } from "@mist-weaver-framework/projects";
 
 /** What the menu can do; a verb left out is a row not drawn. */
 export interface ProjectMenuVerbs {
@@ -27,6 +28,13 @@ export interface ProjectMenuVerbs {
    * icon to hide, or one its settings hid (`iconChoiceOf`).
    */
   setIcon?: ((workspace: string, shown: boolean) => void) | undefined;
+  /**
+   * Hide the project, or one of its workspaces, in JaiRA's rail (`projectViewKey`, `workspaceViewKey`):
+   * it stays open, and topodiff and Inklings still show it.
+   */
+  hide?: ((key: string) => void) | undefined;
+  /** Settings → Projects: everything open, hidden ones too. */
+  showAll?: (() => void) | undefined;
   /** Asks first (`removeAsk`). Absent for the shared root, which every window stands on. */
   remove?: (() => void) | undefined;
 }
@@ -58,6 +66,12 @@ export function projectMenuItems(group: ProjectGroup, at: string | null, verbs: 
     const which = several ? folder.label : undefined;
     if (local && verbs.reveal !== undefined) items.push({ label: "Reveal in file explorer", separator: true, ...(which !== undefined ? { note: which } : {}), onSelect: () => verbs.reveal!(dir) });
     items.push({ label: "Copy path", ...(local && verbs.reveal !== undefined ? {} : { separator: true }), ...(which !== undefined ? { note: which } : {}), onSelect: () => verbs.copy(dir) });
+  }
+  if (verbs.hide !== undefined && group.kind === "user") {
+    const hide = verbs.hide;
+    items.push({ label: "Hide in JaiRA", separator: true, note: "it stays open; other apps still show it", onSelect: () => hide(projectViewKey(group, dirOf)) });
+    if (several) for (const member of group.members) items.push({ label: `Hide ${projectNameOf(dirOf(member.project))}${member.machine !== undefined && member.machine.self !== true ? ` on ${member.machine.label}` : ""}`, note: dirOf(member.project), onSelect: () => hide(workspaceViewKey(dirOf(member.project))) });
+    if (verbs.showAll !== undefined) items.push({ label: "Choose what JaiRA shows…", onSelect: verbs.showAll });
   }
   if (verbs.remove !== undefined && group.kind === "user") items.push({ label: "Delete…", separator: true, danger: true, onSelect: verbs.remove });
   return items;

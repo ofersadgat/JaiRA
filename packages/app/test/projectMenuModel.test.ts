@@ -33,6 +33,16 @@ function verbs(done: string[]): ProjectMenuVerbs {
 }
 
 describe("a project's menu", () => {
+  it("hides the project in JaiRA, or one of its workspaces, and leads to everything hidden", () => {
+    const done: string[] = [];
+    const items = projectMenuItems(group, null, { ...verbs(done), hide: (key) => done.push(`hide ${key}`), showAll: () => done.push("all") });
+    const labels = items.map((i) => i.label);
+    expect(labels.slice(labels.indexOf("Hide in JaiRA"), labels.indexOf("Delete…"))).toEqual(["Hide in JaiRA", "Hide JaiRA", "Hide JaiRA-2", "Hide JaiRA on build-box", "Choose what JaiRA shows…"]);
+    items.find((i) => i.label === "Hide in JaiRA")!.onSelect?.();
+    items.find((i) => i.label === "Hide JaiRA-2")!.onSelect?.();
+    expect(done).toEqual([`hide id:${ID}`, "hide dir:/src/JaiRA-2"]);
+  });
+
   it("offers the project's verbs, Delete last and marked as destructive", () => {
     const items = projectMenuItems(group, null, verbs([]));
     expect(items.map((i) => i.label)).toEqual(["New conversation", "Add a workspace…", "Settings", "Mark all as seen", "Reveal in file explorer", "Copy path", "Delete…"]);

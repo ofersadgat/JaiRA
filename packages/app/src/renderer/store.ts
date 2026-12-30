@@ -981,7 +981,7 @@ export type View = "files" | "tasks" | "chat" | "logs" | "debug" | "gallery" | "
  * which says which of them are layered. The raw `settings.json` page and the Files page are gone (the
  * Files tree's patterns are the last section of Appearance).
  */
-export type SettingsSection = "appearance" | "connections" | "machines" | "models" | "tools" | "runs" | "data" | "about";
+export type SettingsSection = "appearance" | "projects" | "connections" | "machines" | "models" | "tools" | "runs" | "data" | "about";
 
 const EMPTY: AppState = {
   at: null,
@@ -3218,6 +3218,27 @@ export function useApp() {
         setUi(on ? rest : { ...rest, groupWorkspaces: false });
       },
       /** The sidebar's projects in the order they were dragged into (`ui.projectOrder`, `movedProjectOrder`). */
+      /** Hide a project or a workspace in JaiRA's rail, or show it again (`project:hide`): it stays open, and other apps still show it. */
+      hideProject: async (key: string, hidden: boolean) => {
+        try {
+          await invoke("project:hide", { key, hidden });
+          // A view is no change the change log carries: read the list again now.
+          await refreshProjects();
+        } catch (e) {
+          fail(e);
+        }
+      },
+      /** Show only the workspaces with a `.jaira/`, or every one. */
+      setProjectFilter: async (onlyWithFile: boolean) => {
+        try {
+          await invoke("project:filter", { onlyWithFile });
+          await refreshProjects();
+        } catch (e) {
+          fail(e);
+        }
+      },
+      /** JaiRA's view of the open workspaces, as Settings → Projects lists it. */
+      readProjectView: () => invoke("project:view", undefined),
       setProjectOrder: (order: readonly string[]) => {
         setUi({ ...ref.current.settings.ui, projectOrder: [...order] });
       },
