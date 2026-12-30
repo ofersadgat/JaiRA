@@ -32,6 +32,7 @@ export { OpenProject } from "./components/floats/OpenProject";
 export { UpdateRow } from "./components/floats/UpdateRow";
 // The transcript, for its specimens (`transcriptSpecimens.tsx`).
 export { Transcript } from "./components/panel/SessionTranscript";
+export { LiveStatusPill } from "./components/chat/Paper";
 export { SessionBands } from "./components/panel/SessionBands";
 export { RailedRows } from "./components/panel/Rail";
 // What the hosts hand the shell: the connection going away and coming back, and a phone's net for what

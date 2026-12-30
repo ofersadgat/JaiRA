@@ -1,10 +1,11 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
-import type { InstanceNode, SessionRef } from "@jaira/shared/browser";
+import { TURN_ENDED_EVENT, type InstanceNode, type SessionRef, type SessionView } from "@jaira/shared/browser";
 import { bandsOf, piecesOf, type BandNote } from "@jaira/ui/sessionBands";
-import { markRefusals, type TranscriptEntry } from "@jaira/ui/transcript";
+import { entriesOf, markRefusals, type LiveTail, type TranscriptEntry } from "@jaira/ui/transcript";
 import { ValuePanelContext, type ValuePanel } from "@jaira/ui/valuePanel";
-import { SessionBands, Transcript, useTokens } from "@jaira/universal";
+import { NoticeActContext } from "@jaira/ui/workSummaryContext";
+import { LiveStatusPill, SessionBands, Transcript, useTokens } from "@jaira/universal";
 
 /**
  * The transcript's pieces as specimens (decision 0015): `Transcript`
@@ -16,6 +17,12 @@ import { SessionBands, Transcript, useTokens } from "@jaira/universal";
  *    a day) and a compaction, reported and worked out.
  *  - `transcript-summary` — a stretch of many steps, finished: the work summary's phases, chips,
  *    thinking lines and the foot, over the story the work preview tells (`workPreviewModel.ts`).
+ *  - `transcript-events` — what the agent itself reported, read from a record as the app reads one
+ *    (`entriesOf`): thinking with its tokens, a usage limit that warns, a message taken back when
+ *    another model answered, a permission refused, and a turn that ended because it ran out of room.
+ *  - `transcript-live-calls` — calls still running, each counting: a command, and a subagent whose
+ *    model is being asked again.
+ *  - `live-status` — the pill over the thread's end: thinking, a retry counting down, a call.
  */
 export interface TranscriptSpecimen {
   width: number;
@@ -135,7 +142,105 @@ function working(): TranscriptEntry[] {
   return [...moved.slice(0, -1), rest];
 }
 
+const provider = (index: number, event: Record<string, unknown>) => ({ index, event: event as never });
+const sys = (subtype: string, fields: Record<string, unknown>): Record<string, unknown> => ({ type: "system", subtype, ...fields });
+const used = (id: string, name: string, input: Record<string, unknown>) => [{ type: "tool_use", id, name, input }] as never;
+const gave = (id: string) => [{ type: "tool_result", tool_use_id: id, content: "ok" }] as never;
+const thought = [{ type: "thinking", thinking: "" }] as never;
+
+/** A record as the engine hands it over: turns, and the agent's own events between them. */
+const RECORD: SessionView = {
+  taskId: "t",
+  instanceId: "i",
+  stateId: "session",
+  sessionId: "s",
+  seq: 1,
+  turns: [
+    { role: "user", text: "Read the events once, not twice.", at: s(0) },
+    { role: "assistant", parts: thought, thoughtMs: 18_000, at: s(19) },
+    { role: "assistant", parts: used("a", "Read", { file_path: "packages/service/src/service.ts" }), at: s(20) },
+    { role: "user", parts: gave("a"), at: s(21) },
+    { role: "assistant", parts: thought, thoughtMs: 23_000, at: s(45) },
+    { role: "assistant", parts: used("b", "Edit", { file_path: "packages/service/src/recordEvents.ts" }), at: s(46) },
+    { role: "user", parts: gave("b"), at: s(47) },
+    { role: "assistant", parts: used("c", "Bash", { command: "git push --force" }), at: s(48) },
+    { role: "user", parts: [{ type: "tool_result", tool_use_id: "c", content: "denied", is_error: true }] as never, at: s(49) },
+    { role: "assistant", text: "Here is the first half of an answer that was replaced.", at: s(52), withdrawn: true },
+    { role: "assistant", text: "Both readers now take each event once, and the first of the two tests", at: s(70) },
+  ],
+  providerEvents: [
+    provider(1, sys("init", { model: "claude-opus-5-6" })),
+    provider(1, sys("status", { status: "requesting" })),
+    provider(1, sys("thinking_tokens", { estimated_tokens_delta: 2900 })),
+    provider(3, { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour" } }),
+    provider(4, sys("status", { status: "requesting" })),
+    provider(4, sys("thinking_tokens", { estimated_tokens_delta: 3300 })),
+    provider(5, { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", utilization: 0.91 } }),
+    provider(6, sys("api_retry", { attempt: 1, max_retries: 10, error_status: null })),
+    provider(9, sys("permission_denied", { tool_name: "Bash", tool_use_id: "c", message: "Pushing over a shared branch is not allowed in this project." })),
+    provider(10, sys("model_refusal_fallback", { direction: "retry", original_model: "claude-opus-5-6", fallback_model: "claude-sonnet-5-6" })),
+    provider(11, { type: TURN_ENDED_EVENT, reason: "context-full" }),
+  ],
+  native: [
+    { index: 1, line: { type: "attachment", attachment: { type: "instructions", files: [{}] } } },
+    { index: 2, line: { type: "api-request", params: { model: "claude-opus-5-6" } } },
+    { index: 3, line: { type: "session-owner" } },
+  ] as never,
+};
+
+/** Calls in flight, timed back from the page's own clock. */
+function running(): LiveTail {
+  const now = Date.now();
+  const made = (ago: number, id: string, name: string, input: Record<string, unknown>, more: object = {}) =>
+    ({ kind: "message", role: "assistant", at: now - ago, content: { role: "assistant", content: [{ type: "tool_use", id, name, input }] }, ...more }) as never;
+  const beat = (id: string, more: object = {}) =>
+    ({ kind: "event", at: now, event: { type: "provider_event", payload: { type: "tool_progress", tool_use_id: `${id}-heartbeat-0`, parent_tool_use_id: id, tool_name: "x", elapsed_time_seconds: 30, heartbeat: true, ...more } } }) as never;
+  return {
+    text: "",
+    entries: [
+      made(72_000, "r1", "Bash", { command: "npm test" }),
+      made(48_000, "r2", "Task", { description: "Find every caller of nativeOf", subagent_type: "Explore" }),
+      made(20_000, "r3", "Task", { description: "Check the phone layout" }),
+      beat("r1"),
+      beat("r3", { subagent_retry: { agent_id: "x", attempt: 2, max_retries: 10 } }),
+    ],
+    sidechains: { r2: [made(31_000, "r4", "Bash", { command: "npx tsc --noEmit" }, { parentToolUseId: "r2" })] },
+  };
+}
+
+function LiveCalls(): JSX.Element {
+  const live = running();
+  return (
+    <RnSheet>
+      <Transcript session={null} entries={entriesOf(null, [], live)} live={live} working rails />
+    </RnSheet>
+  );
+}
+
+const offers = (next: "continue" | "compact") => ({ label: next === "compact" ? "Compact and continue" : "Continue", act: () => undefined });
+
 export const TRANSCRIPT_SPECIMENS: Record<string, TranscriptSpecimen> = {
+  "transcript-events": {
+    width: 640,
+    rn: () => (
+      <NoticeActContext.Provider value={offers}>
+        <RnSheet>
+          <Transcript session={RECORD} entries={entriesOf(RECORD)} working={false} rails />
+        </RnSheet>
+      </NoticeActContext.Provider>
+    ),
+  },
+  "transcript-live-calls": { width: 640, rn: () => <LiveCalls /> },
+  "live-status": {
+    width: 640,
+    rn: () => (
+      <View gap={10} padding={12} alignItems="flex-start">
+        <LiveStatusPill status={{ kind: "thinking", since: Date.now() - 12_400, tokens: 2000 }} />
+        <LiveStatusPill status={{ kind: "retrying", attempt: 2, of: 10, nextAt: Date.now() + 4_000 }} />
+        <LiveStatusPill status={{ kind: "running", name: "Bash", summary: "npm test", since: Date.now() - 72_000 }} />
+      </View>
+    ),
+  },
   "transcript-rows": pair(ROWS),
   "transcript-summary": pair(STORY),
   "transcript-working": { ...pair([], true), rn: () => <RnSheet><Transcript session={null} entries={working()} working rails /></RnSheet> },

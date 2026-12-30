@@ -5,13 +5,14 @@ import type { JsonValue } from "@declarative-ai/json";
 import { choicesOfQuestions, nativeShellDialect, processEnded, startedTaskOf, toolDisplayOf, workflowOutcomeOf, type AgentQuestion, type SettledByView, type TerminalSummary, type WorkflowOutcome } from "@jaira/shared/browser";
 import { answersOfValue, type Answer } from "@jaira/ui/choicesModel";
 import { hueOf, lineSegments } from "@jaira/ui/approvalModel";
-import { sizeOf, thoughtTime } from "@jaira/ui/liveStatusModel";
+import { aboutTokens, type EventNotice } from "@jaira/ui/eventWords";
+import { retryingWordsOf, sizeOf, thoughtTime } from "@jaira/ui/liveStatusModel";
 import { clockOf, useElapsed } from "@jaira/ui/runActivityModel";
 import { thoughtLiveOf } from "@jaira/ui/stillRunning";
-import { commandLinesOf, iconOf, takenApartOf, type ThoughtEntry, type ToolEntry, type TranscriptEntry, type WorkEntry, type WritingEntry } from "@jaira/ui/transcript";
-import { isHostCall, secondsOf } from "@jaira/ui/workSummary";
+import { commandLinesOf, iconOf, takenApartOf, type EventEntry, type ThoughtEntry, type ToolEntry, type TranscriptEntry, type WorkEntry, type WritingEntry } from "@jaira/ui/transcript";
+import { isHostCall, secondsOf, thoughtFigureOf } from "@jaira/ui/workSummary";
 import { subagentLineOf } from "@jaira/ui/subagentModel";
-import { ApprovalAskContext, useNow } from "@jaira/ui/workSummaryContext";
+import { ApprovalAskContext, NoticeActContext, useNow } from "@jaira/ui/workSummaryContext";
 import { CallGateContext, CallInterruptContext, programCallInstance } from "@jaira/ui/programCalls";
 import { askedOf, pictureOf, producedArtifact, publishedOf, shownInChain, shownOf, toolLineOf, type CallSurface, type RowMark, type RowTone } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
@@ -66,6 +67,9 @@ import { useUiFunctionCall } from "../ui/UiFunction";
  *   a thought's text padding 4 0 6, app 12.5/12.5 on 1.6, italic, pre-wrap, --dim
  *   a command line   a part on its hue at 13% (padding 0 2 in a row), --text; what joins them --tok-hint
  */
+
+/** How long a call runs before its row counts it: most answer sooner, and a figure that flashes past says nothing. */
+const SHOWS_ELAPSED_AFTER_MS = 3_000;
 
 /** Draws a subagent's conversation — the transcript's own component, handed in (it holds this file). */
 export type TranscriptOf = (props: { entries: TranscriptEntry[]; working?: boolean | undefined; onOpenSidechain?: OpenSidechain | undefined; artifacts?: ArtifactSurface | undefined }) => JSX.Element;
@@ -370,6 +374,14 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
   // A task of its own the call made: its host draws the task's line, and the row's press opens it.
   const started = startedHost !== undefined && line.shown === "outcome" ? startedTaskOf(entry.name, entry.result, artifacts?.taskId) : undefined;
   const startedLine = started !== undefined ? startedHost!(started, nest) : undefined;
+  // How long a call has been going, from when it was made: its own row says it wherever it is drawn, a
+  // subagent's conversation included. Not a call held for permission, which has not started; nor one whose
+  // terminal or conversation under the row counts it already.
+  const startedAt = running && asked === undefined && held.held !== true && term === undefined && sub === undefined && !isHostCall(held) ? held.at : undefined;
+  const elapsed = useElapsed(startedAt, startedAt !== undefined, 1000);
+  const retrying = running ? held.retrying : undefined;
+  const going =
+    retrying !== undefined ? retryingWordsOf(retrying) : elapsed !== undefined && elapsed >= SHOWS_ELAPSED_AFTER_MS ? secondsOf(elapsed) : undefined;
   const head = {
     entry,
     name: line.name,
@@ -382,7 +394,7 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
     tone: asked !== undefined ? ("warn" as const) : line.tone,
     mark: asked !== undefined ? ("waiting" as const) : line.mark,
     // Who stopped a refused call, in grey before the time (2026-10-24, D+E).
-    ...(line.note !== undefined ? { note: <Note live={false}>{line.note}</Note> } : {}),
+    ...(line.note !== undefined ? { note: <Note live={false}>{line.note}</Note> } : going !== undefined ? { note: <Note live>{going}</Note> } : {}),
     ...(interruptible ? { action: <InterruptButton onPress={() => interruptCall!(programState!)} /> } : {}),
   };
   // The approval prompt, and a permission check: its line is the whole of it.
@@ -517,6 +529,9 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
             <Payload label="result" value={entry.result} hint={pathMime} artifacts={artifacts} />
           )}
           {entry.detail !== undefined ? <Payload label="record" value={entry.detail} hint={pathMime} artifacts={artifacts} /> : null}
+          {entry.reported !== undefined ? (
+            <EmptyPayload>{`the agent reported it still running ${entry.reported.count === 1 ? "once" : `${entry.reported.count} times`}, the last ${secondsOf(entry.reported.lastMs)} in`}</EmptyPayload>
+          ) : null}
         </>
       }
     />
@@ -570,8 +585,8 @@ function BackgroundTag(): JSX.Element {
 function Thought({ entry, narrated, open }: { entry: ThoughtEntry; narrated?: boolean | undefined; open: boolean }): JSX.Element {
   const live = thoughtLiveOf(entry, open, narrated);
   const elapsed = useElapsed(entry.startedAt, live);
-  const shown = live ? elapsed : entry.durationMs;
-  const took = shown !== undefined ? `${live ? "Thinking for" : "Thought for"} ${thoughtTime(shown)}` : undefined;
+  // Done: "18 s · 2.9k tokens". Still going: how long so far, and about how much.
+  const took = live ? (elapsed !== undefined ? [`Thinking for ${thoughtTime(elapsed)}`, ...(entry.tokens !== undefined ? [aboutTokens(entry.tokens)] : [])].join(", ") : undefined) : thoughtFigureOf(entry);
   return (
     <Row
       entry={entry}
@@ -607,6 +622,43 @@ function Writing({ entry, open }: { entry: WritingEntry; open: boolean }): JSX.E
   );
 }
 
+/**
+ * `Notice`: a line of the conversation itself — why a turn ended, a permission refused, another model
+ * answering. Its title in the row's name, the explanation after it (whole when opened), and what can be
+ * done about it as a button where the thread offers one (`NoticeActContext`).
+ */
+function Notice({ entry, notice, artifacts }: { entry: EventEntry; notice: EventNotice; artifacts?: ArtifactSurface | undefined }): JSX.Element {
+  const offered = useContext(NoticeActContext);
+  const next = notice.next !== undefined ? offered?.(notice.next) : undefined;
+  const more = notice.more;
+  return (
+    <Row
+      entry={entry}
+      name={notice.title}
+      // Beside a button there is no room for it: the title says what happened, and the opened row the rest.
+      preview={next === undefined ? (more ?? "") : ""}
+      tone={entry.tone}
+      prose
+      {...(notice.denied !== undefined ? { mark: "denied" as const } : {})}
+      {...(next !== undefined ? { action: <Button kind="ghost" onPress={next.act}>{next.label}</Button> } : {})}
+      {...(more !== undefined || entry.detail !== undefined
+        ? {
+            body: (
+              <>
+                {more !== undefined ? (
+                  <Txt spec={{ voice: "app", scale: 12.5 / 12.5, color: "text", lineHeight: 1.6 }} whiteSpace="pre-wrap" paddingTop={4} paddingBottom={6} {...({ overflowWrap: "anywhere" } as object)}>
+                    {more}
+                  </Txt>
+                ) : null}
+                {entry.detail !== undefined ? <Payload label="detail" value={entry.detail} artifacts={artifacts} /> : null}
+              </>
+            ),
+          }
+        : {})}
+    />
+  );
+}
+
 /** `Work`: one entry of work, dispatched by kind. All four land on the same {@link Row}. */
 export function Work({
   entry,
@@ -631,6 +683,7 @@ export function Work({
   if (entry.kind === "tool") return <Tool entry={entry} open={open} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} calls={calls} transcript={transcript} />;
   if (entry.kind === "thought") return <Thought entry={entry} open={open} narrated={narrated} />;
   if (entry.kind === "writing") return <Writing entry={entry} open={open} />;
+  if (entry.notice !== undefined) return <Notice entry={entry} notice={entry.notice} artifacts={artifacts} />;
   return (
     <Row
       entry={entry}

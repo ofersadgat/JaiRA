@@ -44,13 +44,16 @@ import {
   type TurnKind,
   type WritingTool,
 } from "@jaira/shared/browser";
-import { APPROVAL_PROMPT_FUNCTION, compactionOfEvent, CUT_OFF_EVENT, holdsSentMessage, knownText, permissionFunctionLabel, PERMISSION_CHECK, type ContextReading } from "@jaira/shared/browser";
+import { aboutTokens, wordsOfEnding, wordsOfEvent, wordsOfLine, type EventNotice, type EventWords } from "./eventWords";
+import { APPROVAL_PROMPT_FUNCTION, compactionOfEvent, CUT_OFF_EVENT, TURN_ENDED_EVENT, holdsSentMessage, knownText, permissionFunctionLabel, PERMISSION_CHECK, type ContextReading } from "@jaira/shared/browser";
 
 // --- entries ------------------------------------------------------------------
 
 /** A message somebody sent or a model returned. `system` is first in a conversation, never hidden. */
 export interface MessageEntry {
   kind: "message";
+  /** The provider took this message back and answered again — see `SessionTurn.withdrawn`. */
+  withdrawn?: true;
   /** `system` · `user` · `assistant`, or whatever else the provider labelled it. */
   role: string;
   /**
@@ -176,6 +179,16 @@ export interface ToolEntry {
    * says who answered it, as a gate does.
    */
   settledBy?: SettledByView;
+  /**
+   * The agent's reports that the call was still running (`tool_progress`, one each half minute): how
+   * many came, and how far in the last one was. Said on the call rather than as a row each — one call
+   * left open overnight had 1,800 of them.
+   */
+  reported?: { count: number; lastMs: number };
+  /** Held for permission — a check of it, or the person's answer, has not come — so it has not started. */
+  held?: true;
+  /** The subagent this call started is waiting to ask its model again: which try, of how many. */
+  retrying?: { attempt: number; of?: number };
 }
 
 /**
@@ -203,6 +216,8 @@ export interface ThoughtEntry {
   live?: boolean;
   /** When the live thinking began, so the row can count up while it runs. */
   startedAt?: number;
+  /** About how many tokens it took — the provider's estimate as it went (`thinking_tokens`), not what was billed. */
+  tokens?: number;
 }
 
 /** Something recorded that nobody said: a journal fact (a gate, a policy call, a failure, a
@@ -216,6 +231,12 @@ export interface EventEntry {
   /** The full line behind the fact, when {@link text} is a compression of it. Absent means the text
    *  IS the whole fact, and the row has nothing to open. */
   detail?: JsonValue;
+  /** The agent's own bookkeeping: a row in the full list, and no chip counts it (`eventWords.ts`). */
+  routine?: true;
+  /** A usage limit that warns or blocks: what its chip says. */
+  limit?: string;
+  /** Said in the conversation itself, outside every fold: why a turn ended, a refusal. */
+  notice?: EventNotice;
 }
 
 /** The answer being written right now, before it is a turn. */
@@ -758,6 +779,7 @@ function messageOf(
       ...(index !== undefined ? { turn: index } : {}),
       ...(output !== undefined ? { output } : {}),
       ...(turn.context !== undefined ? { context: turn.context } : {}),
+      ...(turn.withdrawn === true ? { withdrawn: true } : {}),
     });
   }
   for (const part of parts) {
@@ -777,6 +799,90 @@ function messageOf(
 /** Did it fail — because the provider flagged it, or because the payload says so. */
 function failed(part: ResultPart): boolean {
   return part.failed === true || isErrorish(part.result);
+}
+
+/**
+ * What the agent reports ABOUT a step while it runs, which is a figure on that step and no row of its
+ * own: the tokens a thought has taken so far, and that a call is still running.
+ */
+export type ReportPart =
+  | { kind: "report"; at?: number; of: "thinking"; tokens: number }
+  | { kind: "report"; at?: number; of: "call"; calls: string[]; elapsedMs: number; retrying?: { attempt: number; of?: number }; detail: JsonValue };
+
+type SaidPart = TranscriptEntry | ResultPart | ReportPart;
+
+/** A `thinking_tokens` or `tool_progress` event as the report it is; anything else is not one. */
+function reportOf(payload: Record<string, unknown>): ReportPart | undefined {
+  if (payload["subtype"] === "thinking_tokens") {
+    const more = payload["estimated_tokens_delta"];
+    return { kind: "report", of: "thinking", tokens: typeof more === "number" && more > 0 ? more : 0 };
+  }
+  if (payload["type"] !== "tool_progress") return undefined;
+  // A heartbeat names itself after its call (`<call>-heartbeat-3`); any other report, the call itself.
+  // A call inside a subagent is not in this list, and its report is then the subagent's.
+  const calls = [payload["tool_use_id"], payload["parent_tool_use_id"]].filter((id): id is string => typeof id === "string").map((id) => id.replace(/-heartbeat-\d+$/, ""));
+  const seconds = payload["elapsed_time_seconds"];
+  const retry = payload["subagent_retry"] as { attempt?: unknown; max_retries?: unknown } | undefined;
+  return {
+    kind: "report",
+    of: "call",
+    calls,
+    elapsedMs: typeof seconds === "number" ? seconds * 1000 : 0,
+    ...(typeof retry?.attempt === "number" ? { retrying: { attempt: retry.attempt, ...(typeof retry.max_retries === "number" ? { of: retry.max_retries } : {}) } } : {}),
+    detail: payload as JsonValue,
+  };
+}
+
+/**
+ * Put each report on the step it is about. A thought's tokens are reported before the thought itself
+ * lands, so they are held until it does; `thinking` is what is still held at the end — the thought in
+ * progress. A report whose step is not here keeps a row: what the agent said is never left out.
+ */
+function foldReports(parts: readonly SaidPart[]): { parts: Array<TranscriptEntry | ResultPart>; thinking: number } {
+  if (!parts.some((part) => part.kind === "report")) return { parts: parts as Array<TranscriptEntry | ResultPart>, thinking: 0 };
+  const calls = new Map<string, ToolEntry>();
+  for (const part of parts) if (part.kind === "tool" && part.callId !== undefined) calls.set(part.callId, part);
+  const out: Array<TranscriptEntry | ResultPart> = [];
+  let tokens = 0;
+  // The model went on without its thought being kept: a stop, a failed request.
+  const unclaimed = (): void => {
+    if (tokens > 0) out.push(unkeptThinking(tokens));
+    tokens = 0;
+  };
+  for (const part of parts) {
+    if (part.kind === "report") {
+      if (part.of === "thinking") {
+        tokens += part.tokens;
+        continue;
+      }
+      const id = part.calls.find((one) => calls.has(one));
+      const call = id === undefined ? undefined : calls.get(id)!;
+      if (call === undefined) {
+        out.push({ ...rowOf(wordsOfEvent(part.detail), part.detail), ...(part.at !== undefined ? { at: part.at } : {}) });
+        continue;
+      }
+      call.reported = { count: (call.reported?.count ?? 0) + 1, lastMs: Math.max(call.reported?.lastMs ?? 0, part.elapsedMs) };
+      if (part.retrying !== undefined) call.retrying = part.retrying;
+      else delete call.retrying;
+      continue;
+    }
+    if (part.kind === "thought" && tokens > 0) {
+      out.push({ ...part, tokens });
+      tokens = 0;
+      continue;
+    }
+    if (part.kind === "message" || (part.kind === "tool" && part.calledBy === undefined)) unclaimed();
+    out.push(part);
+  }
+  // Held at the end of a record: nothing will claim it. (Of a stream: the thought still being thought.)
+  return { parts: out, thinking: tokens };
+}
+
+const unkeptThinking = (tokens: number): EventEntry => ({ kind: "event", tone: "plain", routine: true, text: `Thinking that was not kept · ${aboutTokens(tokens)}` });
+
+/** An event's words as its row, the whole payload behind it. */
+function rowOf(words: EventWords, detail: JsonValue): EventEntry {
+  return { kind: "event", ...words, detail };
 }
 
 function pairResults(entries: Array<TranscriptEntry | ResultPart>): TranscriptEntry[] {
@@ -855,13 +961,13 @@ export interface LiveTail {
 /**
  * One event as entries, wherever it came from — a live `{kind:"event"}` passthrough (the executor's
  * event, payload nested under `provider_event`) or a record's pinned provider event (the payload
- * itself). Shown rather than dropped: the two everyone recognises get said in words, the rest keep
- * the provider's own name, and every row opens to the whole payload — with TWO named exceptions:
+ * itself). Shown rather than dropped, in words (`eventWords.ts`), and every row opens to the whole
+ * payload. A report about a step is a figure on that step ({@link ReportPart}). TWO are not shown:
  * `stream_event` is delta bookkeeping whose content arrives again on the finished turn, and a row
  * per fragment would bury the conversation under it; `task_progress` restates a subagent's call,
  * which is a row of that subagent's own conversation.
  */
-export function eventEntry(event: JsonValue): TranscriptEntry[] {
+export function eventEntry(event: JsonValue): Array<TranscriptEntry | ReportPart> {
   const e = (event ?? {}) as Record<string, unknown>;
   if (e["type"] === "progress" && typeof e["message"] === "string") {
     return [{ kind: "event", tone: "plain", text: e["message"] as string }];
@@ -869,26 +975,24 @@ export function eventEntry(event: JsonValue): TranscriptEntry[] {
   if (e["type"] === CUT_OFF_EVENT) {
     return [{ kind: "event", tone: "warn", text: "the app closed before this turn finished — everything above is what had been recorded" }];
   }
+  if (e["type"] === TURN_ENDED_EVENT) {
+    const words = wordsOfEnding(String(e["reason"]), typeof e["detail"] === "string" ? e["detail"] : undefined);
+    return words === undefined ? [] : [{ kind: "event", ...words }];
+  }
   if (e["type"] === "events_dropped") {
     return [{ kind: "event", tone: "warn", text: `${String(e["count"] ?? "?")} stream events were dropped before anything could show them` }];
   }
   const payload = e["type"] === "provider_event" ? ((e["payload"] ?? {}) as Record<string, unknown>) : e;
   if (payload["type"] === "stream_event") return [];
   const detail = payload as JsonValue;
-  const type = typeof payload["type"] === "string" ? (payload["type"] as string) : "provider event";
   const subtype = typeof payload["subtype"] === "string" ? (payload["subtype"] as string) : "";
-  if (subtype === "init") return [{ kind: "event", tone: "plain", text: "session started", detail }];
+  const report = reportOf(payload);
+  if (report !== undefined) return [report];
   // The second named exception: one per tool a subagent uses, naming the tool, and that call is a row
   // of the subagent's own conversation behind its doorway (streamed, or followed in its file:
   // `UnstreamedChains`). As rows of their own they were 95 lines in one conversation with nothing
   // else of that work beside them (t-wdxyhs1w6w, 2026-11-12).
   if (subtype === "task_progress") return [];
-  // Something the agent left running did not finish, which it is never told as anything but this line.
-  if (subtype === "task_notification" && (payload["status"] === "stopped" || payload["status"] === "failed")) {
-    const name = typeof payload["summary"] === "string" && payload["summary"].length > 0 ? ` “${payload["summary"]}”` : "";
-    const failed = payload["status"] === "failed";
-    return [{ kind: "event", tone: failed ? "bad" : "warn", text: `the background task${name} ${failed ? "failed" : "was stopped before it finished"}`, detail }];
-  }
   if (subtype === "compact_boundary") {
     const said = compactionOfEvent(payload);
     return [
@@ -902,7 +1006,7 @@ export function eventEntry(event: JsonValue): TranscriptEntry[] {
       },
     ];
   }
-  return [{ kind: "event", tone: "plain", text: subtype.length > 0 ? `${type}: ${subtype}` : type, detail }];
+  return [rowOf(wordsOfEvent(detail), detail)];
 }
 
 // --- native session lines -----------------------------------------------------
@@ -927,28 +1031,17 @@ function nativeEventOf(raw: JsonValue): EventEntry | undefined {
   const line = nativeRecordOf(raw);
   // A line that would not parse was captured as the raw string — a fact about the file, shown as one.
   if (line === undefined) return { kind: "event", tone: "warn", text: "unreadable native line", detail: raw };
-  const type = typeof line["type"] === "string" ? line["type"] : "unknown line";
+  const type = line["type"];
   // Bookkeeping that duplicates what the transcript already shows: the prompt is the conversation's
   // own first message. Stored faithfully, told never.
   if (type === "last-prompt") return undefined;
-  if (type === "attachment") {
-    const attachment = nativeRecordOf(line["attachment"] ?? null);
-    const sub = typeof attachment?.["type"] === "string" ? (attachment["type"] as string) : "";
-    return { kind: "event", tone: "plain", text: sub.length > 0 ? `context: ${sub}` : "context", detail: raw };
-  }
-  if (type === "queue-operation") {
-    const op = typeof line["operation"] === "string" ? (line["operation"] as string) : "operation";
-    return { kind: "event", tone: "plain", text: `queued: ${op}`, detail: raw };
-  }
   // The agent's NAME for the conversation, which is not something that happened in it. It is also
   // re-emitted verbatim at every checkpoint — 57 identical lines in one observed file — so as a row
   // it was the same sentence stamped through the transcript at random intervals. The fact is not
   // lost: {@link agentTitleOf} reads it, and the Chat view puts it where a name belongs, on the
   // conversation.
   if (type === "ai-title") return undefined;
-  // A type this reader has no name for is shown rather than hidden — the vocabulary is the agent's,
-  // and it grows; a filter here would quietly shrink the transcript every time it did.
-  return { kind: "event", tone: "plain", text: type, detail: raw };
+  return rowOf(wordsOfLine(raw), raw);
 }
 
 /**
@@ -982,7 +1075,7 @@ export function agentTitleOf(session: SessionView | null | undefined): string | 
  * reason a subagent's words can stream live without ever being misattributed to the thread that
  * spawned it.
  */
-export function liveEntriesOf(entry: JsonValue, within?: string): Array<TranscriptEntry | ResultPart> {
+export function liveEntriesOf(entry: JsonValue, within?: string): SaidPart[] {
   if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
     return [{ kind: "tool", name: "stream", summary: "", args: entry }];
   }
@@ -1030,7 +1123,7 @@ export function liveEntriesOf(entry: JsonValue, within?: string): Array<Transcri
   if (rec["kind"] === "event") {
     // `LiveTurnLog.apply` stamps the item with when it arrived, which is how long a wait has gone on.
     const at = typeof rec["at"] === "number" ? rec["at"] : undefined;
-    return eventEntry(rec["event"] as JsonValue).map((row) => (row.kind === "event" && at !== undefined && row.at === undefined ? { ...row, at } : row));
+    return eventEntry(rec["event"] as JsonValue).map((row) => ((row.kind === "event" || row.kind === "report") && at !== undefined && row.at === undefined ? { ...row, at } : row));
   }
   return [{ kind: "tool", name: "stream", summary: "", args: entry }];
 }
@@ -1057,7 +1150,9 @@ export type LiveStatus =
   /** The answer is being written. */
   | { kind: "answering"; since?: number }
   /** The model is reasoning and has not begun to answer. */
-  | { kind: "thinking"; since?: number }
+  | { kind: "thinking"; since?: number; tokens?: number }
+  /** A request to the model failed and the agent is waiting to ask again: which try, and when. */
+  | { kind: "retrying"; attempt?: number; of?: number; nextAt?: number }
   /**
    * A call has been made and its result has not come back — the wait that is somebody else's. `about`:
    * for a call a TOOL made (the approval prompt, a permission check), the call it is about — what a
@@ -1100,8 +1195,12 @@ export function liveStatusOf(
   if (tail !== null && tail !== undefined && tail.text.length > 0) {
     return { kind: "answering", ...(tail.textStartedAt !== undefined ? { since: tail.textStartedAt } : {}) };
   }
+  const retrying = retryingOf(tail);
+  if (retrying !== undefined) return retrying;
   if (tail?.thinkingStartedAt !== undefined) {
-    return { kind: "thinking", since: tail.thinkingStartedAt };
+    // The thought in progress is the last entry, but for what the turn writes after it.
+    const tokens = [...entries].reverse().find((entry): entry is ThoughtEntry => entry.kind === "thought" && entry.live === true)?.tokens;
+    return { kind: "thinking", since: tail.thinkingStartedAt, ...(tokens !== undefined ? { tokens } : {}) };
   }
   // The LAST unanswered call, because parallel calls settle one at a time and the newest is the one
   // still being waited on when the others have come back — and only in the stretch since the last
@@ -1136,6 +1235,26 @@ export function liveStatusOf(
     };
   }
   return { kind: "working" };
+}
+
+/**
+ * The wait before the agent asks its model again (`api_retry`), while that is the newest thing the
+ * stream carried: whatever comes next — the answer, its thinking, another try — ends it.
+ */
+function retryingOf(tail: LiveTail | null | undefined): LiveStatus | undefined {
+  const last = tail?.entries?.[tail.entries.length - 1] as { kind?: unknown; at?: unknown; event?: JsonValue } | undefined;
+  if (last?.kind !== "event") return undefined;
+  const event = (last.event ?? {}) as Record<string, unknown>;
+  const said = (event["type"] === "provider_event" ? (event["payload"] ?? {}) : event) as Record<string, unknown>;
+  if (said["subtype"] !== "api_retry") return undefined;
+  const num = (key: string): number | undefined => (typeof said[key] === "number" ? (said[key] as number) : undefined);
+  const delay = num("retry_delay_ms");
+  return {
+    kind: "retrying",
+    ...(num("attempt") !== undefined ? { attempt: num("attempt")! } : {}),
+    ...(num("max_retries") !== undefined ? { of: num("max_retries")! } : {}),
+    ...(typeof last.at === "number" && delay !== undefined ? { nextAt: last.at + delay } : {}),
+  };
 }
 
 /**
@@ -1204,7 +1323,7 @@ export function entriesOf(
   live?: LiveTail | string | null,
   pending?: string | readonly string[],
 ): TranscriptEntry[] {
-  const said: Array<TranscriptEntry | ResultPart> = [];
+  const said: SaidPart[] = [];
   // The record's pinned provider events, spliced where they happened — an event's index counts the
   // turns that preceded it, so it renders before the turn it interrupted. Unlike the native lines
   // below, these were measured against exactly the messages the turns came from: the index IS the seam.
@@ -1262,7 +1381,9 @@ export function entriesOf(
   // One compaction, one line: a record holds the stream's copy where it happened and the session file's
   // folded onto its end, so the first of an id is the one in the right place.
   const compacted = new Set<string>();
-  const entries: TranscriptEntry[] = pairResults(said).filter((entry) => {
+  const settled = foldReports(said);
+  if (settled.thinking > 0) settled.parts.push(unkeptThinking(settled.thinking));
+  const entries: TranscriptEntry[] = pairResults(settled.parts).filter((entry) => {
     if (entry.kind !== "compaction" || entry.id === undefined) return true;
     if (compacted.has(entry.id)) return false;
     compacted.add(entry.id);
@@ -1300,7 +1421,7 @@ export function entriesOf(
   // stream below it is the answer to it. No `turn` — the record does not hold this message yet, so
   // there is no position to offer an edit at.
   const tail: LiveTail | null = typeof live === "string" ? { text: live } : (live ?? null);
-  const streamed: Array<TranscriptEntry | ResultPart> = [];
+  const streamed: SaidPart[] = [];
   for (const entry of tail?.entries ?? []) streamed.push(...liveEntriesOf(entry));
   // Not one the stream already holds: a message that JOINED the reply in flight (Send now) is in the
   // stream, at its place, from the moment it joined — and drawn here as well it read twice until the
@@ -1313,7 +1434,8 @@ export function entriesOf(
   if (tail !== null) {
     // Paired within the stream: a live tool_result answers a live tool_use, and the record's own
     // entries are already settled above.
-    entries.push(...pairResults(streamed));
+    const { parts, thinking: thinkingTokens } = foldReports(streamed);
+    entries.push(...pairResults(parts));
     // Thinking before text, because that is the order a turn happens in — the model reasons, then
     // answers. The tail is a thought row like any settled one, growing as the deltas arrive — and
     // marked LIVE while the answer has not started, which is precisely "still thinking". Once text
@@ -1328,6 +1450,7 @@ export function entriesOf(
         text: tail.thinking ?? "",
         ...(answering ? {} : { live: true }),
         ...(thinking !== undefined ? { startedAt: thinking } : {}),
+        ...(thinkingTokens > 0 ? { tokens: thinkingTokens } : {}),
         ...(answering && thinking !== undefined && tail.textStartedAt !== undefined
           ? { durationMs: Math.max(0, tail.textStartedAt - thinking) }
           : {}),
@@ -1366,6 +1489,7 @@ export function entriesOf(
     entries.push({ kind: "event", tone: "bad", text: "this call failed" });
   }
   markRefusals(entries);
+  settleNotices(entries);
   // A call whose subagent conversation exists becomes the doorway to it — whether the record kept
   // the chain, or its turns are still streaming by. After the live append on purpose: while the run
   // is going the Task call itself is a live entry, and it is a doorway the moment its chain speaks.
@@ -1409,11 +1533,12 @@ export function sidechainEntriesOf(
   live?: readonly JsonValue[],
   liveChains?: Readonly<Record<string, readonly JsonValue[]>>,
 ): TranscriptEntry[] {
-  const said: Array<TranscriptEntry | ResultPart> = [];
+  const said: SaidPart[] = [];
   for (const turn of session?.sidechains?.[call] ?? []) said.push(...messageOf(turn));
   for (const entry of live ?? []) said.push(...liveEntriesOf(entry, call));
-  const entries = pairResults(said);
+  const entries = pairResults(foldReports(said).parts);
   markRefusals(entries);
+  settleNotices(entries);
   const chains = session?.sidechains ?? {};
   for (const entry of entries) {
     if (entry.kind === "tool" && entry.callId !== undefined && entry.callId !== call && (chains[entry.callId] !== undefined || liveChains?.[entry.callId] !== undefined)) {
@@ -1440,6 +1565,32 @@ export function markRefusals(entries: readonly TranscriptEntry[]): void {
     if (call === undefined) continue;
     const refusal = refusalOfStep(step, call);
     if (refusal !== undefined) call.refused = refusal;
+    // Its answer, not the step's, says it is over: a call the app closed under is held by nothing now.
+    if (step.ok === undefined && step.result === undefined && call.ok === undefined && call.result === undefined) call.held = true;
+  }
+}
+
+/**
+ * A notice drawn once and offering only what still helps. The agent's own "permission denied" for a call
+ * whose row already says who refused it is a line of the full list and no more; and what a notice offers
+ * to do (Continue) is offered only while it ends the conversation — a message after it has moved on.
+ */
+function settleNotices(entries: TranscriptEntry[]): void {
+  const refused = new Set(entries.flatMap((entry) => (entry.kind === "tool" && entry.refused !== undefined && entry.callId !== undefined ? [entry.callId] : [])));
+  let ended = true;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!;
+    if (entry.kind !== "event") {
+      ended = false;
+      continue;
+    }
+    if (entry.notice === undefined) continue;
+    const call = entry.notice.denied?.callId;
+    if (call !== undefined && refused.has(call)) delete entry.notice;
+    else if (!ended && entry.notice.next !== undefined) {
+      const { next: _, ...rest } = entry.notice;
+      entry.notice = rest;
+    }
   }
 }
 

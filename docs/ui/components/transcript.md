@@ -46,6 +46,10 @@ A white sheet with rounded corners on the grey page, carrying one conversation f
 | armed | A rewind waiting for confirmation: a `--bad` lowercase line between dashed rules reads how many messages go, and everything from it down fades to 38%, the bubbles losing their tint. | [armed.html](../assets/transcript/armed.html) |
 | error | A call that did not end well closes with one more row: amber `the process ended before this call finished — everything above is what had been recorded`, or red `this call failed`. | [error.html](../assets/transcript/error.html) |
 
+## A message the provider took back stays, faded
+
+Where a model declined part-way and another answered, what the first had written stands at 50% behind a rule, under it `Withdrawn by the provider and replaced by the reply below`.
+
 ## A program's calls are entries like any other
 
 Where the transcript is a program's conversation ([decision 0033](../../engineering/decisions/0033-one-view-of-a-run.md)), the calls the program made

@@ -29,6 +29,7 @@ import { QueuedMessage } from "./QueuedMessage";
 import { Switch } from "@mist-weaver-framework/ui";
 import { useChatEnvironment } from "./environment";
 import { useChildRunHost } from "./childRunHost";
+import { NoticeActContext } from "@jaira/ui/workSummaryContext";
 import { PictureSizesContext } from "@mist-weaver-framework/ui";
 import { AgentPage, AgentTranscript } from "./AgentPage";
 import { AskSpot } from "./askSpot";
@@ -201,6 +202,7 @@ export function ChatThread({
       </>
     );
   return (
+    <NoticeActContext.Provider value={m.noticeAct}>
     <PictureSizesContext.Provider value={pictureSizes}>
     <View flex={1} minHeight={0} minWidth={0} flexDirection="column" {...lookProps(lookedAt)}>
       {/* On screen is read: the task this conversation is, in every list at once. */}
@@ -443,6 +445,7 @@ export function ChatThread({
       </View>
     </View>
     </PictureSizesContext.Provider>
+    </NoticeActContext.Provider>
   );
 }
 

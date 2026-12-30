@@ -775,7 +775,7 @@ function WorkBlockView({
   };
   const marked = marks !== undefined && entries.some((entry) => marks.has(entry));
   // A stretch of nothing but rate limits and notes did no work: hidden, it is not drawn at all.
-  if (!marked && (look.notes === "hide-blocks" || look.notes === "hide") && isIdle(entries, entries.map((_, i) => i))) return null;
+  if (!marked && !entries.some((entry) => entry.kind === "event" && entry.notice !== undefined) && (look.notes === "hide-blocks" || look.notes === "hide") && isIdle(entries, entries.map((_, i) => i))) return null;
   // One line has nothing to summarise.
   if (entries.length === 1) return <WorkColumn>{rowOf(0)}</WorkColumn>;
   // A call that asks the person — a program's, or an agent's tool mid-call — keeps its row, and the
@@ -912,7 +912,7 @@ function Message({
   if (entry.role === "assistant") {
     return (
       <Reach reach={reach} {...stamped} minWidth={0} marginTop={10} marginBottom={14} {...(doomed ? { opacity: 0.38 } : {})}>
-        {said || entry.output !== undefined ? body : <Empty>(no answer was recorded)</Empty>}
+        {entry.withdrawn === true ? <Withdrawn>{body}</Withdrawn> : said || entry.output !== undefined ? body : <Empty>(no answer was recorded)</Empty>}
         {rail}
       </Reach>
     );
@@ -929,6 +929,25 @@ function Message({
       {said ? body : null}
       {rail}
     </Reach>
+  );
+}
+
+/**
+ * What the provider took back (`SessionTurn.withdrawn`): kept, faded behind a rule, and said to be so —
+ * the words were on screen while they were written, and a reader looks for them.
+ */
+function Withdrawn({ children }: { children: ReactNode }): JSX.Element {
+  const t = useTokens();
+  return (
+    <View minWidth={0} paddingLeft={12} {...(edge(t, { left: 2 }, "rule") as object)}>
+      <View minWidth={0} opacity={0.5}>
+        {children}
+      </View>
+      <View flexDirection="row" alignItems="center" gap={5}>
+        <Icon name="note" size={12} color={String(t.v("dim"))} />
+        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "dim" }}>Withdrawn by the provider and replaced by the reply below</Txt>
+      </View>
+    </View>
   );
 }
 

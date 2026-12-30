@@ -162,6 +162,8 @@ export interface CallSurface {
  * "3 commands · 2 edited" would be saying, of work done on request, that it was bookkeeping.
  */
 export function keptUnderSummary(entry: WorkEntry, calls?: CallSurface, liveProcessCalls?: ReadonlySet<string>): boolean {
+  // Why a turn ended, a permission refused, the model changed: said in the conversation, not counted in it.
+  if (entry.kind === "event") return entry.notice !== undefined;
   if (entry.kind !== "tool") return false;
   // A call whose process still runs — `run_in_background`, or what it left running or let escape — keeps
   // its card under its row until the process ends (decision 0032, ruling 2 and "The view").

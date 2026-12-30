@@ -11,6 +11,7 @@ import {
   currentPhaseOf,
   isIdle,
   isQuiet,
+  isUncounted,
   liveIndexOf,
   phasesOf,
   refusalWordsOf,
@@ -29,6 +30,7 @@ import {
   type WorkRun,
 } from "@jaira/ui/workSummary";
 import { outOfView, pageTo, wheelOver, type Edges, type Spot } from "@jaira/ui/sidewaysRow";
+import { retryingWordsOf } from "@jaira/ui/liveStatusModel";
 import type { WorkEntry } from "@jaira/ui/transcript";
 import { Press, Txt, edge, faceOf, useHover } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
@@ -135,7 +137,7 @@ type HoverCard = HoverFloat;
 const REACHED: Record<string, unknown> = isWeb ? { tabIndex: 0 } : {};
 
 /** The float a hover card is — placed under its anchor, in the layer over everything. */
-function Card({ hover, label, count, children }: { hover: HoverCard; label: string; count?: string | undefined; children: ReactNode }): JSX.Element | null {
+function Card({ hover, label, strong = false, count, children }: { hover: HoverCard; label: string; strong?: boolean; count?: string | undefined; children: ReactNode }): JSX.Element | null {
   const t = useTokens();
   const win = useWindowDimensions();
   if (!hover.open) return null;
@@ -157,7 +159,7 @@ function Card({ hover, label, count, children }: { hover: HoverCard; label: stri
       {...hover.cardBind}
     >
       <View flexDirection="row" justifyContent="space-between" gap={10} marginBottom={4} paddingTop={4} paddingHorizontal={8} paddingBottom={6} {...(edge(t, { bottom: 1 }) as object)}>
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{label}</Txt>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, ...(strong ? { weight: 600, color: "text" } : { color: "dim" }) }}>{label}</Txt>
         {count !== undefined ? <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{count}</Txt> : null}
       </View>
       {/* Taller than the screen it scrolls inside: the box's own `overflow` does on web; a phone's needs a scroller. */}
@@ -275,7 +277,7 @@ function Chip({ chip, rowOf }: Rows & { chip: WorkChip }): JSX.Element {
         ) : null}
       </View>
       </Tap>
-      <Card hover={hover} label={chip.label} count={lines(chip.indices.length)}>
+      <Card hover={hover} label={chip.title ?? chip.label} strong={chip.title !== undefined} count={chip.counted ?? lines(chip.indices.length)}>
         <RowsList indices={chip.indices} rowOf={rowOf} />
       </Card>
     </>
@@ -618,8 +620,13 @@ function RunRow({ entries, run, live, now, clock, rowOf, below }: Rows & { entri
     const e = entries[i]!;
     return sum + (e.kind === "thought" ? (e.durationMs ?? 0) : 0);
   }, 0);
+  // The agent's bookkeeping is in the row's card, and counted nowhere.
+  const noted = run.notes.filter((i) => !isUncounted(entries[i]!)).length;
   const first = entries[run.rows[0]!]!;
   const startedAt = live !== undefined ? entries[live]!.at : undefined;
+  // Its subagent's model did not answer and is being asked again: more than how long it has been.
+  const at = live !== undefined ? entries[live] : undefined;
+  const retrying = at?.kind === "tool" ? at.retrying : undefined;
   const wait = run.kind === "wait";
   // Waiting for YOU is the waiting amber (the status line's, the board's); a check, the ink of its verdict.
   const tone = runToneOf(entries, run, live);
@@ -676,14 +683,14 @@ function RunRow({ entries, run, live, now, clock, rowOf, below }: Rows & { entri
               <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "dim" }}>{secondsOf(thoughtMs)}</Txt>
             </View>
           ) : null}
-          {run.notes.length > 0 ? (
+          {noted > 0 ? (
             <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "dim" }} flexShrink={0}>
-              {`+${run.notes.length} system`}
+              {`+${noted} system`}
             </Txt>
           ) : null}
         </View>
         <Txt spec={{ voice: "data", scale: 10.5 / 12, color: live_, tabular: true }} {...normalLineOf(t, "data", 10.5 / 12)} flexShrink={0}>
-          {running && startedAt !== undefined ? secondsOf(Math.max(0, now - startedAt)) : ""}
+          {running && retrying !== undefined ? retryingWordsOf(retrying) : running && startedAt !== undefined ? secondsOf(Math.max(0, now - startedAt)) : ""}
         </Txt>
       </View>
       {below}

@@ -221,23 +221,24 @@ export function Sheet({ children, dark }: { children: ReactNode; dark: boolean }
  * between the thread and the box, so the thread's fade into the ground is its own.
  *
  *   the words           row, centred, gap 8, app 11.5/12.5, --dim, tabular
- *   the mark            the pulse; waiting for you: the pause mark (13, --warn); checking with auto: the
+ *   the mark            the pulse; waiting for you, or to ask the model again: the pause mark (13, --warn); checking with auto: the
  *                       star (13, --accent)
- *   the verb            600, --accent (waiting for you: --warn)
+ *   the verb            600, --accent (waiting for you, retrying: --warn)
  *   what it is on       the data voice, one line
  *   the jump            --accent, pressed to go back to the live edge
  */
 function LiveStatusWords({ status, grow }: { status: LiveStatus; grow: boolean }): JSX.Element {
   const t = useTokens();
-  const since = status.kind === "writing" || status.kind === "working" ? undefined : status.since;
-  const elapsed = useElapsed(since, true);
+  const since = status.kind === "writing" || status.kind === "working" || status.kind === "retrying" ? undefined : status.since;
+  // A retry counts down to its next try, off the same clock.
+  const elapsed = useElapsed(status.kind === "retrying" ? status.nextAt : since, true);
   const figure = statusFigureOf(status, elapsed);
   const tone = statusToneOf(status);
   const what = statusWhatOf(status);
   return (
     <>
-      {tone === "you" ? <Icon name="pause" size={13} color={String(t.v("warn"))} /> : tone === "check" ? <Icon name="star" size={13} color={String(t.v("accent"))} /> : <Pulse />}
-      <Txt spec={{ ...LIVE_FACE, weight: 600, color: tone === "you" ? "warn" : "accent" }} flexShrink={0}>
+      {tone === "you" || tone === "retry" ? <Icon name="pause" size={13} color={String(t.v("warn"))} /> : tone === "check" ? <Icon name="star" size={13} color={String(t.v("accent"))} /> : <Pulse />}
+      <Txt spec={{ ...LIVE_FACE, weight: 600, color: tone === "you" || tone === "retry" ? "warn" : "accent" }} flexShrink={0}>
         {statusVerbOf(status)}
       </Txt>
       {what !== "" || grow ? (
@@ -264,7 +265,7 @@ export const LIVE_PILL_HEIGHT = 40;
  * (`WaitPills`, design W3), first of them.
  *
  *   the pill            row, at most 560, radius 999, --panel, a 1px --line ring, 0 4 14
- *                       rgba(15,20,30,.12); waiting for you: --warn 10% into --panel, a --warn 30% into
+ *                       rgba(15,20,30,.12); waiting for you, retrying: --warn 10% into --panel, a --warn 30% into
  *                       --line ring, as a wait's pill
  *   its words           padding 5 14 5 12
  *   the jump            away from the live edge: a second compartment, a 1px --line before it, padding
@@ -272,7 +273,7 @@ export const LIVE_PILL_HEIGHT = 40;
  */
 export function LiveStatusPill({ status, onJump }: { status: LiveStatus; onJump?: (() => void) | undefined }): JSX.Element {
   const t = useTokens();
-  const you = statusToneOf(status) === "you";
+  const you = statusToneOf(status) === "you" || statusToneOf(status) === "retry";
   return (
     <View
       flexDirection="row"
@@ -317,7 +318,7 @@ export function LiveStatusPill({ status, onJump }: { status: LiveStatus; onJump?
  */
 export function LiveStatusLine({ status, onJump }: { status: LiveStatus; onJump?: (() => void) | undefined }): JSX.Element {
   const t = useTokens();
-  const you = statusToneOf(status) === "you";
+  const you = statusToneOf(status) === "you" || statusToneOf(status) === "retry";
   return (
     <View
       role="status"

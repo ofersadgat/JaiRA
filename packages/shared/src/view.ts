@@ -1648,6 +1648,11 @@ export interface SessionTurn {
   /** How long the model spent thinking before it began answering — the "thought for 12 s" number. */
   thoughtMs?: number;
   /**
+   * The provider took this message back and answered again after it (a model that declined partway,
+   * `model_refusal_fallback`). It was on screen while it was written, so it is kept, and marked.
+   */
+  withdrawn?: true;
+  /**
    * How full the conversation was AFTER this turn — on a call's last answer, read from the response
    * (usage-readings contract). The record keeps it on the entry, so scrolling back shows it as it was.
    */
@@ -1780,6 +1785,13 @@ export interface SessionOutput {
  * and without a line saying so the thread simply stops where the turn was cut.
  */
 export const CUT_OFF_EVENT = "jaira.cutOff";
+
+/**
+ * The event placed after a turn that stopped before its answer was done — `reason` is the record's
+ * finish reason (`length`, `max-turns`, `context-full`, …), `detail` the provider's explanation when it
+ * gave one. A turn that ended as turns do has none.
+ */
+export const TURN_ENDED_EVENT = "jaira.turnEnded";
 
 /**
  * A whole CONVERSATION, rather than one call of it — what the Chat view reads.

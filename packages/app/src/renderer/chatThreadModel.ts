@@ -11,6 +11,7 @@ import { openingOf, titleOf } from "./chatWorkflow";
 import type { ChatSurface, RewindOutcome } from "./chatSurface";
 import type { ApprovalAnswerExtras } from "./approvalSurfaceTypes";
 import { useWaiting } from "./limitsStore";
+import type { NoticeAct } from "./workSummaryContext";
 import { invoke, syncCache } from "./store";
 import { useView, useViews } from "./useView";
 import { agentTitleOf, entriesOf, journalFor, liveStatusOf, type LiveTail, type TranscriptEntry } from "./transcript";
@@ -137,6 +138,29 @@ export function runningText(running: { agent: boolean; workflow: boolean }): str
   if (running.agent) return "The agent is still answering";
   if (running.workflow) return "A workflow it started is still running";
   return null;
+}
+
+/** What a turn that stopped early is sent to go on: the person's next message, in the words they would type. */
+const CONTINUE = "Continue.";
+
+/** A compaction asked for with "Compact and continue": where the thread ended then, and whether its turn was seen going. */
+export interface Compacting {
+  taskId: string;
+  from: number;
+  unsent: number;
+  began: boolean;
+}
+
+/**
+ * Whether the compaction is over and the conversation goes on (`continue`), or came to nothing and the
+ * second half goes with it (`drop`). Over is its turn seen going and then not, or its answer in the
+ * thread: a compaction with nothing much to compact ends before its turn is ever seen, and one that
+ * says nothing back leaves no answer to look for.
+ */
+export function afterCompacting(asked: Compacting, now: { taskId: string; busy: boolean; end: number; lastRole?: string | undefined; unsent: number; failed: boolean; waiting: boolean }): "wait" | "continue" | "drop" {
+  if (now.taskId !== asked.taskId || now.failed || now.waiting || now.unsent > asked.unsent) return "drop";
+  if (now.busy) return "wait";
+  return asked.began || (now.end > asked.from && now.lastRole === "assistant") ? "continue" : "wait";
 }
 
 /**
@@ -576,6 +600,43 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   const onCompact = /^claude-(cli|code)\//.test(model) ? (focus?: string) => send(focus !== undefined ? `/compact ${focus}` : "/compact") : undefined;
 
   /**
+   * What a turn that stopped early offers at its end (`EventNotice.next`): Continue, said as the person's
+   * next message; and where the conversation is full, the agent's compaction first, with Continue sent
+   * once that is over. Stop puts the second half off: it ended what was asked for.
+   */
+  const [compacting, setCompacting] = useState<Compacting | null>(null);
+  useEffect(() => {
+    if (compacting === null) return;
+    if (answering && !compacting.began && compacting.taskId === taskId) return setCompacting({ ...compacting, began: true });
+    const next = afterCompacting(compacting, {
+      taskId,
+      busy: answering || sending > 0,
+      end: endOfThread(thread),
+      lastRole: thread?.session.turns.at(-1)?.role,
+      unsent: thread?.unsent?.length ?? 0,
+      failed: error !== null,
+      waiting: waitingHere.length > 0,
+    });
+    if (next === "wait") return;
+    setCompacting(null);
+    if (next === "continue") send(CONTINUE);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compacting, answering, sending, thread, error, waitingHere.length, taskId]);
+  const noticeAct: NoticeAct = (next) => {
+    // Not over an armed edit or cut, which the next message sent would carry out.
+    if (answering || sending > 0 || compacting !== null || arming !== null || ended) return undefined;
+    if (next === "continue") return { label: "Continue", act: () => void send(CONTINUE) };
+    if (onCompact === undefined) return undefined;
+    return {
+      label: "Compact and continue",
+      act: () => {
+        setCompacting({ taskId, from: endOfThread(thread), unsent: thread?.unsent?.length ?? 0, began: false });
+        onCompact();
+      },
+    };
+  };
+
+  /**
    * Stop whatever is actually going, which is two different things.
    *
    * The FIRST message of a conversation is a run — that is what makes a conversation a task — so
@@ -587,6 +648,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     // The conversation's own run — never the run it started, which a turn answering beside it is not.
     // A PROGRAM's reply is a call of its run, and stopping it must not end the program: `chat:cancel`
     // ends just the reply (decision 0029 §2).
+    setCompacting(null);
     if (runAnswering && !isProgramConversation(surface.detail?.instances)) {
       surface.onCancelRun(taskId, project);
       return;
@@ -1147,6 +1209,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     lastContext,
     contextTotal,
     onCompact,
+    noticeAct,
     artifacts,
     entries,
     /** Whether "Every step" can be offered — a program read as its task — and whether it is on. */

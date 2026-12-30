@@ -42,6 +42,16 @@ can interrupt it (`CallInterruptContext`), the row carries **Interrupt** in --ba
 A model's tool call and a program's call of the same function find the same renderer: the model's
 `start_task` and the program's are both the child-run row.
 
+## What the agent reported is a row in words, and the chips count only what a reader would act on
+
+The agent's own events — what it streams and what its session file holds — are read by `eventWords.ts`:
+
+- **Each is one row, in plain words**: `Asked the model for its next step`, `Added the project's instructions · 1 file`. A type it has no words for keeps the agent's own name (`system: {name}`) and is counted, so a new one is seen. Nothing is dropped and nothing is grouped: the full list is for reading the whole log (the person, 2026-12-29).
+- **Bookkeeping is in no chip.** A request sent, a limit that is fine and the context it added are rows of the full list only: the chips are what a reader looks at instead of that list. A usage limit that warns or blocks is a chip of its own, `Usage at {n}%` or `Usage limit reached`.
+- **Reports about something already on screen join it.** Thinking tokens are the thought's: `{t} · {n} tokens` on its row, and the total in the thinking chip's card, `Thinking: {t}, about {n} tokens`. A report that a call is still running is that call's. One with nothing to join keeps a row.
+- **A running call says how long**, from three seconds on, and `retrying, {n} of {m}` while its subagent's model is asked again.
+- **A line of the conversation itself** stands outside the summary, its title in weight 600: `Stopped: {why}` where a turn ended before its answer was done, `Permission denied: {tool}` where the call's own row does not say so, `Switched to another model`. The last thing in a chat, a stop offers `Continue`, or `Compact and continue` where the conversation is full; beside the button the explanation is in the opened row alone.
+
 ## The glyph and name say what kind of work it was, and the mark says whether it worked
 
 - **Line.** 7px between parts, 3px by 6px inside, 6px corners. A row that opens is a button with a pointer and a 9% `--accent` wash under it.
@@ -87,6 +97,7 @@ A model's tool call and a program's call of the same function find the same rend
 | Reasoning note | `Thinking for {t}` · `Thinking…` · `Thought for {t}`, where `{t}` reads `0.4 seconds`, `12.4 seconds` or `2 m 5.3 s` |
 | Withheld reasoning | `(withheld by the provider)` |
 | Writing note | `writing {size}` in `B`, `KB` or `MB` · `writing…` |
+| Stopped early | `Stopped: the conversation is full` · `Stopped: the reply reached its length limit`, and the like for a limit of turns or of cost |
 | Payload labels | `arguments` · `result` · `record` · `detail` · `{output name}` or `output` |
 | Nothing recorded | `no {label} was recorded` · `still running` |
 | Subagent | `subagent conversation · {n} entries`, drawn uppercase · `walk in →` |

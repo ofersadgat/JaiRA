@@ -159,13 +159,14 @@ The readers are [conversation-lookup](../units/conversation-lookup.md). The shap
 | `SessionView.status`, `costUsd` | as on `SessionRef` | no | as on `SessionRef` |
 | `SessionView.turns` | `SessionTurn[]` | yes | the conversation in order |
 | `SessionView.sidechains` | record of spawning call id to `SessionTurn[]` | no | subagent conversations |
-| `SessionView.providerEvents` | `{index: number; event: JsonValue}[]` | no | provider events pinned among the messages, `index` counting the turns before each |
+| `SessionView.providerEvents` | `{index: number; event: JsonValue}[]` | no | provider events pinned among the messages, `index` counting the turns before each; the app's own `jaira.turnEnded` (`{reason}`) after a turn that stopped before its answer was done |
 | `SessionView.native` | `{index: number; line: JsonValue}[]` | no | lines of the agent's own session file captured at close |
 | `SessionView.outputs` | `SessionOutput[]` | no | turns that are the operation's structured output |
 | `SessionView.empty` | string | no | why the state ran in no conversation |
 | `SessionTurn.role` | string | yes | the speaker |
 | `SessionTurn.text` | string | no | the turn's text |
 | `SessionTurn.parts` | `JsonValue` | no | tool calls and results |
+| `SessionTurn.withdrawn` | `true` | no | the provider took the message back and another model answered; matched by id, so absent where the ids differ |
 | `SessionTurn.at`, `startedAt`, `thoughtMs` | number | no | arrival, first fragment, and thinking time before the answer began |
 | `SessionOutput.turn` or `callId` | number or string | one of the two | the turn whose text is the value, or the tool call whose arguments are |
 | `SessionOutput.value` | `JsonValue` | yes | the value the record bound |

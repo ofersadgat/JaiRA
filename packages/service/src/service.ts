@@ -954,6 +954,7 @@ import type { TailnetPort } from "./tailnet";
 import { Federation } from "./federation";
 import { WorkspaceMaker } from "./workspaces";
 import { setupToolPort } from "./setupTools";
+import { endingOf, nativeOf, recordEventsOf, withdrawnOf } from "./recordEvents";
 import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
@@ -6998,7 +6999,8 @@ export class AppService {
       return { ...base, empty: "this state added nothing to the conversation it was given" };
     }
     const sidechains = sidechainsOf(record.value);
-    const providerEvents = recordEventsOf(record.value);
+    const ending = endingOf(record.value);
+    const providerEvents = ending === undefined ? recordEventsOf(record.value) : [...(recordEventsOf(record.value) ?? []), { index: turns.length, event: ending }];
     const native = nativeOf(record.value);
     // Against the turns as RENDERED, not the record's raw messages: `turnsSaidBy` can append the
     // half-written tail of an interrupted call, and an index measured before that would name a
@@ -10500,6 +10502,9 @@ export class AppService {
         providerEvents.push({ index: event.index + at, event: event.event });
       }
       for (const line of nativeOf(row.value) ?? []) native.push({ index: line.index + at, line: line.line });
+      // Why it stopped, where it stopped before its answer was done.
+      const ending = endingOf(row.value);
+      if (ending !== undefined) providerEvents.push({ index: turns.length, event: ending });
       // A turn the app closed under says so, after the last thing it managed to say — or the thread
       // simply stops there, and a reader cannot tell a finished turn from a cut one. Only a turn the
       // PROCESS ended: one somebody stopped settles `interrupted` too, and was not cut off.
@@ -19519,8 +19524,9 @@ function turnsOf(value: JsonValue | undefined): SessionTurn[] {
   const entries = (value as { value?: { entries?: JsonValue[] } } | undefined)?.value?.entries;
   if (!Array.isArray(entries)) return [];
   const turns: SessionTurn[] = [];
+  const withdrawn = withdrawnOf(value);
   for (const raw of entries) {
-    const entry = raw as { kind?: unknown; role?: unknown; content?: JsonValue; sidechain?: unknown; timing?: unknown; by?: unknown; context?: unknown; calledBy?: unknown } | null;
+    const entry = raw as { uuid?: unknown; kind?: unknown; role?: unknown; content?: JsonValue; sidechain?: unknown; timing?: unknown; by?: unknown; context?: unknown; calledBy?: unknown } | null;
     if (entry === null || typeof entry !== "object") continue;
     // Events are not turns, and a subagent's turns belong to the call that spawned it.
     if (entry.kind !== "message" || entry.sidechain !== undefined) continue;
@@ -19537,6 +19543,7 @@ function turnsOf(value: JsonValue | undefined): SessionTurn[] {
       ...(typeof timing.thoughtMs === "number" ? { thoughtMs: timing.thoughtMs } : {}),
       // How full the conversation was after this turn — on the entry, where the call put it.
       ...(isContextReading(entry.context) ? { context: entry.context } : {}),
+      ...(typeof entry.uuid === "string" && withdrawn.has(entry.uuid) ? { withdrawn: true as const } : {}),
     });
   }
   return turns;
@@ -19670,69 +19677,6 @@ export function sidechainsOf(value: JsonValue | undefined): Record<string, Sessi
     });
   }
   return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/**
- * The record's provider events, each pinned to how many of the record's turns preceded it.
- *
- * The pin is COMPUTED now rather than stored. Upstream used to keep the events in an array of their
- * own carrying an `index`, which every reader had to splice back — and this one got it wrong on real
- * data, subtracting an "inherited prefix" that was the previous record's length, so in an ordinary
- * chat every event after the first collapsed onto index 0 and rendered above the turn it followed.
- * The events are entries now, sitting where they happened, so the index is just how many message
- * entries came before — which is arithmetic that cannot drift from the thing it describes.
- */
-function recordEventsOf(value: JsonValue | undefined): Array<{ index: number; event: JsonValue }> | undefined {
-  const entries = (value as { value?: { entries?: JsonValue[] } } | undefined)?.value?.entries;
-  if (!Array.isArray(entries)) return undefined;
-  const out: Array<{ index: number; event: JsonValue }> = [];
-  let turns = 0;
-  for (const raw of entries) {
-    const entry = raw as { kind?: unknown; sidechain?: unknown; event?: { data?: JsonValue } } | null;
-    if (entry === null || typeof entry !== "object") continue;
-    // A subagent's rows belong to its own chain, not to the main thread's count.
-    if (entry.sidechain !== undefined) continue;
-    if (entry.kind === "message") turns += 1;
-    else if (entry.kind === "event" && entry.event?.data !== undefined) out.push({ index: turns, event: entry.event.data });
-  }
-  return out.length > 0 ? out : undefined;
-}
-
-/**
- * The agent's captured session facts, as the transcript reads them — DERIVED from the record's
- * entries rather than stored beside them.
- *
- * The capture used to ride the payload as `nativeLines`, a second encoding of the same conversation
- * with no key joining it to the first; it is merged into the entries at close now (RECORDS.md). What
- * the transcript wants out of it is unchanged — the non-message facts, in order — so this rebuilds
- * exactly those rows and nothing else. `index` counts the main-chain MESSAGES that precede each
- * one, which is what the woven position means.
- *
- */
-function nativeOf(value: JsonValue | undefined): Array<{ index: number; line: JsonValue }> | undefined {
-  const payload = (value as { value?: { entries?: unknown } } | undefined)?.value;
-  if (!Array.isArray(payload?.entries)) return undefined;
-  const out: Array<{ index: number; line: JsonValue }> = [];
-  let messages = 0;
-  for (const raw of payload.entries) {
-    const entry = raw as { kind?: unknown; sidechain?: unknown; event?: { type?: unknown; data?: unknown }; uuid?: unknown; timestamp?: unknown };
-    if (entry?.sidechain !== undefined) continue;
-    if (entry?.kind === "message") {
-      messages += 1;
-      continue;
-    }
-    if (entry?.kind !== "event" || typeof entry.event?.type !== "string") continue;
-    // Rebuilt in the shape the reader knows: the event's own type at the top, its fields beside it.
-    const data = entry.event.data;
-    const line = {
-      type: entry.event.type,
-      ...(typeof entry.uuid === "string" ? { uuid: entry.uuid } : {}),
-      ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}),
-      ...(data !== null && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, JsonValue>) : {}),
-    } as JsonValue;
-    out.push({ index: messages, line });
-  }
-  return out.length > 0 ? out : undefined;
 }
 
 /**

@@ -637,9 +637,9 @@ describe("weaving the agent's native session lines into the conversation", () =>
     // event at 1 sits after the first turn. The old weave drained its queue ahead of each turn and
     // put it earlier than the file said, which nothing depended on and nothing checked.
     expect(entries.map((e) => (e.kind === "event" ? e.text : e.kind))).toEqual([
-      "queued: enqueue",
+      "A message joined the agent's queue",
       "tool",
-      "context: skill_listing",
+      "Told the model of its skills",
       "message",
     ]);
     // The attachment opens to the full line.
@@ -672,8 +672,8 @@ describe("weaving the agent's native session lines into the conversation", () =>
   });
 
   it("keeps an unknown line type visible rather than filtering it — the vocabulary is the agent's", () => {
-    const entries = entriesOf(withNative(turns, [line(0, { type: "file-history-snapshot", snapshot: {} })]));
-    expect(entries[0]).toMatchObject({ kind: "event", text: "file-history-snapshot", detail: { type: "file-history-snapshot" } });
+    const entries = entriesOf(withNative(turns, [line(0, { type: "some-later-line", snapshot: {} })]));
+    expect(entries[0]).toMatchObject({ kind: "event", text: "some-later-line", detail: { type: "some-later-line" } });
   });
 
   it("shows an event whose index runs past the last turn, at the tail", () => {
@@ -682,7 +682,7 @@ describe("weaving the agent's native session lines into the conversation", () =>
     const entries = entriesOf(withNative([{ role: "assistant", text: "hi" }], [
       line(9, { type: "queue-operation", operation: "enqueue" }),
     ]));
-    expect(entries.map((e) => (e.kind === "event" ? e.text : e.kind))).toEqual(["message", "queued: enqueue"]);
+    expect(entries.map((e) => (e.kind === "event" ? e.text : e.kind))).toEqual(["message", "A message joined the agent's queue"]);
   });
 
   it("changes nothing when the record kept no native lines", () => {
@@ -700,14 +700,14 @@ describe("weaving the agent's native session lines into the conversation", () =>
     } as unknown as SessionView;
     const entries = entriesOf(view);
     expect(entries.map((e) => (e.kind === "event" ? e.text : e.kind))).toEqual([
-      "session started",
+      "Session started · opus",
       "tool",
       "compaction",
       "message",
       "system: rate_limit",
     ]);
     // Opaque by contract: the row names what it can, and opens to the whole payload.
-    const init = entries.find((e) => e.kind === "event" && e.text === "session started");
+    const init = entries.find((e) => e.kind === "event" && e.text === "Session started · opus");
     expect(init).toMatchObject({ detail: { model: "opus" } });
   });
 });

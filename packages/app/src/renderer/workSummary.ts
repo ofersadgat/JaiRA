@@ -14,6 +14,7 @@
  * is tested without a window.
  */
 import { APPROVAL_PROMPT_FUNCTION, PERMISSION_CHECK, permissionFunctionLabel, toolDisplayOf } from "@jaira/shared/browser";
+import { aboutTokens, tokenFigure } from "./eventWords";
 import { iconOf, shellLineOf, type Refusal, type ThoughtEntry, type ToolEntry, type WorkEntry, type WorkIconName } from "./transcript";
 
 // --- kinds ---------------------------------------------------------------------------------------
@@ -26,7 +27,7 @@ const RATE_LIMIT = /rate[\s_-]?limit/i;
 
 export function kindOf(entry: WorkEntry): WorkKind {
   if (entry.kind === "thought") return "think";
-  if (entry.kind === "event") return RATE_LIMIT.test(entry.text) ? "wait" : "note";
+  if (entry.kind === "event") return entry.limit !== undefined || (entry.routine !== true && RATE_LIMIT.test(entry.text)) ? "wait" : "note";
   if (isApprovalCall(entry)) return "approval";
   if (isCheckCall(entry)) return "check";
   switch (iconOf(entry)) {
@@ -122,10 +123,21 @@ export function refusalWordsOf(refusal: Refusal, after = false): string {
   return after ? `by ${refusal.by}` : `denied by ${refusal.by}`;
 }
 
+/**
+ * An event no chip counts, though it is a row in the full list like any other: a chip is what a reader
+ * looks at INSTEAD of that list (the person, 2026-12-29). The agent's own bookkeeping — a request sent, a
+ * limit that is fine, the context it added — and a line of the conversation itself (`EventEntry.notice`),
+ * which stands outside the summary already.
+ */
+export function isUncounted(entry: WorkEntry): boolean {
+  return entry.kind === "event" && (entry.routine === true || entry.notice !== undefined);
+}
+
 /** How long one entry took, where the record says: a thought's own timing; a wait parsed from its line. */
 function tookOf(entry: WorkEntry): number {
   if (entry.kind === "thought") return entry.durationMs ?? 0;
-  if (entry.kind === "event" && RATE_LIMIT.test(entry.text)) {
+  // A usage limit's line has a time in it (when it starts again), and it is not how long anything waited.
+  if (entry.kind === "event" && entry.limit === undefined && entry.routine !== true && RATE_LIMIT.test(entry.text)) {
     const said = /(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds?|m|min|minutes?)\b/i.exec(entry.text);
     if (said === null) return 0;
     const n = Number(said[1]);
@@ -396,15 +408,32 @@ export interface WorkChip {
   notRun: number;
   /** One of them is still running. */
   live: boolean;
+  /** The head of its hover card, where that says more than the label: "Thinking: 41 s, about 6.2k tokens". */
+  title?: string;
+  /** What its card counts, where it is not lines: "3 thoughts". */
+  counted?: string;
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** One chip per kind of work, in the order each kind first happened. */
+/** What some thinking came to: "41 s, about 6.2k tokens", with what the record knows of it. */
+export function thinkingFigureOf(ms: number, tokens: number): string | undefined {
+  const said = [ms > 0 ? secondsOf(ms) : undefined, tokens > 0 ? aboutTokens(tokens) : undefined].filter((s): s is string => s !== undefined);
+  return said.length > 0 ? said.join(", ") : undefined;
+}
+
+/** One thought's figure in a list of them: "18 s · 2.9k". */
+export function thoughtFigureOf(entry: ThoughtEntry): string | undefined {
+  const said = [entry.durationMs !== undefined ? secondsOf(entry.durationMs) : undefined, entry.tokens !== undefined ? `${tokenFigure(entry.tokens)} tokens` : undefined].filter((s): s is string => s !== undefined);
+  return said.length > 0 ? said.join(" · ") : undefined;
+}
+
+/** One chip per kind of work, in the order each kind first happened. The agent's bookkeeping has none. */
 export function chipsOf(entries: readonly WorkEntry[], indices: readonly number[], live?: number): WorkChip[] {
   const order: string[] = [];
   const by = new Map<string, number[]>();
   for (const i of indices) {
+    if (isUncounted(entries[i]!)) continue;
     const key = keyOf(entries[i]!);
     if (!by.has(key)) {
       by.set(key, []);
@@ -440,8 +469,12 @@ export function chipsOf(entries: readonly WorkEntry[], indices: readonly number[
           return plural(n, "page", "pages");
         case "agent":
           return plural(n, "subagent", "subagents");
-        case "wait":
+        case "wait": {
+          // The latest: a limit at 91% has passed 80% already.
+          const limit = items.flatMap((e) => (e.kind === "event" && e.limit !== undefined ? [e.limit] : [])).pop();
+          if (limit !== undefined) return limit;
           return took > 0 ? `${secondsOf(took)} wait` : plural(n, "rate limit", "rate limits");
+        }
         case "note":
           return plural(n, "note", "notes");
         case "approval":
@@ -459,9 +492,12 @@ export function chipsOf(entries: readonly WorkEntry[], indices: readonly number[
         }
       }
     })();
+    const tokens = items.reduce((sum, e) => sum + (e.kind === "thought" ? (e.tokens ?? 0) : 0), 0);
+    const thinking = kind === "think" ? thinkingFigureOf(took, tokens) : undefined;
     return {
       key,
       kind,
+      ...(kind === "think" ? { title: thinking !== undefined ? `Thinking: ${thinking}` : "Thinking", counted: plural(n, "thought", "thoughts") } : {}),
       icon: iconOf(items[0]!),
       label,
       indices: at,
@@ -557,8 +593,11 @@ export function sentenceOf(entries: readonly WorkEntry[], run: WorkRun, live?: n
         return list.length === 1 ? [{ text: "Fetched " }, { code: summaryOf(list[0]!) }] : [{ text: `Fetched ${list.length} pages` }];
       case "agent":
         return [{ text: list.length === 1 ? `Ran a subagent` : `Ran ${list.length} subagents` }];
-      case "wait":
+      case "wait": {
+        const limit = list.flatMap((e) => (e.kind === "event" && e.limit !== undefined ? [e.text] : [])).pop();
+        if (limit !== undefined) return [{ text: limit }];
         return [{ text: `Rate-limited${list.reduce((s, e) => s + tookOf(e), 0) > 0 ? ` ${secondsOf(list.reduce((s, e) => s + tookOf(e), 0))}` : ""}` }];
+      }
       case "think":
         return [{ text: `Thought${list.reduce((s, e) => s + tookOf(e), 0) > 0 ? ` for ${secondsOf(list.reduce((s, e) => s + tookOf(e), 0))}` : ""}` }];
       case "note":
@@ -752,7 +791,8 @@ export function phasesOf(
     const name: PhaseName = fixed ? "Fixed" : changed ? "Changed" : again > 0 && again >= fresh ? "Checked" : "Explored";
     return { name, indices };
   });
-  const shown = options.dropIdle ? named.filter((phase) => !isIdle(entries, phase.indices)) : named;
+  // Nothing but bookkeeping has nothing to say of itself, whatever the setting for notes: no chip at all.
+  const shown = named.filter((phase) => !phase.indices.every((i) => isUncounted(entries[i]!)) && !(options.dropIdle && isIdle(entries, phase.indices)));
   if (options.merge === "none") return shown;
   return shown.reduce<WorkPhase[]>((out, phase) => {
     const last = out[out.length - 1];
@@ -780,7 +820,8 @@ export function isIdle(entries: readonly WorkEntry[], indices: readonly number[]
  * is counted in the phase's chips.
  */
 export function windowOf(entries: readonly WorkEntry[], indices: readonly number[], rows: number): { rolled: number[]; shown: WorkRun[] } {
-  const runs = runsOf(entries, indices).filter((run) => run.key !== "think");
+  // Bookkeeping before the phase's first step is a run of its own: not one of the latest things it did.
+  const runs = runsOf(entries, indices).filter((run) => run.key !== "think" && !run.rows.every((i) => isUncounted(entries[i]!)));
   const shown = rows > 0 ? runs.slice(-rows) : [];
   const kept = new Set(shown.flatMap(allOf));
   return { rolled: indices.filter((i) => !kept.has(i)), shown };

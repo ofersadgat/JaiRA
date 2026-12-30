@@ -8,6 +8,7 @@ import { useClock } from "./clock";
 import type { PendingApproval, WorkNotes, WorkRows } from "@jaira/shared/browser";
 import type { ApprovalSurfaceProps } from "./approvalSurfaceTypes";
 import type { ToolEntry, WorkEntry } from "./transcript";
+import type { EventNotice } from "./eventWords";
 import { isHostCall, verdictKeyOf, type ReadOnlyVerdicts } from "./workSummary";
 
 /** The three settings, as the transcript reads them. */
@@ -21,6 +22,13 @@ export interface WorkLook {
 export const DEFAULT_WORK_LOOK: WorkLook = { phases: true, rows: 3, thinking: true, notes: "hide-groups" };
 /** Provided by the shell from `appearance.conversation`; the default wherever nothing provides it. */
 export const WorkLookContext = createContext<WorkLook>(DEFAULT_WORK_LOOK);
+
+/**
+ * What a notice at the conversation's end offers to do about it (`EventNotice.next`): send Continue, or
+ * compact and then send it. Provided by the thread that can; elsewhere the notice stands without a button.
+ */
+export type NoticeAct = (next: NonNullable<EventNotice["next"]>) => { label: string; act: () => void } | undefined;
+export const NoticeActContext = createContext<NoticeAct | undefined>(undefined);
 
 /**
  * Where a phase's name learns which calls CHANGED something: the project's read-only permission set,
