@@ -76,6 +76,53 @@ describe("the service's repository watcher", () => {
   });
 });
 
+describe("what needs attention when a look is refused (2026-12-29)", () => {
+  /** gitlab.com signing the token in, or not, and answering every look at a repository with `looks`. */
+  const watched = async (gitlab: { signedIn: boolean; looks: number }): Promise<void> => {
+    const answer = (status: number, body: unknown) => ({ status, headers: {}, body });
+    await service.close();
+    rig.git(rig.work, "remote", "add", "mirror", "https://gitlab.com/acme/mirror.git");
+    service = new AppService({
+      baseDir: testHome(),
+      publish: () => undefined,
+      watchWorkflows: false,
+      forgeHttp: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/v4/user") return gitlab.signedIn ? answer(200, { username: "me" }) : answer(401, { message: "401 Unauthorized" });
+        if (!path.startsWith("/api/v4/projects/")) return answer(404, { message: "Not Found" });
+        return answer(gitlab.looks, { message: gitlab.looks === 401 ? "Token is expired." : "403 Forbidden" });
+      },
+    });
+    await service.open(rig.work);
+    service.setSecret({ name: "GITLAB_TOKEN", value: "good", target: "project-env-local" });
+    // It worked here once: only then is losing it an error.
+    const { forges } = await service.refreshAvailability();
+    expect(forges?.find((one) => one.name === "gitlab")?.status).toBe(gitlab.signedIn ? "ok" : "failed");
+  };
+  const watch = (): void =>
+    void service.writeConfig({ layer: "project", config: { ...(service.readConfig().project as object), events: { "git.pushed": { enabled: true } } } as JsonValue });
+  const saidRefused = (): boolean => service.readLogs({ source: "runtime" }).entries.filter((e) => e.message.startsWith("could not look at")).length >= 2;
+  const connectionItems = (): string[] => service.health.list().filter((item) => item.page === "connections").map((item) => item.id);
+
+  it("says an expired sign-in once, on the connection, however many repositories it is refused at", async () => {
+    const gitlab = { signedIn: true, looks: 401 };
+    await watched(gitlab);
+    gitlab.signedIn = false;
+    watch();
+    await until(saidRefused, "both remotes to be refused");
+    await service.refreshAvailability();
+    expect(connectionItems()).toEqual(["forge:gitlab"]);
+    expect(service.readAvailability().forges?.find((one) => one.name === "gitlab")?.unreachable).toBeUndefined();
+  });
+
+  it("says each repository a working sign-in has no access to", async () => {
+    await watched({ signedIn: true, looks: 403 });
+    watch();
+    await until(saidRefused, "both remotes to be refused");
+    expect(connectionItems().sort()).toEqual(["forge-repo:gitlab:gitlab.com/acme/mirror", "forge-repo:gitlab:gitlab.com/gitlab-org/gitlab-runner"]);
+  });
+});
+
 describe("events:status", () => {
   it("lists the project's remotes with their connection, and how the watcher stands with each", async () => {
     const before = await service.readEventStatus();

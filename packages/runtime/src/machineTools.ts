@@ -14,7 +14,7 @@
  * Two things the receiving machine holds whatever it is sent, as the sandbox does (decision 0036): its
  * own keys are not read, and no `.jaira` folder is written.
  */
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TOOL_IMAGES } from "@declarative-ai/json";
@@ -198,6 +198,8 @@ export async function runForMachine(call: MachineCall, options: RunForMachineOpt
   if (call.tool === "shell") {
     const { cwd, run_in_background: _kept, ...line } = input;
     const at = typeof cwd === "string" && cwd !== "" ? cwd : homedir();
+    // Said here: started in a folder that is not there, a program is reported missing itself (ENOENT).
+    if (!existsSync(at)) return { error: `'${at}' does not exist` };
     return run(createShellTool({ cwd: at, ...(options.sandbox !== undefined ? { sandbox: options.sandbox } : {}) }), line);
   }
 

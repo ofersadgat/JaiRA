@@ -155,6 +155,19 @@ describe("a shell on another machine", () => {
     expect(normalizePath(String(answer["stdout"] ?? answer["output"] ?? JSON.stringify(answer))).toLowerCase()).toContain(`${box}/notes`.toLowerCase());
   }, 30_000);
 
+  it("says so of a folder that is not there", async () => {
+    const { call } = setUp({ shell: "allow", script: "allow", unparsed: "allow", other: "allow" });
+    expect(JSON.stringify(await call("shell", { command: "echo x", cwd: `${M}box/~/nowhere` }))).toContain("nowhere' does not exist");
+  });
+
+  it("runs on this machine by its address inside the workspace, as a full path does", async () => {
+    const { call, carried } = setUp({ shell: "allow", script: "allow", unparsed: "allow", other: "allow" });
+    const at = async (cwd: string) => call("shell", { command: "node -p \"process.cwd()\"", cwd });
+    expect(normalizePath(String((await at(`${M}localhost/$PROJECT/src`))["stdout"])).trim().toLowerCase()).toBe(`${work}/src`.toLowerCase());
+    expect(JSON.stringify(await at(`${M}localhost/${box}`))).toMatch(/must be a folder in the workspace/);
+    expect(carried).toEqual([]);
+  }, 30_000);
+
   it("reads the line in that machine's language, by the rules about it", () => {
     const { policy, authored } = setUp({ cat: { [`${M}mac/~/notes`]: "allow", "**": "ask" }, read_file: { [`${M}mac/~/notes`]: "allow", "**": "ask" }, shell: "ask" });
     const judge = (input: Record<string, unknown>) => {

@@ -50,7 +50,9 @@ person is.
 6. **An answer about another machine is kept for that machine**, by its id, so a rename leaves it standing. The
    card says its name.
 7. **It runs there by that machine's settings**: its sandbox, its limits on the real mouse and keyboard, its
-   band while an agent drives, with its Stop.
+   band while an agent drives, with its Stop. Its sandbox knows none of the asker's rules, so a script may
+   write in the command's folder alone; and what it would ask about ([0036](0036-sandbox.md), 10) it refuses,
+   as nobody there can be asked.
 8. **Two things that machine holds whatever it is sent**, as the sandbox does ([0036](0036-sandbox.md)):
    `~/.jaira/system` is not read, and no `.jaira` folder is written.
 9. **What cannot be carried out is refused in words, and nobody is asked**: a machine not paired, offline, or
@@ -60,7 +62,10 @@ person is.
     does not name.
 11. **An agent's own tools reach this machine alone** (Claude's `Read`, `Bash`). Handed an address they are
     refused, and told which of JaiRA's tools can.
-12. **`screenshot` takes `text: true`**: the words and controls on the screen, each with the x and y to click it
+12. **A script can name a machine too**: `jaira-tool read_file path=jaira-machine://mac/~/a.txt` goes through
+    the same gate, and is carried the same way.
+13. **`shell` on this machine stays in the workspace**, by its address as by a full path.
+14. **`screenshot` takes `text: true`**: the words and controls on the screen, each with the x and y to click it
     at, instead of a picture. What a password box holds is never told.
 
 ## How a call crosses

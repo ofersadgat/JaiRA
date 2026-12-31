@@ -70,6 +70,14 @@ describe("createShellTool", () => {
     expect(String(result.stdout)).toContain("in-jaira");
   }, 60_000);
 
+  it("takes a cwd written whole, and says so of one outside the workspace or not there", async () => {
+    mkdirSync(join(dir, "sub"));
+    const run = (cwd: string) => call(createShellTool(), { command: "echo here", cwd }, ctx({ workspace: { root: dir } }));
+    for (const cwd of [dir, join(dir, "sub")]) expect(await run(cwd)).toMatchObject({ exitCode: 0 });
+    expect(await run(tmpdir())).toMatchObject({ error: expect.stringContaining("must be a folder in the workspace") });
+    expect(await run("nowhere")).toMatchObject({ error: "cwd 'nowhere' does not exist" });
+  }, 60_000);
+
   it("registers under `shell` on the registry's tools facet", () => {
     const registry = newRegistry();
     registerTools(registry, { cwd: dir });

@@ -101,6 +101,7 @@ import {
   parseMcpSubject,
   permissionSetOfEnvironment,
   modeFunction,
+  SMART_FUNCTION,
   modeWord,
   permissionSetFunctions,
   permissionsOfPermissionSet,
@@ -2171,7 +2172,16 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     // This task's kept answers over the set, as a call is judged (decision 0023 §2.6).
     const set = options.grants?.over(judging) ?? judging;
     const here = placesForCall(linePlaceOptions, input, SHELL_SUBJECT);
+    /** The executor's floor, which no set widens. */
+    const floorAt = (tool: string, kind: string, place: string): PermissionMode | undefined => places?.({ name: tool }, { [kind === "site" ? "url" : "path"]: place } as FunctionInputs, authored as Parameters<ScopeNarrowing>[2]);
     return {
+      answer: (tool, place) => {
+        const kind = TOOL_SPEC_BY_NAME.get(tool)?.scope;
+        const said = lineResourceAnswer(tool, { mode: set.entries[tool], places: set.places?.[tool] }, set.other, kind !== undefined ? { [kind]: [place] } : {}, here);
+        const floor = kind !== undefined ? floorAt(tool, kind, place) : undefined;
+        const mode = said.mode === "deny" || floor === "deny" ? "deny" : floor !== undefined && floor !== "allow" ? "ask" : said.mode === "allow" ? "allow" : modeFunction(said.mode) === SMART_FUNCTION ? "smart" : "ask";
+        return { mode, ...(said.place !== undefined ? { place: said.place } : {}) };
+      },
       options: here,
       placesOf: (tool) => Object.keys(set.places?.[tool] ?? {}),
       allows: (tool, place) => {
@@ -2179,8 +2189,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
         const resource = place !== undefined && kind !== undefined ? { [kind]: [place] } : {};
         if (lineResourceAnswer(tool, { mode: set.entries[tool], places: set.places?.[tool] }, set.other, resource, here).mode !== "allow") return false;
         if (place === undefined || kind === undefined) return true;
-        // The executor's floor, which no set widens.
-        const floor = places?.({ name: tool }, { [kind === "site" ? "url" : "path"]: place } as FunctionInputs, authored as Parameters<ScopeNarrowing>[2]);
+        const floor = floorAt(tool, kind, place);
         return floor === undefined || floor === "allow";
       },
     };

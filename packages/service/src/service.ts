@@ -773,6 +773,7 @@ import {
   ShellSandbox,
   type RealInputPolicy,
   sandboxStatuses,
+  type AgentHold,
 } from "@jaira/runtime";
 import { isProcessTaskId, PROCESS_WORKFLOW, withEndedProcesses,type ProcessListAnswer, type ProcessListRequest, type ProcessReadAnswer, type ProcessSummary, type ProcessTreeNode, type TerminalRead, type TerminalSignal, type TerminalSummary } from "@jaira/shared";
 import { LazyValues } from "./lazy";
@@ -2761,7 +2762,8 @@ export class AppService {
         targets: () => this.repoWatchTargets(),
         onEvent: (project, event) => void this.deliverEvent(project, event),
         onError: (target, error) => {
-          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only in the log.
+          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only
+          // in the log. A sign-in the forge does not accept (401) is not one: the check below says it, once.
           if (isAccessRefusal(error as Error & { status?: number })) this.noteRepoAccess(target, error.message, target.project);
           // Whatever it was, the connection is checked again: a revoked token fails every look the same way.
           this.forgeFailed(`looking at ${target.host}/${target.repository} failed: ${error.message}`);
@@ -7911,6 +7913,11 @@ export class AppService {
     const agentObserver = this.agentProcessesOf(taskId).observing(observer);
     const onNativeBackground = this.nativeBackgroundFor(open, taskId, config);
 
+    // What holds each of the run's commands (decision 0036), as the settings stand when it starts, and what
+    // every agent of the run is handed in place of a shell of its own.
+    const sandbox = new ShellSandbox({ setting: () => sandboxOf(open.project.config), baseDir: this.baseDir });
+    const hold: AgentHold = { on: () => sandbox.on, tool: (name) => registry.tools.get(name) };
+
     // The events task (decision 0010 §4) is recognised by its marker, not by its caller, so a start, a
     // resume and a supervisor's restart all build it the same way: `start_task` and `notify`, nothing else.
     const eventsTask = project.tasks.tryRead(taskId)?.system === EVENTS_TASK;
@@ -7927,6 +7934,7 @@ export class AppService {
         execEnv: config.execEnvironment,
         observer: agentObserver,
         onNativeBackground,
+        hold,
         startBridge: this.startBridge,
         onOutcome: this.onAgentOutcome,
         adapters: enabledAdapters(config.agents),
@@ -7952,9 +7960,8 @@ export class AppService {
         secret: (name) => this.secretResolver(open).lookup(name)?.value,
         // The bridge a registration with `mcp` is served its tools over — the host's, as codex's is.
         startBridge: this.startBridge,
+        hold,
       });
-      // What holds each of those commands while it runs (decision 0036), as the settings stand when it starts.
-      const sandbox = new ShellSandbox({ setting: () => sandboxOf(open.project.config), baseDir: this.baseDir });
       // Our own tools, so an agent's commands go through the policy at all: an agent
       // calling its native shell would be invisible to it (DESIGN §10.1). Each call is a terminal a
       // window can watch and type into (decision 0028).
@@ -8338,6 +8345,7 @@ export class AppService {
         // process it left behind cannot be found.
         observer: agentObserver,
         onNativeBackground,
+        hold,
         // The durable store a definition's `memoize` step writes to. The RECORDING project's, because
         // that is where this run's database is — a memo is part of the run record, not of the config
         // that decided which model to call.
@@ -19314,6 +19322,8 @@ export class AppService {
       observer?: ExecObserver;
       /** Told of each native background start a claude route's gate allows (decision 0032, ruling 6). */
       onNativeBackground?: NativeBackgroundListener;
+      /** What an agent is handed for its own shell in the sandbox; absent, nothing: a call that runs no command. */
+      hold?: AgentHold;
       /** What a session recorded last before a position — see `PresetModelOptions.recorded`. */
       recorded?: (at: { id: string; seq: number }) => string | undefined;
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
@@ -19344,6 +19354,7 @@ export class AppService {
         // disagreed about what a run leaves behind — and the app is the one with a Stop button.
         ...(opts.observer !== undefined ? { observer: opts.observer } : {}),
         ...(opts.onNativeBackground !== undefined ? { onNativeBackground: opts.onNativeBackground } : {}),
+        hold: opts.hold ?? { on: () => sandboxOf(config).provider !== "off", tool: () => undefined },
         startBridge: this.startBridge,
         onOutcome: opts.onOutcome === undefined ? this.onAgentOutcome : (agent, error) => {
           this.onAgentOutcome(agent, error);

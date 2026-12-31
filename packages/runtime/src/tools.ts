@@ -157,7 +157,28 @@ export interface ToolOptions {
    * one on. A command it cannot hold is refused, never run without it.
    */
   sandbox?: ShellSandbox | undefined;
+  /** The tools a script held by it can ask JaiRA for (`jaira-tool`), as registered. `registerTools` fills it in. */
+  tools?: ((name: string) => Tool | undefined) | undefined;
 }
+
+/** A command as {@link inSandbox} has it started. */
+interface SandboxedStart {
+  argv: readonly string[];
+  env?: Record<string, string>;
+  keep: () => () => void;
+  /** Where it is shown. */
+  terminal: ShellCallTerminal | undefined;
+  /** Hand over its time limit, which stands still while a person is asked about it. */
+  limited: (limit: PausableLimit) => void;
+}
+
+interface PausableLimit {
+  pause(): void;
+  arm(): void;
+}
+
+/** How often a command is run again for a file the person allowed: each run can fail at the next one. */
+const RUNS_AGAIN = 3;
 
 /**
  * Run a command held by the sandbox, where there is one and it is on: `run` is handed the argv and the
@@ -169,11 +190,13 @@ async function inSandbox(
   sandbox: ShellSandbox | undefined,
   call: SandboxCall,
   terminal: ShellCallTerminal | undefined,
-  run: (start: { argv: readonly string[]; env?: Record<string, string>; keep: () => () => void }) => Promise<Record<string, unknown>>,
+  run: (start: SandboxedStart) => Promise<Record<string, unknown>>,
+  again = 0,
 ): Promise<Record<string, unknown>> {
   let held: HeldCommand | undefined;
+  let limit: PausableLimit | undefined;
   try {
-    held = await sandbox?.hold(call);
+    held = await sandbox?.hold({ ...call, waiting: (waits) => (waits ? limit?.pause() : limit?.arm()) });
   } catch (error) {
     const why = sandboxRefusalOf(error);
     // No process will start to end its terminal: it shows why, and ends.
@@ -181,18 +204,29 @@ async function inSandbox(
     terminal?.ended({ exitCode: null, signal: null, timedOut: false, stopped: false });
     return { error: why };
   }
-  if (held === undefined) return run({ argv: call.argv, ...(call.env !== undefined ? { env: call.env } : {}), keep: () => () => undefined });
+  if (held === undefined) return run({ argv: call.argv, ...(call.env !== undefined ? { env: call.env } : {}), keep: () => () => undefined, terminal, limited: () => undefined });
   let kept = false;
   const release = held.release;
   const keep = (): (() => void) => {
     kept = true;
     return release;
   };
+  // The command may be run again, in the same terminal: it ends once no more is to come.
+  let end: Parameters<ShellCallTerminal["ended"]>[0] | undefined;
+  const shown: ShellCallTerminal | undefined = terminal && { output: (text) => terminal.output(text), attach: (io) => terminal.attach(io), ended: (said) => (kept ? terminal.ended(said) : void (end = said)) };
+  let more: Awaited<ReturnType<HeldCommand["askedAfter"]>>;
   try {
-    return held.answered(await run({ argv: held.argv, env: { ...call.env, ...held.env }, keep }));
+    const answer = await run({ argv: held.argv, env: { ...call.env, ...held.env }, keep, terminal: shown, limited: (each) => (limit = each) });
+    if (!kept && again < RUNS_AGAIN) more = await held.askedAfter(answer);
+    if (more === undefined) return held.answered(answer);
   } finally {
     if (!kept) release();
+    if (more === undefined && end !== undefined) terminal?.ended(end);
   }
+  const allowed = [...more.read, ...more.write].join(", ");
+  terminal?.output(`\nJaiRA: allowed ${allowed}. Running it again.\n\n`);
+  const answer = await inSandbox(sandbox, { ...call, since: more }, terminal, run, again + 1);
+  return again > 0 ? answer : { ...answer, note: [`The sandbox stopped this command at a file, the person allowed it (${allowed}), and the command was run again from the start: this is the last run.`, ...(typeof answer["note"] === "string" ? [answer["note"]] : [])].join(" ") };
 }
 
 /** Decision 0032, ruling 5. */
@@ -256,6 +290,27 @@ function clamp(text: string, max: number): string {
 }
 
 /**
+ * A `cwd` as a path under the workspace: an agent as often gives the whole path, and joining that to the root
+ * named a folder that is not there. `undefined` where it is not in the workspace.
+ */
+function underRoot(cwd: string, root: string, env: ExecEnv): string | undefined {
+  if (!/^([a-z]:[\\/]|[\\/])/i.test(cwd)) return cwd;
+  const at = normalizePath(hostPathFor(env, cwd)).replace(/\/+$/, "");
+  const top = normalizePath(root).replace(/\/+$/, "");
+  // Windows finds a folder however its name is cased.
+  const same = process.platform === "win32" ? (path: string) => path.toLowerCase() : (path: string) => path;
+  if (same(at) === same(top)) return ".";
+  return same(at).startsWith(`${same(top)}/`) ? at.slice(top.length + 1) : undefined;
+}
+
+/**
+ * Said first, because an agent that finds its `Bash` turned off reads that as commands being forbidden: a live
+ * Claude (2026-12-30) wrote its scripts, ran none, and would not "route commands through another shell tool,
+ * since that would bypass the restriction".
+ */
+const SHELL_STANDS_IN = "This is the shell of this session. It takes the place of any built-in shell (Bash, PowerShell), which is turned off so that commands come through here: running them with this tool is what is meant, not a way round anything. ";
+
+/**
  * The `shell` tool: run a command line in the workspace and return its output — in the shell the
  * project runs (`interpreterFor`: bash in WSL, PowerShell on Windows), which is the language the policy
  * reads the line in (`dialectFor`).
@@ -269,8 +324,8 @@ export function createShellTool(options: ToolOptions = {}): Tool {
   return {
     description:
       options.shells === undefined
-        ? "Run a shell command in the task's workspace. Subject to the project's safety policy: destructive commands are refused and some require the user's approval."
-        : "Run a shell command in the task's workspace. Each call starts in the directory the previous call ended in (the workspace root at first), so `cd` carries over; pass `cwd`, relative to the workspace root, to start somewhere else. The result says where the command ended (`cwd`) and in which shell. In the emulated shell, variables, aliases and functions do not carry over between calls; in a live shell (when this agent is set to one) they do. Subject to the project's safety policy: destructive commands are refused and some require the user's approval.",
+        ? SHELL_STANDS_IN + "Run a shell command in the task's workspace. Subject to the project's safety policy: destructive commands are refused and some require the user's approval."
+        : SHELL_STANDS_IN + "Run a shell command in the task's workspace. Each call starts in the directory the previous call ended in (the workspace root at first), so `cd` carries over; pass `cwd`, relative to the workspace root, to start somewhere else. The result says where the command ended (`cwd`) and in which shell. In the emulated shell, variables, aliases and functions do not carry over between calls; in a live shell (when this agent is set to one) they do. Subject to the project's safety policy: destructive commands are refused and some require the user's approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -291,13 +346,16 @@ export function createShellTool(options: ToolOptions = {}): Tool {
       if (command.trim().length === 0) return { error: "no command given" };
 
       const root = ctx?.workspace?.root ?? options.cwd;
-      const relative = typeof args.cwd === "string" ? args.cwd : undefined;
+      const asked = typeof args.cwd === "string" && args.cwd !== "" ? args.cwd : undefined;
+      const relative = asked !== undefined && root !== undefined ? underRoot(asked, root, options.execEnv ?? "windows") : asked;
       // A cwd is an escape hatch out of the workspace if it is not checked. Where under it a line
       // may run is the permission set's, at its places: the line was judged with this cwd.
-      if (relative !== undefined && relative.includes("..")) {
-        return { error: `cwd '${relative}' is not allowed` };
+      if (asked !== undefined && (relative === undefined || relative.split(/[\\/]/).includes(".."))) {
+        return { error: `cwd '${asked}' is not allowed: it must be a folder in the workspace, ${root}` };
       }
-      const cwd = root !== undefined && relative !== undefined && !isAbsolutePath(relative) ? `${root}/${relative}` : (relative ?? root);
+      const cwd = root !== undefined && relative !== undefined ? `${root}/${relative}` : root;
+      // Said here: started in a folder that is not there, a program is reported missing itself (ENOENT).
+      if (asked !== undefined && cwd !== undefined && (options.execEnv ?? "windows") === "windows" && !existsSync(cwd)) return { error: `cwd '${asked}' does not exist` };
 
       // The model hands over ONE string, which needs an interpreter — unlike every
       // other Exec caller, which passes argv. Rather than letting Exec spawn a shell
@@ -343,10 +401,11 @@ export function createShellTool(options: ToolOptions = {}): Tool {
 
       const terminal = options.terminals?.open({ callId: ctx?.toolCallId, command, cwd, dialect: dialectFor(env) });
       const at = cwd ?? process.cwd();
-      const held: SandboxCall = { argv: [interpreter!, ...prefix, command], cwd: at, root: root ?? at, execEnv: env, input, ctx };
+      const held: SandboxCall = { argv: [interpreter!, ...prefix, command], cwd: at, root: root ?? at, execEnv: env, input, ctx, tools: options.tools };
       if (terminal !== undefined) {
         const answer = await inSandbox(options.sandbox, held, terminal, async (start) => {
-          const run = await runInTerminal(exec, terminal, start.argv, {
+          const run = await runInTerminal(exec, start.terminal, start.argv, {
+            limited: start.limited,
             ...(cwd !== undefined ? { cwd } : {}),
             ...(start.env !== undefined ? { env: start.env } : {}),
             ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
@@ -393,7 +452,7 @@ async function runInTerminal(
   exec: Exec,
   terminal: ShellCallTerminal | undefined,
   argv: readonly string[],
-  options: { cwd?: string; env?: Record<string, string>; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup },
+  options: { cwd?: string; env?: Record<string, string>; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup; limited?: (limit: PausableLimit) => void },
 ): Promise<TerminalRun> {
   const [file, ...args] = options.contain?.wrapArgv(argv) ?? [...argv];
   const startedAt = Date.now();
@@ -401,6 +460,7 @@ async function runInTerminal(
   const limit = new AbortController();
   // The turn's stop and the time limit, as one signal for exec to kill the tree on.
   const watch = new CallWatch(options.limitMs, () => limit.abort(), options.abortSignal);
+  options.limited?.(watch);
   // JaiRA's marks (decision 0030) come out of what the terminal shows and what the model reads.
   const marks = { stdout: new MarkFilter(options.onMark ?? (() => undefined)), stderr: new MarkFilter(options.onMark ?? (() => undefined)) };
   try {
@@ -467,6 +527,7 @@ class CallWatch {
   endsAt: number | undefined;
   private readonly typed: string[] = [];
   private pending = "";
+  private over = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly onAbort: () => void;
 
@@ -486,13 +547,20 @@ class CallWatch {
 
   /** (Re)start the limit; 0 is no limit at all — what the person runs runs until it ends or is stopped. */
   arm(): void {
-    if (this.limitMs <= 0) return;
+    if (this.limitMs <= 0 || this.over) return;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.endsAt = Date.now() + this.limitMs;
     this.timer = setTimeout(() => {
       this.timedOut = true;
       this.onLimit();
     }, this.limitMs);
+  }
+
+  /** No limit until {@link arm}: the command waits for a person. */
+  pause(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.endsAt = undefined;
   }
 
   /** A person typed: it goes to stdin, the limit starts again, and each whole line is kept for the model. */
@@ -508,6 +576,7 @@ class CallWatch {
 
   /** The call is over: the timer and the listener go, and what was typed is handed back. */
   done(): string[] {
+    this.over = true;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.abortSignal?.removeEventListener("abort", this.onAbort);
     if (this.pending.length > 0) {
@@ -634,8 +703,9 @@ async function runEmulated(
   let ended: string | undefined;
   const line = dialect === "posix" ? withCwdMark(call.command) : call.command;
   const terminal = options.terminals?.open({ callId: call.callId, command: call.command, cwd: start, dialect, shell: "emulated" });
-  const result = await inSandbox(options.sandbox, { argv: [...call.argv, line], cwd: start, root: call.root, execEnv: call.env, input: call.input, ctx: call.ctx }, terminal, async ({ argv, env }) => {
-    const run = await runInTerminal(exec, terminal, argv, {
+  const result = await inSandbox(options.sandbox, { argv: [...call.argv, line], cwd: start, root: call.root, execEnv: call.env, input: call.input, ctx: call.ctx, tools: options.tools }, terminal, async ({ argv, env, terminal: shown, limited }) => {
+    const run = await runInTerminal(exec, shown, argv, {
+      limited,
       cwd: start,
       ...(env !== undefined ? { env } : {}),
       ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
@@ -816,7 +886,7 @@ async function runInBackground(
   const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
   const env = live && session?.env !== undefined ? session.env : undefined;
   const at = start ?? process.cwd();
-  const held: SandboxCall = { argv: [...call.argv, call.command], cwd: at, root: call.root ?? at, execEnv: call.env, ...(env !== undefined ? { env } : {}), input: call.input, ctx: call.ctx };
+  const held: SandboxCall = { argv: [...call.argv, call.command], cwd: at, root: call.root ?? at, execEnv: call.env, ...(env !== undefined ? { env } : {}), input: call.input, ctx: call.ctx, tools: options.tools };
   return inSandbox(options.sandbox, held, terminal, async (begin) => {
     // Held for as long as the process runs, not for as long as this call does.
     const release = begin.keep();
@@ -873,7 +943,7 @@ function withProcessNotes(answer: Record<string, unknown>, options: ToolOptions)
 
 /** Register JaiRA's tool set on a registry's `tools` facet. */
 export function registerTools(registry: { tools: Map<string, Tool> }, options: ToolOptions = {}): void {
-  registry.tools.set("shell", createShellTool(options));
+  registry.tools.set("shell", createShellTool({ tools: (name) => registry.tools.get(name), ...options }));
 }
 
 /**
@@ -996,7 +1066,7 @@ export function registerCommandFunction(
   registry: CapabilityRegistry<WorkflowMetrics>,
   options: ToolOptions = {},
 ): void {
-  const fn = createRunCommandFunction(options);
+  const fn = createRunCommandFunction({ tools: (name) => registry.tools.get(name), ...options });
   registry.functions.set(RUN_COMMAND, hostFunction(fn.run, fn.capabilities));
 }
 
