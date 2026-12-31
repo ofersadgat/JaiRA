@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { normalizePath, parsePermissionSet, sandboxOf, type JairaSandboxConfig, type SandboxLimit } from "@jaira/shared";
-import { CommandGrants, compilePolicy, projectPolicy } from "../src/policy";
+import { approvalReasonOf, CommandGrants, compilePolicy, projectPolicy } from "../src/policy";
 import { Mxc, mxcRequestOf, mxcStatusOf, quoted, type SandboxProvider } from "../src/mxc";
 import { placeJudgeOf } from "../src/resourceJudges";
-import { ShellSandbox } from "../src/sandbox";
+import { refusedPathsOf, ShellSandbox } from "../src/sandbox";
 import { isLoopback, sandboxPolicyOf, type SandboxPolicy } from "../src/sandboxPolicy";
 import { startSiteProxy } from "../src/sandboxProxy";
+import { mayBeAsked, requestOf } from "../src/sandboxTools";
 import { SessionProcesses } from "../src/sessionProcesses";
 import { NodeExec } from "../src/exec";
 import { createShellTool, type ToolOptions } from "../src/tools";
@@ -48,11 +49,13 @@ const ALL_ON = sandboxOf(undefined).limits;
 const PROJECT = { shell: "allow", read_file: { $PROJECT: "allow", "**/.env": "ask", "$PROJECT/private": "deny", "**": "ask" }, write_file: { $PROJECT: "allow", "$PROJECT/src": "deny", "**": "ask" }, web_fetch: "ask", other: "ask" };
 
 const policyFor = (set: object, grants?: CommandGrants, at = root) => compilePolicy({}, { permissionSet: parsePermissionSet(set as never).permissionSet, workspaceRoot: at, ...(grants !== undefined ? { grants } : {}) });
-const compiled = (set: object, over: { limits?: Partial<Record<SandboxLimit, boolean>>; grants?: CommandGrants; cwd?: string; at?: string; write?: string[]; sites?: string[] } = {}): Promise<SandboxPolicy> =>
+const compiled = (set: object, over: { judged?: boolean; canAsk?: boolean; limits?: Partial<Record<SandboxLimit, boolean>>; grants?: CommandGrants; cwd?: string; at?: string; write?: string[]; sites?: string[] } = {}): Promise<SandboxPolicy> =>
   sandboxPolicyOf({
     limits: { ...ALL_ON, ...over.limits },
     judge: placeJudgeOf({ policy: policyFor(set, over.grants, over.at) }, {}),
     approved: { read: [], write: over.write ?? [], sites: over.sites ?? [] },
+    judged: over.judged ?? false,
+    canAsk: over.canAsk ?? false,
     root: over.at ?? root,
     cwd: over.cwd ?? over.at ?? root,
     baseDir: home,
@@ -64,7 +67,7 @@ describe("what a permission set comes to", () => {
     const policy = await compiled(PROJECT);
     expect(policy.write).toEqual([root]);
     expect(policy.read).toEqual(expect.arrayContaining([`${root}/src`, `${root}/.jaira`]));
-    expect(policy.blocked.filter((each) => each.startsWith(base)).sort()).toEqual([`${root}/.env`, `${root}/deep/er/.env`, `${root}/private`, home, `${home}/system`].sort());
+    expect(policy.blocked.filter((each) => each.startsWith(base)).sort()).toEqual([`${root}/.env`, `${root}/deep/er/.env`, `${root}/private`, home, `${home}/system`, ...[".claude", ".codex", ".mcp.json"].map((each) => `${root}/${each}`)].sort());
     // Listed on the way down to the project, by name alone — and never what is granted, which that would override.
     expect(policy.list).toContain(base);
     expect(policy.list).not.toContain(root);
@@ -77,6 +80,66 @@ describe("what a permission set comes to", () => {
       expect(policy.blocked).toContain(`${home}/system`);
       expect(policy.read).toEqual(expect.arrayContaining([home, `${root}/.jaira`]));
     }
+  });
+
+  it("opens the workspace a set leaves to JaiRA's judge to a line that was judged, and nowhere else", async () => {
+    const set = { shell: "smart", read_file: { $PROJECT: "smart", "**/.env": "ask", "**": "smart" }, write_file: { "**": "smart", "**/.env": "ask" }, other: "smart" };
+    const judged = await compiled(set, { judged: true });
+    expect(judged.write).toEqual([root]);
+    expect(judged.blocked).toEqual(expect.arrayContaining([`${root}/.env`, `${root}/deep/er/.env`]));
+    expect((await compiled(set)).write).toEqual([]);
+    // A function of the person's own is not JaiRA's judge.
+    expect((await compiled({ ...set, read_file: { $PROJECT: "$PROJECT/functions/f.ts" }, write_file: { $PROJECT: "$PROJECT/functions/f.ts" } }, { judged: true })).write).toEqual([]);
+  });
+
+  it("reads source code a pattern about files of values names, and not the values", async () => {
+    const at = `${base}/named`;
+    for (const name of ["src/secrets.ts", "src/secrets.json", "src/aws-credentials", "src/keys.ts"]) file(`${at}/${name}`);
+    const set = { shell: "allow", read_file: { $PROJECT: "allow", "**/*secrets.*": "ask", "**/*credentials*": "ask", "**/keys.*": "ask", "**": "ask" }, write_file: "ask", other: "ask" };
+    expect((await compiled(set, { at })).blocked.filter((each) => each.startsWith(`${at}/src`)).sort()).toEqual([`${at}/src/aws-credentials`, `${at}/src/keys.ts`, `${at}/src/secrets.json`]);
+    expect((await compiled({ ...set, read_file: { ...set.read_file, "**/*secrets.*": "deny" } }, { at })).blocked).toContain(`${at}/src/secrets.ts`);
+  });
+
+  it("keeps back a name before there is a file of it, and what others run commands from", async () => {
+    const at = `${base}/fresh`;
+    file(`${at}/package.json`, "{}");
+    file(`${at}/packages/a/package.json`, "{}");
+    file(`${at}/.claude/settings.json`, "{}");
+    file(`${at}/.git/config`, "[core]\n\thooksPath = .husky/_\n");
+    file(`${at}/.husky/pre-commit`, "x");
+    const policy = await compiled(PROJECT, { at });
+    expect(policy.blocked).toEqual(expect.arrayContaining(["", "/packages/a"].map((each) => `${at}${each}/.env`)));
+    expect(policy.read).toEqual(expect.arrayContaining([`${at}/.claude/settings.json`, `${at}/.husky`, `${at}/.git/config`]));
+    // One in a folder that is there is kept from being made; of one that is not, the folder is.
+    expect(policy.blocked).toEqual(expect.arrayContaining([`${at}/.claude/settings.local.json`, `${at}/.mcp.json`, `${at}/.codex`]));
+  });
+
+  it("says which tool's answer would open a path, where the set leaves it to be asked", async () => {
+    const { asks } = await compiled(PROJECT);
+    expect([`${root}/.env`, `${root}/src/a.txt`, `${root}/private/p.txt`, `${home}/system/machine.key`, `${root}/.jaira/settings.json`, `${root}/x`].map((path) => asks!(path))).toEqual(["read_file", undefined, undefined, undefined, undefined, undefined]);
+    const sites = (await compiled(PROJECT, { canAsk: true })).sites;
+    expect(sites).toMatchObject({ any: false, none: false });
+    expect(sites.asks!("https://example.com/")).toBe(true);
+    expect((await compiled({ ...PROJECT, web_fetch: "deny" }, { canAsk: true })).sites.none).toBe(true);
+  });
+
+  it("reads a script's request for a tool, and takes none for a shell", () => {
+    expect(requestOf("stop_process\npid=42\nforce=true\nnote=a=b c\npath=C:/x\n")).toEqual({ tool: "stop_process", input: { pid: 42, force: true, note: "a=b c", path: "C:/x" } });
+    expect(requestOf('\uFEFF{"tool":"write_file","input":{"path":"a","content":"x\\ny"}}')).toEqual({ tool: "write_file", input: { path: "a", content: "x\ny" } });
+    expect(() => requestOf("x\nnothing")).toThrow("<name>=<value>");
+    expect(() => requestOf('{"input":{}}')).toThrow("tool");
+    expect(["stop_process", "read_file", "shell", "run_command", "mcp__x__y"].map(mayBeAsked)).toEqual([true, true, false, false, false]);
+  });
+
+  it("finds the files a command says it was refused", () => {
+    const said = [
+      "Error: EPERM: operation not permitted, open 'C:\\p\\.env'",
+      "PermissionError: [Errno 13] Permission denied: 'sub\\\\b.txt'",
+      "Get-Content : Access to the path 'C:\\p\\a long na\r\nme.txt' is denied.",
+      "error: open(\"x\"): fine",
+      "cat: notes/c.txt: Permission denied",
+    ].join("\n");
+    expect(refusedPathsOf(said, "C:/p").sort()).toEqual(["C:/p/.env", "C:/p/a long name.txt", "C:/p/notes/c.txt", "C:/p/sub/b.txt"]);
   });
 
   it("holds a command no set governs to the set its line is judged by", async () => {
@@ -243,14 +306,14 @@ const mxc = new Mxc();
 const available = (await mxc.status()).available;
 
 describe.skipIf(!available)("a script held by MXC", () => {
-  const shell = (set: object, config: JairaSandboxConfig["limits"] = {}, options: ToolOptions = {}, at = root) => {
+  const shell = (set: object, config: JairaSandboxConfig["limits"] = {}, options: ToolOptions = {}, at = root, gate?: { check(tool: { name: string }, input: unknown): Promise<{ allow: boolean }> }) => {
     const policy = policyFor(set, undefined, at);
     const tool = createShellTool({ sandbox: new ShellSandbox({ setting: setting({ provider: "mxc", limits: config }), baseDir: home }), ...options });
     return async (command: string, more: object = {}): Promise<Record<string, unknown> & { stdout: string; stderr: string }> => {
       const input = { command, ...more };
       // Judged first, as the gate judges it: what the line is approved for is read off its decision.
       policy.scopeOf!({ name: "shell" } as never, input as never, undefined as never);
-      return (await tool.run(input as never, { workspace: { root: at }, policy } as never)) as never;
+      return (await tool.run(input as never, { workspace: { root: at }, policy, ...(gate !== undefined ? { gate } : {}) } as never)) as never;
     };
   };
   /** Reads and writes from inside a program, where no line says what it does. */
@@ -293,6 +356,18 @@ describe.skipIf(!available)("a script held by MXC", () => {
     expect(await run("git add -A; git -c user.name=t -c user.email=t@example.invalid commit -q -m made; git log --format=%s")).toMatchObject({ exitCode: 0, stdout: expect.stringContaining("made") });
   }, 60_000);
 
+  it("says why git did nothing where a hook of the repository's cannot start, and why Git Bash did not", async () => {
+    const at = `${base}/hooked`;
+    mkdirSync(at);
+    execFileSync("git", ["init", "-q", at]);
+    file(`${at}/.git/hooks/pre-commit`, "#!/bin/sh\nexit 0\n");
+    const run = shell(PROJECT, {}, {}, at);
+    expect(await run("git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m made")).toMatchObject({ exitCode: 1, note: expect.stringContaining("git hooks (pre-commit)") });
+    expect((await run("git status --short"))["note"]).toBeUndefined();
+    const bash = "C:/Program Files/Git/usr/bin/bash.exe";
+    if (existsSync(bash)) expect(await run(`& '${bash}' -c 'echo hi'; $LASTEXITCODE`)).toMatchObject({ note: expect.stringContaining("Git Bash and the programs") });
+  }, 60_000);
+
   it("writes a file its line was approved to write, though the script may not write there", async () => {
     const run = shell(PROJECT);
     expect(await run(`'made' > ${outside}/made.txt`)).toMatchObject({ exitCode: 0 });
@@ -316,6 +391,77 @@ describe.skipIf(!available)("a script held by MXC", () => {
       expect(open.stdout).not.toMatch(/site 2/);
       // What the line itself says it fetches, it was approved for.
       expect(line.stdout.trim()).toBe("200");
+    } finally {
+      server.close();
+    }
+  }, 60_000);
+
+  it("lets a line JaiRA's judge was asked about work in the project, under a set that judges everything", async () => {
+    const run = shell({ shell: "smart", script: "smart", "runner:*": "smart", read_file: { $PROJECT: "smart", "**/.env": "ask", "**": "ask" }, write_file: { "**": "smart", "**/.env": "ask" }, other: "smart" });
+    const { stdout } = await run(script(`t("a",()=>fs.readFileSync("src/a.txt"));t("write",()=>fs.writeFileSync("made2.txt","x"));t("env",()=>fs.readFileSync(".env"));t("outside",()=>fs.writeFileSync("${outside}/o.txt","x"))`, "judged"));
+    expect(stdout.trim().split(/\r?\n/).map((each) => each.split(" ").slice(0, 2).join(" "))).toEqual(["a ok", "write ok", "env no", "outside no"]);
+  }, 60_000);
+
+  it("asks about a file it was stopped at, and runs again with what was allowed", async () => {
+    const asked: unknown[] = [];
+    const gate = (allow: boolean) => ({ check: (tool: { name: string }, input: unknown) => (asked.push([tool.name, input, approvalReasonOf(input)]), Promise.resolve({ allow })) });
+    const shown: string[] = [];
+    const ends: unknown[] = [];
+    const terminals = { open: () => ({ output: (text: string) => shown.push(text), attach: () => undefined, ended: (end: unknown) => ends.push(end) }) };
+    const read = script('fs.appendFileSync("runs.txt","x");console.log(fs.readFileSync(".env","utf8"))', "ask");
+    const yes = await shell(PROJECT, {}, { terminals }, root, gate(true))(read);
+    expect(yes).toMatchObject({ exitCode: 0, stdout: expect.stringContaining("SECRET"), note: expect.stringContaining("run again") });
+    expect(asked).toEqual([["read_file", { path: `${root}/.env` }, expect.stringContaining("runs again from the start")]]);
+    expect(readFileSync(`${root}/runs.txt`, "utf8")).toBe("xx");
+    // One terminal, ended once.
+    expect(ends).toEqual([expect.objectContaining({ exitCode: 0 })]);
+    const no = await shell(PROJECT, {}, {}, root, gate(false))(read);
+    expect(no.stdout).not.toContain("SECRET");
+    expect(no).toMatchObject({ exitCode: 1, note: expect.stringContaining("did not allow") });
+    // What the set denies is not asked about.
+    asked.length = 0;
+    await shell(PROJECT, {}, {}, root, gate(true))(script('fs.readFileSync("private/p.txt")', "deny"));
+    expect(asked).toEqual([]);
+  }, 60_000);
+
+  it("runs a tool of JaiRA's a script asks for, where the gate lets it", async () => {
+    const ran: unknown[] = [];
+    const asked: unknown[] = [];
+    const tools = (name: string): unknown => (name === "stop_process" || name === "read_file" ? { readOnly: name === "read_file", run: (input: unknown) => (ran.push([name, input]), Promise.resolve({ stopped: 'say "é"' })) } : undefined);
+    const gate = { check: (tool: { name: string }, input: unknown) => (asked.push([tool.name, input, approvalReasonOf(input)]), Promise.resolve(tool.name === "stop_process" ? { allow: true } : { allow: false, reason: "you said no" })) };
+    const run = shell(PROJECT, {}, { tools: tools as never }, root, gate as never);
+    const line = script(
+      `const {execSync}=require("child_process");const j=(a,input)=>{try{return "yes "+execSync("jaira-tool "+a,{encoding:"utf8",input}).trim()}catch(e){return "no "+e.status+" "+e.stderr.trim()}};` +
+        `console.log(j("stop_process pid=4242"));console.log(j("stop_process json",JSON.stringify({pid:7,why:"a \\"b\\""})));console.log(j("read_file path=C:/x"));console.log(j("shell command=dir"));t("door",()=>fs.writeFileSync(process.env.JAIRA_TOOLS+"/answer/x","x"));t("client",()=>fs.writeFileSync(process.env.JAIRA_TOOLS+"/client.ps1","x"));console.log(process.env.JAIRA_TOOLS)`,
+      "door",
+    );
+    const { stdout } = await run(line);
+    const [first, second, third, fourth, answer, client, folder] = stdout.trim().split(/\r?\n/);
+    expect(first).toBe('yes {"stopped":"say \\"é\\""}');
+    expect(second).toMatch(/^yes/);
+    expect(third).toBe("no 1 you said no");
+    expect(fourth).toContain("no 1 JaiRA has no tool 'shell'");
+    expect([answer, client]).toEqual([expect.stringContaining("no"), expect.stringContaining("no")]);
+    expect(ran).toEqual([["stop_process", { pid: 4242 }], ["stop_process", { pid: 7, why: 'a "b"' }]]);
+    expect(asked[0]).toEqual(["stop_process", { pid: 4242 }, expect.stringContaining("asks for this")]);
+    expect(existsSync(folder!)).toBe(false);
+  }, 60_000);
+
+  it("holds a script's connection while the person is asked about the site, its time limit standing still", async () => {
+    const server = createServer((_from, to) => to.end("hello"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const asked: string[] = [];
+    const gate = (allow: boolean) => ({ check: async (tool: { name: string }) => (asked.push(tool.name), await new Promise((resolve) => setTimeout(resolve, 5000)), { allow }) });
+    const set = { ...PROJECT, web_fetch: { "127.0.0.1": "ask", "**": "deny" } };
+    const line = script(`(async()=>{for(const n of [1,2]){const r=await fetch("${url}");console.log(n,r.status)}})()`, "site");
+    const terminals = { open: () => ({ output: () => undefined, attach: () => undefined, ended: () => undefined }) };
+    try {
+      const [yes, no] = await Promise.all([true, false].map((allow) => shell(set, {}, { terminals, timeoutMs: 4000 }, root, gate(allow))(line)));
+      expect(yes).toMatchObject({ exitCode: 0, stdout: expect.stringMatching(/1 200\s+2 200/) });
+      expect(no!.stdout).toMatch(/1 403\s+2 403/);
+      // Once for the command, however many connections.
+      expect(asked).toEqual(["web_fetch", "web_fetch"]);
     } finally {
       server.close();
     }

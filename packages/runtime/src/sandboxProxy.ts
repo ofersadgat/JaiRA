@@ -5,7 +5,7 @@
  *
  * An encrypted connection says its host and no path, so a line about part of a site (`github.com/mine/**`)
  * does not open the site to a script. A name that leads to this machine is refused unless the set allows
- * `localhost`: any name can be made to.
+ * `localhost`, or the person this very address: any name can be made to.
  */
 import { lookup } from "node:dns/promises";
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
@@ -19,7 +19,9 @@ export interface SiteProxy {
 }
 
 export interface SiteProxyOptions {
-  sites: Pick<SandboxSites, "allows">;
+  sites: Pick<SandboxSites, "allows" | "asks">;
+  /** Ask about a site the set leaves to be asked about; the script's connection waits for the answer. */
+  ask?: (url: string) => Promise<boolean>;
   localhost: boolean;
   /** Told of each address refused, as the script asked for it. */
   onRefused?: (address: string) => void;
@@ -46,9 +48,11 @@ export async function startSiteProxy(options: SiteProxyOptions): Promise<SitePro
    * here and no others, since asking again could be answered differently.
    */
   const wayTo = async (url: string, host: string): Promise<Way | undefined> => {
-    if (options.sites.allows(url)) {
+    const allowed = options.sites.allows(url);
+    const said = !allowed && options.ask !== undefined && options.sites.asks?.(url) === true && (await options.ask(url));
+    if (allowed || said) {
       const addresses = await lookup(host, { all: true });
-      if (options.localhost || !addresses.some(({ address }) => isLoopback(address))) {
+      if (options.localhost || (said && isLoopback(host)) || !addresses.some(({ address }) => isLoopback(address))) {
         return { host, autoSelectFamily: true, lookup: (_host, asked, answer) => (asked.all === true ? answer(null, addresses) : answer(null, addresses[0]!.address, addresses[0]!.family)) };
       }
     }

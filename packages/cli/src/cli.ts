@@ -165,6 +165,7 @@ import {
   withinWorkspace,
   registerTools,
   ShellSandbox,
+  type AgentHold,
   registerUserFunctions,
   prepareUserFunctions,
   permissionFunctionRunner,
@@ -649,6 +650,8 @@ function buildRunEnvironment(
   });
   // Held as the settings say (decision 0036), exactly as the app holds them.
   const sandbox = new ShellSandbox({ setting: () => sandboxOf(config), baseDir: jairaBasePaths().baseDir });
+  // And no agent of the run keeps a shell of its own beside it.
+  const hold: AgentHold = { on: () => sandbox.on, tool: (name) => registry.tools.get(name) };
   registerTools(registry, { execEnv: config.execEnvironment, exec, sandbox });
   registerCommandFunction(registry, { execEnv: config.execEnvironment, exec, sandbox });
   // The file tools are what make JaiRA own an agent's writes (DESIGN §7.6). Only a
@@ -711,6 +714,7 @@ function buildRunEnvironment(
     execEnv: config.execEnvironment,
     adapters: enabledAdapters(config.agents),
     startBridge,
+    hold,
     sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, secrets),
     ...(files?.observer !== undefined ? { observer: files.observer } : {}),
     ...(config.agents.claudeCli?.command !== undefined ? { cliCommand: config.agents.claudeCli.command } : {}),
@@ -725,6 +729,7 @@ function buildRunEnvironment(
     agents: enabledGenericAgents(config.agents),
     secret: (name) => secrets.lookup(name)?.value,
     startBridge,
+    hold,
   });
   if (wiring.interactions) {
     wiring.interactions.register(registry);
@@ -786,6 +791,7 @@ function buildRunEnvironment(
           routes: agentPromptRoutes(config.agents, {
             execEnv: config.execEnvironment,
             startBridge,
+            hold,
             sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, secrets),
             secret: (name) => secrets.lookup(name)?.value,
             ...(files?.observer !== undefined ? { observer: files.observer } : {}),

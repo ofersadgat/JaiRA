@@ -36,7 +36,8 @@ import { detachedForTree, killTree } from "./killTree";
 import { isWslEnv, onMachine, type ExecEnv } from "./paths";
 import { primaryNativeOf, TOOL_SPEC_BY_NAME, type AgentToolDeclaration } from "@jaira/shared";
 import type { NativeBackgroundListener } from "./nativeBackground";
-import { agentFunctionWrapper, CLAUDE_TOOLS, CODEX_TOOLS, GENERIC_CLI_TOOLS, holdAgentFunction, permissionSetViewOf } from "./agentTools";
+import { CODEX_SEALED, type AgentHold } from "./agentHold";
+import { type AgentFunctionRun, agentFunctionWrapper, CLAUDE_TOOLS, CODEX_TOOLS, GENERIC_CLI_TOOLS, holdAgentFunction, permissionSetViewOf } from "./agentTools";
 import { mcpServersIn, mcpServersOfCall, type ResolvedMcpServer } from "./mcpServers";
 import { claudeReplacements } from "./tools";
 import { observeAgentRun, type AgentOutcomeObserver } from "./agentOutcome";
@@ -358,6 +359,8 @@ export interface AgentRuntimeOptions {
    * the call started can be found under them (`AgentProcesses`).
    */
   onNativeBackground?: NativeBackgroundListener;
+  /** While the sandbox is on, no agent runs code of its own (`agentHold.ts`). */
+  hold?: AgentHold;
 }
 
 /**
@@ -387,15 +390,15 @@ export function registerAgentRuntimes(
   // rule for a built-in an entry keeps with `implementation: "native"`. Codex by its sandbox and the
   // tools served over its bridge, and a generic CLI (`registerGenericAgents`) by refusing what it
   // cannot hold — see `holdAgentFunction`.
-  const held = <F extends (inputs: never, ctx: never) => unknown>(run: F, declaration: AgentToolDeclaration, label: string): F =>
-    holdAgentFunction(declaration, run as never, label) as unknown as F;
+  const held = <F extends (inputs: never, ctx: never) => unknown>(run: F, declaration: AgentToolDeclaration, label: string, sealed?: F): F =>
+    holdAgentFunction(declaration, run as never, label, { hold: options.hold, sealed: sealed as unknown as AgentFunctionRun | undefined }) as unknown as F;
   // The servers each call is handed, read off the call — upstream's function entry passes them to the
   // executor it builds per call, exactly as a route's executor takes them. Codex's are started by its
   // bridge in this process, so a WSL project's stdio servers are handed over as the distro runs them.
   const claudeServers = mcpServersOfCall(options.mcpServers ?? {}, permissionSetViewOf);
   const codexServers = mcpServersOfCall(mcpServersIn(options.mcpServers ?? {}, options.execEnv), permissionSetViewOf);
   const claudeWrapper = (label: string) => ({
-    wrapExecutor: agentFunctionWrapper(CLAUDE_TOOLS, label, options.onNativeBackground),
+    wrapExecutor: agentFunctionWrapper(CLAUDE_TOOLS, label, options.onNativeBackground, options.hold),
     ...(claudeServers !== undefined ? { mcpServers: claudeServers } : {}),
   });
 
@@ -444,7 +447,7 @@ export function registerAgentRuntimes(
     // Registered whether or not the binary is present, exactly as `claude-cli` is: a
     // state that names it fails with codex's own "could not be started", which says
     // more than "unregistered function" would.
-    const codex =
+    const codexOf = (args: readonly string[]) =>
       options.query !== undefined
         ? createClaudeCodeFunction({
             ...sdkOptions,
@@ -455,6 +458,7 @@ export function registerAgentRuntimes(
           })
         : createCodexAgentFunction({
             ...options.sdk,
+            ...(args.length > 0 ? { args: [...args] } : {}),
             ...(options.codexCommand !== undefined ? { command: options.codexCommand } : {}),
             ...(options.codexSandbox !== undefined ? { sandbox: options.codexSandbox } : {}),
             ...(options.startBridge !== undefined ? { startBridge: options.startBridge } : {}),
@@ -462,12 +466,13 @@ export function registerAgentRuntimes(
             ...(codexServers !== undefined ? { mcpServers: codexServers } : {}),
             spawn: spawnWithKey(spawn, options.codexKey),
           });
+    const codex = codexOf([]);
     registry.functions.set(
       AGENT_CODEX,
       // Held by its one channel: where the permission set leaves the writing switch off, the call's
       // `permissionMode` is `plan`, which this adapter runs as `--sandbox read-only`.
       runtimeFunction(
-        observeAgentRun(AGENT_CODEX, held(codex.run as never, CODEX_TOOLS, AGENT_CODEX), options.onOutcome, options.codexCommand),
+        observeAgentRun(AGENT_CODEX, held(codex.run as never, CODEX_TOOLS, AGENT_CODEX, codexOf(CODEX_SEALED).run as never), options.onOutcome, options.codexCommand),
         codex.capabilities,
       ) as never,
     );

@@ -60,10 +60,18 @@ export function judgeResources(ctx: { policy?: ExecPolicy; authored?: unknown; s
 export interface PlaceJudge {
   /** Whether `tool` may act at `place` with nobody asked: a set that asks there, or puts it to a function, has not allowed it. */
   allows(tool: string, place?: string): boolean;
+  /** What is said there, and by which place of the line: what {@link allows} is the `allow` of. */
+  answer(tool: string, place: string): PlaceWord;
   /** The places the tool's line names, as written, with this task's kept answers among them. */
   placesOf(tool: string): string[];
   /** What those places are resolved against. */
   options: PlaceOptions;
+}
+
+/** `smart` is JaiRA's own judge; a function of the person's is an `ask` here. */
+export interface PlaceWord {
+  mode: "allow" | "smart" | "ask" | "deny";
+  place?: string;
 }
 
 export const PLACE_JUDGES = new WeakMap<object, (block: PermissionsDecl | undefined, input: unknown) => PlaceJudge | undefined>();
