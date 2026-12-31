@@ -315,6 +315,34 @@ export function pathRank(place: string, path: string, options: PlaceOptions = {}
   return fold(value).startsWith(fold(prefix)) ? [1, depth] : undefined;
 }
 
+/**
+ * Where a PATH place is on the disk, for something that enforces it there rather than matching a call to
+ * it (the sandbox, decision 0036): the folder or file a bare place names, and for a pattern the folder it
+ * starts from — absent for one that is anywhere (`*.pem`) — with the test a path must pass.
+ * `undefined` for `**`, for a named place not known here, and for a pattern that cannot be read.
+ */
+export function pathPlaceOf(place: string, options: PlaceOptions = {}): { at?: string; matches?: (path: string) => boolean } | undefined {
+  const text = place.trim();
+  if (text === PLACE_ANYWHERE) return undefined;
+  const expanded = expandNamed(text, options);
+  if (expanded === undefined) return undefined;
+  const normalized = normalizePath(expanded);
+  if (!isGlob(normalized)) return { at: absolutePlace(normalized, options.root) };
+  const pattern = normalized.startsWith("**/") ? normalized : !normalized.includes("/") ? `**/${normalized}` : absolutize(normalized, options.root);
+  // A folder and everything in it, however it is written.
+  const whole = pattern.replace(/\/\*\*(\/\*)?$/, "");
+  if (whole !== pattern && !isGlob(whole)) return { at: whole };
+  let matcher: RegExp;
+  try {
+    matcher = globToRegExp(pattern, options.caseSensitive === true ? "" : "i");
+  } catch {
+    return undefined;
+  }
+  const literal = pattern.slice(0, literalPrefixLength(pattern));
+  const folder = literal.slice(0, literal.lastIndexOf("/"));
+  return { ...(folder !== "" ? { at: folder } : {}), matches: (path) => matcher.test(path) };
+}
+
 // --- sites -------------------------------------------------------------------
 
 /** `localhost` and an IP address, which no wildcard host reaches (§3.3). */

@@ -42,7 +42,7 @@ import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionBaseline, PermissionMode, PermissionRequest, RefusalWords, RefusedCall, ScopeNarrowing, SmartVerdict, ToolGate } from "@declarative-ai/permissions";
 import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart } from "@jaira/shared";
 import { callDialectOf } from "./callDialect";
-import { blockNowOf, REVEALS, RESOURCE_JUDGES, type ResourceVerdict } from "./resourceJudges";
+import { blockNowOf, PLACE_JUDGES, REVEALS, RESOURCE_JUDGES, type ResourceVerdict } from "./resourceJudges";
 import { MachineFactsCache, type MachineFactsSource, type MachineReading } from "./machineFacts";
 import {
   SHELL_SUBJECT,
@@ -2125,6 +2125,27 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     });
     const modes = [line.mode, ...Object.values(line.places ?? {})].filter((mode): mode is PermissionSetMode => mode !== undefined);
     return { verdicts, answeredByGate: modes.length > 0 && modes.every((mode) => modeStrictness(mode) >= modeStrictness("ask")) };
+  });
+  PLACE_JUDGES.set(scopeOf, (authored, input) => {
+    // Where no set is declared, the one its line was judged by: what that asks about, a script is not let do.
+    const judging = permissionSetFor(authored)?.permissionSet ?? fallbackJudging(policy);
+    if (judging === undefined) return undefined;
+    // This task's kept answers over the set, as a call is judged (decision 0023 §2.6).
+    const set = options.grants?.over(judging) ?? judging;
+    const here = placesForCall(linePlaceOptions, input);
+    return {
+      options: here,
+      placesOf: (tool) => Object.keys(set.places?.[tool] ?? {}),
+      allows: (tool, place) => {
+        const kind = TOOL_SPEC_BY_NAME.get(tool)?.scope;
+        const resource = place !== undefined && kind !== undefined ? { [kind]: [place] } : {};
+        if (lineResourceAnswer(tool, { mode: set.entries[tool], places: set.places?.[tool] }, set.other, resource, here).mode !== "allow") return false;
+        if (place === undefined || kind === undefined) return true;
+        // The executor's floor, which no set widens.
+        const floor = places?.({ name: tool }, { [kind === "site" ? "url" : "path"]: place } as FunctionInputs, authored as Parameters<ScopeNarrowing>[2]);
+        return floor === undefined || floor === "allow";
+      },
+    };
   });
   LEFT_RUNNING_JUDGES.set(scopeOf, (authored, left) =>
     leftRunningVerdict(permissionSetFor(authored)?.permissionSet, left, {

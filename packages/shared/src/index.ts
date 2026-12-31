@@ -67,6 +67,7 @@ export * from "./shellCommand";
 export * from "./shellVariables";
 export * from "./terminals";
 export * from "./processes";
+export * from "./sandbox";
 export * from "./shellTables";
 export * from "./systemCommands";
 export * from "./changeLog";

@@ -83,6 +83,7 @@ import {
   BASE_DIR_ENV,
   takeHomeFlag,
   jairaBasePaths,
+  sandboxOf,
   jairaPaths,
   modelAvailabilityIn,
   parseJsonText,
@@ -163,6 +164,7 @@ import {
   CHANGESET_REVIEW_LOOP_ID,
   withinWorkspace,
   registerTools,
+  ShellSandbox,
   registerUserFunctions,
   prepareUserFunctions,
   permissionFunctionRunner,
@@ -645,8 +647,10 @@ function buildRunEnvironment(
     execEnv: config.execEnvironment,
     ...(files?.observer !== undefined ? { observer: files.observer } : {}),
   });
-  registerTools(registry, { execEnv: config.execEnvironment, exec });
-  registerCommandFunction(registry, { execEnv: config.execEnvironment, exec });
+  // Held as the settings say (decision 0036), exactly as the app holds them.
+  const sandbox = new ShellSandbox({ setting: () => sandboxOf(config), baseDir: jairaBasePaths().baseDir });
+  registerTools(registry, { execEnv: config.execEnvironment, exec, sandbox });
+  registerCommandFunction(registry, { execEnv: config.execEnvironment, exec, sandbox });
   // The file tools are what make JaiRA own an agent's writes (DESIGN §7.6). Only a
   // durable run has a task to place artifacts for; an ad-hoc `jaira run` gets none,
   // which is honest — there is no task id to key them by.

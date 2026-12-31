@@ -27,6 +27,7 @@ import { EXECUTOR_STEPS, type JairaExecutorSteps } from "./executorStack";
 import { parseFunctionRule, type JairaOperationNode, type JairaPromptNode } from "./executorTree";
 import { describedCommandProblem, parseCommandDescription, type CommandDescription } from "./commandUses";
 import { defaultMcp, parseMcp, type JairaMcpConfig } from "./mcp";
+import { parseSandbox, type JairaSandboxConfig } from "./sandbox";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
 import { mergeDocuments, mergeLayers, type MergeRules } from "@mist-weaver-framework/settings";
 import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
@@ -317,6 +318,8 @@ export interface JairaConfig {
   artifacts: JairaArtifactConfig;
   /** A session's background processes (decision 0032, ruling 9). Absent: both settings off. */
   processes?: JairaProcessesConfig;
+  /** What holds the commands an agent runs through JaiRA's shell (decision 0036, `./sandbox`). Absent: nothing does. */
+  sandbox?: JairaSandboxConfig;
   /** Which kinds of run state live on disk and which in SQLite (DESIGN §4.4). */
   storage: JairaStorageConfig;
   /** Durable memoization of model calls — off unless asked for. */
@@ -1511,6 +1514,7 @@ export function parseConfig(raw: unknown): JairaConfig {
     memo: parseMemo(cfg["memo"]),
     artifacts: parseArtifacts(cfg["artifacts"]),
     ...(cfg["processes"] !== undefined ? { processes: parseProcesses(cfg["processes"])! } : {}),
+    ...(cfg["sandbox"] !== undefined ? { sandbox: parseSandbox(cfg["sandbox"]) } : {}),
     storage: parseStorage(cfg["storage"]),
     execEnvironment: parseExecEnvironment(cfg["execEnvironment"]),
     agents: parseAgents(cfg["agents"]),

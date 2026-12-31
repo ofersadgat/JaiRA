@@ -16,6 +16,7 @@ import { PermissionSetsSection } from "./permissions/PermissionSets";
 import { ToolMappingSection } from "./ToolMappingSection";
 import { PlaceSetsSection } from "./PlaceSetsSection";
 import { ProtectedBranchesSection } from "./ProtectedBranchesSection";
+import { SandboxSection } from "./SandboxSection";
 import { DescribedCommandsSection } from "./DescribedCommandsSection";
 import { useView } from "@jaira/ui/useView";
 import { standingLayersOf } from "@jaira/ui/permissionSetsHost";
@@ -77,6 +78,19 @@ export function ToolsPage(): JSX.Element {
         onWrite={(writes) => {
           if (config === null) return;
           // This layer's file and no other: what a project protects is not dropped for what Shared says.
+          void actions.saveConfigFile(state.configLayer, withPaths(config[state.configLayer], writes), [], "settings");
+        }}
+      />
+      <SandboxSection
+        key={`sandbox:${machine ?? ""}`}
+        machine={machine}
+        config={config}
+        layer={state.configLayer}
+        locked={!editable}
+        busy={state.busy}
+        onWrite={(writes) => {
+          if (config === null) return;
+          // This layer's file alone, as above.
           void actions.saveConfigFile(state.configLayer, withPaths(config[state.configLayer], writes), [], "settings");
         }}
       />

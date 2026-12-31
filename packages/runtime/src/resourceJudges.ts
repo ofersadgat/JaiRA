@@ -6,7 +6,7 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, ToolGate } from "@declarative-ai/permissions";
-import type { PermissionsDecl, ResourcePlaces } from "@jaira/shared";
+import type { PermissionsDecl, PlaceOptions, ResourcePlaces } from "@jaira/shared";
 
 /**
  * The block a tool's call is decided under, as its services carry it: the host's word on the operation
@@ -51,6 +51,27 @@ export const RESOURCE_JUDGES = new WeakMap<object, (block: PermissionsDecl | und
 export function judgeResources(ctx: { policy?: ExecPolicy; authored?: unknown; scope?: { instanceId: string } } | undefined, tool: string, resources: readonly ResourcePlaces[]): ResourceJudgement | undefined {
   const judge = ctx?.policy?.scopeOf !== undefined ? RESOURCE_JUDGES.get(ctx.policy.scopeOf) : undefined;
   return judge?.(blockNowOf(ctx?.policy, ctx?.authored, ctx?.scope), tool, resources);
+}
+
+/**
+ * What the set a call is decided under says about PLACES, asked one at a time — for the sandbox, which
+ * has the operating system refuse a running script what the set would refuse a tool (decision 0036).
+ */
+export interface PlaceJudge {
+  /** Whether `tool` may act at `place` with nobody asked: a set that asks there, or puts it to a function, has not allowed it. */
+  allows(tool: string, place?: string): boolean;
+  /** The places the tool's line names, as written, with this task's kept answers among them. */
+  placesOf(tool: string): string[];
+  /** What those places are resolved against. */
+  options: PlaceOptions;
+}
+
+export const PLACE_JUDGES = new WeakMap<object, (block: PermissionsDecl | undefined, input: unknown) => PlaceJudge | undefined>();
+
+/** The judge of the set this call is decided under, or `undefined` where no set judges it. */
+export function placeJudgeOf(ctx: { policy?: ExecPolicy; authored?: unknown; scope?: { instanceId: string } } | undefined, input: unknown): PlaceJudge | undefined {
+  const judge = ctx?.policy?.scopeOf !== undefined ? PLACE_JUDGES.get(ctx.policy.scopeOf) : undefined;
+  return judge?.(blockNowOf(ctx?.policy, ctx?.authored, ctx?.scope), input);
 }
 
 /** A list's rows the set asks about, as the gate is asked to show them. */

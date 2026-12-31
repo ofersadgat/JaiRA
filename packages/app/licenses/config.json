@@ -1,6 +1,18 @@
 {
   "customNotices": [
     {
+      "name": "Microsoft MXC",
+      "license": "MIT",
+      "bundles": [
+        "runtime"
+      ],
+      "includeInBundles": [
+        "main"
+      ],
+      "sourceUrl": "https://github.com/microsoft/mxc",
+      "noticeFile": "../../../node_modules/@microsoft/mxc-sdk/LICENSE.md"
+    },
+    {
       "name": "Electron",
       "license": "MIT",
       "bundles": [

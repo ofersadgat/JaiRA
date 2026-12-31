@@ -14,7 +14,7 @@ import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarg
  * "task status is derived from the instance tree" is enforced: every view goes
  * through the projection, never through a UI-side copy of engine semantics.
  */
-import { SMART_FUNCTION, uiComponentNameOf, isMissingChannel, describedCommandProblem, parseCommandDescription, type DescribeCommandRequest, type ProtectedBranchesView, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
+import { sandboxOf, type SandboxStatusView, SMART_FUNCTION, uiComponentNameOf, isMissingChannel, describedCommandProblem, parseCommandDescription, type DescribeCommandRequest, type ProtectedBranchesView, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
 import {
   copyFileSync,
   existsSync,
@@ -767,6 +767,8 @@ import {
   type NativeBackgroundListener,
   type LiveShell,
   type TaskShells,
+  ShellSandbox,
+  sandboxStatuses,
 } from "@jaira/runtime";
 import { isProcessTaskId, PROCESS_WORKFLOW, withEndedProcesses,type ProcessListAnswer, type ProcessListRequest, type ProcessReadAnswer, type ProcessSummary, type ProcessTreeNode, type TerminalRead, type TerminalSignal, type TerminalSummary } from "@jaira/shared";
 import { LazyValues } from "./lazy";
@@ -3289,6 +3291,11 @@ export class AppService {
   /** What a project protects, for Settings — read again when a source failed or the last read is old. */
   protectedBranchesView(request: { project?: string }): Promise<ProtectedBranchesView> {
     return this.protectionOf(this.session(request.project)).view();
+  }
+
+  /** Which sandboxes can hold a command on this machine, for Settings (decision 0036). */
+  async sandboxStatus(): Promise<SandboxStatusView> {
+    return { providers: await sandboxStatuses() };
   }
 
   private forgeFor(session: ProjectSession, host: string): ForgeProvider {
@@ -7904,6 +7911,8 @@ export class AppService {
         // The bridge a registration with `mcp` is served its tools over — the host's, as codex's is.
         startBridge: this.startBridge,
       });
+      // What holds each of those commands while it runs (decision 0036), as the settings stand when it starts.
+      const sandbox = new ShellSandbox({ setting: () => sandboxOf(open.project.config), baseDir: this.baseDir });
       // Our own tools, so an agent's commands go through the policy at all: an agent
       // calling its native shell would be invisible to it (DESIGN §10.1). Each call is a terminal a
       // window can watch and type into (decision 0028).
@@ -7916,10 +7925,11 @@ export class AppService {
         processes: this.processesOf(taskId, open, config),
         leftRunning: this.leftRunningFor(open, taskId),
         containment: { group: this.processGroupOf(taskId), engine: this.containment },
+        sandbox,
       });
       // A state can also run a command directly, without delegating to an agent; it
       // gates itself with the same policy (DESIGN §10.1).
-      registerCommandFunction(registry, { execEnv: config.execEnvironment, exec });
+      registerCommandFunction(registry, { execEnv: config.execEnvironment, exec, sandbox });
       // The changeset application step and its status helper (CHANGESETS.md §4.2). The GATE is not
       // here: `review_artifacts` is interactive and reaches the registry only through the
       // hub, like every other component — which is the §4.1 guarantee.

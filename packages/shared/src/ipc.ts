@@ -34,6 +34,7 @@ import type {
   GitCliName,
 } from "./executors";
 import type { ProtectedBranchesView } from "./config";
+import type { SandboxStatusView } from "./sandbox";
 import type { CommandDescription, DescriptionReach } from "./commandUses";
 import type { ForgeBranch, ForgeSignInOutcome, ForgeSignInPending, ForgeSignInStart, ForgeSignOutOutcome, RemoteStatusView } from "./forge";
 import type { ForgeRepositoriesView, WorkspaceCheckout, WorkspaceCreateRequest, WorkspaceFinished, WorkspacePlan, WorkspacePlanRequest, WorkspaceProgress } from "./workspaces";
@@ -3157,6 +3158,8 @@ export interface IpcContract {
   "permissions:describeCommand": { request: DescribeCommandRequest; response: void };
   /** What the project protects now, and what each source said — Settings' protected branches. */
   "permissions:protectedBranches": { request: { project?: ProjectRef }; response: ProtectedBranchesView };
+  /** Which sandboxes can hold a command on the machine asked (decision 0036), and why one cannot. */
+  "sandbox:status": { request: { machine?: string }; response: SandboxStatusView };
   "forge:branches": { request: { host: string; project: string; machine?: string }; response: ForgeBranch[] };
   /** A workspace's branches, what is uncommitted in it, and who else is at work there (the composer's branch menu). */
   "workspace:branches": { request: { project: string; asking?: string }; response: WorkspaceBranches };
@@ -3505,6 +3508,7 @@ export const IPC_CHANNELS = [
   "forge:repositories",
   "permissions:describeCommand",
   "permissions:protectedBranches",
+  "sandbox:status",
   "forge:branches",
   "workspace:branches",
   "workspace:switchBranch",

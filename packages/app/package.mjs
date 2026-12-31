@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { appRequire, builderConfig as sharedBuilderConfig, ciArguments, electronBuild, macGatekeeper, NIGHTLY_VERSION, packagedExecutable as sharedExecutable, stageApp as sharedStage } from "@mist-weaver-framework/desktop/package";
 import { commandFiles, stageCli } from "./packageCli.mjs";
 import { prune, RUNTIME_MODULES } from "./runtimeModules.mjs";
+import { buildSandbox, SANDBOX_OUT } from "./buildSandbox.mjs";
 import { buildTailnet, TAILNET_ADDON, TAILNET_OUT } from "./buildTailnet.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -64,11 +65,11 @@ function stageApp() {
       cpSync(join(here, "entry.cjs"), join(dir, "entry.cjs"));
       cpSync(dist, join(dir, "dist"), {
         recursive: true,
-        // `builtin/` ships as a resource instead (see `extraResources`); the snapshot harness's output and
+        // `builtin/` and `sandbox/` ship as resources instead (see `extraResources`); the snapshot harness's output and
         // the license build's hand-over file are not part of the app.
         filter: (src) => {
           const rel = src.slice(dist.length).replace(/\\/g, "/");
-          return !/^\/(builtin|snapshot)(\/|$)/.test(rel) && rel !== "/main-modules.json";
+          return !/^\/(builtin|sandbox|snapshot)(\/|$)/.test(rel) && rel !== "/main-modules.json";
         },
       });
     },
@@ -116,6 +117,8 @@ function builderConfig(stage, output, command) {
         { from: join(here, "dist", "builtin"), to: "builtin" },
         { from: command.bin, to: "bin" },
         { from: TAILNET_OUT, to: "tailnet", filter: [TAILNET_ADDON] },
+        // `sandbox/` holds what holds an agent's commands (decision 0036), Windows' alone: a program, so a real file.
+        ...(buildSandbox() ? [{ from: SANDBOX_OUT, to: "sandbox" }] : []),
       ],
       // The addon must be a real file to be loaded; the compiler reads its lib files off the real disk
       // (from a worker thread too).

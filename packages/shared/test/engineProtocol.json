@@ -297,6 +297,7 @@
     "ui:functions",
     "ui:module",
     "permissions:describeCommand",
-    "permissions:protectedBranches"
+    "permissions:protectedBranches",
+    "sandbox:status"
   ]
 }

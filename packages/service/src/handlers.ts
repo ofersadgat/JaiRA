@@ -430,6 +430,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "forge:repositories": ((request: { search?: string } | undefined) => service.workspaces.repositories(request ?? {})) as Handler,
     "permissions:describeCommand": ((request: DescribeCommandRequest) => service.describeCommand(request)) as Handler,
     "permissions:protectedBranches": ((request: { project?: string } | undefined) => service.protectedBranchesView(request ?? {})) as Handler,
+    "sandbox:status": (() => service.sandboxStatus()) as Handler,
     "forge:branches": ((request: { host: string; project: string }) => service.workspaces.branches(request)) as Handler,
     "workspace:inspect": ((request: { dir: string }) => service.workspaces.inspect(request)) as Handler,
     "task:relocate": ((request: Parameters<typeof service.relocateConversation>[0]) => service.relocateConversation(request)) as Handler,

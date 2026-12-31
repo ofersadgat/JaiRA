@@ -111,6 +111,7 @@ import { callingAgentOf, startLive, type ShellChoice, type ShellSession } from "
 import { SessionProcessError, type SessionProcesses } from "./sessionProcesses";
 import { findLeftRunning, isAlive, mayLeaveRunning, stopLeft, topsOf, type ProcessLister } from "./leftRunning";
 import { escapeSweepWorthIt, findEscaped, type Containment, type ContainmentGroup } from "./containment";
+import { sandboxRefusalOf, type HeldCommand, type SandboxCall, type ShellSandbox } from "./sandbox";
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
 const log = createLogger("jaira.runtime.tools");
@@ -151,6 +152,47 @@ export interface ToolOptions {
    * members, and what got out anyway is swept for after the call. Absent: the walk alone.
    */
   containment?: { group: ContainmentGroup; engine?: Containment };
+  /**
+   * What holds each command to its permission set while it runs (decision 0036), where the settings turn
+   * one on. A command it cannot hold is refused, never run without it.
+   */
+  sandbox?: ShellSandbox | undefined;
+}
+
+/**
+ * Run a command held by the sandbox, where there is one and it is on: `run` is handed the argv and the
+ * environment to start it with, and its answer is given back with what the sandbox has to say of it. The
+ * hold ends when `run` answers — or, once `run` has taken it over with `keep`, when it calls what
+ * `keep` gave it: a background command outlives the call.
+ */
+async function inSandbox(
+  sandbox: ShellSandbox | undefined,
+  call: SandboxCall,
+  terminal: ShellCallTerminal | undefined,
+  run: (start: { argv: readonly string[]; env?: Record<string, string>; keep: () => () => void }) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  let held: HeldCommand | undefined;
+  try {
+    held = await sandbox?.hold(call);
+  } catch (error) {
+    const why = sandboxRefusalOf(error);
+    // No process will start to end its terminal: it shows why, and ends.
+    terminal?.output(`${why}\n`);
+    terminal?.ended({ exitCode: null, signal: null, timedOut: false, stopped: false });
+    return { error: why };
+  }
+  if (held === undefined) return run({ argv: call.argv, ...(call.env !== undefined ? { env: call.env } : {}), keep: () => () => undefined });
+  let kept = false;
+  const release = held.release;
+  const keep = (): (() => void) => {
+    kept = true;
+    return release;
+  };
+  try {
+    return held.answered(await run({ argv: held.argv, env: { ...call.env, ...held.env }, keep }));
+  } finally {
+    if (!kept) release();
+  }
 }
 
 /** Decision 0032, ruling 5. */
@@ -277,6 +319,8 @@ export function createShellTool(options: ToolOptions = {}): Tool {
             ...(relative !== undefined && cwd !== undefined ? { cwd } : {}),
             callId: ctx?.toolCallId,
             agent: callingAgentOf(ctx),
+            input,
+            ctx,
           }),
           options,
         );
@@ -291,38 +335,49 @@ export function createShellTool(options: ToolOptions = {}): Tool {
           argv: [interpreter!, ...prefix],
           callId: ctx?.toolCallId,
           agent: callingAgentOf(ctx),
+          input,
           ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
           ctx,
         }).then((answer) => withProcessNotes(answer, options));
       }
 
       const terminal = options.terminals?.open({ callId: ctx?.toolCallId, command, cwd, dialect: dialectFor(env) });
+      const at = cwd ?? process.cwd();
+      const held: SandboxCall = { argv: [interpreter!, ...prefix, command], cwd: at, root: root ?? at, execEnv: env, input, ctx };
       if (terminal !== undefined) {
-        const run = await runInTerminal(exec, terminal, [interpreter!, ...prefix, command], {
-          ...(cwd !== undefined ? { cwd } : {}),
-          ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-          execEnv: env,
-          limitMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-          max: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT,
-          ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+        const answer = await inSandbox(options.sandbox, held, terminal, async (start) => {
+          const run = await runInTerminal(exec, terminal, start.argv, {
+            ...(cwd !== undefined ? { cwd } : {}),
+            ...(start.env !== undefined ? { env: start.env } : {}),
+            ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+            execEnv: env,
+            limitMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            max: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT,
+            ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+          });
+          return settleLeftRunning(run, { command, dialect: dialectFor(env), callId: ctx?.toolCallId, ...(cwd !== undefined ? { cwd } : {}) }, options, ctx);
         });
-        return withProcessNotes(await settleLeftRunning(run, { command, dialect: dialectFor(env), callId: ctx?.toolCallId, ...(cwd !== undefined ? { cwd } : {}) }, options, ctx), options);
+        return withProcessNotes(answer, options);
       }
 
-      const result = await exec.run(interpreter, [...prefix, command], {
-        ...(cwd !== undefined ? { cwd } : {}),
-        execEnv: env,
-        timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
-      });
+      return inSandbox(options.sandbox, held, undefined, async (start) => {
+        const [file, ...rest] = start.argv;
+        const result = await exec.run(file!, rest, {
+          ...(cwd !== undefined ? { cwd } : {}),
+          ...(start.env !== undefined ? { env: start.env } : {}),
+          execEnv: env,
+          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+        });
 
-      const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
-      return {
-        exitCode: result.code,
-        stdout: clamp(result.stdout, max),
-        stderr: clamp(result.stderr, max),
-        ...(result.timedOut ? { timedOut: true } : {}),
-      };
+        const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
+        return {
+          exitCode: result.code,
+          stdout: clamp(result.stdout, max),
+          stderr: clamp(result.stderr, max),
+          ...(result.timedOut ? { timedOut: true } : {}),
+        };
+      });
     },
   } as Tool;
 }
@@ -338,7 +393,7 @@ async function runInTerminal(
   exec: Exec,
   terminal: ShellCallTerminal | undefined,
   argv: readonly string[],
-  options: { cwd?: string; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup },
+  options: { cwd?: string; env?: Record<string, string>; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup },
 ): Promise<TerminalRun> {
   const [file, ...args] = options.contain?.wrapArgv(argv) ?? [...argv];
   const startedAt = Date.now();
@@ -351,7 +406,7 @@ async function runInTerminal(
   try {
     const result = await exec.run(file!, args, {
       ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
-      ...(options.contain !== undefined ? { env: options.contain.env() } : {}),
+      ...(options.contain !== undefined || options.env !== undefined ? { env: { ...options.env, ...options.contain?.env() } } : {}),
       execEnv: options.execEnv,
       abortSignal: limit.signal,
       onOutput: (stream, chunk) => {
@@ -473,7 +528,7 @@ async function runInTaskShell(
   exec: Exec,
   shells: TaskShells,
   options: ToolOptions,
-  call: { command: string; root: string; cwd?: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; agent: string | undefined; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
+  call: { command: string; root: string; cwd?: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; agent: string | undefined; input: unknown; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
 ): Promise<Record<string, unknown>> {
   const session = shells.session;
   const notes: string[] = [];
@@ -568,7 +623,7 @@ async function runInTaskShell(
 async function runEmulated(
   exec: Exec,
   options: ToolOptions,
-  call: { command: string; root: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
+  call: { command: string; root: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; input: unknown; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
   start: string,
   dialect: CommandDialect,
   limitMs: number,
@@ -579,19 +634,22 @@ async function runEmulated(
   let ended: string | undefined;
   const line = dialect === "posix" ? withCwdMark(call.command) : call.command;
   const terminal = options.terminals?.open({ callId: call.callId, command: call.command, cwd: start, dialect, shell: "emulated" });
-  const run = await runInTerminal(exec, terminal, [...call.argv, line], {
-    cwd: start,
-    ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-    execEnv: call.env,
-    limitMs,
-    max,
-    ...(call.abortSignal !== undefined ? { abortSignal: call.abortSignal } : {}),
-    onMark: (kind, payload) => {
-      if (kind === "cwd" && payload.length > 0) ended = hostPathFor(call.env, payload);
-    },
+  const result = await inSandbox(options.sandbox, { argv: [...call.argv, line], cwd: start, root: call.root, execEnv: call.env, input: call.input, ctx: call.ctx }, terminal, async ({ argv, env }) => {
+    const run = await runInTerminal(exec, terminal, argv, {
+      cwd: start,
+      ...(env !== undefined ? { env } : {}),
+      ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+      execEnv: call.env,
+      limitMs,
+      max,
+      ...(call.abortSignal !== undefined ? { abortSignal: call.abortSignal } : {}),
+      onMark: (kind, payload) => {
+        if (kind === "cwd" && payload.length > 0) ended = hostPathFor(call.env, payload);
+      },
+    });
+    if (dialect === "posix") session.cwd = ended ?? start;
+    return settleLeftRunning(run, { command: call.command, dialect, callId: call.callId, cwd: start }, options, call.ctx);
   });
-  if (dialect === "posix") session.cwd = ended ?? start;
-  const result = await settleLeftRunning(run, { command: call.command, dialect, callId: call.callId, cwd: start }, options, call.ctx);
   const note = [...notes, ...(typeof result["note"] === "string" ? [result["note"]] : [])];
   return { ...result, cwd: session.cwd ?? start, shell: "emulated", ...(note.length > 0 ? { note: note.join(" ") } : {}) };
 }
@@ -746,7 +804,7 @@ async function keepOrStopLeft(
  */
 async function runInBackground(
   options: ToolOptions,
-  call: { command: string; argv: readonly string[]; env: ExecEnv; root?: string; cwd?: string; callId: string | undefined; agent: string | undefined },
+  call: { command: string; argv: readonly string[]; env: ExecEnv; root?: string; cwd?: string; callId: string | undefined; agent: string | undefined; input: unknown; ctx: ExecServices | undefined },
 ): Promise<Record<string, unknown>> {
   const keep = options.processes;
   if (keep === undefined) return { error: "running a command in the background is not available here" };
@@ -756,42 +814,53 @@ async function runInBackground(
   const dialect = dialectFor(call.env);
   const terminal = options.terminals?.open({ callId: call.callId, command: call.command, cwd: start, dialect, shell: "background" });
   const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
-  try {
-    const answer = await keep.background({
-      command: call.command,
-      argv: [...call.argv, call.command],
-      ...(start !== undefined ? { cwd: start } : {}),
-      execEnv: call.env,
-      ...(live && session?.env !== undefined ? { env: session.env } : {}),
-      ...(call.callId !== undefined ? { callId: call.callId } : {}),
-      ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-      onOutput: (text) => terminal?.output(text),
-      onStart: (io) =>
-        terminal?.attach({
-          type: (text) => io.write(text),
-          interrupt: () => io.signal("SIGINT"),
-          stop: () => {
-            if (io.pid !== undefined && keep.has(io.pid)) keep.stop(io.pid);
-            else io.signal("SIGTERM");
-          },
-          endsAt: () => undefined,
-          ...(io.pid !== undefined ? { pid: io.pid } : {}),
-        }),
-      onEnd: (end) => terminal?.ended({ exitCode: end.exitCode, signal: end.signal, timedOut: false, stopped: end.stopped }),
-    });
-    const p = answer.process;
-    return {
-      pid: p.pid,
-      running: p.running,
-      ...(p.running ? {} : { exitCode: p.exitCode ?? null }),
-      output: clamp(answer.output, max),
-      ...(start !== undefined ? { cwd: start } : {}),
-      shell: "background",
-    };
-  } catch (error) {
-    if (error instanceof SessionProcessError) return { error: error.message };
-    throw error;
-  }
+  const env = live && session?.env !== undefined ? session.env : undefined;
+  const at = start ?? process.cwd();
+  const held: SandboxCall = { argv: [...call.argv, call.command], cwd: at, root: call.root ?? at, execEnv: call.env, ...(env !== undefined ? { env } : {}), input: call.input, ctx: call.ctx };
+  return inSandbox(options.sandbox, held, terminal, async (begin) => {
+    // Held for as long as the process runs, not for as long as this call does.
+    const release = begin.keep();
+    try {
+      const answer = await keep.background({
+        command: call.command,
+        argv: begin.argv,
+        ...(start !== undefined ? { cwd: start } : {}),
+        execEnv: call.env,
+        ...(begin.env !== undefined ? { env: begin.env } : {}),
+        ...(call.callId !== undefined ? { callId: call.callId } : {}),
+        ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+        onOutput: (text) => terminal?.output(text),
+        onStart: (io) =>
+          terminal?.attach({
+            type: (text) => io.write(text),
+            interrupt: () => io.signal("SIGINT"),
+            stop: () => {
+              if (io.pid !== undefined && keep.has(io.pid)) keep.stop(io.pid);
+              else io.signal("SIGTERM");
+            },
+            endsAt: () => undefined,
+            ...(io.pid !== undefined ? { pid: io.pid } : {}),
+          }),
+        onEnd: (end) => {
+          release();
+          terminal?.ended({ exitCode: end.exitCode, signal: end.signal, timedOut: false, stopped: end.stopped });
+        },
+      });
+      const p = answer.process;
+      return {
+        pid: p.pid,
+        running: p.running,
+        ...(p.running ? {} : { exitCode: p.exitCode ?? null }),
+        output: clamp(answer.output, max),
+        ...(start !== undefined ? { cwd: start } : {}),
+        shell: "background",
+      };
+    } catch (error) {
+      release();
+      if (error instanceof SessionProcessError) return { error: error.message };
+      throw error;
+    }
+  });
 }
 
 /** What ended among the session's processes since the agent last heard, on this result's `note`. */
