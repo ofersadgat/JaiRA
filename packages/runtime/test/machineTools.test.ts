@@ -148,6 +148,23 @@ describe("files on another machine", () => {
   });
 });
 
+describe("a folder nobody can say the place of", () => {
+  it("is refused before anyone is asked, and never sent", async () => {
+    // No copy of this project is open on Box, so `$PROJECT` is nowhere there.
+    const { call, asked, carried } = setUp({ write_file: "ask", shell: "ask", other: "ask" }, { answer: "allow" });
+    expect(JSON.stringify(await call("write_file", { path: `${M}box/$PROJECT/a.txt`, content: "x" }))).toMatch(/Box has no one folder of this project open/);
+    expect(JSON.stringify(await call("shell", { command: "echo x", cwd: `${M}box/$PROJECT` }))).toMatch(/Box has no one folder of this project open/);
+    expect(JSON.stringify(await call("read_file", { path: `${M}box/$ELSEWHERE/a.txt` }))).toMatch(/\$ELSEWHERE is no folder JaiRA knows on Box/);
+    expect(asked).toEqual([]);
+    expect(carried).toEqual([]);
+  });
+
+  it("is refused by the machine it was sent to as well, with any path that is not whole", async () => {
+    const run = (tool: string, input: Record<string, unknown>) => runForMachine({ tool, input, task: "t" }, { baseDir: `${box}/.jaira`, from: "id-desk" });
+    for (const [tool, input] of [["write_file", { path: "$PROJECT/a.txt", content: "x" }], ["read_file", { path: "package.json" }], ["shell", { command: "echo x", cwd: "$PROJECT" }]] as const) expect(JSON.stringify(await run(tool, input))).toMatch(/is no whole path on this machine/);
+  });
+});
+
 describe("a shell on another machine", () => {
   it("runs where the address says", async () => {
     const { call } = setUp({ shell: "allow", script: "allow", unparsed: "allow", other: "allow" });

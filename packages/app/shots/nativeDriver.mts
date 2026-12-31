@@ -6,7 +6,9 @@
  * What it needs:
  *  - the development build, whose exe takes a test's mouse: `npm run dev:native` has made
  *    `packages/windows/windows/x64/Dev`. It is run from a copy, so a window of the person's own is left be;
- *  - Metro on 8081 serving the checkout to be checked: `npm --workspace @jaira/windows run start`;
+ *  - Metro on 8081 serving the checkout to be checked: `npm --workspace @jaira/windows run start`. Where
+ *    another session has that one, start it with `-- --port 8099` and set `JAIRA_METRO_PORT=8099`: the copy
+ *    is then its own, and asks that port;
  *  - an engine already up on `world.home` (an `App.launch` of the same world): a native window is a client.
  *
  * Things are found in React's tree over Hermes's debugger (Metro relays it), by their accessible name, title
@@ -14,14 +16,15 @@
  * window, is not pressed by mistake for being in the tree: {@link NativeApp.press} gives a real pointer.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { World } from "./world.mjs";
 
 const WINDOWS = resolve(import.meta.dirname, "../../windows");
-const METRO = "http://localhost:8081";
+const PORT = Number(process.env["JAIRA_METRO_PORT"] ?? 8081);
+const METRO = `http://localhost:${PORT}`;
 /** Win32's mouse messages. */
 const MOVE = 0x0200;
 const DOWN = 0x0201;
@@ -99,6 +102,19 @@ export interface Found {
   off: boolean;
 }
 
+/** Metro's port is in react-native-windows' code, as a number it loads (`mov eax|ecx, 8081`), and in no setting. */
+function askPort(dll: string): void {
+  const code = readFileSync(dll);
+  let found = 0;
+  for (let at = 0; (at = code.indexOf(Buffer.from([0x91, 0x1f, 0, 0]), at + 1)) > 0; ) {
+    if (code[at - 1] !== 0xb8 && code[at - 1] !== 0xb9) continue;
+    code.writeUInt32LE(PORT, at);
+    found++;
+  }
+  if (found === 0) throw new Error(`Metro's port was not found in ${dll}`);
+  writeFileSync(dll, code);
+}
+
 export class NativeApp {
   private id = 0;
   private readonly pending = new Map<number, (reply: { result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }) => void>();
@@ -116,12 +132,13 @@ export class NativeApp {
 
   /** Open one on `world`'s engine, at a size in points. */
   static async launch(world: World, options: { out: string; width?: number; height?: number; build?: string }): Promise<NativeApp> {
-    if (!(await fetch(`${METRO}/status`).then((r) => r.ok, () => false))) throw new Error("no Metro on 8081: start `npm --workspace @jaira/windows run start` in the checkout to be checked");
+    if (!(await fetch(`${METRO}/status`).then((r) => r.ok, () => false))) throw new Error("no Metro on ${PORT}: start `npm --workspace @jaira/windows run start` in the checkout to be checked");
     const build = options.build ?? process.env["JAIRA_NATIVE_BUILD"] ?? join(WINDOWS, "windows/x64/Dev");
     if (!existsSync(join(build, "JaiRA.exe"))) throw new Error(`no development build at ${build}: \`npm run dev:native\` makes one (or name one in JAIRA_NATIVE_BUILD)`);
-    const copy = join(tmpdir(), "jaira-native-check");
+    const copy = join(tmpdir(), PORT === 8081 ? "jaira-native-check" : `jaira-native-check-${PORT}`);
     if (!existsSync(join(copy, "JaiRA.exe")) || statSync(join(copy, "JaiRA.exe")).mtimeMs !== statSync(join(build, "JaiRA.exe")).mtimeMs) {
       cpSync(build, copy, { recursive: true, preserveTimestamps: true, filter: (from) => !/\.pdb$|WebView2$|[\\/]sourcemaps$/.test(from) });
+      if (PORT !== 8081) askPort(join(copy, "Microsoft.ReactNative.dll"));
     }
     mkdirSync(options.out, { recursive: true });
     const seen = new Set((await NativeApp.targets()).map((t) => t.webSocketDebuggerUrl));

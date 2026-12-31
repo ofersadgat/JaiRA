@@ -56,8 +56,10 @@ person is.
 8. **Two things that machine holds whatever it is sent**, as the sandbox does ([0036](0036-sandbox.md)):
    `~/.jaira/system` is not read, and no `.jaira` folder is written.
 9. **What cannot be carried out is refused in words, and nobody is asked**: a machine not paired, offline, or
-   running an older JaiRA; two with one name; another scheme; a phone; a command to keep running. It is never
-   tried here instead: that path is some other file on this machine.
+   running an older JaiRA; two with one name; another scheme; a phone; a command to keep running; `$PROJECT`
+   where that machine has no one copy of this project open. It is never tried here instead: that path is some
+   other file on this machine. The machine that is sent a call takes whole paths alone: any other would be read
+   from wherever its engine was started.
 10. **An executor with a scope floor stays here.** The floor lists folders on this machine and refuses what it
     does not name.
 11. **An agent's own tools reach this machine alone** (Claude's `Read`, `Bash`). Handed an address they are
@@ -86,3 +88,7 @@ Pairing already lets a machine do on another whatever its window can, so this wi
   rule about one program there asks for a picture of the whole screen as the strictest of them all.
 - `text: true` reads Windows alone.
 - The board and the set editor show an address as written, with the id an answer was kept by.
+
+Tests: `machineAddress` (shared), `machineTools` and `sandbox` (runtime), `toolMachines` (app, two paired engines),
+and `shots/machine-tools.mts`: a real agent, two engines on one computer, the card in both windows. Two real
+computers have not been tried.

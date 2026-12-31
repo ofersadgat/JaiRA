@@ -202,7 +202,13 @@ export function machineOfCall(tool: AddressedTool | undefined, input: unknown, m
     const inner = pathOfRest(read.rest);
     // `mac/` is the top of its disk, and `mac` alone the machine: its home, for a command to start in.
     const path = inner !== "" ? inner : read.rest !== "" ? "/" : whole;
-    return expandFolder(path, found[0]?.machine.folders);
+    const machine = found[0]?.machine;
+    const out = expandFolder(path, machine?.folders);
+    // A named start nobody can say the place of is no path there: sent as it is, it would be some folder of that name.
+    const start = NAMED_START.exec(out)?.[1];
+    if (start !== undefined && machine?.away === undefined && machine?.folders?.["~"] !== undefined)
+      refused ??= start === "$PROJECT" ? `${machine.name} has no one folder of this project open: open it there, or write the folder itself, as ${machineAddress(machine.name, "~/<path>")}` : `${start} is no folder JaiRA knows on ${machine.name}: write the folder itself`;
+    return out;
   };
   if (tool!.category === "system" && typeof args["machine"] === "string" && args["machine"].trim() !== "") {
     const said = args["machine"].trim();
@@ -234,9 +240,11 @@ export function machineOfCall(tool: AddressedTool | undefined, input: unknown, m
   return { point, input: out };
 }
 
+const NAMED_START = /^(~|\$[A-Z_]+)(?=\/|$)/;
+
 /** A path's named start (`~`, `$PROJECT`) replaced by where that is, when it is known. */
 function expandFolder(path: string, folders: MachineFolders | undefined): string {
-  const start = /^(~|\$[A-Z_]+)(?=\/|$)/.exec(path)?.[1];
+  const start = NAMED_START.exec(path)?.[1];
   const at = start === undefined ? undefined : folders?.[start as keyof MachineFolders];
   return at === undefined ? path : `${at}${path.slice(start!.length)}`;
 }

@@ -23,6 +23,7 @@ import type { ExecServices, FunctionInputs, Tool } from "@declarative-ai/exec";
 import type { JsonValue } from "@declarative-ai/json";
 import {
   actsOnMachine,
+  isAbsolutePath,
   machineAddress,
   machineOfCall,
   modeStrictness,
@@ -180,6 +181,9 @@ export async function runForMachine(call: MachineCall, options: RunForMachineOpt
   if (call.agent === true) noteCallAgent(input, ELSEWHERE);
   const ctx = { ...(options.signal !== undefined ? { abortSignal: options.signal } : {}), session: { id: task }, ...(call.line !== undefined ? { policy: rowPolicy(call.line, call.as, call.tool) } : {}) } as unknown as ExecServices;
   const run = (tool: Tool, given: Record<string, unknown>): Promise<JsonValue> => tool.run(given as FunctionInputs, ctx as never) as Promise<JsonValue>;
+
+  // Whole when it is sent: anything else would be read from wherever this engine was started.
+  for (const name of call.tool === "shell" ? ["cwd"] : (spec!.pathArgs ?? [])) for (const path of [input[name]].flat()) if (typeof path === "string" && path !== "" && !isAbsolutePath(path)) return { error: `'${path}' is no whole path on this machine` };
 
   if (spec!.category === "system") {
     for (const name of spec!.pathArgs ?? []) for (const path of [input[name]].flat()) if (typeof path === "string") {
