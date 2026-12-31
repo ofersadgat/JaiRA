@@ -94,6 +94,8 @@ export { TOOL_IMAGES } from "@declarative-ai/json";
 
 /** The long side a picture is scaled to for the model (decision 0019 §2). */
 export const SCREENSHOT_MAX_SIDE = 1568;
+/** The most a screen tells in words at once. */
+export const SCREEN_TEXT_MAX = 400;
 
 export interface SystemToolOptions {
   /**
@@ -1224,21 +1226,35 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
       "screenshot",
       {
         description:
-          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, and a minimized one is shown unseen for the picture and minimized again on Windows — though a browser covered whole may show what it last drew, and on macOS a window not on screen shows what it last drew, which the answer says) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did.",
+          "Take a picture of the screen — the primary display, another (`display`, from 0) or one window (`window_id`, from list_windows; drawn by the window itself, so it shows while another covers it, and a minimized one is shown unseen for the picture and minimized again on Windows — though a browser covered whole may show what it last drew, and on macOS a window not on screen shows what it last drew, which the answer says) — kept with the task and shown to you as an image, scaled so its longer side is at most 1568 pixels. control_input's coordinates are this picture's: take one before clicking, and again to see what a click did. With `text: true` the answer is the words and controls on it instead of an image, each with the x and y to click it at (Windows).",
         inputSchema: {
           type: "object",
           properties: {
             display: { type: "integer", minimum: 0 },
             window_id: { type: "integer" },
+            text: { type: "boolean", description: "the text on it, not a picture" },
           },
         },
         readOnly: true,
       },
       async (b, args, ctx) => {
         const windowId = typeof args["window_id"] === "number" ? args["window_id"] : undefined;
+        const words = args["text"] === true;
+        if (words && b.screenText === undefined) throw new SystemToolRefusal("the text on the screen cannot be read on this machine yet: take the picture");
         const display = typeof args["display"] === "number" ? args["display"] : undefined;
         const shot = await b.screenshot({ ...(windowId !== undefined ? { windowId } : {}), ...(display !== undefined ? { display } : {}), maxSide: SCREENSHOT_MAX_SIDE });
         geometry.set(sessionOf(ctx), { ...shot.region, width_px: shot.width, height_px: shot.height, ...(windowId !== undefined ? { window_id: windowId } : {}) });
+        if (words) {
+          const { region } = shot;
+          const read = await b.screenText!({ ...(windowId !== undefined ? { windowId } : {}), region, limit: SCREEN_TEXT_MAX });
+          return {
+            width: shot.width,
+            height: shot.height,
+            // Where the picture would have it, which is what control_input takes.
+            elements: read.elements.map((each) => ({ kind: each.kind, text: each.text, x: Math.round(((each.x - region.x) * shot.width) / region.width), y: Math.round(((each.y - region.y) * shot.height) / region.height) })),
+            ...(read.more ? { note: `only the first ${SCREEN_TEXT_MAX}: ask for one window` } : read.elements.length === 0 ? { note: "it says nothing of what it shows: take the picture" } : {}),
+          };
+        }
         return picture(ctx, "screenshot", shot.png, {
           width: shot.width,
           height: shot.height,

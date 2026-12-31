@@ -6,7 +6,7 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, ToolGate } from "@declarative-ai/permissions";
-import type { PermissionsDecl, PlaceOptions, ResourcePlaces } from "@jaira/shared";
+import type { PermissionSetMode, PermissionsDecl, PlaceOptions, ResourcePlaces } from "@jaira/shared";
 
 /**
  * The block a tool's call is decided under, as its services carry it: the host's word on the operation
@@ -39,6 +39,16 @@ export interface ResourceJudgement {
    */
   answeredByGate: boolean;
 }
+
+/** A tool's line as the set a call is decided under has it, and what the set says where no line does. */
+export interface ToolLine {
+  mode?: PermissionSetMode | undefined;
+  places?: Readonly<Record<string, PermissionSetMode>> | undefined;
+  other?: PermissionSetMode | undefined;
+}
+
+/** The line a list's rows are judged by, for a list read on another machine (decision 0037). Undefined where it decides by no place. */
+export const TOOL_LINES = new WeakMap<object, (block: PermissionsDecl | undefined, tool: string) => ToolLine | undefined>();
 
 export const RESOURCE_JUDGES = new WeakMap<object, (block: PermissionsDecl | undefined, tool: string, resources: readonly ResourcePlaces[]) => ResourceJudgement | undefined>();
 

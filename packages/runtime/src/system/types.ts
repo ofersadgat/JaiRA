@@ -192,6 +192,26 @@ export interface ScreenPicture {
   kept?: boolean;
 }
 
+/** One thing on the screen, as the program drawing it describes it to a screen reader. */
+export interface ScreenElement {
+  /** `button`, `edit`, `text`, `link`… */
+  kind: string;
+  /** Its name, or what is written in it. Never what a password box holds. */
+  text: string;
+  /** Its middle, in the screen's own pixels. */
+  x: number;
+  y: number;
+}
+
+/** What a window, or everything uncovered on a monitor, says it shows. */
+export interface ScreenTextRequest {
+  windowId?: number;
+  /** The part of the desktop a picture of the same shows: nothing outside it is told. */
+  region: ScreenPicture["region"];
+  /** At most this many, from the top of the window's own order. */
+  limit: number;
+}
+
 export interface ScreenshotRequest {
   /** A window from `list_windows`; absent: a monitor. */
   windowId?: number;
@@ -365,6 +385,8 @@ export interface SystemBackend {
   windows(): Promise<WindowRow[]>;
   openApp(request: OpenRequest): Promise<JsonValue>;
   screenshot(request: ScreenshotRequest): Promise<ScreenPicture>;
+  /** The words and controls on the screen; absent where none is built (macOS). */
+  screenText?(request: ScreenTextRequest): Promise<{ elements: ScreenElement[]; more: boolean }>;
   /** Run the steps in order; a step that would reach a window of one of `guarded` (JaiRA's own) is refused. */
   input(steps: readonly InputStep[], guarded: readonly number[], options?: InputOptions): Promise<InputDone>;
 }

@@ -3,6 +3,7 @@
  * a CI runner's included, and changes nothing. What changes the machine (power, a service, the
  * clipboard, the mouse) is covered over a fake machine in `systemTools.test.ts`.
  */
+import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { runPowerShell } from "../src/system/powershell";
 import { registryPath } from "../src/system/windows";
@@ -31,6 +32,37 @@ describe.skipIf(process.platform !== "win32")("on this Windows", () => {
     const text = `$(Remove-Item x) '; exit; "\` héllo ✓`;
     expect(await runPowerShell(`Out-Result @{ echo = [string]$A.text; list = @($A.list) }`, { text, list: ["one"] })).toEqual({ echo: text, list: ["one"] });
     await expect(runPowerShell(`throw "boom"`, null)).rejects.toThrow("boom");
+  });
+
+  it("tells a window's words and where to click them, and never what a password box holds", async () => {
+    // A window of this test's own, which takes no focus.
+    const script = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -WarningAction SilentlyContinue -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'using System.Windows.Forms; public class Quiet : Form { protected override bool ShowWithoutActivation { get { return true; } } }'
+$f = New-Object Quiet; $f.Text = 'JaiRA text check'; $f.Width = 320; $f.Height = 200; $f.StartPosition = 'Manual'; $f.Left = 40; $f.Top = 40
+$b = New-Object Windows.Forms.Button; $b.Text = 'Save report'; $b.Top = 20; $b.Width = 120
+$t = New-Object Windows.Forms.TextBox; $t.Text = 'typed words'; $t.Top = 60; $t.Width = 200
+$p = New-Object Windows.Forms.TextBox; $p.UseSystemPasswordChar = $true; $p.Text = 'open-sesame'; $p.Top = 100; $p.Width = 200
+$f.Controls.AddRange(@($b, $t, $p)); $c = New-Object Windows.Forms.Timer; $c.Interval = 60000; $c.add_Tick({ $f.Close() }); $c.Start()
+$f.add_Shown({ [Console]::Out.WriteLine('window ' + [long]$f.Handle); [Console]::Out.Flush() })
+[Windows.Forms.Application]::Run($f)`;
+    const child = spawn("powershell.exe", ["-NoProfile", "-STA", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      let out = "";
+      const id = await new Promise<number>((resolve) => child.stdout.on("data", (chunk) => ((out += String(chunk)), /window (\d+)/.test(out) && resolve(Number(/window (\d+)/.exec(out)![1])))));
+      const read = await run("screenshot", { window_id: id, text: true });
+      const elements = read["elements"] as Array<{ kind: string; text: string; x: number; y: number }>;
+      const save = elements.find((each) => each.text === "Save report")!;
+      expect(save.kind).toBe("button");
+      expect(save.x).toBeGreaterThan(0);
+      expect(save.y).toBeLessThan(read["height"] as number);
+      expect(elements.some((each) => each.kind === "edit" && each.text.includes("typed words"))).toBe(true);
+      expect(elements.some((each) => each.text === "(hidden)")).toBe(true);
+      expect(JSON.stringify(read)).not.toContain("open-sesame");
+      expect(JSON.stringify(read)).not.toContain("$images");
+    } finally {
+      child.kill();
+    }
   });
 
   it("reads what the machine is", async () => {

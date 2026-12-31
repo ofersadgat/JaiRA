@@ -12,7 +12,7 @@
  * task's workspace, so a WSL project's agent commands execute inside the distro.
  */
 import { createLogger } from "@declarative-ai/log";
-import { DIRECTORY_CHANGERS, refusal, takeApart, type CommandDialect } from "@jaira/shared";
+import { DIRECTORY_CHANGERS, refusal, takeApart, type CommandDialect, addressOn, isUnreadPlace } from "@jaira/shared";
 import {
   hostFunction,
   type CapabilityRegistry,
@@ -297,7 +297,7 @@ export function createShellTool(options: ToolOptions = {}): Tool {
       if (relative !== undefined && relative.includes("..")) {
         return { error: `cwd '${relative}' is not allowed` };
       }
-      const cwd = root !== undefined && relative !== undefined ? `${root}/${relative}` : root;
+      const cwd = root !== undefined && relative !== undefined && !isAbsolutePath(relative) ? `${root}/${relative}` : (relative ?? root);
 
       // The model hands over ONE string, which needs an interpreter — unlike every
       // other Exec caller, which passes argv. Rather than letting Exec spawn a shell
@@ -1419,7 +1419,8 @@ export function toolPlaceAnswer(tool: string, line: PlacedLine, other: Permissio
   if (spec?.lists === true) return undefined;
   // A tool whose resources have several kinds of place: every kind must allow the resource (decision
   // 0023 §3.1, amended 2026-11-23) — the strictest of their answers, and the line's own where one is unmatched.
-  if (spec !== undefined && (spec.dimensions ?? []).length > 0) return lineResourceAnswer(tool, line, other, resourceOfCall(spec, input, options.root, options), options);
+  // One about the machine alone (the clipboard) names it nowhere in its input: the resource knows it.
+  if (spec !== undefined && ((spec.dimensions ?? []).length > 0 || spec.scope === "machine")) return lineResourceAnswer(tool, line, other, resourceOfCall(spec, input, options.root, options), options);
   const calls = callPlacesOf(spec, input, options.root, options);
   const resolved = resolvePlaces(line.places, kind, calls, options);
   const answers: ToolPlaceAnswer[] = [];
@@ -1488,7 +1489,7 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
     const name = logicalToolName(tool.name);
     if (name === "shell" || !TOOL_SPEC_BY_NAME.has(name)) return undefined;
     // `$AGENT_WORKSPACE` is the calling agent's folder.
-    const here = placesForCall(options, input);
+    const here = placesForCall(options, input, name);
     const block = (authored as PermissionsDecl | undefined) ?? undefined;
     let answered: { answer: ToolPlaceAnswer; block: PermissionsDecl; own?: true | undefined } | undefined = toolPlaceAnswerOf(name, input, block, here) ?? ownAnswerOf(name, block ?? options.fallback);
     // What the call is judged as when it asks: itself, or — for a publish held back by a file it reads —
@@ -1631,7 +1632,7 @@ function directCallDecision(
   const spec = TOOL_SPEC_BY_NAME.get(tool);
   const kind = spec?.scope ?? placeKindOf(tool);
   // A path as a shell part's is: resolved against the project, so the dialog and the record name one place.
-  const places = kind === undefined ? [] : callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) ? absolutize(place, options.root) : place));
+  const places = kind === undefined ? [] : callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) && !/^(~|\$[A-Z_]+)([\\/]|$)/.test(place) ? absolutize(place, options.root) : place));
   const at = places[0];
   if (at === undefined && kind !== undefined) return undefined;
   const layer = layerOfLine(block.stack, answer.subject, answer.place);
@@ -1664,7 +1665,7 @@ function directCallDecision(
     text,
     kind: "tool",
     subject: tool,
-    ...(kind === "path" ? { paths: places } : kind === "site" && at !== undefined ? { url: at } : {}),
+    ...(kind === "path" ? { paths: places.map((place) => addressOn(place, options, true)) } : kind === "site" && at !== undefined ? { url: at } : {}),
     verdict,
     decidedBy:
       kept !== undefined
@@ -1681,7 +1682,7 @@ function directCallDecision(
       ? {
           where: {
             kind,
-            at,
+            at: isUnreadPlace(at) ? at : addressOn(at, options, true),
             widths: answerPlacesOf(kind, places, {
               ...options,
               rules: rulesOn(held, [tool], kind),

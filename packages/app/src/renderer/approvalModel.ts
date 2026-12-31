@@ -25,6 +25,7 @@
  */
 import {
   INLINE_PERMISSION_SET,
+  pathOfRest,
   PLACE_ANYWHERE,
   PLACE_UNPROTECTED,
   SMART_FUNCTION,
@@ -328,8 +329,23 @@ const fileKind = (pattern: string): string => {
   return name.startsWith("*.") ? name.slice(1) : name;
 };
 
+/** `jaira-machine://Mac/Users/me` as people say it: `/Users/me on Mac`. */
+const saidOnMachine = (address: string): string => {
+  const [, host = "", rest = ""] = /^jaira-machine:\/\/([^/]*)(.*)$/i.exec(address) ?? [];
+  const inner = pathOfRest(rest);
+  return inner === "" ? `anywhere on ${host}` : `${NAMED_PLACE_WORDS[inner] ?? inner} on ${host}`;
+};
+
 function placeLabel(where: PartWhere, width: PlaceWidth): string {
   const { place } = width;
+  // On another machine: the same words, and which one.
+  if (width.label !== undefined) {
+    if (width.width === "machine") return where.kind === "path" || where.kind === "program" ? saidOnMachine(width.label) : saidOnMachine(width.label).replace(/^anywhere /, "");
+    if (width.width === "these") return width.label.split(" and ").map((each) => (each.startsWith("jaira-machine:") ? saidOnMachine(each) : each)).join(" and ");
+    if (width.width === "rule-folder") return `any ${fileKind(place)} in ${saidOnMachine(width.label.slice(0, width.label.indexOf("/**/")))}`;
+    if (width.width === "prints") return `what ${saidOnMachine(width.label)} prints`;
+    return saidOnMachine(width.label);
+  }
   if (place === PLACE_ANYWHERE) return where.kind === "branch" && where.protected?.by === undefined ? "any branch, protected too" : ANY_WORDS[where.kind];
   switch (width.width) {
     case "line":

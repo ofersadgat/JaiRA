@@ -123,7 +123,9 @@ import {
   registerGitTools,
   workspaceGitHost,
   centralArtifactSink,
+  registerMachines,
   registerSystemTools,
+  onlyThisMachine,
   PublishAuthorizer,
   type ArtifactStore,
   type ExecObserver,
@@ -702,6 +704,8 @@ function buildRunEnvironment(
   );
   // The System tools (decision 0019): this machine. A screenshot is kept with a durable run's task.
   registerSystemTools(registry, files ? { keep: () => centralArtifactSink({ store: files.store, vars: files.artifacts.vars }) } : {});
+  // No machine is paired with a command line: `localhost` is this one, and another's address is refused in words (decision 0037).
+  registerMachines(registry, { machines: onlyThisMachine(projectDir), task: "cli", run: () => Promise.reject(new Error("no other machine is reached from the CLI")) });
   // Agent runtimes, so a workflow with a `claude-code` state runs the same way here
   // as in the app. Without them the CLI — the documented fastest debugging surface —
   // failed such a state as "unregistered function" while the app ran it fine.

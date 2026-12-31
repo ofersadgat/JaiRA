@@ -100,7 +100,14 @@ package's `id`); a list is cut to `limit` and says its `count`. Rules the same o
 - `screenshot` (and a picture on the clipboard) is kept as the task's artifact under `system/…` and handed
   to the model as an image: the result carries it under `$images`, which every route sends as an image
   (`@declarative-ai/json`'s `splitToolImages`).
+  With `text: true` the answer is `elements` instead, each `{ kind, text, x, y }` in the picture's coordinates,
+  and no picture; a password box says `(hidden)`. Windows alone; elsewhere it is refused.
 - `power` and `install_program` always ask, as a push does, unless `functions.shell.builtins` is off.
+
+**On another machine** ([0037](../decisions/0037-tools-on-another-machine.md)): the file tools' `path`, `shell`'s
+`cwd` and a System tool's `machine` take `jaira-machine://<machine>/<path>`, and the call acts there. `machine`
+is on a System tool's schema only while another machine is paired. An answer is the tool's own; a path in it is
+that machine's. A call that cannot be carried out answers `{error}` with why.
 
 The last eight are the **workflow tools** ([0005](../decisions/0005-connect.md) §3), and they are the tools of a
 CONVERSATION rather than of a workspace: none of them names a place, so no scope table narrows one, and no

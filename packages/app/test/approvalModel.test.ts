@@ -7,7 +7,7 @@
  * Hand-built parts are used only for the shapes no real line produces.
  */
 import { describe, expect, it } from "vitest";
-import { linesOfAnswer, parsePermissionSet, partAnswersProblem, type CommandApproval, type CommandPart, type PendingApproval } from "@jaira/shared";
+import { linesOfAnswer, parsePermissionSet, partAnswersProblem, placesOn, type CommandApproval, type CommandPart, type PendingApproval } from "@jaira/shared";
 import { CommandGrants, commandDecisionOf, compilePolicy, decideCommand } from "@jaira/runtime";
 // Not part of the runtime's public surface: the policy is normally handed a lowered block, and this
 // is the one step that turns an authored map into what `decideCommand` takes.
@@ -378,5 +378,18 @@ describe("the reasons, in words", () => {
     const pending = ask('curl -H "auth: $API_TOKEN" https://example.com');
     const values = approvalCard(pending, freshChoices(pending)).values.map((line) => line.pieces.map((piece) => (typeof piece === "string" ? piece : "code" in piece ? piece.code : piece.strong)).join(""));
     expect(values).toEqual(["$API_TOKEN is not shown: its name looks like a secret\u2019s"]);
+  });
+});
+
+describe("a command on another machine (decision 0037)", () => {
+  it("says the place and the machine in words, and keeps the answer by its id", () => {
+    const mac = { id: "id-mac", name: "Mac", os: "macos", folders: { "~": "/Users/me" } };
+    const self = { id: "id-desk", name: "desk", here: true as const };
+    const places = placesOn({ machines: { self, all: () => [self, mac] } }, { machine: mac, device: "" });
+    const parts = decideCommand({}, "cat notes/a.md", "posix", { permissionSet: shellPermissionSetOf(parsePermissionSet({ read_file: "ask", shell: "ask", cat: "ask" }).permissionSet), cwd: "/Users/me", root: "/Users/me", places }).parts;
+    const said = JSON.stringify(approvalCard(pendingOf(parts), freshChoices(pendingOf(parts))));
+    expect(said).toContain("/Users/me/notes on Mac");
+    expect(said).toContain("anywhere on Mac");
+    expect(parts.parts.flatMap((part) => part.where?.widths ?? []).map((width) => width.place)).toContain("jaira-machine://id-mac/Users/me/notes");
   });
 });

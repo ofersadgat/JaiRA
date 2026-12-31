@@ -82,6 +82,7 @@ import {
   type PermissionSet,
   type PermissionSetMode,
   type McpLine,
+  isMachineAddress,
 } from "@jaira/shared";
 import { noteCallDialect } from "./callDialect";
 import { noteCallAgent } from "./callAgent";
@@ -792,6 +793,12 @@ function translatedGate(
       const dialect = nativeShellDialect(tool.name);
       if (dialect !== undefined) noteCallDialect(input, dialect);
       const handed = asked === tool ? input : standardInput(asked.name, input);
+      // The agent's own tools know this machine alone (decision 0037): an address is a file name to them.
+      if (asked !== tool) {
+        const args = handed as Record<string, unknown>;
+        const elsewhere = (TOOL_SPEC_BY_NAME.get(asked.name)?.pathArgs ?? []).map((arg) => args[arg]).find((value) => typeof value === "string" && isMachineAddress(value));
+        if (elsewhere !== undefined) return Promise.resolve({ allow: false as const, reason: `your own '${tool.name}' cannot reach '${elsewhere as string}': use JaiRA's '${asked.name}', which can` });
+      }
       noteCallAgent(handed, agent);
       return gate.check(asked, handed);
     },

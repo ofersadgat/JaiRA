@@ -12,7 +12,8 @@
  */
 import type { CommandPart, PartAnswer } from "./commandParts";
 import { normalizeSubject, OTHER_SUBJECT, SCRIPT_SUBJECT, SET_ENV_SUBJECT, SHELL_TOOL, UNPARSED_SUBJECT } from "./permissionSets";
-import { compareRank, OWNER_ALIAS, PLACE_ANYWHERE, placeKindOf, placeRank, placeWidthsOf, type PlaceOptions, type PlaceWidth, type PlaceWidthOptions } from "./places";
+import { isMachineAddress, machineAddress, THIS_MACHINE } from "./machineAddress";
+import { addressOn, compareRank, namesMachineOf, OWNER_ALIAS, PLACE_ANYWHERE, placeKindOf, placeRank, placeWidthsOf, type PlaceOptions, type PlaceWidth, type PlaceWidthOptions } from "./places";
 import { kindOfKey, kindedPlace, type ResourcePlaces } from "./resources";
 import { DEFAULT_TOOL_RESOURCES, RESOURCES, toolResourcesOf } from "./resourceVocabulary";
 import { parseRunnerSubject } from "./commandRunners";
@@ -232,7 +233,8 @@ export function answerPlacesOf(kind: PlaceKind, calls: readonly string[], option
   const each = about.map((call) => placeWidthsOf(kind, call, options));
   if (about.length > 1) {
     const own = unique(each.flatMap((widths) => (widths[0] !== undefined ? [widths[0].place] : [])));
-    if (own.length > 1 && !own.includes(PLACE_ANYWHERE)) push({ width: "these", place: own[0]!, also: own.slice(1) });
+    const labels = each.flatMap((widths) => (widths[0]?.label !== undefined ? [widths[0].label] : []));
+    if (own.length > 1 && !own.includes(PLACE_ANYWHERE)) push({ width: "these", place: own[0]!, also: own.slice(1), ...(labels.length > 0 ? { label: labels.length === 2 ? labels.join(" and ") : `${labels[0]} and ${labels.length - 1} more` } : {}) });
     const common = kind === "path" ? commonFolderOf(about, options.named?.$PROJECT ?? options.root) : undefined;
     // Read as a place the way any path is written: relative to the project where it lies inside.
     if (common !== undefined) for (const width of placeWidthsOf("path", common, options).filter((w) => w.width === "this")) if (covers(width.place)) push({ ...width, width: width.place === "$PROJECT" ? "project" : "folder" });
@@ -242,10 +244,11 @@ export function answerPlacesOf(kind: PlaceKind, calls: readonly string[], option
 
   // The rule for a kind of file that asked: every such file here, and anywhere.
   const tail = kind === "path" && options.asked !== undefined ? fileTailOf(options.asked) : undefined;
-  const folder = candidates.find((width) => width.width === "folder")?.place;
+  const within = candidates.find((width) => width.width === "folder");
+  const folder = within?.place;
   const ruled: PlaceWidth[] = [];
   if (tail !== undefined) {
-    if (folder !== undefined) ruled.push({ width: "rule-folder", place: `${folder}/**/${tail}` });
+    if (folder !== undefined) ruled.push({ width: "rule-folder", place: `${folder}/**/${tail}`, ...(within?.label !== undefined ? { label: `${within.label}/**/${tail}` } : {}) });
     ruled.push({ width: "rule", place: options.asked! });
   }
   const narrow = candidates.filter((width) => width.width === "this" || width.width === "these");
@@ -257,25 +260,41 @@ export function answerPlacesOf(kind: PlaceKind, calls: readonly string[], option
     const also = [...(width.also ?? [])];
     for (const call of about) {
       // The rule this call would answer to, were nothing kept: the most specific that matches it.
-      let rule: { place: string; rank: readonly number[] } | undefined;
+      type Rule = { place: string; rank: readonly number[] };
+      let first: Rule | undefined;
+      // And the most specific that names its machine, which one that names none does not loosen (`resolvePlace`).
+      let named: Rule | undefined;
       for (const place of rules) {
         const rank = placeRank(kind, place, call, options);
-        if (rank !== undefined && (rule === undefined || compareRank(rank, rule.rank) > 0)) rule = { place, rank };
+        if (rank === undefined) continue;
+        if (first === undefined || compareRank(rank, first.rank) > 0) first = { place, rank };
+        if (isMachineAddress(place) && namesMachineOf(kind, place, call, options) && (named === undefined || compareRank(rank, named.rank) > 0)) named = { place, rank };
       }
-      if (rule === undefined) continue;
-      const beats = (place: string): boolean => {
-        if (place === rule!.place) return true;
-        const rank = placeRank(kind, place, call, options);
-        return rank !== undefined && compareRank(rank, rule!.rank) > 0;
-      };
-      if ([width.place, ...also].some(beats)) continue;
-      const kindOfFile = kind === "path" ? fileTailOf(rule.place) : undefined;
-      const inside = kindOfFile === undefined ? undefined : width.place === PLACE_ANYWHERE ? rule.place : `${width.place}/**/${kindOfFile}`;
-      also.push(inside !== undefined && beats(inside) ? inside : rule.place);
+      for (const rule of first === undefined ? [] : named === undefined || named.place === first.place ? [first] : [first, named]) {
+        const ofMachine = rule === named || (isMachineAddress(rule.place) && namesMachineOf(kind, rule.place, call, options));
+        if (ofMachine && width.place !== PLACE_ANYWHERE && !namesMachineOf(kind, width.place, call, options)) also.push(onItsMachine(kind, width.place, options));
+        const beats = (place: string): boolean => {
+          if (place === rule.place) return true;
+          if (ofMachine && !namesMachineOf(kind, place, call, options)) return false;
+          const rank = placeRank(kind, place, call, options);
+          return rank !== undefined && compareRank(rank, rule.rank) > 0;
+        };
+        if ([width.place, ...also].some(beats)) continue;
+        const kindOfFile = kind === "path" ? fileTailOf(rule.place) : undefined;
+        const inside = kindOfFile === undefined ? undefined : width.place === PLACE_ANYWHERE ? rule.place : `${width.place}/**/${kindOfFile}`;
+        also.push(inside !== undefined && beats(inside) ? inside : rule.place);
+      }
     }
     const { also: _also, ...rest } = width;
     return also.length > 0 ? { ...rest, also: unique(also) } : rest;
   });
+}
+
+/** A place that names no machine, as an address of the machine the call is on. A bare path is the project's. */
+function onItsMachine(kind: PlaceKind, place: string, options: PlaceOptions): string {
+  const anyFolder = /^([$~]|\*\*\/)/.test(place) || (/[*?{]/.test(place) && !place.includes("/"));
+  const inner = kind === "path" && !anyFolder ? `$PROJECT/${place}` : place;
+  return options.on === undefined ? machineAddress(THIS_MACHINE, inner) : addressOn(inner, options);
 }
 
 /**
@@ -293,7 +312,7 @@ export function unreadWhereOf(line: string | undefined, files: readonly string[]
   const from = unique(files);
   if (from.length === 1) {
     const file = placeWidthsOf("path", from[0]!, options)[0];
-    if (file !== undefined && file.place !== PLACE_ANYWHERE) widths.push({ width: "prints", place: file.place });
+    if (file !== undefined && file.place !== PLACE_ANYWHERE) widths.push({ width: "prints", place: file.place, ...(file.label !== undefined ? { label: file.label } : {}) });
   }
   widths.push({ width: "anywhere", place: PLACE_ANYWHERE });
   return { kind: "path", at: from[0] ?? line ?? "", widths };

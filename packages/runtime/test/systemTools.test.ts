@@ -136,6 +136,21 @@ describe("stop_process and list_processes", () => {
   });
 });
 
+describe("the text on the screen", () => {
+  it("is placed where the picture would have it, and the picture is left out", async () => {
+    const asked: unknown[] = [];
+    // The screen is 3840 wide from x 1000, and the picture 1568.
+    const machine = Object.assign(fakeMachine(), { screenText: (request: unknown) => (asked.push(request), Promise.resolve({ elements: [{ kind: "button", text: "Save", x: 2920, y: 1080 }], more: false })) });
+    const answer = await run(createSystemTools({ backend: machine, enginePid: 100 }), "screenshot", { text: true });
+    expect(answer).toEqual({ width: 1568, height: 882, elements: [{ kind: "button", text: "Save", x: 784, y: 441 }] });
+    expect(asked).toEqual([{ region: { x: 1000, y: 0, width: 3840, height: 2160 }, limit: 400 }]);
+  });
+
+  it("is refused in words where the machine cannot tell it", async () => {
+    expect((await run(createSystemTools({ backend: fakeMachine(), enginePid: 100 }), "screenshot", { text: true }))["error"]).toMatch(/take the picture/);
+  });
+});
+
 describe("open_app runs nothing the shell should judge", () => {
   const tools = createSystemTools({ backend: fakeMachine(), enginePid: 100, cwd: "C:/work" });
 

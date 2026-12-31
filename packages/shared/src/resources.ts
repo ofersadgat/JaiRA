@@ -33,13 +33,16 @@ import {
   idsOf,
   inputActionsOf,
   isUnreadPlace,
+  addressOn,
   areaRank,
+  placeRank,
   resolvePlace,
   unknownProgramPlace,
   type MachineFacts,
   type PlaceOptions,
   type ProcessFacts,
 } from "./places";
+import { isMachineAddress, machineAddress, THIS_MACHINE } from "./machineAddress";
 import { PLACE_KINDS, type PlaceKind, type ToolSpec } from "./toolVocabulary";
 
 /** What joins a kind to its place on a line's places: `owner=session`. */
@@ -116,8 +119,20 @@ export function resolveResource<M extends PermissionSetMode>(
   const consider = (decision: M, kind: PlaceKind, place: string): void => {
     if (out.decision === undefined || modeStrictness(decision) > modeStrictness(out.decision)) Object.assign(out, { decision, kind, place });
   };
-  for (const [kind, map] of placesByKind(places, spec)) {
+  // The machine itself, with nothing on it named: what only a rule about the whole machine matches.
+  const machine = options.on === undefined ? machineAddress(THIS_MACHINE) : addressOn("", options);
+  for (const [kind, all] of placesByKind(places, spec)) {
+    // Rules about other machines are none of this resource's.
+    const map = Object.fromEntries(Object.entries(all).filter(([place]) => !isMachineAddress(place) || aboutThisMachine(kind, place, machine, options)));
     const values = resource[kind];
+    // A call that names nothing of the tool's own kind (a list, a clipboard) is still on a machine.
+    if (kind === spec?.scope && (values === undefined || values.length === 0) && Object.keys(map).some(isMachineAddress)) {
+      const whole = resolvePlace(map, kind, machine, options);
+      if (whole !== undefined && isMachineAddress(whole.place)) {
+        consider(whole.decision, kind, whole.place);
+        continue;
+      }
+    }
     // A kind the resource does not have at all (`open_app` launching opens no file) says nothing of it;
     // one it has, with no value read, is unmatched.
     if (values === undefined) continue;
@@ -127,8 +142,13 @@ export function resolveResource<M extends PermissionSetMode>(
     }
     for (const value of values) {
       if (isUnreadPlace(value)) {
-        for (const [place, decision] of Object.entries(map)) consider(decision, kind, place);
-        out.unmatched = true;
+        // Whatever it is, it is on a machine: a rule about all of that one answers, before `**` would, and
+        // only a rule that names something there could say otherwise.
+        const whole = Object.keys(map).some(isMachineAddress) ? resolvePlace(map, kind, machine, options) : undefined;
+        const answered = whole !== undefined && isMachineAddress(whole.place);
+        if (answered) consider(whole.decision, kind, whole.place);
+        else out.unmatched = true;
+        for (const [place, decision] of Object.entries(map)) if (!answered || placeRank(kind, place, machine, options) === undefined) consider(decision, kind, place);
         continue;
       }
       // A part of the machine read whole (`environment/**`): every place under it, and every one holding it.
@@ -146,6 +166,12 @@ export function resolveResource<M extends PermissionSetMode>(
     }
   }
   return out;
+}
+
+/** Whether an address is about `machine`, whatever it names there. */
+function aboutThisMachine(kind: PlaceKind, place: string, machine: string, options: PlaceOptions): boolean {
+  const host = place.trim().slice("jaira-machine://".length).split(/[/\\]/)[0]!;
+  return placeRank(kind, machineAddress(host), machine, options) !== undefined;
 }
 
 /** Whose a setting is (an OWNER place): the user's (`HKCU`, the user's variables) or the machine's. */

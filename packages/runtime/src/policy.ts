@@ -40,9 +40,9 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionBaseline, PermissionMode, PermissionRequest, RefusalWords, RefusedCall, ScopeNarrowing, SmartVerdict, ToolGate } from "@declarative-ai/permissions";
-import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart } from "@jaira/shared";
+import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart, addressOn, isUnreadPlace, machineOfCall, type MachineDirectory } from "@jaira/shared";
 import { callDialectOf } from "./callDialect";
-import { blockNowOf, PLACE_JUDGES, REVEALS, RESOURCE_JUDGES, type ResourceVerdict } from "./resourceJudges";
+import { blockNowOf, PLACE_JUDGES, REVEALS, RESOURCE_JUDGES, TOOL_LINES, type ResourceVerdict, type ToolLine } from "./resourceJudges";
 import { MachineFactsCache, type MachineFactsSource, type MachineReading } from "./machineFacts";
 import {
   SHELL_SUBJECT,
@@ -162,7 +162,7 @@ import {
 // Which standard tool an agent's built-in IS comes from the executors' own declarations (0007 §3).
 import { declaredNative, standardOfAnyNative } from "./agentTools";
 import { lineResourceAnswer, mayNarrow, partScopeFor, placeNarrowingFor, scopeNarrowingFor, toolPlaceAnswer } from "./tools";
-import { namedPlacesOf, placesForCall } from "./linePlaces";
+import { namedPlacesOf, noBackgroundOn, onlyThisMachine, placesForCall } from "./linePlaces";
 import { existsSync } from "node:fs";
 import { mcpCallOf } from "./mcpServers";
 import { deniedEarlier, refusalWords, takeRefusal, type RefusedBy, type RefusingLine } from "./refusals";
@@ -876,7 +876,7 @@ function whereOf(part: ClassifiedPart, judged: Composed, where: PartPlaces, set:
   // A word of the command matched a place of `shell`'s: the answer speaks for that rule too, wherever it is kept.
   const word = part.kind === "command" && judged.entry === SHELL_SUBJECT && line !== SHELL_SUBJECT ? judged.place : undefined;
   if (word !== undefined) for (const width of own) if (width.place !== word && !(width.also ?? []).includes(word)) width.also = [...(width.also ?? []), word];
-  return { kind, at: calls[0]!, widths: own, ...protectionOf(kind, calls, options), ...(more.length > 0 ? { more } : {}) };
+  return { kind, at: isUnreadPlace(calls[0]!) ? calls[0]! : addressOn(calls[0]!, options, true), widths: own, ...protectionOf(kind, calls, options), ...(more.length > 0 ? { more } : {}) };
 }
 
 /** What this project protects, for a branch the card draws — and the pattern that protects one of these. */
@@ -1309,6 +1309,8 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
   // A place is written from the PROJECT, not from the package a script's line runs in.
   const placeOptions: PlaceOptions = options.places ?? (options.root !== undefined ? { root: options.root } : {});
   const packageOf = packageFolderOf(options.packages);
+  // An answer about one exact line is about it on the machine it runs on.
+  const exact = placeOptions.on === undefined ? line : `${line}  on ${addressOn("", placeOptions)}`;
   // Runners whose inside is not looked at: one the gate refused, or one its own command line decided.
   const unlooked: TextSpan[] = [];
   // What a backgrounded line starts (decision 0032): each request, with where it acts.
@@ -1322,7 +1324,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
     if (classified === undefined) continue;
     if (classified.unmodelled !== undefined) {
       // The whole line, not the piece: `rm $(./setup.sh)` is not what was answered about `eval "$(./setup.sh)"`.
-      classified.unread = line;
+      classified.unread = exact;
       // `eval "$(./setup.sh)"`: what runs is what that file prints, so it is where the code comes from.
       const from = taken.requests.flatMap((each) => (each !== request && inside(each.span, request.span) && !inside(request.span, each.span) ? (classifyRequest(each, dialect) ?? { kind: "command", paths: [] }) : []));
       classified.paths = from.flatMap((each) => (each.kind === "script" ? each.paths : []));
@@ -1510,7 +1512,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
   // A piece of the line nobody could read, with no part of its own: the whole line stands for it, and
   // is answered as any unreadable piece is — by the `unparsed` line, or for this run, or by a person.
   if (taken.unparsed && line.trim().length > 0 && !parts.some((part) => part.kind === "unparsed")) {
-    const answer = unreadableAnswerOf(options.permissionSet, options, unreadReason, { text: line });
+    const answer = unreadableAnswerOf(options.permissionSet, options, unreadReason, { text: exact });
     parts.push({
       span: { start: 0, end: line.length },
       matched: [{ start: 0, end: line.length }],
@@ -1523,7 +1525,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
           ? { source: answer.source, ...(answer.entry !== undefined ? { entry: answer.entry } : {}), ...(answer.layer !== undefined ? { layer: answer.layer } : {}), reason: answer.reason }
           : { source: "parser", reason: unreadReason },
       widths: [UNPARSED_SUBJECT],
-      where: unreadWhereOf(line, [], placeOptions),
+      where: unreadWhereOf(exact, [], placeOptions),
     });
     commands.push(undefined);
   }
@@ -1705,6 +1707,8 @@ export interface CompilePolicyOptions {
    * one nobody could read.
    */
   machine?: MachineFactsSource | null;
+  /** The machines an address on a call or a rule can name (decision 0037). Absent: this one alone. */
+  machines?: MachineDirectory | undefined;
 }
 
 export interface PolicyAuditEntry {
@@ -1742,6 +1746,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
   const placeOptions: PlaceOptions = {
     ...(options.workspaceRoot !== undefined ? { root: options.workspaceRoot } : {}),
     named: namedPlacesOf(options.workspaceRoot, options.worktree),
+    machines: options.machines ?? onlyThisMachine(options.workspaceRoot, options.worktree),
     ...(machine !== undefined ? { facts: machine.facts } : {}),
     ...(options.protectedBranches !== undefined ? { protectedBranches: () => options.protectedBranches!.now() } : {}),
   };
@@ -1822,26 +1827,33 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     // A line starts where the task's shell stands (decision 0030), unless the call names its own `cwd`;
     // its `~` and `$VARS` expand as that shell would expand them.
     const shell = tool === SHELL_SUBJECT || tool.endsWith("__shell") ? options.shellAt?.() : undefined;
-    const own = typeof input["cwd"] === "string" && input["cwd"] !== "" ? input["cwd"] : undefined;
+    // On another machine (decision 0037) it is read in that machine's language, from the folder it names
+    // there, and nothing of this one's is looked at: not its files, its packages or its shell.
+    const at = machineOfCall(TOOL_SPEC_BY_NAME.get(SHELL_SUBJECT), input, placeOptions.machines);
+    const away = at !== undefined && "point" in at && at.point.machine.here !== true ? at.point : undefined;
+    const args = at !== undefined && "point" in at ? (at.input as Record<string, unknown>) : input;
+    const own = typeof args["cwd"] === "string" && args["cwd"] !== "" ? args["cwd"] : undefined;
     const cwd = own ?? shell?.cwd;
+    const root = away !== undefined ? own : options.workspaceRoot;
     // What a variable the line does not set is read through: for an agent's own shell tool (its dialect
     // noted against the call), the environment the agent was started with; else the task shell's.
-    const env = callDialectOf(input, tool) !== undefined ? options.agentEnv?.() : shell?.env;
+    const env = away !== undefined ? undefined : callDialectOf(input, tool) !== undefined ? options.agentEnv?.() : shell?.env;
+    const language: CommandDialect = away === undefined ? (callDialectOf(input, tool) ?? dialect) : away.machine.os === "windows" ? "powershell" : "posix";
     const decideUnder = (judging: { permissionSet: ShellPermissionSet; source: string; stack?: PermissionStackDecl } | undefined): CommandDecision =>
-      decideCommand(policy, commandOf(input) ?? "", callDialectOf(input, tool) ?? dialect, {
-        ...(shell?.expand !== undefined ? { expand: shell.expand } : {}),
+      decideCommand(policy, commandOf(input) ?? "", language, {
+        ...(shell?.expand !== undefined && away === undefined ? { expand: shell.expand } : {}),
         ...(env !== undefined ? { env } : {}),
         permissionSet: judging?.permissionSet,
         permissionSetSource: judging?.source,
         stack: judging?.stack,
         grants: options.grants,
-        packages: filePackages,
+        ...(away === undefined ? { packages: filePackages } : {}),
         scopeOf: partScopeFor(options.scopes, options.workspaceRoot),
         // `$AGENT_WORKSPACE` is the calling agent's folder.
-        places: placesForCall(linePlaceOptions, input),
+        places: placesForCall(linePlaceOptions, input, SHELL_SUBJECT),
         ...(options.described !== undefined ? { described: options.described } : {}),
-        ...(native ? { exists: existsSync } : {}),
-        ...(options.workspaceRoot !== undefined ? { root: options.workspaceRoot } : {}),
+        ...(native && away === undefined ? { exists: existsSync } : {}),
+        ...(root !== undefined ? { root } : {}),
         ...(cwd !== undefined ? { cwd } : {}),
         // Started to keep running: our `shell`, or Claude's own `Bash`, whose raw input reaches here as
         // the agent wrote it (`translatedGate` asks about it as `shell`) — one line for both (decision 0032).
@@ -1942,7 +1954,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     if (!flagNarrows(name, block)) return null;
     const judging = flagJudgingOf(block);
     if (judging === undefined || !hasFlagLines(judging.permissionSet, name)) return null;
-    const answer = flagLineAnswer(name, input, judging.permissionSet, placesForCall(placeOptions, input));
+    const answer = flagLineAnswer(name, input, judging.permissionSet, placesForCall(placeOptions, input, name));
     if (answer === undefined) return null;
     if (isFunctionMode(answer.mode)) {
       noteFunctionCall(input, {
@@ -1968,6 +1980,16 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     return undefined;
   };
 
+  /** Why a call that names a machine cannot be carried out there, whatever its set says. */
+  const addressRefusal = (name: string, input: unknown): string | undefined => {
+    const at = machineOfCall(TOOL_SPEC_BY_NAME.get(COMMAND_TOOLS.has(name) ? SHELL_SUBJECT : name), input, placeOptions.machines);
+    if (at === undefined) return undefined;
+    if ("refused" in at) return at.refused;
+    if (at.point.machine.here !== true && COMMAND_TOOLS.has(name) && (at.input as Record<string, unknown>)["run_in_background"] === true) return noBackgroundOn(at.point.machine);
+    // The executor's floor is a list of folders HERE, and what it does not name is refused (decision 0023 §7.2).
+    return at.point.machine.here !== true && (options.scopes?.length ?? 0) > 0 ? `this project's executor is kept to folders on this machine, and ${at.point.machine.name} is another` : undefined;
+  };
+
   const judgeCall: ScopeNarrowing = (tool, input, authored) => {
     // What a refusal by the tool's mode reads its line from — the gate decides the mode after this.
     noteJudgedUnder(input, authored as PermissionsDecl | undefined);
@@ -1991,6 +2013,14 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     if (parseMcpSubject(mcpTool)?.tool !== undefined) return mcpNarrowing(mcpTool, input, authored as PermissionsDecl | undefined);
     const name = COMMAND_TOOLS.has(tool.name) ? tool.name : (standardOfAnyNative(tool.name) ?? tool.name);
     const args = (input ?? {}) as Record<string, unknown>;
+    // A machine that cannot be reached, or an address nobody reads: refused before anybody is asked about it.
+    const nowhere = addressRefusal(name, input);
+    if (nowhere !== undefined) {
+      const refused = refusedCallDecision(tool.name, input, nowhere);
+      if (input !== null && typeof input === "object") LINE_DECISIONS.set(input, refused);
+      audit({ tool: tool.name, action: "deny", reason: nowhere, parts: refused.parts, sessionId: "" });
+      return "deny";
+    }
     const block = authored as PermissionsDecl | undefined;
     const line = COMMAND_TOOLS.has(name) ? commandOf(args) : undefined;
     if (line === undefined) {
@@ -2086,7 +2116,10 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
   // Where, then what: the floor's answer and the call's own, the stricter kept.
   const scopeOf: ScopeNarrowing = Object.assign(
     (tool: { name: string; readOnly?: boolean }, input: FunctionInputs, authored: Parameters<ScopeNarrowing>[2]) => {
-      const where = places?.(tool, input, authored);
+      const named = COMMAND_TOOLS.has(tool.name) ? SHELL_SUBJECT : (standardOfAnyNative(tool.name) ?? tool.name);
+      const at = places === undefined ? undefined : machineOfCall(TOOL_SPEC_BY_NAME.get(named), input, placeOptions.machines);
+      // The floor reads this machine's own paths; a call to another it refuses whole (`addressRefusal`).
+      const where = at === undefined ? places?.(tool, input, authored) : "refused" in at || at.point.machine.here !== true ? "deny" : places?.(tool, at.input as FunctionInputs, authored);
       const what = narrowing(tool, input, authored);
       if (where === undefined || what === undefined) return where ?? what;
       return MODE_RANK[where] >= MODE_RANK[what] ? where : what;
@@ -2110,17 +2143,22 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
   // What a foreground call left running is judged here too (decision 0032, ruling 5) — by the same set a
   // backgrounded line would be. Keyed by `scopeOf`, which a copy of the policy keeps (`withAgentPermissionSet`
   // spreads it with a new baseline).
-  RESOURCE_JUDGES.set(scopeOf, (block, tool, resources) => {
+  const lineFor = (block: PermissionsDecl | undefined, tool: string): ToolLine | undefined => {
     // The state's own block where it is a lowered map, else the set this policy was compiled for.
     const judging = isLoweredPermissionSet(block) ? block : options.permissionSet !== undefined ? permissionsOfPermissionSet(options.permissionSet, undefined, options.stack) : undefined;
     const map = judging?.places !== undefined && Object.hasOwn(judging.places, tool) ? judging.places[tool] : undefined;
     if (judging === undefined || map === undefined || Object.keys(map).length === 0) return undefined;
     const read = permissionSetOfEnvironment(undefined, { places: { [tool]: map }, ...(judging.functions !== undefined ? { functions: judging.functions } : {}), ...(judging.other !== undefined ? { other: judging.other } : {}) });
     const line = read.entries[tool];
+    return line === undefined ? undefined : { mode: line.mode, places: line.places, other: read.other };
+  };
+  TOOL_LINES.set(scopeOf, lineFor);
+  RESOURCE_JUDGES.set(scopeOf, (block, tool, resources) => {
+    const line = lineFor(block, tool);
     if (line === undefined) return undefined;
     const machineName = placeOptions.facts?.machine?.();
     const verdicts = resources.map((resource): ResourceVerdict => {
-      const answer = lineResourceAnswer(tool, { mode: line.mode, places: line.places }, read.other, machineName !== undefined && resource.machine === undefined ? { ...resource, machine: [machineName] } : resource, placeOptions);
+      const answer = lineResourceAnswer(tool, { mode: line.mode, places: line.places }, line.other, machineName !== undefined && resource.machine === undefined ? { ...resource, machine: [machineName] } : resource, placeOptions);
       return { mode: answer.mode === "allow" ? "allow" : answer.mode === "deny" ? "deny" : "ask", ...(answer.place !== undefined ? { place: answer.place } : {}) };
     });
     const modes = [line.mode, ...Object.values(line.places ?? {})].filter((mode): mode is PermissionSetMode => mode !== undefined);
@@ -2132,7 +2170,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     if (judging === undefined) return undefined;
     // This task's kept answers over the set, as a call is judged (decision 0023 §2.6).
     const set = options.grants?.over(judging) ?? judging;
-    const here = placesForCall(linePlaceOptions, input);
+    const here = placesForCall(linePlaceOptions, input, SHELL_SUBJECT);
     return {
       options: here,
       placesOf: (tool) => Object.keys(set.places?.[tool] ?? {}),
@@ -2228,6 +2266,12 @@ export function staleScopesDecision(tool: string, input: unknown, block: Permiss
   if (block === undefined || !Object.hasOwn(block, "scopes")) return undefined;
   const name = COMMAND_TOOLS.has(tool) ? SHELL_SUBJECT : (standardOfAnyNative(tool) ?? tool);
   if (name !== SHELL_SUBJECT && placeKindOf(name) === undefined) return undefined;
+  return refusedCallDecision(tool, input, STALE_SCOPES_REASON);
+}
+
+/** A call refused before its set is read, for one reason, as a decision like any other. */
+function refusedCallDecision(tool: string, input: unknown, reason: string): CommandDecision {
+  const name = COMMAND_TOOLS.has(tool) ? SHELL_SUBJECT : (standardOfAnyNative(tool) ?? tool);
   const args = input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const text = name === SHELL_SUBJECT ? (commandOf(args) ?? tool) : tool;
   const span: TextSpan = { start: 0, end: text.length };
@@ -2238,10 +2282,10 @@ export function staleScopesDecision(tool: string, input: unknown, block: Permiss
     kind: name === SHELL_SUBJECT ? "unparsed" : "tool",
     subject: name,
     verdict: "denied",
-    decidedBy: { source: "builtin", reason: STALE_SCOPES_REASON },
+    decidedBy: { source: "builtin", reason },
     widths: [],
   };
-  return { action: "deny", reason: STALE_SCOPES_REASON, parts: { line: text, dialect: "posix", parts: [part], verdict: "denied" } };
+  return { action: "deny", reason, parts: { line: text, dialect: "posix", parts: [part], verdict: "denied" } };
 }
 
 // --- a tool's line refined by its arguments (decision 0032, ruling 1a) -------------------------------

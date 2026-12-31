@@ -13,13 +13,19 @@ import { homedir, tmpdir } from "node:os";
 import { callAgentOf } from "./callAgent";
 import {
   absolutize,
+  isMachineAddress,
+  machineOfCall,
+  placesOn,
   isFunctionMode,
   NAMED_PLACES,
   nativesOfStandard,
   normalizePath,
   PLACE_ANYWHERE,
   TOOL_SPEC_BY_NAME,
+  type AddressedMachine,
   type AgentToolDeclaration,
+  type MachineDirectory,
+  type MachineFolders,
   type PermissionSetMode,
   type PlaceOptions,
 } from "@jaira/shared";
@@ -52,8 +58,13 @@ export function namedPlacesOf(workspaceRoot: string | undefined, worktree?: stri
  * agent that made the call (`noteCallAgent`) — or naming nothing, for a call no agent's wrapper handed
  * on. The narrowing and the policy are built before a call's route is known, and one run may route its
  * states to different agents, so this is read per call.
+ *
+ * A call to `tool` that acts on another machine (decision 0037) is judged against that one: its folders,
+ * its name, and the rules that are about it.
  */
-export function placesForCall<O extends PlaceOptions>(options: O, input: unknown): O {
+export function placesForCall<O extends PlaceOptions>(options: O, input: unknown, tool?: string): O {
+  const at = tool === undefined ? undefined : machineOfCall(TOOL_SPEC_BY_NAME.get(tool), input, options.machines);
+  if (at !== undefined && "point" in at && at.point.machine.here !== true) return placesOn(options, at.point);
   const { $AGENT_WORKSPACE: _built, ...named } = options.named ?? {};
   const tree = named.$WORKTREE ?? named.$PROJECT ?? options.root;
   const kept = tree !== undefined ? callAgentOf(input)?.workspace?.(tree) : undefined;
@@ -63,6 +74,8 @@ export function placesForCall<O extends PlaceOptions>(options: O, input: unknown
 /** A path place as a rule's glob: named places expanded, relative ones against the root, a bare folder as all under it. `undefined` where it cannot be written. */
 function pathGlobsOf(place: string, options: PlaceOptions): string[] | undefined {
   let text = place.trim();
+  // An agent's own tools act on this machine alone, and its rules have no word for another.
+  if (isMachineAddress(text)) return undefined;
   for (const name of NAMED_PLACES) {
     if (text !== name && !text.startsWith(`${name}/`) && !text.startsWith(`${name}\\`)) continue;
     const at = options.named?.[name] ?? (name === "$PROJECT" ? options.root : undefined);
@@ -130,3 +143,15 @@ export function compileClaudePlaceRules(
   }
   return out;
 }
+
+/** A directory of this machine alone: every other address is refused, by name. */
+export function onlyThisMachine(root?: string, worktree?: string): MachineDirectory {
+  const self: AddressedMachine = { id: "localhost", name: "localhost", here: true, folders: { ...foldersHere(), ...namedPlacesOf(root, worktree) } as MachineFolders };
+  return { self, all: () => [self] };
+}
+
+/** Why a command is not kept running on another machine. */
+export const noBackgroundOn = (machine: AddressedMachine): string => `a command cannot be kept running on ${machine.name} from here yet: run it to its end`;
+
+/** Where the named places are on this machine, for the machines that act on it. */
+export const foldersHere = (): MachineFolders => ({ "~": normalizePath(homedir()), $TEMP: normalizePath(tmpdir()) });

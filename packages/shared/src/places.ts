@@ -41,6 +41,13 @@
  * does not. The other kinds (a repository, a workflow, a program, a host) rank as branches do, without
  * a remote.
  *
+ * Machines (decision 0037): a place or a call may be an ADDRESS, `jaira-machine://mac/Users/me`
+ * (`machineAddress.ts`). A place naming no machine is everywhere, except a path written from the top of a
+ * disk (`C:/work`), which is a folder of THIS machine; `~` and `$PROJECT` are that folder on whichever
+ * machine is acted on. An address with a path ranks as its path does; one that is only a machine is over
+ * `**` and under everything else, the machine named over `*.mac` over any. A place that names a machine is
+ * never loosened by one that does not ({@link resolvePlace}): `mac: deny` holds under `*.md: allow`.
+ *
  * Two DIFFERENT places that rank the same take the stricter answer — deny ▸ ask ▸ function ▸ allow
  * ({@link modeStrictness}); the same place in two layers never reaches here, the merge having already
  * kept the newer one (`mergePermissionMode`). A call about several places takes the strictest of their
@@ -49,9 +56,10 @@
  * Pure: no filesystem. The named places (`$PROJECT`, `$WORKTREE`, `$AGENT_WORKSPACE`, `$TEMP`, `~`) are handed in.
  */
 import { parseRunnerSubject } from "./commandRunners";
+import { hostOfPoint, isMachineAddress, machineAddress, nameOfRest, namePoint, pathOfRest, pointsOf, readAddress, THIS_MACHINE, type MachineDirectory, type MachinePoint } from "./machineAddress";
 import { isMcpSubject } from "./mcp";
 import { modeStrictness, type PermissionSetMode } from "./operationVocabulary";
-import { absolutize, globToRegExp, normalizePath, specificityOf } from "./scopes";
+import { absolutize, globToRegExp, isAbsolutePath, normalizePath, specificityOf } from "./scopes";
 import { parseToolFlagSubject } from "./toolFlags";
 import { TOOL_SPEC_BY_NAME, type PlaceKind, type ToolSpec } from "./toolVocabulary";
 
@@ -133,6 +141,20 @@ export interface PlaceOptions {
    * leaves out. Asked as each branch is judged; `undefined` where it is not known (yet).
    */
   protectedBranches?: (() => readonly string[] | undefined) | undefined;
+  /** The machines an address can name. Absent: this one alone. */
+  machines?: MachineDirectory | undefined;
+  /**
+   * The machine the call acts on, when it is not this one ({@link placesOn}): every path, program and
+   * window the call names is there, and so are {@link root}, {@link named} and {@link facts}.
+   */
+  on?: MachinePoint | undefined;
+}
+
+/** What a call acting on `point` is judged against: its folders, its name, and none of this machine's facts. */
+export function placesOn<O extends PlaceOptions>(options: O, point: MachinePoint): O {
+  if (point.machine.here === true && point.device === "") return options.on === undefined ? options : { ...options, on: undefined };
+  const folders = point.machine.folders ?? {};
+  return { ...options, on: point, root: folders.$PROJECT, named: folders, facts: { machine: () => point.machine.name }, caseSensitive: false };
 }
 
 /** What a process, or the process a window belongs to, is: its program (`node`) and whose it is. */
@@ -322,7 +344,15 @@ export function pathRank(place: string, path: string, options: PlaceOptions = {}
  * `undefined` for `**`, for a named place not known here, and for a pattern that cannot be read.
  */
 export function pathPlaceOf(place: string, options: PlaceOptions = {}): { at?: string; matches?: (path: string) => boolean } | undefined {
-  const text = place.trim();
+  let text = place.trim();
+  // Asked of this machine's disk: an address of it is the path it names, and one of another is nowhere here.
+  const address = readAddress(text);
+  if (address.kind === "machine") {
+    const here = pointsOf(THIS_MACHINE, options.machines)[0]!;
+    if (hostRank(address.host, here, options) === undefined) return undefined;
+    text = pathOfRest(address.rest);
+    if (text === "") return undefined;
+  }
   if (text === PLACE_ANYWHERE) return undefined;
   const expanded = expandNamed(text, options);
   if (expanded === undefined) return undefined;
@@ -522,8 +552,69 @@ export function ownerRank(place: string, owner: string, _options: PlaceOptions =
   return best;
 }
 
+/** Where an address's host stands in a rank: the machine itself, `*.mac`, any — which is what a place naming no machine says. */
+const HOST_EXACT = 2;
+const HOST_DEVICES = 1;
+const HOST_ANY = 0;
+/** Past every kind's own rank, so the host only breaks a tie between them. */
+const HOST_AT = 5;
+
+/** How exactly a place's host names the machine a call is on; undefined when it is another one. */
+function hostRank(host: string, at: MachinePoint, options: PlaceOptions): number | undefined {
+  if (host === "*" || host === PLACE_ANYWHERE) return HOST_ANY;
+  const same = (point: MachinePoint, device: string): boolean => point.device === device && (point.machine.id === at.machine.id || (point.machine.here === true && at.machine.here === true));
+  if (host.startsWith("*.")) return at.device !== "" && pointsOf(host.slice(2), options.machines).some((point) => same(point, "")) ? HOST_DEVICES : undefined;
+  return pointsOf(host, options.machines).some((point) => same(point, at.device)) ? HOST_EXACT : undefined;
+}
+
+/** The machine a call place is on, and the place there. Undefined where it names a machine nobody knows. */
+function pointOfCall(kind: PlaceKind, call: string, options: PlaceOptions): { point: MachinePoint; inner: string } | undefined {
+  const at = readAddress(call);
+  if (at.kind !== "machine") return { point: options.on ?? pointsOf("localhost", options.machines)[0]!, inner: call };
+  const points = pointsOf(at.host, options.machines);
+  return points.length === 1 ? { point: points[0]!, inner: innerOf(kind, at.rest) } : undefined;
+}
+const innerOf = (kind: PlaceKind, rest: string): string => (kind === "path" ? pathOfRest(rest) : nameOfRest(rest));
+
+/** A path written from the top of a disk is a folder of the machine whoever wrote it sits at: this one. */
+const isLocalPath = (kind: PlaceKind, place: string): boolean => kind === "path" && (isAbsolutePath(place) || /^[a-z]:[\\/]*$/i.test(place.trim()));
+
+/** Whether a place says WHICH machine it is about, and it is the call's: an address of it, or a whole path here. */
+export function namesMachineOf(kind: PlaceKind, place: string, call: string, options: PlaceOptions = {}): boolean {
+  const at = pointOfCall(kind, call, options);
+  if (at === undefined) return false;
+  const want = readAddress(place);
+  if (want.kind === "machine") return (hostRank(want.host, at.point, options) ?? HOST_ANY) > HOST_ANY;
+  return at.point.machine.here === true && at.point.device === "" && isLocalPath(kind, place);
+}
+
 /** How specific a place of `kind` is about one call place, or `undefined` when it does not match it. */
 export function placeRank(kind: PlaceKind, place: string, call: string, options: PlaceOptions = {}): Rank | undefined {
+  const addressed = isMachineAddress(place);
+  if (!addressed && options.on === undefined && !isMachineAddress(call)) return rankHere(kind, place, call, options);
+  const at = pointOfCall(kind, call, options);
+  // A machine nobody knows: `**` alone, as for anything that cannot be read.
+  if (at === undefined) return rankHere(kind, place, unknownProgramPlace("machine"), options);
+  const there = placesOn(options, at.point);
+  if (!addressed) {
+    const elsewhere = at.point.machine.here !== true || at.point.device !== "";
+    if (elsewhere && isLocalPath(kind, place)) return undefined;
+    if (at.inner === "") return place.trim() === PLACE_ANYWHERE ? rankHere(kind, place, "", there) : undefined;
+    return rankHere(kind, place, at.inner, there);
+  }
+  const want = readAddress(place);
+  if (want.kind !== "machine") return undefined;
+  const host = hostRank(want.host, at.point, options);
+  if (host === undefined) return undefined;
+  const inner = innerOf(kind, want.rest);
+  if (inner === "" || inner === PLACE_ANYWHERE) return [0, 0, 0, 0, 0, 1 + host];
+  if (at.inner === "") return undefined;
+  const rank = rankHere(kind, inner, at.inner, there);
+  return rank === undefined ? undefined : [...Array.from({ length: HOST_AT }, (_, i) => rank[i] ?? 0), host];
+}
+
+/** {@link placeRank} for a place and a call on one machine. */
+function rankHere(kind: PlaceKind, place: string, call: string, options: PlaceOptions): Rank | undefined {
   // What nothing could read is matched by `**` alone.
   if (isUnreadPlace(call) && place.trim() !== PLACE_ANYWHERE) return undefined;
   switch (kind) {
@@ -555,14 +646,23 @@ export function resolvePlace<M extends PermissionSetMode>(
   call: string,
   options: PlaceOptions = {},
 ): PlaceMatch<M> | undefined {
-  let best: { match: PlaceMatch<M>; rank: Rank } | undefined;
+  type Best = { match: PlaceMatch<M>; rank: Rank } | undefined;
+  const over = (best: Best, place: string, decision: M, rank: Rank): Best => {
+    const order = best === undefined ? 1 : compareRank(rank, best.rank);
+    return order > 0 || (order === 0 && modeStrictness(decision) > modeStrictness(best!.match.decision)) ? { match: { place, decision }, rank } : best;
+  };
+  let best: Best;
+  // The same among the places that name the call's machine, where any place names one at all.
+  let named: Best;
+  const byMachine = Object.keys(map).some(isMachineAddress);
   for (const [place, decision] of Object.entries(map)) {
     const rank = placeRank(kind, place, call, options);
     if (rank === undefined) continue;
-    const order = best === undefined ? 1 : compareRank(rank, best.rank);
-    if (order > 0 || (order === 0 && modeStrictness(decision) > modeStrictness(best!.match.decision))) best = { match: { place, decision }, rank };
+    best = over(best, place, decision, rank);
+    if (byMachine && namesMachineOf(kind, place, call, options)) named = over(named, place, decision, rank);
   }
-  return best?.match;
+  // What is said of a machine is not loosened by a place that says nothing of machines.
+  return named !== undefined && modeStrictness(named.match.decision) > modeStrictness(best!.match.decision) ? named.match : best?.match;
 }
 
 /**
@@ -599,6 +699,14 @@ export function placesMostSpecificFirst(kind: PlaceKind, places: readonly string
   const own = (place: string): Rank => {
     const text = place.trim();
     if (text === PLACE_ANYWHERE) return [-1];
+    const address = readAddress(text);
+    if (address.kind === "machine") {
+      const inner = innerOf(kind, address.rest);
+      const host = address.host === "*" || address.host === PLACE_ANYWHERE ? HOST_ANY : address.host.startsWith("*.") ? HOST_DEVICES : HOST_EXACT;
+      if (inner === "" || inner === PLACE_ANYWHERE) return [-0.6, host];
+      const rank = own(inner);
+      return [...Array.from({ length: HOST_AT }, (_, i) => rank[i] ?? 0), host];
+    }
     switch (kind) {
       case "path": {
         const expanded = expandNamed(text, options) ?? text;
@@ -655,7 +763,7 @@ export function callPlacesOf(
   spec: (Pick<ToolSpec, "scope" | "pathArgs" | "urlArgs" | "placeArgs" | "pidArgs" | "windowArgs" | "inputArgs" | "pathOptional"> & { name?: string }) | undefined,
   input: unknown,
   root?: string,
-  options: Pick<PlaceOptions, "facts"> = {},
+  options: Pick<PlaceOptions, "facts" | "machines" | "on"> = {},
 ): string[] {
   if (spec?.scope === undefined) return [];
   const args: Record<string, unknown> = input !== null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
@@ -663,10 +771,12 @@ export function callPlacesOf(
   const strings = (names: readonly string[] | undefined): string[] =>
     (names ?? []).flatMap((name) => (Array.isArray(args[name]) ? (args[name] as unknown[]) : [args[name]]).flatMap((value) => (typeof value === "string" && value.trim() !== "" ? [value.trim()] : [])));
   if (spec.scope === "path") {
-    const paths = strings(spec.pathArgs);
+    const paths = strings(spec.pathArgs).map((path) => plainPath(path, options));
     return paths.length > 0 ? paths : root !== undefined && (spec.pathArgs ?? []).length > 0 && spec.pathOptional !== true ? [root] : [];
   }
   if (spec.scope === "site") return strings(spec.urlArgs);
+  // Named where it is another one, so that an answer about its clipboard is not one about every machine's.
+  if (spec.scope === "machine") return options.on !== undefined ? [namePoint(options.on)] : [];
   if (spec.scope === "area") return spec.name !== undefined ? areaPlacesOf(spec.name, args) : [];
   if (spec.scope === "program") {
     const pids = idsOf(args, spec.pidArgs);
@@ -679,6 +789,13 @@ export function callPlacesOf(
   if (spec.scope !== "branch") return named;
   const remote = typeof args["remote"] === "string" && args["remote"].trim() !== "" ? args["remote"].trim() : undefined;
   return named.map((branch) => (remote !== undefined && !branch.includes(":") ? `${remote}:${branch}` : branch));
+}
+
+/** A call's path as the machine it acts on has it: an address of that machine is the path in it. */
+function plainPath(path: string, options: Pick<PlaceOptions, "machines" | "on">): string {
+  const at = isMachineAddress(path) ? pointOfCall("path", path, options) : undefined;
+  if (at === undefined || at.inner === "") return path;
+  return hostOfPoint(at.point) === (options.on === undefined ? "localhost" : hostOfPoint(options.on)) ? at.inner : path;
 }
 
 /** Input steps that go to the window that has the keyboard. */
@@ -786,6 +903,8 @@ export type PlaceWidthName =
   | "project"
   | "host"
   | "parent"
+  /** Everywhere on one other machine (`jaira-machine://<id>`). */
+  | "machine"
   | "prefix"
   | "anywhere"
   /** Every place a call about several names (`rm a b`). */
@@ -805,6 +924,15 @@ export interface PlaceWidth {
   place: string;
   /** Places an answer at this width is written at as well — see `answerPlacesOf`. */
   also?: string[];
+  /** On another machine: what a person reads, its name where {@link place} has its id. */
+  label?: string;
+}
+
+/** A place on the machine a call acts on, as an address when that is another one, and as it is here. */
+export function addressOn(inner: string, options: Pick<PlaceOptions, "on">, forPeople = false): string {
+  if (options.on === undefined || isMachineAddress(inner)) return inner;
+  const { machine, device } = options.on;
+  return machineAddress(forPeople ? `${device === "" ? "" : `${device}.`}${machine.name}` : hostOfPoint(options.on), inner);
 }
 
 /** What {@link placeWidthsOf} reads a path against beyond {@link PlaceOptions}. */
@@ -833,6 +961,22 @@ function writtenPath(path: string, project: string | undefined, caseSensitive: b
  * that cannot be read gives `anywhere` alone.
  */
 export function placeWidthsOf(kind: PlaceKind, at: string, options: PlaceWidthOptions = {}): PlaceWidth[] {
+  const point = isMachineAddress(at) ? pointOfCall(kind, at, options) : undefined;
+  if (point !== undefined) return placeWidthsOf(kind, point.inner, placesOn(options, point.point));
+  if (options.on === undefined) return widthsHere(kind, at, options);
+  // On another machine: each width there, everything on that machine, then anywhere at all.
+  const there = kind === "machine" ? [] : widthsHere(kind, at, { ...options, packageOf: undefined }).filter((width) => width.place !== PLACE_ANYWHERE);
+  // A path in the project there is written from `$PROJECT`: bare, it would be the top of its disk.
+  const inner = (place: string): string => (kind === "path" && !isAbsolutePath(place) && !/^[$~]/.test(place) ? `$PROJECT/${place}` : place);
+  return [
+    ...there.map((width) => ({ ...width, place: addressOn(inner(width.place), options), label: addressOn(inner(width.place), options, true) })),
+    { width: "machine", place: addressOn("", options), label: addressOn("", options, true) },
+    { width: "anywhere", place: PLACE_ANYWHERE },
+  ];
+}
+
+/** {@link placeWidthsOf} for a place on the machine its options are about. */
+function widthsHere(kind: PlaceKind, at: string, options: PlaceWidthOptions): PlaceWidth[] {
   const out: PlaceWidth[] = [];
   const push = (width: PlaceWidthName, place: string | undefined): void => {
     if (place !== undefined && place !== "" && !out.some((w) => w.place === place)) out.push({ width, place });

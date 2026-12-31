@@ -571,6 +571,8 @@ import {
   parseEngineConfig,
   parseRemoteProjectKey,
   repositoryIdentity,
+  normalizePath,
+  type JairaDesktopConfig,
   remoteProjectKey,
   PLACED_EVENT,
   TITLE_FAILED_EVENT,
@@ -767,7 +769,9 @@ import {
   type NativeBackgroundListener,
   type LiveShell,
   type TaskShells,
+  registerMachines,
   ShellSandbox,
+  type RealInputPolicy,
   sandboxStatuses,
 } from "@jaira/runtime";
 import { isProcessTaskId, PROCESS_WORKFLOW, withEndedProcesses,type ProcessListAnswer, type ProcessListRequest, type ProcessReadAnswer, type ProcessSummary, type ProcessTreeNode, type TerminalRead, type TerminalSignal, type TerminalSummary } from "@jaira/shared";
@@ -954,6 +958,7 @@ import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
 import { fanOutHostFor } from "./fanOut";
 import { Fleet, TAILNET_HEALTH } from "./fleet";
+import { ToolMachines } from "./toolMachines";
 import { designRuntimeSource, type ServedBody } from "./designRuntime";
 import { artifactUrl, filesAt } from "@jaira/runtime";
 import { publishedMime, type AddCommentRequest, type ArtifactComment, type PublishedArtifact, type PublishedVersion, type SaveArtifactRequest } from "@jaira/shared";
@@ -1224,6 +1229,9 @@ export interface KeychainPort {
  * The grouping key is the path, EXCEPT for unknown fields: those all sit at the parent's path, so two
  * misspelled keys in one object would collapse into one row. They key on the offending name instead.
  */
+/** When an agent may take the real mouse and keyboard, as the `desktop` settings say it. */
+const realInputOf = (desktop: JairaDesktopConfig): RealInputPolicy => ({ idleMs: Math.round(desktop.idleSeconds * 1000), waitMs: Math.round(desktop.waitSeconds * 1000), whenBusy: desktop.whenBusy, stopWhenTouched: desktop.stopWhenTouched });
+
 /** One allowed value, as it would be written in the file — quoted when it is a string. */
 function literal(value: unknown): string {
   return typeof value === "string" ? `"${value}"` : JSON.stringify(value);
@@ -1948,6 +1956,19 @@ export class AppService {
       publish: (message) => this.publish(message, true),
       log: (level, message) => this.log({ level, source: "machines", message }),
       hasReplica: (machineId, dir) => this.replicator.hasReplica(machineId, dir),
+    });
+    this.toolMachines = new ToolMachines({
+      baseDir: this.baseDir,
+      self: () => this.fleet.identity(),
+      peers: () => this.fleet.peers(),
+      client: (machineId) => this.fleet.client(machineId),
+      onPeerState: (listener) => void this.fleet.onPeerState(listener),
+      projectOn: (machineId, project) => this.projectOn(machineId, project),
+      runWith: (from, carried) => {
+        const config = this.effectiveConfig();
+        const { onDriving, mayDrive } = this.drivingHooks(remoteProjectKey(from.id, carried.project), carried.taskId, `@${carried.turn}`);
+        return { sandbox: new ShellSandbox({ setting: () => sandboxOf(this.effectiveConfig()), baseDir: this.baseDir }), system: { onDriving, mayDrive, realInput: () => realInputOf(config.desktop) } };
+      },
     });
     this.workspaces = new WorkspaceMaker({
       baseDir: this.baseDir,
@@ -3111,7 +3132,9 @@ export class AppService {
   // --- an agent's hands on the desktop (decision 0019, ruling 6) ---------------------------------
 
   /** The `control_input` call running now, and how to stop it — what the app's band shows while it lasts. */
-  private drivingNow: { driving: DesktopDriving; stop?: () => void } | undefined;
+  private drivingNow: { driving: DesktopDriving; key: string; stop?: () => void } | undefined;
+  /** How often the person has written to each task: said with a call to another machine (`CarriedCall.turn`). */
+  private readonly personTurns = new Map<string, number>();
   /** The tasks the person stopped from using the mouse and keyboard, until they next write to them. */
   private readonly drivingStopped = new Set<string>();
 
@@ -3128,18 +3151,22 @@ export class AppService {
   stopDriving(): void {
     const now = this.drivingNow;
     if (now === undefined) return;
-    this.drivingStopped.add(`${now.driving.project}/${now.driving.taskId}`);
+    this.drivingStopped.add(now.key);
     now.stop?.();
     this.log({ level: "info", source: "system", message: "the person stopped an agent using the mouse and keyboard", project: now.driving.project, taskId: now.driving.taskId });
   }
 
   /** The System tools' hooks for one task: the band, and whether the person has stopped it driving. */
   private systemHooksFor(open: ProjectSession, taskId: string): { onDriving: (event: DrivingEvent) => void; mayDrive: () => string | undefined } {
-    const project = this.refOfSession(open);
-    const key = `${project}/${taskId}`;
+    return this.drivingHooks(this.refOfSession(open), taskId);
+  }
+
+  /** The same, for a task of this machine's or — by its project's key here — of another's that drives this desktop. */
+  private drivingHooks(project: string, taskId: string, turn = ""): { onDriving: (event: DrivingEvent) => void; mayDrive: () => string | undefined } {
+    const key = `${project}/${taskId}${turn}`;
     return {
       onDriving: (event) => {
-        if (event.active) this.drivingNow = { driving: { project, taskId, since: Date.now() }, ...(event.stop !== undefined ? { stop: event.stop } : {}) };
+        if (event.active) this.drivingNow = { driving: { project, taskId, since: Date.now() }, key, ...(event.stop !== undefined ? { stop: event.stop } : {}) };
         else if (this.drivingNow?.driving.project === project && this.drivingNow.driving.taskId === taskId) this.drivingNow = undefined;
         this.publish({ type: "desktop:driving", driving: this.driving() });
       },
@@ -3525,6 +3552,8 @@ export class AppService {
 
   /** Other machines' workspaces, used from here (decision 0013 §4, §7). */
   readonly federation: Federation;
+  /** The machines a tool call can name, and the calls carried between them (decision 0037). */
+  private readonly toolMachines: ToolMachines;
   /** Making a workspace on this machine: clone or copy, open, bring, set up (decision 0027). */
   readonly workspaces: WorkspaceMaker;
   /** This machine's copy of the fleet's tasks (decision 0013 §6). */
@@ -4728,6 +4757,8 @@ export class AppService {
       "fleet:capacity": () => this.capacity(),
       // A machine making a workspace from a folder here, or bringing files git ignores from one (decision 0027).
       ...this.workspaces.peerHandlers(),
+      // A tool a conversation there points at this machine (decision 0037).
+      ...this.toolMachines.handlersFor(caller),
       // Its half of an environment (`environment:view` on the machine that asks): its room to run, and
       // what its workspaces' checkouts say of themselves.
       "fleet:environment": ((request: { dirs?: string[] }) => this.localEnvironment((request.dirs ?? []).filter((d): d is string => typeof d === "string").slice(0, 64))) as (request: never) => unknown,
@@ -4752,6 +4783,17 @@ export class AppService {
         return null;
       }) as (request: never) => unknown,
     };
+  }
+
+  /** The folder on another machine that is a clone of the same repository — when it has exactly one open. */
+  private projectOn(machineId: string, project: string): string | undefined {
+    const identity = this.repositoryOf(project);
+    if (identity === undefined) return undefined;
+    const there = this.federation.remoteProjects().flatMap((summary) => {
+      const key = summary.identity === identity ? parseRemoteProjectKey(summary.project) : undefined;
+      return key !== undefined && key.machineId === machineId ? [normalizePath(key.dir)] : [];
+    });
+    return there.length === 1 ? there[0] : undefined;
   }
 
   /** Each open project's repository identity, read once from git. */
@@ -8057,13 +8099,24 @@ export class AppService {
       keep: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }),
       ...this.systemHooksFor(open, taskId),
       processes: this.processesOf(taskId, open, config),
-      realInput: () => ({ idleMs: Math.round(desktop.idleSeconds * 1000), waitMs: Math.round(desktop.waitSeconds * 1000), whenBusy: desktop.whenBusy, stopWhenTouched: desktop.stopWhenTouched }),
+      realInput: () => realInputOf(desktop),
     });
     // Every process a tool call other than `shell` starts is a terminal too, linked to that call
     // (decision 0028, amended 2026-11-21): `git_push`'s `git push`, a merge request tool's `gh`.
     // `shell` keeps its own, which can be typed into.
     const toolTerminals = this.terminals.forTask(taskId, open.key);
     for (const [name, tool] of registry.tools) if (name !== "shell") registry.tools.set(name, withProcessTerminals(name, tool, toolTerminals));
+    // A call that names a machine is carried there, by the same tools (decision 0037).
+    const machines = this.toolMachines.directoryFor(this.refOfSession(open), workspace.root, workspace.isWorktree ? workspace.root : undefined);
+    registerMachines(registry, {
+      machines,
+      task: `${open.key}/${taskId}`,
+      keep: (name, bytes) => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }).save(name, bytes),
+      run: (machine, call, signal) => {
+        const conversation = this.refOfSession(open);
+        return this.toolMachines.run(machine, { call, project: conversation, taskId, turn: this.personTurns.get(`${conversation}/${taskId}`) ?? 0 }, signal);
+      },
+    });
 
     // The run's half of `ToolSpec.alwaysGranted` — the chat path gets it inside `planAgentTools`,
     // and a run resolves `environment.tools` through the engine instead, so it has to be folded in
@@ -8439,6 +8492,7 @@ export class AppService {
         workspaceRoot: workspace.root,
         // What `$WORKTREE` on a line names (decision 0023 §3.2).
         ...(workspace.isWorktree ? { worktree: workspace.root } : {}),
+        machines,
         grants: open.approvals.grants(taskId),
         // A call a rule refused is a step under the call, as a function's verdict is.
         onRefused: (refused) => this.recordRuleRefusal(open, taskId, refused),
@@ -9223,7 +9277,11 @@ export class AppService {
     const kept = open.project.tasks.tryRead(request.taskId)?.chatSettings;
     if (kept !== undefined) request = { ...request, overrides: { ...kept, ...(request.overrides ?? {}) } };
     // The person writing again is what lets a task they stopped use the mouse and keyboard again.
-    if (origin.by !== "host") this.drivingStopped.delete(`${this.refOfSession(open)}/${request.taskId}`);
+    if (origin.by !== "host") {
+      const spoken = `${this.refOfSession(open)}/${request.taskId}`;
+      this.drivingStopped.delete(spoken);
+      this.personTurns.set(spoken, (this.personTurns.get(spoken) ?? 0) + 1);
+    }
     // The account this message spends, when its model says (a preset decides later and cannot be held
     // here). Known to be SPENT ⇒ the message waits for the reset instead of being refused —
     // deterministic, from the reading, never a guess. "Send now anyway" and the reset itself send with

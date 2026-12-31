@@ -80,6 +80,7 @@ export * from "./workflowTools";
 export * from "./gitTools";
 export * from "./ciTools";
 export * from "./systemTools";
+export * from "./machineTools";
 export * from "./ciArtifacts";
 export * from "./ciLog";
 export * from "./artifactSink";
