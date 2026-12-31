@@ -6,10 +6,10 @@
  * task, from the first wait, oldest match first, never answered for being unattended, and kept across
  * a restart for a task that resumes.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { eventually } from "@jaira/testing";
 import { loadBundle } from "@declarative-ai/hw";
-import type { EventName, EventWaitPort, JairaEvent } from "@jaira/shared";
+import type { EventDelivery, EventName, EventQueuePort, EventWaitPort, JairaEvent, SchedulePort } from "@jaira/shared";
 import { buildPromptExecutor, executeWorkflow, newRegistry, statusOfResult } from "../src/wiring";
 import { hostCalleeSignatures } from "../src/userEvents";
 import { checkEventWait, EVENT_CAPABILITIES, EventHub, ON_EVENT, RECENT_MS, registerUnservedEvents } from "../src/eventHub";
@@ -248,5 +248,135 @@ describe("across a restart", () => {
     expect(hub.list()).toEqual([]);
     hub.deliver(push("main"));
     expect(hub.queued("t1", "git.pushed")).toEqual([]);
+  });
+});
+
+describe("schedule.due", () => {
+  const MINUTE = 60_000;
+  /** Schedules' last moments, as the store keeps them. */
+  class MemorySchedules implements SchedulePort {
+    readonly rows = new Map<string, number>();
+    last(taskId: string, schedule: string): number | undefined {
+      return this.rows.get(`${taskId} ${schedule}`);
+    }
+    set(taskId: string, schedule: string, at: number): void {
+      this.rows.set(`${taskId} ${schedule}`, at);
+    }
+    closeTask(taskId: string): void {
+      for (const key of [...this.rows.keys()]) if (key.startsWith(`${taskId} `)) this.rows.delete(key);
+    }
+  }
+  const start = new Date(2026, 11, 28, 8, 0).getTime();
+  afterEach(() => void vi.useRealTimers());
+
+  it("comes due by the clock, again and again, each counted from the last and not from when it was looked for", async () => {
+    vi.useFakeTimers({ now: start });
+    const hub = new EventHub({ schedules: new MemorySchedules() });
+    const got: EventDelivery[] = [];
+    const wait = (): Promise<unknown> => hub.wait("t1", "schedule.due", { every: "10m" }, { waiter: "guard" }).then((d) => got.push(d!));
+    let waiting = wait();
+    await vi.advanceTimersByTimeAsync(9 * MINUTE);
+    expect(got).toEqual([]);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await waiting;
+    expect(got[0]).toMatchObject({ name: "schedule.due", payload: { schedule: "every 10m", due_at: new Date(start + 10 * MINUTE).toISOString(), date: "2026-12-28", missed: 0 } });
+    // What it started took three minutes: the next is still on the ten.
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    waiting = wait();
+    await vi.advanceTimersByTimeAsync(7 * MINUTE);
+    await waiting;
+    expect((got[1]!.payload as { due_at: string }).due_at).toBe(new Date(start + 20 * MINUTE).toISOString());
+    expect(hub.list()).toEqual([]);
+  });
+
+  it("is due at once, and once, for what passed while nothing was armed", async () => {
+    vi.useFakeTimers({ now: start });
+    const schedules = new MemorySchedules();
+    const abort = new AbortController();
+    void new EventHub({ schedules }).wait("t1", "schedule.due", { every: "1h" }, { waiter: "guard", signal: abort.signal });
+    abort.abort();
+    // JaiRA was closed for most of the day.
+    vi.setSystemTime(start + 5.5 * 60 * MINUTE);
+    const hub = new EventHub({ schedules });
+    expect((await hub.wait("t1", "schedule.due", { every: "1h" }, { waiter: "guard" }))?.payload).toMatchObject({ missed: 4, due_at: new Date(start + 5 * 60 * MINUTE).toISOString() });
+    const next = hub.wait("t1", "schedule.due", { every: "1h" }, { waiter: "guard" });
+    expect(hub.list()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    expect((await next)?.payload).toMatchObject({ missed: 0 });
+  });
+
+  it("gives one moment to one of two rules on the same schedule, and forgets a task that ended", async () => {
+    vi.useFakeTimers({ now: start });
+    const schedules = new MemorySchedules();
+    const hub = new EventHub({ schedules });
+    let fired = 0;
+    for (let i = 0; i < 2; i++) void hub.wait("t1", "schedule.due", { at: "09:00" }, { waiter: "guard" }).then((d) => d !== undefined && (fired += 1));
+    await vi.advanceTimersByTimeAsync(61 * MINUTE);
+    expect(fired).toBe(1);
+    expect(hub.list()).toHaveLength(1);
+    hub.forgetTask("t1");
+    expect(schedules.rows.size).toBe(0);
+    expect(hub.list()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(48 * 60 * MINUTE);
+    expect(schedules.rows.size).toBe(0);
+  });
+
+  it("is refused when it does not say when", () => {
+    expect(checkEventWait("schedule.due", undefined)).toMatchObject({ error: expect.stringContaining("say when") });
+    expect(checkEventWait("schedule.due", { every: "5s" })).toMatchObject({ error: expect.stringContaining("a minute or longer") });
+    expect(checkEventWait("schedule.due", { at: ["9:00"], days: "mon-fri" })).toEqual({ name: "schedule.due", filter: { at: ["9:00"], days: "mon-fri" } });
+  });
+});
+
+describe("webhook.received", () => {
+  const sent = (hook: string, n: number): JairaEvent => ({ name: "webhook.received", payload: { hook, method: "POST", query: {}, headers: {}, body: { n } } });
+  const nOf = (d: EventDelivery | undefined): unknown => (d?.payload as { body?: { n?: number } } | undefined)?.body?.n;
+  class MemoryQueue implements EventQueuePort {
+    rows: Array<{ id: number; taskId: string; topic: string; delivery: EventDelivery }> = [];
+    private next = 1;
+    constructor(private readonly waits: MemoryWaits) {}
+    tasks(topic: string): string[] {
+      return [...this.waits.rows.keys()].filter((key) => key.endsWith(` ${topic}`)).map((key) => key.split(" ")[0]!);
+    }
+    add(taskId: string, topic: string, delivery: EventDelivery): number {
+      this.rows.push({ id: this.next, taskId, topic, delivery: JSON.parse(JSON.stringify(delivery)) as EventDelivery });
+      return this.next++;
+    }
+    list(taskId: string, topic: string): Array<{ id: number; delivery: EventDelivery }> {
+      return this.rows.filter((row) => row.taskId === taskId && row.topic === topic);
+    }
+    remove(id: number): void {
+      this.rows = this.rows.filter((row) => row.id !== id);
+    }
+  }
+
+  it("is kept until its rule takes it, over a restart, once", async () => {
+    const waits = new MemoryWaits();
+    const queue = new MemoryQueue(waits);
+    const before = new EventHub({ waits, queue });
+    const first = before.wait("t1", "webhook.received", { hook: "deploys" }, { waiter: "guard" });
+    expect(before.deliver(sent("deploys", 1))).toBe(1);
+    expect(nOf(await first)).toBe(1);
+    // Taken as it came: nothing to keep.
+    expect(queue.rows).toEqual([]);
+    // The rule is busy, then JaiRA closes with one kept.
+    expect(before.deliver(sent("deploys", 2))).toBe(1);
+    before.close();
+
+    const after = new EventHub({ waits, queue });
+    // One more before the resumed task has armed again: it is still waited for.
+    expect(after.deliver(sent("deploys", 3))).toBe(1);
+    expect(after.deliver(sent("other", 9))).toBe(0);
+    expect(nOf(await after.wait("t1", "webhook.received", { hook: "deploys" }, { waiter: "guard" }))).toBe(2);
+    expect(nOf(await after.wait("t1", "webhook.received", { hook: "deploys" }, { waiter: "guard" }))).toBe(3);
+    expect(queue.rows).toEqual([]);
+    expect(await after.wait("t1", "webhook.received", { hook: "deploys" }, { waiter: "guard", timeoutMs: 5 })).toBeUndefined();
+  });
+
+  it("says it reached nobody when nothing waits for that webhook", () => {
+    const hub = new EventHub();
+    void hub.wait("t1", "webhook.received", { hook: "alerts" }, { waiter: "guard" });
+    expect(hub.deliver(sent("deploys", 1))).toBe(0);
+    expect(hub.deliver(sent("alerts", 1))).toBe(1);
   });
 });

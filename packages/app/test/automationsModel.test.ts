@@ -19,15 +19,18 @@ import {
   spliceOfRef,
   automationsReadOf,
   automationsWritesOf,
+  eventOnAnywhere,
   eventPicksOf,
   eventsTaskOf,
   filterCovers,
   filterFormOf,
+  filterKeysOf,
   filterOfForm,
   filterSchemaOf,
   filtersMeet,
   flagText,
   freshLineName,
+  hookOf,
   ignoredOfSplice,
   lineFlagsOf,
   linesProblem,
@@ -489,5 +492,45 @@ describe("the settings' six layers (decision 0023, amended 2026-11-18)", () => {
     expect(sharedStepsWritesOf(held, "mr_opened", mrOpened.steps, "you")).toEqual([{ layer: "you", stateId: automationStateIdOf("mr_opened"), remove: true }]);
     // This machine's page does not see Just you's copy: it reads Shared's steps.
     expect(automationsReadOf(held, "machine").stepsOf("mr_opened")).toEqual({ steps: mrOpened.steps, from: "base" });
+  });
+});
+
+describe("schedules and webhooks (decision 0038)", () => {
+  const line = (name: string, event: string, filter: AutomationLine["filter"] = {}): AutomationLine => ({ name, event, filter, steps: [{ kind: "notify", text: "x" }] });
+  const own = (lines: AutomationLine[]) => lines.map((l) => ({ line: l, from: "own" as const, ignored: false }));
+
+  it("are written and read back as any line's guard is", () => {
+    const mornings = line("mornings", "schedule.due", { at: ["09:00", "17:30"], days: "mon-fri" });
+    expect(parseWhen(whenOf(mornings.event, mornings.filter))).toEqual({ event: "schedule.due", filter: { at: ["09:00", "17:30"], days: "mon-fri" } });
+    expect(hookOf(line("d", "webhook.received", { hook: "deploys" }))).toBe("deploys");
+    expect(hookOf(line("d", "webhook.received"))).toBeUndefined();
+  });
+
+  it("need no switch, and only the same schedule stands in the way of another", () => {
+    expect(eventOnAnywhere({}, "schedule.due")).toBe(true);
+    expect(eventOnAnywhere({}, "webhook.received")).toBe(true);
+    const flags = lineFlagsOf(own([line("a", "schedule.due", { at: "9:00" }), line("b", "schedule.due", { at: "17:00" }), line("c", "schedule.due", { at: "09:00" }), line("d", "schedule.due", { every: "1h" })]), {} as never);
+    expect(flags).toEqual([[], [], [{ kind: "never", by: "a" }], []]);
+  });
+
+  it("ask for one length of time and one name, and offer times only where there is no `every`", () => {
+    const types = (event: string) => Object.fromEntries(Object.entries(filterSchemaOf(event)["properties"] as Record<string, { type: string }>).map(([key, { type }]) => [key, type]));
+    expect(types("schedule.due")).toEqual({ every: "string", at: "array", days: "array" });
+    expect(types("webhook.received")).toEqual({ hook: "string" });
+    expect(filterFormOf({ every: "1h" })).toEqual({ every: "1h" });
+    expect(filterOfForm({ every: " 1h ", at: [] })).toEqual({ every: "1h" });
+    expect(filterOfForm({ hook: "" })).toEqual({});
+    expect(filterKeysOf(line("a", "schedule.due"), [])).toEqual({ shown: [], offered: ["every", "at", "days"] });
+    expect(filterKeysOf(line("a", "schedule.due", { every: "1h" }), [])).toEqual({ shown: ["every"], offered: [] });
+    expect(filterKeysOf(line("a", "schedule.due", { at: "09:00" }), [])).toEqual({ shown: ["at"], offered: ["days"] });
+    // Emptied to be typed again: still there, and the others offered with it.
+    expect(filterKeysOf(line("a", "schedule.due"), ["every"])).toEqual({ shown: ["every"], offered: ["at", "days"] });
+    expect(filterKeysOf(line("a", "git.pushed", { branch: "main" }), [])).toEqual({ shown: ["branch"], offered: ["remote", "author"] });
+  });
+
+  it("are not written until they say when, or which", () => {
+    expect(linesProblem([line("a", "schedule.due")])).toContain("a: ");
+    expect(linesProblem([line("a", "webhook.received")])).toContain("name the webhook");
+    expect(linesProblem([line("a", "schedule.due", { every: "1h" }), line("b", "webhook.received", { hook: "d" })])).toBeUndefined();
   });
 });

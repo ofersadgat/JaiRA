@@ -544,6 +544,11 @@ export interface TaskDetail {
    */
   listening?: string[];
   /**
+   * When this task wakes (epoch ms), while all it is doing is a `sleep` — what the activity strip says
+   * of it: "Asleep until 09:00". Live only, like {@link listening}.
+   */
+  asleepUntil?: number;
+  /**
    * How the task came to run where it does (decision 0013 §5) — read off its journal's `jaira.placed`
    * row. Absent for a task that was never placed: one in a project with a single workspace.
    */

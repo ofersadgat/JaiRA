@@ -46,6 +46,12 @@ describe("a record, read as a call", () => {
     expect(call.args).toEqual({ maxSeverityRank: 1, iteration: 3 });
   });
 
+  it("reads an argument of words as the words, and one not resolved as it stands", () => {
+    const of = (binding: unknown) => readCall({ ...SCORE, request: { kind: "function", functionRef: "sleep", input: { until: { kind: "text", binding } } } } as OperationRecordView).args["until"];
+    expect(of({ text: "2027-01-02T08:04:51.541Z" })).toBe("2027-01-02T08:04:51.541Z");
+    expect(of({ ref: ".inputs.when" })).toEqual({ ref: ".inputs.when" });
+  });
+
   it("unwraps the result envelope, because `{value: 0.63}` is 0.63 with a word in front of it", () => {
     expect(readCall(SCORE).result).toBe(0.6333333333333333);
   });

@@ -34,7 +34,7 @@ import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalSe
 import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
-import { EVENT_NAMES, EVENT_SPECS, isEventName, type EventName } from "./events";
+import { EVENT_NAMES, EVENT_SPECS, hasEventSwitch, isEventName, type EventName } from "./events";
 
 /**
  * How each provider route is REACHED, and the named presets.
@@ -1639,12 +1639,12 @@ export interface EnabledEvent {
 
 /**
  * Whether an event is on — for a `git.*` event, on the remote named (its `remotes` entry, else
- * `enabled`); for a `task.*` event, `enabled` alone. Whether the remote has a signed-in connection is
+ * `enabled`); for a `task.*` event, `enabled` alone; a schedule and a webhook are on unless said off. Whether the remote has a signed-in connection is
  * not this function's question: a remote with none is not watched at all.
  */
 export function isEventEnabled(config: Pick<JairaConfig, "events">, name: EventName, remote?: string): boolean {
   const setting = config.events[name];
-  if (setting === undefined) return false;
+  if (setting === undefined) return !hasEventSwitch(name);
   const override = remote === undefined ? undefined : setting.remotes?.[remote];
   return override ?? setting.enabled;
 }

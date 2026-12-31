@@ -12,6 +12,7 @@ import {
   type EventsStatusView,
   type JairaEventsConfig,
   type SetLayer,
+  type WebhookAddress,
   type WorkflowLayer,
   type WorkflowSource,
   type WritableSetLayer,
@@ -105,12 +106,14 @@ export interface AutomationsViewProps {
   onEditFile: () => void;
   onOpenEvents: () => void;
   onOpenConnections?: () => void;
+  /** Where a webhook of this page's project is reached; `renew` gives it a new address. */
+  webhook?: (hook: string, renew?: boolean) => Promise<WebhookAddress>;
 }
 
 /** The connection a line's event comes through: the remote its filter names, else the first. */
 export function badgeFor(line: AutomationLine, status: EventsStatusView | null): ConnectionBadge | undefined {
   if (!isEventName(line.event)) return undefined;
-  if (EVENT_SPECS[line.event].group === "task") return JAIRA_BADGE;
+  if (EVENT_SPECS[line.event].group !== "remote") return JAIRA_BADGE;
   const remotes = status?.remotes ?? [];
   const named = typeof line.filter.remote === "string" ? remotes.find((remote) => remote.name === line.filter.remote) : undefined;
   const remote = named ?? remotes[0];
@@ -163,6 +166,7 @@ export interface AutomationsPaneProps {
   onEditFile: (layer: WorkflowLayer) => void;
   onOpenEvents: () => void;
   onOpenConnections: () => void;
+  webhook?: (hook: string, renew?: boolean) => Promise<WebhookAddress>;
 }
 
 /** How long an edit rests before it is written — a name or a value is typed a letter at a time. */
@@ -354,6 +358,7 @@ export function useAutomationsHost(props: AutomationsPaneProps): { props: Automa
       onEditFile: () => props.onEditFile(fileLayer),
       onOpenEvents: props.onOpenEvents,
       onOpenConnections: props.onOpenConnections,
+      ...(props.webhook !== undefined ? { webhook: props.webhook } : {}),
     },
   };
 }

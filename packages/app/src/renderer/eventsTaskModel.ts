@@ -63,5 +63,6 @@ export function useEventsTaskAutomations(props: EventsTaskAutomationsProps): Aut
     onEditFile: props.onEditFile,
     onOpenEvents: props.onOpenEvents,
     onOpenConnections: props.onOpenConnections,
+    webhook: (hook, renew) => invoke("events:webhook", { project, hook, ...(renew === true ? { renew } : {}) }),
   };
 }

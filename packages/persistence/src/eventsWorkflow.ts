@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { snapshotHash, type EngineEvent, type WorkflowBundle } from "@declarative-ai/hw";
 import type { JsonValue } from "@declarative-ai/json";
-import { isEventName, type EventDelivery, type JairaBasePaths, type StartingState, type TaskMeta } from "@jaira/shared";
+import { isEventName, onEventCallsOf, scheduleOf, type EventDelivery, type JairaBasePaths, type StartingState, type TaskMeta } from "@jaira/shared";
 import { loadWorkflowBundle } from "./permissionSets";
 import type { Project } from "./project";
 import { readWorkflowFiles } from "./snapshots";
@@ -41,6 +41,8 @@ export interface EventsWorkflowReading {
   hash: string;
   /** Its automations: the root's transitions, by name where one is given, else by target. */
   lines: string[];
+  /** The schedules its rules wait on, as `scheduleOf` says each. */
+  schedules: string[];
 }
 
 /**
@@ -53,9 +55,16 @@ export function readEventsWorkflow(project: Project): EventsWorkflowReading {
     EVENTS_WORKFLOW,
     { ...workflowLoadOptions(project.paths, { path: project.config.workflows.path }), standingLayers: project.config.permissions.layers },
   );
-  const root = bundle.states[bundle.rootId] as { transitions?: ReadonlyArray<{ name?: string; to?: string }> } | undefined;
+  const root = bundle.states[bundle.rootId] as { transitions?: ReadonlyArray<{ name?: string; to?: string; when?: unknown }> } | undefined;
   const lines = (root?.transitions ?? []).map((t, i) => t.name ?? t.to ?? `#${i + 1}`);
-  return { bundle, hash: snapshotHash(bundle), lines };
+  const schedules = (root?.transitions ?? []).flatMap((t) =>
+    onEventCallsOf(t.when).flatMap((call) => {
+      if (call.event !== "schedule.due") return [];
+      const schedule = scheduleOf(call.filter);
+      return "error" in schedule ? [] : [schedule.text];
+    }),
+  );
+  return { bundle, hash: snapshotHash(bundle), lines, schedules };
 }
 
 /** The project's events task: the newest task of `system/events` carrying the system marker. */

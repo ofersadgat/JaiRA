@@ -20,7 +20,7 @@ import type { FSWatcher } from "node:fs";
 import type { DirectedTransitions } from "@declarative-ai/hw";
 import type { Project, TaskWorkspace } from "@jaira/persistence";
 import { LiveCalls } from "@jaira/runtime";
-import type { ApprovalHub, ApprovalJudge, ApprovalRequest, EventHub, InteractionHub, QuestionHub, RemoteEventHub, UnansweredAsk, UserEventHub } from "@jaira/runtime";
+import type { ApprovalHub, ApprovalJudge, ApprovalRequest, EventHub, InteractionHub, QuestionHub, RemoteEventHub, SleepHub, UnansweredAsk, UserEventHub } from "@jaira/runtime";
 import type { InlineFamily, PromptOp } from "@declarative-ai/exec";
 import type { ChatSettings, CommandDescription, PermissionSet, PermissionStackDecl, SyncDirection, WorkflowLayer } from "@jaira/shared";
 import { LiveTurnLog } from "./liveTurns";
@@ -129,6 +129,7 @@ export interface ProjectSessionOptions {
   userEvents: UserEventHub;
   remoteEvents: RemoteEventHub;
   events: EventHub;
+  sleeps: SleepHub;
 }
 
 /**
@@ -382,6 +383,8 @@ export class ProjectSession {
    * ever hears its own project's events.
    */
   readonly events: EventHub;
+  /** The runs asleep (`sleep`), and until when. */
+  readonly sleeps: SleepHub;
   /**
    * The live turn each running task is streaming — main's copy of the renderer's `liveTurn`, held
    * where navigation cannot lose it and served back over `session:live`. See {@link LiveTurnLog}.
@@ -413,6 +416,7 @@ export class ProjectSession {
     this.questions = options.questions;
     this.userEvents = options.userEvents;
     this.remoteEvents = options.remoteEvents;
+    this.sleeps = options.sleeps;
     this.events = options.events;
   }
 
@@ -437,7 +441,8 @@ export class ProjectSession {
    * A rule waiting on the world is waiting too — on the forge (`on_remote_event`) or for an event
    * (`on_event`): resumed on the next open, its guard is armed again, the forge's row keeping its cursor
    * and the event hub's durable starts keeping what the watcher catches up on. An AGENT's
-   * `wait_for_event` is not this: its turn is cut like any other work in flight.
+   * `wait_for_event` is not this: its turn is cut like any other work in flight. A run asleep (`sleep`)
+   * waits on the clock, and the moment it wakes at is in its journal.
    *
    * A tool approval or an agent's question is NOT counted, and is not resumed on the next open: the
    * agent that asked is a process mid-turn, and a quit cuts that turn. The question is not lost with it —
@@ -453,6 +458,8 @@ export class ProjectSession {
     for (const request of [...this.remoteEvents.list(), ...this.events.list().filter((r) => r.waiter === "guard")]) {
       if (this.live.has(request.taskId)) parked.add(request.taskId);
     }
+    // Asleep, and doing nothing else: a run with a model call going beside its `sleep` is at work.
+    for (const { taskId } of this.sleeps.list()) if (this.live.has(taskId) && this.liveCalls.ofTask(taskId).length === 0) parked.add(taskId);
     return parked;
   }
 

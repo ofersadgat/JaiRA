@@ -3,7 +3,8 @@
  * carries, and what a filter on it can say.
  *
  * An event is something that happened on a project's remote — its git (`git.*`), its merge requests
- * (`merge_request.*`), its CI (`pipeline.*`) — or in JaiRA (`task.*`). An event is named as the past
+ * (`merge_request.*`), its CI (`pipeline.*`) — or in JaiRA (`task.*`), or a time that came
+ * (`schedule.due`), or a request something else sent this machine (`webhook.received`, decision 0038). An event is named as the past
  * tense of what happened, which is the tool that does it where there is one (decision 0016 §4:
  * `git.pushed` for `git_push`, `merge_request.commented` for `comment_merge_request`), and one
  * occurrence may carry two names (a merge is `git.merged` and `merge_request.merged`). Here rather than
@@ -30,6 +31,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import { globToRegExp } from "./scopes";
+import { scheduleOf } from "./schedules";
 import type { TaskStatus } from "./task";
 
 // --- the names ------------------------------------------------------------------------------------
@@ -49,21 +51,32 @@ export const EVENT_NAMES = [
   "pipeline.canceled",
   "task.finished",
   "task.failed",
+  "schedule.due",
+  "webhook.received",
 ] as const;
 
 export type EventName = (typeof EVENT_NAMES)[number];
 
-/** Where an event happens: on one of a project's git remotes (its forge), or in JaiRA. */
-export type EventGroup = "remote" | "task";
+/** Where an event happens: on one of a project's git remotes (its forge), in JaiRA, on the clock, or in a request sent here. */
+export type EventGroup = "remote" | "task" | "time" | "web";
 
 /** Whether a string is one of {@link EVENT_NAMES}. */
 export function isEventName(name: unknown): name is EventName {
   return typeof name === "string" && (EVENT_NAMES as readonly string[]).includes(name);
 }
 
-/** The group an event belongs to — its name's first segment, which is the same thing said once. */
+/** The group an event belongs to. */
 export function eventGroupOf(name: EventName): EventGroup {
-  return name.startsWith("task.") ? "task" : "remote";
+  return EVENT_SPECS[name].group;
+}
+
+/**
+ * Whether an event has a switch in Settings → Events. A schedule and a webhook have none: each happens
+ * only because a rule names it, so the rule is the switch — off until settings say `enabled: false`.
+ */
+export function hasEventSwitch(name: EventName): boolean {
+  const group = eventGroupOf(name);
+  return group === "remote" || group === "task";
 }
 
 // --- the payloads ---------------------------------------------------------------------------------
@@ -204,6 +217,33 @@ export interface TaskEventPayload {
   status: TaskStatus;
 }
 
+/** A schedule came due. */
+export interface ScheduleDuePayload {
+  /** The schedule, in one line — `every 30m`, `09:00 on mon-fri`. */
+  schedule: string;
+  /** The moment it was due — ISO 8601. */
+  due_at: string;
+  /** That moment's date where JaiRA runs — `2026-12-30`. */
+  date: string;
+  /** How many of its moments before this one went by without a run: JaiRA was closed, or the run before was still going. */
+  missed: number;
+}
+
+/** A request something else sent to one of this project's webhook addresses. */
+export interface WebhookPayload {
+  /** The webhook's name — what the rule's filter names. */
+  hook: string;
+  method: string;
+  /** The address's query, by name. */
+  query: Record<string, string>;
+  /** The request's headers, names in lower case, without the ones that carry credentials. */
+  headers: Record<string, string>;
+  /** The body: read, when it is JSON or a form; else its text. */
+  body: JsonValue;
+  /** The sender's own id for this delivery, when it gives one. */
+  delivery_id?: string;
+}
+
 /** Each event's payload, by name. */
 export interface EventPayloads {
   "git.pushed": GitPushPayload;
@@ -219,6 +259,8 @@ export interface EventPayloads {
   "pipeline.canceled": PipelinePayload;
   "task.finished": TaskEventPayload;
   "task.failed": TaskEventPayload;
+  "schedule.due": ScheduleDuePayload;
+  "webhook.received": WebhookPayload;
 }
 
 /** One event as it is delivered — its name, and the payload that name carries. Narrows on `name`. */
@@ -335,10 +377,13 @@ const taskSchema = (status: TaskStatus): Schema =>
  *    requests X opened"), and the head commit's author on a push.
  *  - `source_branch`, `target_branch` — a merge request's own two branches.
  *
+ *  - `every`, or `at` and `days` — a schedule's own: they say WHEN rather than narrow (`./schedules`).
+ *  - `hook` — a webhook's name, exactly.
+ *
  * Branches and remotes match case-sensitively, as git's refs do; an author does not, as neither
  * forge's logins do.
  */
-export const EVENT_FILTER_KEYS = ["branch", "remote", "author", "source_branch", "target_branch"] as const;
+export const EVENT_FILTER_KEYS = ["branch", "remote", "author", "source_branch", "target_branch", "every", "at", "days", "hook"] as const;
 
 export type EventFilterKey = (typeof EVENT_FILTER_KEYS)[number];
 
@@ -494,7 +539,58 @@ export const EVENT_SPECS: { readonly [N in EventName]: EventSpec & { name: N } }
     branches: undefined,
     schema: taskSchema("failed"),
   },
+  "schedule.due": {
+    name: "schedule.due",
+    group: "time",
+    label: "On a schedule",
+    hint: "A time came: every so often, or at a time of day. Missed while JaiRA was closed, it runs once at the next start.",
+    filters: ["every", "at", "days"],
+    branches: undefined,
+    schema: object({
+      schedule: text("schedule", "The schedule — every 30m, 09:00 on mon-fri."),
+      due_at: text("due at", "The moment it was due — ISO 8601."),
+      date: text("date", "That moment's date where JaiRA runs — 2026-12-30."),
+      missed: { type: "integer", title: "missed", description: "How many of its moments before this one went by without a run." },
+    }),
+  },
+  "webhook.received": {
+    name: "webhook.received",
+    group: "web",
+    label: "Webhook received",
+    hint: "Another program sent a request to this webhook's address.",
+    filters: ["hook"],
+    branches: undefined,
+    schema: object(
+      {
+        hook: text("webhook", "The webhook's name."),
+        method: text("method", "How it was sent — POST or PUT."),
+        query: { type: "object", title: "query", description: "The address's query, by name." },
+        headers: { type: "object", title: "headers", description: "The request's headers, names in lower case, without the ones that carry credentials." },
+        body: { title: "body", description: "What was sent: read, when it is JSON or a form; else its text." },
+        delivery_id: text("delivery", "The sender's own id for this delivery, when it gives one."),
+      },
+      ["delivery_id"],
+    ),
+  },
 };
+
+/** A webhook's name: part of its address, so letters, digits, `-` and `_`. */
+export const isHookName = (name: unknown): name is string => typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name);
+
+/** What is wrong with a filter whose event takes more than globs — a schedule's, a webhook's — or `undefined`. */
+export function eventFilterProblem(name: EventName, filter: Readonly<Record<string, string | readonly string[] | undefined>> | undefined): string | undefined {
+  if (name === "schedule.due") {
+    const read = scheduleOf(filter);
+    return "error" in read ? read.error : undefined;
+  }
+  if (name === "webhook.received") {
+    const hook = filter?.["hook"];
+    const one = Array.isArray(hook) && hook.length === 1 ? (hook[0] as string) : hook;
+    if (one === undefined || (Array.isArray(one) && one.length === 0)) return "name the webhook: hook ('deploys')";
+    if (!isHookName(one)) return "hook is one name of letters, digits, - and _";
+  }
+  return undefined;
+}
 
 // --- matching -------------------------------------------------------------------------------------
 
@@ -506,6 +602,13 @@ export function eventFilterValues(event: JairaEvent, key: EventFilterKey): strin
   switch (key) {
     case "remote":
       return [String(payload["remote"])];
+    case "hook":
+      return [String(payload["hook"])];
+    case "every":
+    case "at":
+    case "days":
+      // They say when; whether an event is this schedule's is asked of the whole filter, below.
+      return undefined;
     case "branch": {
       const field = EVENT_SPECS[event.name].branches;
       if (field === undefined) return undefined;
@@ -538,6 +641,10 @@ export function matchesGlobs(value: string, patterns: string | readonly string[]
  */
 export function matchesEventFilter(event: JairaEvent, filter: EventFilter | undefined): boolean {
   if (filter === undefined) return true;
+  if (event.name === "schedule.due") {
+    const schedule = scheduleOf(filter);
+    return !("error" in schedule) && schedule.text === event.payload.schedule;
+  }
   for (const [key, patterns] of Object.entries(filter) as Array<[string, string | readonly string[] | undefined]>) {
     if (patterns === undefined) continue;
     if (!(EVENT_FILTER_KEYS as readonly string[]).includes(key)) return false;
@@ -590,6 +697,10 @@ export function eventSummary(event: { name: string; payload?: unknown }): string
       case "task.finished":
       case "task.failed":
         return typeof payload["title"] === "string" ? `"${payload["title"]}"` : "";
+      case "schedule.due":
+        return typeof payload["schedule"] === "string" ? payload["schedule"] : "";
+      case "webhook.received":
+        return typeof payload["hook"] === "string" ? payload["hook"] : "";
     }
   })().trim();
   return words.length > 0 ? `${event.name} ${words}` : event.name;
@@ -621,6 +732,10 @@ export function eventRef(event: { name: string; payload?: unknown }): string | u
     case "merge_request.merged":
     case "merge_request.closed":
       return typeof request?.number === "number" ? requestNumber(payload, request.number) : undefined;
+    case "schedule.due":
+      return typeof payload["schedule"] === "string" ? payload["schedule"] : undefined;
+    case "webhook.received":
+      return typeof payload["hook"] === "string" ? payload["hook"] : undefined;
     default:
       return undefined;
   }

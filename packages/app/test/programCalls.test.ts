@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatCallPlace, InstanceNode, OperationRecordView } from "@jaira/shared/browser";
 import { ANY, CALL_RENDERERS, functionNameOf, lookup, registryOf, roleOf, visibilityOf, withOverrides } from "../src/renderer/callRenderers";
 import { STEP_SLACK_MS, programCallInstance, programCallsOf, stepBlockOf, stepOf, stepsAt, weaveProgramCalls } from "../src/renderer/programCalls";
-import type { ToolEntry, TranscriptEntry } from "../src/renderer/transcript";
+import { liveStatusOf, type ToolEntry, type TranscriptEntry } from "../src/renderer/transcript";
 
 describe("the registry", () => {
   const registry = registryOf({
@@ -82,6 +82,14 @@ const notice = (at: number): InstanceNode =>
 const lesson = (at: number): InstanceNode =>
   state("call_3", at, { status: "completed", request: { kind: "function", functionRef: "start_task", input: { workflow: { kind: "text", binding: { text: "improve/lesson" } } } }, result: { value: { ok: true, key: "improve/lesson", workflow: "improve/lesson" } } });
 const clock = (at: number): InstanceNode => state("call_4", at, { status: "completed", request: { kind: "function", functionRef: "now", input: {} }, result: { value: at } });
+
+describe("a script's sleep, off its record as the engine writes it", () => {
+  it("is asleep until its moment, whatever its step is called", () => {
+    const nap = state("sleep", T, { status: "open", request: { kind: "function", functionRef: "sleep", input: { until: { kind: "text", binding: { text: "2027-01-02T08:04:51.541Z" } } } } }, { label: "sleep 2 days", endedAt: undefined } as never);
+    const calls = programCallsOf({ instanceId: "i-nap", stateId: "session", status: "running", index: 0, superseded: false, startedAt: T, children: [nap] } as unknown as InstanceNode, records);
+    expect(liveStatusOf(weaveProgramCalls([], calls, "task"), null, true)).toEqual({ kind: "asleep", until: Date.parse("2027-01-02T08:04:51.541Z") });
+  });
+});
 
 const root = {
   instanceId: "i-root",

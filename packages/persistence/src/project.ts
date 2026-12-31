@@ -43,6 +43,8 @@ import { JobStore, type JobRow } from "./jobs";
 import { InteractionStore } from "./interactions";
 import { RemoteHandleStore } from "./remoteHandles";
 import { EventWaitStore, RepoWatchStore } from "./repoWatch";
+import { EventQueueStore, ScheduleStore, WebhookStore } from "./eventStores";
+import { EVENTS_TASK } from "./eventsWorkflow";
 import { SqliteEventLog } from "./eventLog";
 import { RuntimeStore } from "./runtime";
 import { readRepositoryIdentity } from "@mist-weaver-framework/projects/node";
@@ -106,6 +108,10 @@ export interface Project {
   repoWatch: RepoWatchStore;
   /** When each task's guards first waited on each event name (decision 0010 §3). */
   eventWaits: EventWaitStore;
+  /** Requests kept until their task takes them, schedules' last moments, and this project's webhooks (decision 0038). */
+  eventQueue: EventQueueStore;
+  schedules: ScheduleStore;
+  webhooks: WebhookStore;
   /** What `config.storage` did to this connection — see {@link applyStorage}. Empty when everything
    *  is in the database, which is the default. */
   storage: StorageReport;
@@ -615,6 +621,9 @@ function openAt(
     remotes: new RemoteHandleStore(db, workspace),
     repoWatch: new RepoWatchStore(db, workspace),
     eventWaits: new EventWaitStore(db),
+    eventQueue: new EventQueueStore(db),
+    schedules: new ScheduleStore(db, workspace, (taskId) => (tasks.tryRead(taskId)?.system === EVENTS_TASK ? EVENTS_TASK : taskId)),
+    webhooks: new WebhookStore(db, workspace),
     recovered,
     recoveredCalls,
     orphans,

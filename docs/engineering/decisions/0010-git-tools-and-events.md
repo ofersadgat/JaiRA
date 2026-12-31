@@ -93,6 +93,8 @@ that lands while no wait is registered (a guard between rounds) is not lost; `on
 oldest match. Unlike the other two it
 is NOT answered `false` when nobody is attending: waiting for the world is its whole point.
 
+Times and webhooks are events of the same vocabulary since 2026-12-30: [0038](0038-time-and-webhooks-in-workflows.md).
+
 ### 4. The events task — tasks starting tasks through the framework
 
 "I want to use tasks to start other tasks using events and the framework we have." A built-in workflow

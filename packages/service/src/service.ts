@@ -43,6 +43,7 @@ import { versionSourceFor } from "./versionSource";
 import { passTurnsOf, sandboxedPermissionSet, SIMULATION_SET } from "./simulation";
 import type { ReportedCall, ReportedOutcome, ReportedRunInfo } from "./scriptEndpoint";
 import type { SimulationRequest } from "./improveHost";
+import { Webhooks, webhookPath, type WebhookAnswer, type WebhookRequest } from "./webhooks";
 import {
   DirectedTransitions,
   INPUT_FUNCTION,
@@ -59,6 +60,7 @@ import {
   type WorkflowBundle,
   type VersionSource,
 } from "@declarative-ai/hw";
+import { durationMs, MAX_TIMER_MS, SLEEP_FUNCTION } from "@declarative-ai/hw/script";
 import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
@@ -328,6 +330,7 @@ import {
   reviewWithRemote,
   RemoteEventHub,
   EventHub,
+  SleepHub,
   RepositoryWatcher,
   FAST_MS as REPO_WATCH_CADENCE_MS,
   projectRemotes,
@@ -522,6 +525,9 @@ import {
   isEventEnabled,
   eventSummary,
   eventRef,
+  hasEventSwitch,
+  isHookName,
+  type WebhookAddress,
   signComment,
   type StartingState,
   type EventDelivery,
@@ -2300,7 +2306,7 @@ export class AppService {
   private hubsFor(
     key: string,
     project: Project,
-  ): { hub: InteractionHub; approvals: ApprovalHub; questions: QuestionHub; userEvents: UserEventHub; remoteEvents: RemoteEventHub; events: EventHub } {
+  ): { hub: InteractionHub; approvals: ApprovalHub; questions: QuestionHub; userEvents: UserEventHub; remoteEvents: RemoteEventHub; events: EventHub; sleeps: SleepHub } {
     const hub = new InteractionHub({
       onRequest: (request) => {
         this.publishInteraction(key, request);
@@ -2425,8 +2431,16 @@ export class AppService {
     const remoteEvents = new RemoteEventHub({ onWaiting: () => this.kickRemotes() });
     // Waits for something to happen (decision 0010 §3). A wait shows nothing here either; what it
     // needs is a repository watcher looking — built on first need, and a no-op when nothing is on.
-    const events = new EventHub({ waits: project.eventWaits, onWaiting: () => this.kickRepoWatch(false) });
-    return { hub, approvals, questions, userEvents, remoteEvents, events };
+    const events = new EventHub({ waits: project.eventWaits, queue: project.eventQueue, schedules: project.schedules, onWaiting: () => this.kickRepoWatch(false) });
+    // Runs waiting for a moment to come. The clock is all they need; the strip under one says until when.
+    const sleeps = new SleepHub({
+      beganAt: (_taskId, instanceId) => firstBegan(project, instanceId),
+      onChange: (taskId) => {
+        const session = this.sessions.get(key);
+        if (session !== undefined && !session.closing) this.publishFor(session, { type: "store:invalidate", scope: "task", taskId });
+      },
+    });
+    return { hub, approvals, questions, userEvents, remoteEvents, events, sleeps };
   }
 
   // --- events: the repository watcher and the event hubs (decision 0010 §2–3) ----------------
@@ -2768,6 +2782,34 @@ export class AppService {
     if (session === undefined) return 0;
     this.eventTally.record(session.key, event);
     return session.events.deliver(event, from !== undefined ? { from } : {});
+  }
+
+  private readonly webhooks = new Webhooks({
+    projectOf: (workspace) => [...this.sessions.values()].find((session) => !session.closing && session.project.workspace === workspace)?.project,
+    deliver: (project, event) => this.deliverEvent(this.keyOfProject(project), event),
+  });
+
+  private keyOfProject(project: Project): string {
+    return [...this.sessions.values()].find((session) => session.project === project)?.key ?? "";
+  }
+
+  /** A request to one of this machine's webhooks, from the engine's listener (decision 0038). */
+  receiveWebhook(request: WebhookRequest): WebhookAnswer {
+    const answer = this.webhooks.receive(request);
+    if (answer.status !== 404) this.log({ level: answer.status < 400 ? "info" : "warn", source: "events", message: `webhook ${request.hook}: answered ${answer.status}${typeof answer.said["error"] === "string" ? ` — ${answer.said["error"]}` : ""}` });
+    return answer;
+  }
+
+  /**
+   * Where a project's webhook is reached (`events:webhook`) — made the first time it is asked for. `renew`
+   * gives it a new address, and the old one stops answering.
+   */
+  webhookAddress(request: { project?: string; hook: string; renew?: boolean }): WebhookAddress {
+    if (!isHookName(request.hook)) throw this.refusal("project", `'${request.hook}' cannot name a webhook: letters, digits, - and _`);
+    const session = this.session(request.project);
+    const path = webhookPath(session.project.workspace, request.hook, session.project.webhooks.token(request.hook, request.renew === true));
+    const at = this.fleet.listenedAt();
+    return { hook: request.hook, path, ...(at.local !== undefined ? { local: `${at.local}${path}` } : {}), ...(at.tailnet !== undefined ? { tailnet: `${at.tailnet}${path}` } : {}) };
   }
 
   /** The event waits in progress in a project — every task's `on_event` rules and agents' `wait_for_event`. */
@@ -6341,17 +6383,25 @@ export class AppService {
    * count. A stretch already over when the wait parks answers it at once.
    */
   private armIdle(open: ProjectSession, requestId: string, taskId: string, idle: JsonValue | undefined): void {
-    const ms = idleMsOf(idle);
+    const ms = durationMs(idle);
     if (ms === undefined) return;
-    const since = lastInputAsked(open.project, taskId)?.at ?? Date.now();
-    clearTimeout(open.idleTimers.get(requestId));
-    const timer = setTimeout(() => {
-      open.idleTimers.delete(requestId);
-      if (this.closed || open.closing) return;
-      open.hub.submit(requestId, { idle: true });
-    }, Math.max(0, since + ms - Date.now()));
-    (timer as { unref?: () => void }).unref?.();
-    open.idleTimers.set(requestId, timer);
+    const until = (lastInputAsked(open.project, taskId)?.at ?? Date.now()) + ms;
+    // One timer runs at most a day (`MAX_TIMER_MS`): Node fires one set for longer than 24.8 at once.
+    const arm = (): void => {
+      clearTimeout(open.idleTimers.get(requestId));
+      const timer = setTimeout(
+        () => {
+          open.idleTimers.delete(requestId);
+          if (this.closed || open.closing) return;
+          if (Date.now() < until) arm();
+          else open.hub.submit(requestId, { idle: true });
+        },
+        Math.min(Math.max(0, until - Date.now()), MAX_TIMER_MS),
+      );
+      (timer as { unref?: () => void }).unref?.();
+      open.idleTimers.set(requestId, timer);
+    };
+    arm();
   }
 
   /**
@@ -7195,6 +7245,7 @@ export class AppService {
     const forward = open.fastForwards.get(taskId);
     // So is what its rules are listening for: the hub's live waits, not a journal fact.
     const listening = [...new Set(open.events.list().filter((wait) => wait.taskId === taskId && wait.waiter === "guard").map((wait) => wait.name as string))];
+    const asleep = open.parkedRuns().has(taskId) ? open.sleeps.wakesAt(taskId) : undefined;
     const placed = viewed.runs.length > 0 ? placedNoteOf(open.project, taskId) : undefined;
     // Only while the conversation still has its birth name: a rename since (the call's, or a person's)
     // is the end of it.
@@ -7205,6 +7256,7 @@ export class AppService {
       ...(this.isProgramConversation(open, taskId) ? { program: true as const, ...(endedByPerson(open.project, taskId) ? { ended: true as const } : {}) } : {}),
       ...(forward !== undefined && forward.end === undefined ? { fastForward: fastForwardView(forward) } : {}),
       ...(listening.length > 0 ? { listening } : {}),
+      ...(asleep !== undefined ? { asleepUntil: asleep } : {}),
       ...(placed !== undefined ? { placed } : {}),
       ...(stillBorn ? { titleFailed } : {}),
     };
@@ -8141,6 +8193,11 @@ export class AppService {
       owner?.release();
       open.hub.unseed(taskId);
     });
+
+    // `sleep`, for every run: a script's reaches it from code, and a state may name it as its operation —
+    // which the loop below would otherwise take for a question. Not for the events task, whose
+    // automations are answered as they fire.
+    if (!eventsTask) open.sleeps.register(registry, taskId);
 
     // Every interactive function the bundle names that the script didn't answer
     // is routed to the renderer.
@@ -11480,6 +11537,10 @@ export class AppService {
         const reason = reasonOf(row.failureJson);
         return reason === SUSPENDED_WAITING || reason === SUSPENDED_FORWARDING || reason === SUSPENDED_UPDATE;
       });
+    // A run a CRASH caught asleep had nothing under way to cut, so waking is no decision for anybody to
+    // make: it is taken up again too, or a sleep of two days would end with whatever killed the app.
+    const asleep = new Set(session.project.recovered.filter((taskId) => project.runtime.get(taskId)?.status === "interrupted" && wasOnlyAsleep(project, taskId)));
+    candidates.push(...project.runtime.list().filter((row) => asleep.has(row.taskId)));
     for (const row of candidates) {
       // A session already on its way out — `closeSession` deletes it before awaiting this — must
       // not have a run started under it.
@@ -11490,13 +11551,13 @@ export class AppService {
         // close, as the suspend did (`restoreClock`) — unless the run has already moved it since.
         const begun = project.runtime.get(row.taskId)?.startedAt;
         if (begun !== undefined) project.runtime.restoreClock(row.taskId, row.updatedAt, begun);
-        const why =reasonOf(row.failureJson) === SUSPENDED_UPDATE ? "it was paused to install an update" : "it was waiting on you when the app closed";
+        const why = asleep.has(row.taskId) ? "it was asleep when the app went away" : reasonOf(row.failureJson) === SUSPENDED_UPDATE ? "it was paused to install an update" : "it was waiting on you when the app closed";
         this.log({ level: "info", source: "run", message: `resumed ${row.taskId}: ${why}`, project: session.key, taskId: row.taskId });
       } catch (e) {
         this.log({
           level: "warn",
           source: "run",
-          message: `could not resume ${row.taskId}, which was waiting on you when the app closed: ${(e as Error).message}`,
+          message: `could not resume ${row.taskId}, which was ${asleep.has(row.taskId) ? "asleep" : "waiting on you"} when the app closed: ${(e as Error).message}`,
           project: session.key,
           taskId: row.taskId,
           ...stackDetail(e),
@@ -13836,6 +13897,14 @@ export class AppService {
       this.publishFor(session, { type: "store:invalidate", scope: "board" });
       void this.recoverNativeSessions(session, recovered).then(() => this.refreshRecoveredAsks(session));
       this.refreshRecoveredAsks(session);
+      // One that was only asleep is taken up again here, as it is on opening (`resumeSuspended`).
+      for (const taskId of recovered) {
+        if (!wasOnlyAsleep(project, taskId)) continue;
+        void this.resumeTask({ taskId, project: project.paths.projectDir }).then(
+          () => this.log({ level: "info", source: "run", message: `resumed ${taskId}: it was asleep when the process running it went away`, project: session.key, taskId }),
+          (e: unknown) => this.log({ level: "warn", source: "run", message: `could not resume ${taskId}, which was asleep: ${(e as Error).message}`, project: session.key, taskId, ...stackDetail(e) }),
+        );
+      }
     }
     if (next === undefined) return;
     const timer = setTimeout(() => this.watchClaims(session), Math.max(250, next - now));
@@ -19549,7 +19618,8 @@ type JairaConfigOf = ReturnType<typeof parseConfig>;
  */
 function eventSwitchedOn(config: Pick<JairaConfigOf, "events">, name: EventName): boolean {
   const setting = config.events[name];
-  return setting !== undefined && (setting.enabled || Object.values(setting.remotes ?? {}).some((on) => on));
+  if (setting === undefined) return !hasEventSwitch(name);
+  return (setting.enabled || Object.values(setting.remotes ?? {}).some((on) => on));
 }
 
 /** Whether any `git.*` event is on in a project — the whole of "is there anything to watch". */
@@ -20166,6 +20236,29 @@ function lastInputAsked(project: Project, taskId: string): { seq: number; at: nu
 }
 
 /**
+ * Whether everything a run had under way when its process went away was `sleep`. Read off its journal:
+ * every instance whose operation began and never ended was waiting on calls that had been made, and each
+ * of those calls was `sleep`. An operation with no call out was running code, and its instance is not
+ * asleep. Nothing was cut, so nothing is made twice by taking such a run up again.
+ */
+function wasOnlyAsleep(project: Project, taskId: string): boolean {
+  /** Instances with an operation under way → the calls it made and has no answer to, by site. */
+  const open = new Map<string, Map<string, string>>();
+  for (const row of project.events.list(taskId)) {
+    const id = row.instanceId;
+    if (id === undefined) continue;
+    const event = row.event as { site?: string; operationId?: string };
+    if (row.type === "operation.started") open.set(id, new Map());
+    else if (row.type === "operation.dispatched") open.get(id)?.set(event.site ?? "", event.operationId ?? "");
+    else if (row.type === "script.call.settled") open.get(id)?.delete(event.site ?? "");
+    else if (row.type === "operation.completed" || row.type === "operation.failed" || row.type === "instance.terminated") open.delete(id);
+  }
+  const functionOf = project.db.prepare(`SELECT json_extract(request_json, '$.functionRef') AS name FROM operation_records WHERE id = ?`);
+  const asleep = (operationId: string): boolean => (functionOf.get(operationId) as { name: string | null } | undefined)?.name === SLEEP_FUNCTION;
+  return open.size > 0 && [...open.values()].every((calls) => calls.size > 0 && [...calls.values()].every(asleep));
+}
+
+/**
  * Whether a program's run stopped in the middle of a REPLY (decision 0029 §2): its latest `input()` was
  * answered with a message — or it never reached one, so the opening reply was the one going — and it
  * reached no wait after. A run that stopped AT a wait, or ended on the `null` that ends it, did not.
@@ -20209,14 +20302,10 @@ function endedByPerson(project: Project, taskId: string): boolean {
   return ended;
 }
 
-/** `input({ idle })` in milliseconds: seconds as a number, or a number with `ms`, `s`, `m`, `h` or `d`. */
-function idleMsOf(idle: JsonValue | undefined): number | undefined {
-  if (typeof idle === "number") return Number.isFinite(idle) && idle >= 0 ? idle * 1000 : undefined;
-  if (typeof idle !== "string") return undefined;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(idle);
-  if (m === null) return undefined;
-  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[(m[2] ?? "s") as "ms" | "s" | "m" | "h" | "d"];
-  return Number(m[1]) * unit;
+/** When an instance first began, by the journal — the same moment however often its run is taken up again. */
+function firstBegan(project: Project, instanceId: string): number | undefined {
+  const row = project.db.prepare(`SELECT MIN(created_at) AS at FROM state_machine_events WHERE instance_id = ? AND type = 'instance.entered'`).get(instanceId) as { at: number | null } | undefined;
+  return row?.at ?? undefined;
 }
 
 /**

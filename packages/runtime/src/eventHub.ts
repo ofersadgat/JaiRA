@@ -38,6 +38,14 @@
  * service). When its guards first began waiting on each name is durable (`EventWaitPort`), and the
  * hub keeps what it delivered in the last {@link RECENT_MS}, so what the watcher catches up on after
  * the start — before the resumed task has re-armed — is still queued for it.
+ *
+ * ## The clock, and requests sent here (decision 0038)
+ *
+ * `schedule.due` is delivered by nobody: the wait IS the timer. It works out its schedule's next moment
+ * from the last one its task took (`SchedulePort`), so a moment that passed while no rule was armed — JaiRA
+ * closed, the run before still going — is due the instant the rule is armed again, once, and nothing is
+ * ever queued. `webhook.received` is queued like the rest, by webhook rather than for all of them, and
+ * kept durably (`EventQueuePort`): what a repository did can be seen again by looking, a request cannot.
  */
 import {
   hostFunction,
@@ -53,13 +61,19 @@ import type { WorkflowMetrics } from "@declarative-ai/hw";
 import {
   EVENT_NAMES,
   EVENT_SPECS,
+  eventFilterProblem,
   isEventName,
   matchesEventFilter,
+  nextDue,
+  scheduleOf,
   type EventDelivery,
   type EventFilter,
   type EventName,
+  type EventQueuePort,
   type EventWaitPort,
   type JairaEvent,
+  type Schedule,
+  type SchedulePort,
 } from "@jaira/shared";
 
 export const ON_EVENT = "on_event";
@@ -68,7 +82,7 @@ export const EVENT_SIGNATURE: Signature<InlineFamily> = {
   input: {
     /** Which event — one of `EVENT_NAMES`. */
     name: { kind: "text", index: 0, schema: { type: "string" } },
-    /** `{ branch, remote, author, source_branch, target_branch }` — each a glob or a list — as the event takes them. */
+    /** `{ branch, remote, author, source_branch, target_branch }` — each a glob or a list — as the event takes them; a schedule's `{ every }` or `{ at, days }`; a webhook's `{ hook }`. */
     filter: { kind: "json", index: 1, optional: true, schema: { type: "object" } },
     /** Filled by the loader, never by an author: it keeps two rules' identical waits two calls. */
     transition: { kind: "json", optional: true, schema: { type: "object", properties: { to: { type: "string" } } } },
@@ -89,6 +103,8 @@ export const EVENT_CAPABILITIES: HostCapabilities = {
 
 /** How long delivered events are kept for a task that resumes and re-arms after they arrived. */
 export const RECENT_MS = 15 * 60_000;
+/** The longest one timer of a schedule runs before the clock is read again: a machine that slept, or whose clock was set, is late by no more. */
+const CLOCK_LOOK_MS = 60_000;
 /** At most this many events are kept per task and name; past it the oldest go. */
 export const QUEUE_LIMIT = 100;
 /** `wait_for_event`'s timeout when the call names none, and the longest it may name. */
@@ -112,6 +128,10 @@ export interface EventWaitRequest {
 export interface EventHubOptions {
   /** When a task's guards first waited on each name, kept across a restart. Absent: in memory only. */
   waits?: EventWaitPort;
+  /** What cannot be seen again, kept until it is taken. Absent: in memory only. */
+  queue?: EventQueuePort;
+  /** When each schedule last came due. Absent: in memory only. */
+  schedules?: SchedulePort;
   now?: () => number;
   onWaiting?: (request: EventWaitRequest) => void;
   onResolved?: (requestId: string) => void;
@@ -125,7 +145,10 @@ export function checkEventWait(name: unknown, filter: unknown, where = ON_EVENT)
   if (!isEventName(name)) {
     return { error: `${where}: ${JSON.stringify(name)} is not an event — it is one of ${EVENT_NAMES.join(", ")}` };
   }
-  if (filter === undefined || filter === null) return { name };
+  if (filter === undefined || filter === null) {
+    const problem = eventFilterProblem(name, undefined);
+    return problem !== undefined ? { error: `${where}('${name}'): ${problem}` } : { name };
+  }
   if (typeof filter !== "object" || Array.isArray(filter)) return { error: `${where}('${name}'): the filter is an object — { branch: 'main' }` };
   const takes = EVENT_SPECS[name].filters;
   const out: Record<string, string | string[]> = {};
@@ -142,8 +165,13 @@ export function checkEventWait(name: unknown, filter: unknown, where = ON_EVENT)
     else if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string")) out[key] = value as string[];
     else return { error: `${where}('${name}'): the filter's '${key}' is a glob or a list of globs` };
   }
+  const problem = eventFilterProblem(name, out);
+  if (problem !== undefined) return { error: `${where}('${name}'): ${problem}` };
   return Object.keys(out).length > 0 ? { name, filter: out as EventFilter } : { name };
 }
+
+/** What a task subscribes to: an event by its name, and a webhook by its own, so one's requests never fill another's queue. */
+export const topicOf = (name: EventName, hook?: unknown): string => (name === "webhook.received" ? `${name}/${String(Array.isArray(hook) ? hook[0] : hook)}` : name);
 
 /**
  * `on_event` where nothing can ever deliver one — a process with no repository watcher and no other
@@ -177,11 +205,21 @@ interface Pending {
   settle: (delivery: EventDelivery | undefined) => boolean;
 }
 
+/** A moment's date where this runs — `2026-12-30`. */
+const dateOf = (at: number): string => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 const subscriberOf = (taskId: string, waiter: EventWaiter): string => `${waiter}:${taskId}`;
 
 export class EventHub {
-  /** subscriber → name → its queue. */
-  private readonly subscriptions = new Map<string, Map<EventName, Subscription>>();
+  /** subscriber → topic → its queue. */
+  private readonly subscriptions = new Map<string, Map<string, Subscription>>();
+  /** What is kept durably of what is queued, by its row. */
+  private readonly kept = new WeakMap<EventDelivery, number>();
+  /** When each schedule last came due, for a wait with no durable memory. */
+  private readonly ran = new Map<string, number>();
   private readonly pending = new Map<string, Pending>();
   /** What was delivered lately, for a task that re-arms after a restart. */
   private recent: Array<{ delivery: EventDelivery; seenAt: number; from?: string }> = [];
@@ -236,20 +274,31 @@ export class EventHub {
   ): Promise<EventDelivery | undefined> {
     const waiter = options.waiter ?? "tool";
     const subscriber = subscriberOf(taskId, waiter);
-    const subscription = this.subscribe(subscriber, taskId, name, waiter === "guard");
-    const index = subscription.queue.findIndex((delivery) => matchesEventFilter(delivery, filter));
-    if (index >= 0) return Promise.resolve(subscription.queue.splice(index, 1)[0]);
+    let clock: { take: () => EventDelivery | undefined; next: () => number } | undefined;
+    if (name === "schedule.due") {
+      const schedule = scheduleOf(filter);
+      if ("error" in schedule) return Promise.reject(new Error(schedule.error));
+      clock = this.clockOf(taskId, waiter, schedule);
+      const due = clock.take();
+      if (due !== undefined) return Promise.resolve(due);
+    } else {
+      const subscription = this.subscribe(subscriber, taskId, topicOf(name, filter?.hook), waiter === "guard");
+      const index = subscription.queue.findIndex((delivery) => matchesEventFilter(delivery, filter));
+      if (index >= 0) return Promise.resolve(this.taken(subscription.queue.splice(index, 1)[0]!));
+    }
     if (options.signal?.aborted === true) return Promise.resolve(undefined);
 
     const requestId = `on-event-${++this.counter}`;
     const request: EventWaitRequest = { requestId, taskId, waiter, name, ...(filter !== undefined ? { filter } : {}), at: this.now() };
     return new Promise<EventDelivery | undefined>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let ticking: ReturnType<typeof setTimeout> | undefined;
       const signal = options.signal;
       const onAbort = (): void => void settle(undefined);
       const settle = (delivery: EventDelivery | undefined): boolean => {
         if (!this.pending.delete(requestId)) return false;
         if (timer !== undefined) clearTimeout(timer);
+        if (ticking !== undefined) clearTimeout(ticking);
         signal?.removeEventListener("abort", onAbort);
         resolve(delivery);
         this.options.onResolved?.(requestId);
@@ -260,12 +309,59 @@ export class EventHub {
         timer.unref?.();
       }
       this.pending.set(requestId, { request, settle });
+      if (clock !== undefined) {
+        const tick = (): void => {
+          ticking = setTimeout(() => {
+            const due = clock.take();
+            if (due !== undefined) settle(due);
+            else tick();
+          }, Math.min(CLOCK_LOOK_MS, Math.max(0, clock.next() - this.now())));
+          ticking.unref?.();
+        };
+        tick();
+      }
       signal?.addEventListener("abort", onAbort, { once: true });
       this.options.onWaiting?.(request);
     });
   }
 
-  private subscribe(subscriber: string, taskId: string, name: EventName, durable: boolean): Subscription {
+  /** One schedule as one waiter keeps it: the moment that is due now, taken as it is read, and the next one. */
+  private clockOf(taskId: string, waiter: EventWaiter, schedule: Schedule): { take: () => EventDelivery | undefined; next: () => number } {
+    const durable = waiter === "guard" ? this.options.schedules : undefined;
+    const key = `${subscriberOf(taskId, waiter)}\0${schedule.text}`;
+    const last = (): number | undefined => durable?.last(taskId, schedule.text) ?? this.ran.get(key);
+    const ran = (at: number): void => (durable !== undefined ? durable.set(taskId, schedule.text, at) : void this.ran.set(key, at));
+    // The first wait on it is where it begins: it runs at its next moment, not at once.
+    if (last() === undefined) ran(this.now());
+    // Read each time: another rule on the same schedule may have taken this moment.
+    const upcoming = (): { due: number; missed: number } => nextDue(schedule, last() ?? this.now(), this.now());
+    return {
+      next: () => upcoming().due,
+      take: () => {
+        const { due, missed } = upcoming();
+        if (due > this.now()) return undefined;
+        ran(due);
+        return { name: "schedule.due", payload: { schedule: schedule.text, due_at: new Date(due).toISOString(), date: dateOf(due), missed }, at: new Date(this.now()).toISOString() };
+      },
+    };
+  }
+
+  /** An event handed over: what was kept of it goes. */
+  private taken(delivery: EventDelivery): EventDelivery {
+    const id = this.kept.get(delivery);
+    if (id !== undefined) this.options.queue?.remove(id);
+    return delivery;
+  }
+
+  /** What is kept for a task on a topic, as deliveries whose rows are known. */
+  private keptFor(taskId: string, topic: string): EventDelivery[] {
+    return (this.options.queue?.list(taskId, topic) ?? []).map(({ id, delivery }) => {
+      this.kept.set(delivery, id);
+      return delivery;
+    });
+  }
+
+  private subscribe(subscriber: string, taskId: string, name: string, durable: boolean): Subscription {
     let byName = this.subscriptions.get(subscriber);
     if (byName === undefined) this.subscriptions.set(subscriber, (byName = new Map()));
     let subscription = byName.get(name);
@@ -277,7 +373,8 @@ export class EventHub {
       this.options.waits.open(taskId, name, since);
     }
     // What arrived since then and before this process's first wait — a resumed task's catch-up.
-    const queue = since < now ? this.recent.filter((r) => r.seenAt >= since && r.delivery.name === name && r.from !== taskId).map((r) => r.delivery) : [];
+    const keeps = durable && name.startsWith("webhook.received/") && this.options.queue !== undefined;
+    const queue = keeps ? this.keptFor(taskId, name) : since < now ? this.recent.filter((r) => r.seenAt >= since && r.delivery.name === name && r.from !== taskId).map((r) => r.delivery) : [];
     byName.set(name, (subscription = { since, queue }));
     return subscription;
   }
@@ -293,24 +390,37 @@ export class EventHub {
     this.recent.push({ delivery, seenAt: now, ...(options.from !== undefined ? { from: options.from } : {}) });
     this.recent = this.recent.filter((r) => now - r.seenAt <= RECENT_MS).slice(-QUEUE_LIMIT * 2);
     let reached = 0;
+    const topic = topicOf(delivery.name, (delivery.payload as { hook?: unknown }).hook);
+    const store = delivery.name === "webhook.received" ? this.options.queue : undefined;
+    const heard = new Set<string>();
     for (const [subscriber, byName] of this.subscriptions) {
-      const subscription = byName.get(delivery.name);
+      const subscription = byName.get(topic);
       if (subscription === undefined) continue;
       const taskId = subscriber.slice(subscriber.indexOf(":") + 1);
+      if (subscriber.startsWith("guard:")) heard.add(taskId);
       if (options.from !== undefined && taskId === options.from) continue;
       reached += 1;
       const waiting = [...this.pending.values()].find(
         (p) => subscriberOf(p.request.taskId, p.request.waiter) === subscriber && p.request.name === delivery.name && matchesEventFilter(delivery, p.request.filter),
       );
       if (waiting !== undefined && waiting.settle(delivery)) continue;
-      subscription.queue.push(delivery);
-      if (subscription.queue.length > QUEUE_LIMIT) subscription.queue.splice(0, subscription.queue.length - QUEUE_LIMIT);
+      // Each subscriber's own copy: what is kept of it is kept per task.
+      const queued = store === undefined ? delivery : { ...delivery };
+      if (store !== undefined && subscriber.startsWith("guard:")) this.kept.set(queued, store.add(taskId, topic, queued));
+      subscription.queue.push(queued);
+      if (subscription.queue.length > QUEUE_LIMIT) for (const old of subscription.queue.splice(0, subscription.queue.length - QUEUE_LIMIT)) this.taken(old);
+    }
+    // A task waiting on it that is not running here yet: suspended by a close, and resumed in a moment.
+    for (const taskId of store?.tasks(topic) ?? []) {
+      if (heard.has(taskId)) continue;
+      reached += 1;
+      store!.add(taskId, topic, delivery);
     }
     return reached;
   }
 
   /** What is queued for a task's guards (or its agent), oldest first — for a view, and for tests. */
-  queued(taskId: string, name: EventName, waiter: EventWaiter = "guard"): EventDelivery[] {
+  queued(taskId: string, name: string, waiter: EventWaiter = "guard"): EventDelivery[] {
     return [...(this.subscriptions.get(subscriberOf(taskId, waiter))?.get(name)?.queue ?? [])];
   }
 
@@ -322,6 +432,8 @@ export class EventHub {
     for (const waiter of ["guard", "tool"] as const) this.subscriptions.delete(subscriberOf(taskId, waiter));
     for (const pending of [...this.pending.values()]) if (pending.request.taskId === taskId) pending.settle(undefined);
     this.options.waits?.closeTask(taskId);
+    this.options.schedules?.closeTask(taskId);
+    for (const key of [...this.ran.keys()]) if (key.startsWith(`guard:${taskId}\0`) || key.startsWith(`tool:${taskId}\0`)) this.ran.delete(key);
   }
 
   /**

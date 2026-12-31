@@ -70,7 +70,7 @@ export function functionNameOf(ref: string): string {
 /**
  * The value an input binding resolved to.
  *
- * `{ binding: { json: 3 } }` is the engine's spelling for "this argument came out as 3", and it is
+ * `{ binding: { json: 3 } }` — or `{ text: "main" }`, for words — is the engine's spelling for "this argument came out as 3", and it is
  * what makes these worth showing: the arguments are the resolved ones, so a call whose answer looks
  * wrong can be checked against what it was actually handed rather than against the expression that
  * was supposed to produce it. Anything else — a binding still symbolic, a shape this does not know —
@@ -81,7 +81,8 @@ function argOf(slot: unknown): JsonValue | undefined {
   if (node === undefined) return slot as JsonValue;
   const binding = objectOf(node["binding"]);
   if (binding === undefined) return node["binding"] as JsonValue | undefined;
-  return "json" in binding ? (binding["json"] as JsonValue) : (binding as JsonValue);
+  if ("json" in binding) return binding["json"] as JsonValue;
+  return typeof binding["text"] === "string" && Object.keys(binding).length === 1 ? binding["text"] : (binding as JsonValue);
 }
 
 /**

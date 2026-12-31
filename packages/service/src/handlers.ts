@@ -321,6 +321,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "permissionSets:saveStack": ((request: Parameters<typeof service.savePermissionStack>[0]) => service.savePermissionStack(request)) as Handler,
     "permissionSets:forgetRuntime": ((request: Parameters<typeof service.forgetRuntimeAnswers>[0]) => service.forgetRuntimeAnswers(request)) as Handler,
     "events:status": ((request: Parameters<typeof service.readEventStatus>[0]) => service.readEventStatus(request)) as Handler,
+    "events:webhook": ((request: Parameters<typeof service.webhookAddress>[0]) => service.webhookAddress(request)) as Handler,
     "notices:list": (() => service.notices()) as Handler,
     "desktop:driving": (() => service.driving()) as Handler,
     "desktop:stop": (() => service.stopDriving()) as Handler,

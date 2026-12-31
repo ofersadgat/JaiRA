@@ -561,6 +561,8 @@ export function deleteTask(project: Project, taskId: string): void {
     // on somebody's forge because a card was removed would be an outward one nobody asked for.
     project.db.prepare(`DELETE FROM remote_handles WHERE task_id = ?`).run(taskId);
     project.db.prepare(`DELETE FROM event_waits WHERE task_id = ?`).run(taskId);
+    project.db.prepare(`DELETE FROM event_queue WHERE task_id = ?`).run(taskId);
+    project.db.prepare(`DELETE FROM schedule_runs WHERE owner = ?`).run(taskId);
     project.db.prepare(`DELETE FROM task_runtime WHERE task_id = ?`).run(taskId);
   })();
   // The task's files, for the reason `prune` deletes a run's: a deletion that left them behind is a

@@ -72,6 +72,8 @@ export class EventsSupervisor {
       this.say(session, "warn", `the events workflow does not load, so its task is left as it is: ${(e as Error).message}`);
       return;
     }
+    // A schedule no rule waits on any more is forgotten, so putting it back begins it anew.
+    project.schedules.keep(EVENTS_TASK, reading.schedules);
     const task = eventsTaskOf(project);
     const row = task !== undefined ? project.runtime.get(task.id) : undefined;
     const live = task !== undefined && session.live.has(task.id);

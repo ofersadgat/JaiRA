@@ -27,6 +27,7 @@ import {
   machineCommand,
   serveCommand,
   serverCommand,
+  webhookCommand,
   withEngine,
   type HostGate,
   type HostRunWiring,
@@ -152,6 +153,7 @@ import {
   registerChangesetFunctions,
   UserEventHub,
   registerUnservedEvents,
+  SleepHub,
   onMachine,
   sharedSecretStore,
   registerCommandFunction,
@@ -330,6 +332,8 @@ const USAGE = `usage:
   jaira serve [--detach]              host the engine until stopped (jaira server stop)
   jaira server status | stop
   jaira machine list | signin | signout | pair <device> [<code>] | unpair <machine>
+  jaira webhook <name> [--new-address] [--project <dir>]
+                                      where the project's webhook <name> is reached (made the first time)
   jaira machine rename <name> | tags <tag,...>
                                       your machines (decision 0013): pair once, and tasks and
                                       conversations are shared between them
@@ -522,6 +526,12 @@ async function dispatch(argv: string[], io: CliIo): Promise<number> {
     case "machine": {
       const [sub, ...machineRest] = rest;
       return machineCommand(sub, machineRest, io);
+    }
+    case "webhook": {
+      const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { project: { type: "string" }, "new-address": { type: "boolean" } } });
+      const [name, ...extra] = positionals;
+      if (name === undefined || extra.length > 0) throw new UsageError("usage: jaira webhook <name> [--new-address] [--project <dir>]");
+      return webhookCommand(resolve(io.cwd, values.project ?? "."), name, values["new-address"] === true, io);
     }
     case "server": {
       const [sub, ...extra] = rest;
@@ -750,6 +760,8 @@ function buildRunEnvironment(
   // an event wait must not do. `wait_for_event` answers the same through the Git tools, which are
   // lent no event hub here.
   registerUnservedEvents(registry, "by the CLI");
+  // `sleep`, waited out by this process; a script's keeps its moment across a stop, as in the app.
+  new SleepHub().register(registry, "");
   // The changeset application step and its status helper (CHANGESETS.md §4.2), same as the app.
   registerChangesetFunctions(registry);
   // The workflow's OWN TypeScript functions (SPEC §7.5). Merged rather than wrapped — a resolved

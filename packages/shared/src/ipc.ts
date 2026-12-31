@@ -60,7 +60,7 @@ import type { PermissionSetDecl } from "./permissionSets";
 import type { McpDetectedSource, McpToolsReport } from "./mcp";
 import type { PermissionSetsView, PermissionSetWriteKind } from "./permissionSetSettings";
 import type { OwnPermissionSet, PermissionSetScope, PermissionSetTree, PermissionSetTreeSet, PermissionStackView } from "./permissionSetTree";
-import type { EventsStatusView } from "./repoWatch";
+import type { EventsStatusView, WebhookAddress } from "./repoWatch";
 import type {
   BoardView,
   ChatThreadView,
@@ -2913,6 +2913,8 @@ export interface IpcContract {
    * the repository watcher stands with it, and what has arrived per event. Read-only; asks no forge.
    */
   "events:status": { request: { project?: ProjectRef; machine?: string }; response: EventsStatusView };
+  /** Where one of a project's webhooks is reached (decision 0038); `renew` gives it a new address, ending the old one. */
+  "events:webhook": { request: { project?: ProjectRef; machine?: string; hook: string; renew?: boolean }; response: WebhookAddress };
   /**
    * The notices the events tasks posted in this process, oldest first — the backlog a window reads
    * once before following `notice:posted`. Machine-wide: every open project's, and Shared's.
@@ -3391,6 +3393,7 @@ export const IPC_CHANNELS = [
   "permissionSets:saveStack",
   "permissionSets:forgetRuntime",
   "events:status",
+  "events:webhook",
   "notices:list",
   "desktop:driving",
   "desktop:stop",

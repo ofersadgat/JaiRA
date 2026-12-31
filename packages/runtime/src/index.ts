@@ -94,6 +94,7 @@ export * from "./remoteWatch";
 export * from "./remoteReview";
 export * from "./remoteEvents";
 export * from "./eventHub";
+export * from "./sleepHub";
 export * from "./eventsTask";
 export * from "./improveFunctions";
 export * from "./skills";

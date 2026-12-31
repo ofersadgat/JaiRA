@@ -11,6 +11,7 @@ import { CUT_OFF_EVENT, foldWriting, isStreamBookkeeping, workflowOutcomeOf, wri
 import type { JsonValue } from "@declarative-ai/json";
 import { MESSAGE_SOURCE, workflowSourceTitleOf } from "../src/renderer/messageReading";
 import { statusToneOf, statusVerbOf, statusWhatOf } from "../src/renderer/liveStatusModel";
+import { momentOf } from "../src/renderer/runActivityModel";
 import { keptUnderSummary, producedArtifact, toolLineOf } from "../src/renderer/transcriptRows";
 import {
   agentTitleOf,
@@ -829,6 +830,17 @@ describe("what the model is doing right now, as one line", () => {
     const stalled: TranscriptEntry[] = [{ kind: "tool", name: "shell", summary: "npm test" }];
     expect(liveStatusOf(stalled, null, false)).toBeNull();
     expect(liveStatusOf(stalled, null, true)).toMatchObject({ kind: "running", name: "shell", summary: "npm test" });
+  });
+
+  it("says a sleeping run is asleep, and until when — not that it is running", () => {
+    const until = new Date(Date.now() + 3_600_000);
+    const nap: ToolEntry = { kind: "tool", name: "sleep 2 days", fn: "sleep", summary: until.toISOString(), args: { until: until.toISOString() }, at: 100 };
+    const status = liveStatusOf([nap], null, true)!;
+    expect(status).toEqual({ kind: "asleep", until: until.getTime() });
+    expect([statusVerbOf(status), statusWhatOf(status), statusToneOf(status)]).toEqual(["Asleep until", momentOf(until.getTime()), "asleep"]);
+    // Awake again: answered. And an agent's tool of that name is no `sleep()`.
+    expect(liveStatusOf([{ ...nap, ok: true, result: "" }], null, true)).toEqual({ kind: "working" });
+    expect(liveStatusOf([{ ...nap, args: { seconds: 5 } }], null, true)).toMatchObject({ kind: "running", name: "sleep 2 days" });
   });
 
   it("reads the furthest-along state, because each step ends the one before it", () => {
