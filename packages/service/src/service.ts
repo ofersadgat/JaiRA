@@ -2741,7 +2741,8 @@ export class AppService {
         targets: () => this.repoWatchTargets(),
         onEvent: (project, event) => void this.deliverEvent(project, event),
         onError: (target, error) => {
-          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only in the log.
+          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only
+          // in the log. A sign-in the forge does not accept (401) is not one: the check below says it, once.
           if (isAccessRefusal(error as Error & { status?: number })) this.noteRepoAccess(target, error.message, target.project);
           // Whatever it was, the connection is checked again: a revoked token fails every look the same way.
           this.forgeFailed(`looking at ${target.host}/${target.repository} failed: ${error.message}`);

@@ -289,7 +289,7 @@ export interface ForgeRepoProblem {
 export function mentionsForgeRefusal(text: string): boolean {
   return (
     isAccessRefusal({ message: text }) ||
-    /authentication failed|could not read username|invalid username or password|bad credentials|permission denied \(publickey\)|token (?:has )?expired|(?:gh|glab) auth login|not logged in|http 401|401 unauthorized/i.test(text)
+    /authentication failed|could not read username|invalid username or password|bad credentials|permission denied \(publickey\)|token (?:has )?expired|(?:gh|glab) auth login|not logged in|http 401|401 unauthorized|the requested url returned error: 401|answered 401\b/i.test(text)
   );
 }
 
@@ -297,13 +297,20 @@ export function mentionsForgeRefusal(text: string): boolean {
  * Whether a failure is the forge REFUSING this connection at a repository — no access, or no such
  * repository as far as the token can see — rather than the network or the forge being down. Read off
  * an API answer's status (`status`), else what git printed: GitHub's "Write access to repository not
- * granted" and "Permission to … denied", "Repository not found", an https 401/403/404.
+ * granted" and "Permission to … denied", "Repository not found", an https 403/404.
+ *
+ * A 401 is not one: the forge did not accept the sign-in itself, which is the same everywhere it is
+ * used and is said once, on the connection ({@link mentionsForgeRefusal} has it checked again). Taken
+ * as a refusal, an expired sign-in put one error per repository on Settings' board, all under the
+ * connection's name (the person, 2026-12-29: "why does the needs attention section have the same item
+ * needing attention multiple times?").
  */
 export function isAccessRefusal(error: { message?: string; status?: number } | undefined): boolean {
   if (error === undefined) return false;
-  if (error.status === 401 || error.status === 403 || error.status === 404) return true;
+  if (error.status === 403 || error.status === 404) return true;
+  if (error.status === 401) return false;
   const text = error.message ?? "";
-  return /write access to repository not granted|permission to \S+ denied|repository not found|could not read from remote repository|the requested url returned error: 40[134]|answered 40[134]\b/i.test(text);
+  return /write access to repository not granted|permission to \S+ denied|repository not found|could not read from remote repository|the requested url returned error: 40[34]|answered 40[34]\b/i.test(text);
 }
 
 /** One of this machine's ssh keys, and whether it lets the machine in to a forge's host. */

@@ -155,7 +155,7 @@ describe("a handle's id", () => {
 });
 
 describe("a refusal at a repository", () => {
-  it("is a 401, 403 or 404 from the forge, or git saying it has no access — never the network", async () => {
+  it("is a 403 or 404 from the forge, or git saying it has no access — never the network, nor a sign-in that expired", async () => {
     const { isAccessRefusal } = await import("../src/forge");
     expect(isAccessRefusal({ status: 404, message: "Not Found" })).toBe(true);
     expect(isAccessRefusal({ status: 403 })).toBe(true);
@@ -166,6 +166,10 @@ describe("a refusal at a repository", () => {
     expect(isAccessRefusal({ message: "! [rejected] main -> main (fetch first)" })).toBe(false);
     expect(isAccessRefusal({ message: "Could not resolve host: github.com" })).toBe(false);
     expect(isAccessRefusal(undefined)).toBe(false);
+    // The sign-in itself, not this repository: the connection's own error says it, once.
+    expect(isAccessRefusal({ status: 401, message: "Bad credentials" })).toBe(false);
+    expect(isAccessRefusal({ message: "listing the pull requests of ofersadgat/JaiRA: the forge answered 401 — Bad credentials" })).toBe(false);
+    expect(isAccessRefusal({ message: "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 401" })).toBe(false);
   });
 });
 
@@ -177,6 +181,8 @@ describe("what a git, gh or glab command printed", () => {
     expect(mentionsForgeRefusal("git@github.com: Permission denied (publickey).")).toBe(true);
     expect(mentionsForgeRefusal("To get started with GitHub CLI, please run:  gh auth login")).toBe(true);
     expect(mentionsForgeRefusal("HTTP 401: Bad credentials (https://api.github.com/user)")).toBe(true);
+    expect(mentionsForgeRefusal("listing the merge requests of o/r: the forge answered 401 — Token is expired.")).toBe(true);
+    expect(mentionsForgeRefusal("fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 401")).toBe(true);
     expect(mentionsForgeRefusal("remote: Write access to repository not granted.")).toBe(true);
     expect(mentionsForgeRefusal("! [rejected]        main -> main (fetch first)")).toBe(false);
     expect(mentionsForgeRefusal("Everything up-to-date")).toBe(false);
