@@ -22,6 +22,11 @@ export interface JairaHostModule {
   runCommand(id: number, commandLine: string, cwd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   openExternal(target: string): Promise<boolean>;
   setWindowTitle(title: string): void;
+  /**
+   * The taskbar button (`taskbar.ts`): the badge's pixels (BGRA, `size` square, base64; "" for none), its
+   * words for a screen reader, and the bar under it: `none`, `indeterminate`, `paused` or `error`.
+   */
+  setTaskbar(badge: string, size: number, description: string, progress: string): void;
   log(line: string): void;
   /** Development: Hermes's sampling profiler started, or stopped and written to `path` (a Chrome trace). */
   jsProfile(start: boolean, path: string): boolean;

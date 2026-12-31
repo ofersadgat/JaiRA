@@ -297,7 +297,7 @@ describe("a running conversation taking an improved session at its input() (deci
     await eventually(() => service.sessionHistory({ taskId }).length >= 2, "the second reply", 20_000);
     expect(journal(taskId).filter((e) => e.type === "version.adopted")).toEqual([expect.objectContaining({ stateId: "session", at: "input" })]);
     // The reply after the switch was made with the instructions pinned into the version it took.
-    const reply = (service as unknown as { session(): { project: Project } }).session().project.events.list(taskId).map((row) => row.event as unknown as { type: string; op?: string; operationId?: string; stateId?: string }).filter((e) => e.type === "operation.completed" && e.op === "prompt" && /^session@v[0-9a-f]+\/call_0$/.test(e.stateId ?? "")).at(-1)!;
+    const reply = (service as unknown as { session(): { project: Project } }).session().project.events.list(taskId).map((row) => row.event as unknown as { type: string; op?: string; operationId?: string; stateId?: string }).filter((e) => e.type === "operation.completed" && e.op === "prompt" && /^session@v[0-9a-f]+\/reply$/.test(e.stateId ?? "")).at(-1)!;
     const { sessionStoreFor } = await import("@jaira/persistence");
     const request = sessionStoreFor((service as unknown as { session(): { project: Project } }).session().project, { taskId }).record(reply.operationId!)!.request as { config?: Record<string, unknown> };
     expect(String(request.config?.["standing"] ?? "")).toContain("Answer in French.");

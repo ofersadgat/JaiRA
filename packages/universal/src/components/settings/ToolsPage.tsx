@@ -156,6 +156,7 @@ export function ToolsPage(): JSX.Element {
         onEditFile={(layer) => void actions.openWorkflow(EVENTS_STATE_ID, layer)}
         onOpenEvents={() => goToPart("events")}
         onOpenConnections={() => actions.setSection("connections")}
+        webhook={(hook, renew) => invoke("events:webhook", { project: eventsProject, hook, ...(machine !== undefined ? { machine } : {}), ...(renew === true ? { renew } : {}) })}
       />
     </>
   );

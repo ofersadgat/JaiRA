@@ -13,6 +13,7 @@ import {
   defaultConfig,
   enabledEvents,
   eventGroupOf,
+  hasEventSwitch,
   isEventEnabled,
   isEventName,
   matchesEventFilter,
@@ -78,12 +79,14 @@ const SAMPLES: { [N in keyof EventPayloads]: EventPayloads[N] } = {
   "pipeline.canceled": { ...where, ref: "main", sha: "c".repeat(40), pipeline_id: 9, source: "schedule", url: "https://example.org/p/9" },
   "task.finished": { task_id: "t-1", title: "Ship it", workflow: "feature/plan", status: "completed" },
   "task.failed": { task_id: "t-2", title: "Break it", workflow: "feature/plan", status: "failed" },
+  "schedule.due": { schedule: "09:00 on mon-fri", due_at: "2026-12-30T07:00:00.000Z", date: "2026-12-30", missed: 0 },
+  "webhook.received": { hook: "deploys", method: "POST", query: {}, headers: { "content-type": "application/json" }, body: { ok: true } },
 };
 
 const eventOf = <N extends keyof EventPayloads>(name: N, payload: EventPayloads[N] = SAMPLES[name]): JairaEvent => ({ name, payload }) as JairaEvent;
 
 describe("the event vocabulary", () => {
-  it("names thirteen events, each with a label, a one-sentence hint and where it happens", () => {
+  it("names fifteen events, each with a label, a one-sentence hint and where it happens", () => {
     expect(EVENT_NAMES).toEqual([
       "git.pushed",
       "git.merged",
@@ -98,12 +101,15 @@ describe("the event vocabulary", () => {
       "pipeline.canceled",
       "task.finished",
       "task.failed",
+      "schedule.due",
+      "webhook.received",
     ]);
+    const groups: Record<string, string> = { task: "task", schedule: "time", webhook: "web" };
     for (const name of EVENT_NAMES) {
       const spec = EVENT_SPECS[name];
       expect(spec.name).toBe(name);
       expect(spec.group).toBe(eventGroupOf(name));
-      expect(spec.group).toBe(name.startsWith("task.") ? "task" : "remote");
+      expect(spec.group).toBe(groups[name.split(".")[0]!] ?? "remote");
       expect(spec.label.length).toBeGreaterThan(0);
       expect(spec.hint).toMatch(/^[A-Z].*\.$/);
     }
@@ -120,15 +126,15 @@ describe("the event vocabulary", () => {
       const validate = ajv.compile(EVENT_SPECS[name].schema);
       expect(validate(SAMPLES[name]), `${name}: ${JSON.stringify(validate.errors)}`).toBe(true);
       const missing = { ...(SAMPLES[name] as unknown as Record<string, unknown>) };
-      delete missing[name.startsWith("task.") ? "task_id" : "remote"];
+      delete missing[{ task: "task_id", time: "due_at", web: "hook", remote: "remote" }[EVENT_SPECS[name].group]];
       expect(validate(missing), name).toBe(false);
     }
-    // Every remote event carries where it happened; the task events do not.
+    // Every remote event carries where it happened; the others do not.
     for (const name of EVENT_NAMES) {
       const properties = Object.keys(EVENT_SPECS[name].schema["properties"] as object);
       const base = ["remote", "connection", "host", "repository"];
       if (EVENT_SPECS[name].group === "remote") expect(properties).toEqual(expect.arrayContaining(base));
-      else expect(properties).toEqual(["task_id", "title", "workflow", "status"]);
+      else expect(properties).toEqual({ task: ["task_id", "title", "workflow", "status"], time: ["schedule", "due_at", "date", "missed"], web: ["hook", "method", "query", "headers", "body", "delivery_id"] }[EVENT_SPECS[name].group]);
     }
     // An anchor and a thread are optional on a comment; a url on a check.
     const comments = EVENT_SPECS["merge_request.commented"].schema as { properties: { comments: { items: { required: string[] } } } };
@@ -140,8 +146,16 @@ describe("matchesEventFilter", () => {
   it("passes everything with no filter or an empty one", () => {
     for (const name of EVENT_NAMES) {
       expect(matchesEventFilter(eventOf(name), undefined)).toBe(true);
-      expect(matchesEventFilter(eventOf(name), {})).toBe(true);
+      // But a time is no schedule's without one.
+      expect(matchesEventFilter(eventOf(name), {}), name).toBe(name !== "schedule.due");
     }
+  });
+
+  it("matches a moment by its schedule, however that is written, and a request by its webhook", () => {
+    expect(matchesEventFilter(eventOf("schedule.due"), { at: "9:00", days: "Mon-Fri" })).toBe(true);
+    expect(matchesEventFilter(eventOf("schedule.due"), { at: "09:00" })).toBe(false);
+    expect(matchesEventFilter(eventOf("webhook.received"), { hook: "deploys" })).toBe(true);
+    expect(matchesEventFilter(eventOf("webhook.received"), { hook: "alerts" })).toBe(false);
   });
 
   it("matches branch against a push's branch, a merge request's target and the branch checks ran for — as globs", () => {
@@ -176,7 +190,7 @@ describe("matchesEventFilter", () => {
   });
 
   it("never matches a key that means nothing on the event, or that is not a filter", () => {
-    expect(EVENT_FILTER_KEYS).toEqual(["branch", "remote", "author", "source_branch", "target_branch"]);
+    expect(EVENT_FILTER_KEYS).toEqual(["branch", "remote", "author", "source_branch", "target_branch", "every", "at", "days", "hook"]);
     expect(matchesEventFilter(eventOf("git.pushed"), { source_branch: "*" })).toBe(false);
     expect(matchesEventFilter(eventOf("pipeline.failed"), { author: "*" })).toBe(false);
     expect(matchesEventFilter(eventOf("task.finished"), { branch: "**" })).toBe(false);
@@ -187,11 +201,11 @@ describe("matchesEventFilter", () => {
 });
 
 describe("the events settings block", () => {
-  it("is empty by default — every event off", () => {
+  it("is empty by default — every event with a switch off, and the two without one on", () => {
     expect(defaultConfig().events).toEqual({});
     expect(parseConfig({}).events).toEqual({});
     expect(parseConfig({ events: {} }).events).toEqual({});
-    for (const name of EVENT_NAMES) expect(isEventEnabled(defaultConfig(), name, "origin")).toBe(false);
+    for (const name of EVENT_NAMES) expect(isEventEnabled(defaultConfig(), name, "origin"), name).toBe(!hasEventSwitch(name));
     expect(enabledEvents(defaultConfig(), "origin")).toEqual([]);
   });
 

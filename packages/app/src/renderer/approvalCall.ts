@@ -28,6 +28,25 @@ export function askOfTask<T extends { taskId?: string | undefined }>(asks: reado
 }
 
 /**
+ * The asks still to be drawn: those not answered here a moment ago, or said to be answered. An answered ask
+ * leaves with the press, not when the list of asks is next read. Its call has its answer by then, so no row
+ * holds the prompt any more, and it was drawn whole once more at the page's foot (2026-12-30: "We should
+ * skip the intermediate unnecessary render"). The same array where nothing is left out.
+ */
+export function stillAsked<T extends { requestId: string }>(asks: T[], answered: ReadonlySet<string>): T[] {
+  return asks.some((ask) => answered.has(ask.requestId)) ? asks.filter((ask) => !answered.has(ask.requestId)) : asks;
+}
+
+/** `answered` with an ask put in it, or taken back out: an answer that could not be sent, an ask asked again. */
+export function withAnswered(answered: ReadonlySet<string>, requestId: string, is: boolean): ReadonlySet<string> {
+  if (answered.has(requestId) === is) return answered;
+  const next = new Set(answered);
+  if (is) next.add(requestId);
+  else next.delete(requestId);
+  return next;
+}
+
+/**
  * Whether a work summary draws this ask's prompt at its own call — so the page does not draw it again
  * under itself. A summary does for a call in the transcript's OPEN stretch (the last, while it is being
  * written) of more than one step (one step is a row, not a summary: `WorkBlockView`), and for an ask found

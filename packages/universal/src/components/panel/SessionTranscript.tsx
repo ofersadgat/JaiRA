@@ -12,7 +12,7 @@ import { useDrawsUi } from "../ui/UiFunction";
 import { keptUnderSummary, publishSuccessorsOf, replacedPublishes, type CallSurface } from "@jaira/ui/transcriptRows";
 import { followPublishes } from "../../app/places";
 import { openBlockOf, writingOf } from "@jaira/ui/stillRunning";
-import { isIdle } from "@jaira/ui/workSummary";
+import { askedCallOf, isApprovalCall, isIdle } from "@jaira/ui/workSummary";
 import { ApprovalAskContext, WorkLookContext } from "@jaira/ui/workSummaryContext";
 import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { useValuePanel } from "@jaira/ui/valuePanel";
@@ -36,7 +36,8 @@ import { EarlierContext, STEP, type Earlier, earlierThan, firstDrawn, opening, s
 import { mark } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 import { Empty } from "./RunTranscript";
-import { MessageRail } from "./MessageRail";
+import { MessageRail, RailRoom } from "./MessageRail";
+import { InNoteContext, RAIL_AIR } from "./noteContext";
 import { AgentLaneRow, RailProvider, TimeBand, useLaneMarks, useRailFrame } from "./AgentRail";
 import { baselineOf } from "./SessionBands";
 
@@ -54,17 +55,19 @@ import { baselineOf } from "./SessionBands";
  * the window (`touchElsewhere.ts`), or on the message again, puts them away.
  *
  *   the column             padding 12 16 22
- *   a user's message       at the end, at most 78% wide, margin 14 0 10; one sent for them a column ending right
- *   an answer              margin 10 0 14; an aside the same, 12 in, a 2px --rule on the left
+ *   a user's message       at the end, at most 78% wide, 2 above and below (`RAIL_AIR`); one sent for them a column
+ *                          ending right
+ *   an answer              the same; an aside the same, 12 in, a 2px --rule on the left
+ *                          (in a note row: a sent message margin 14 0 10, the others 10 0 14)
  *   the bubble             padding 8 13, radius 16 16 5 16, --accent 13% into --panel, 1px --accent 24% into
  *                          --line; sent: --accent 5%, a dashed --accent 30% edge
  *   the source badge       pill: padding 1 7 1 5, 1px --accent 28% into --line on --accent 7% into --panel,
  *                          --dim 500 at --size-app × 10.5/12.5, gap 4, 4 under; the glyph 11, --accent;
  *                          a button, hovered: --accent 14% / 45%, --text; beside an aside's role
  *                          8 after it on its line, raised 1px
- *   the rail               at least 22 tall, 4 above
+ *   the rail               at least 22 tall, 2 above: the whole gap between two messages
  *   plain text             the app voice at --size-app × 13/12.5, line 1.6, --text, pre-wrap
- *   markdown               --size-app × 12.5/12.5, line 1.65 in a message, padding 2 2 12, no end margins
+ *   markdown               --size-app × 12.5/12.5, line 1.65 in a message, padding 2 (12 under in a note row), no end margins
  *   the answer arriving    app 13/12.5 on 1.6, pre-wrap, --dim; "writing…" under it a row, gap 7, 6 above,
  *                          app 11/12.5 --dim, a pulse
  *
@@ -383,20 +386,20 @@ function TranscriptOf({
         const fade = doomed ? { opacity: 0.38 } : {};
         const Row = flat ? Slice : View;
         return (
-          <Row key={i} minWidth={0} marginTop={10} marginBottom={14} paddingLeft={(flat ? sliceLeft : 0) + indent} {...fade}>
+          <Row key={i} minWidth={0} marginTop={RAIL_AIR} marginBottom={RAIL_AIR} paddingLeft={(flat ? sliceLeft : 0) + indent} {...fade}>
             {/* Markdown as it arrives, drawn as the answer it becomes will be (`Message`): the same
                 document and the same room for the rail under it, so nothing moves when the turn ends.
                 `streaming` keeps half-written marks and half a fenced block from showing, and draws
                 again only the block still being written (`markdownStream.ts`). */}
-            <Markdown text={block.text} streaming scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, 12, 2]} />
-            <View flexDirection="row" alignItems="center" gap={7} marginTop={4} minHeight={22} paddingHorizontal={1}>
+            <Markdown text={block.text} streaming scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, 2, 2]} />
+            <RailRoom>
               {writing ? (
                 <>
                   <Pulse color="dim" />
                   <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>writing…</Txt>
                 </>
               ) : null}
-            </View>
+            </RailRoom>
           </Row>
         );
     });
@@ -771,7 +774,9 @@ function WorkBlockView({
     const entry = entries[index]!;
     const mark = marks?.get(entry);
     if (mark !== undefined) return <AgentLaneRow entry={entry} mark={mark} />;
-    return <Work entry={entry} open={working} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} narrated={narrated} calls={calls} transcript={Inner} />;
+    // An approval's row opens to what was asked: the input is its call's, beside it (`settledApprovalOf`).
+    const about = isApprovalCall(entry) ? entries[askedCallOf(entries, index)] : undefined;
+    return <Work entry={entry} {...(about?.kind === "tool" && about !== entry ? { about } : {})} open={working} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} narrated={narrated} calls={calls} transcript={Inner} />;
   };
   const marked = marks !== undefined && entries.some((entry) => marks.has(entry));
   // A stretch of nothing but rate limits and notes did no work: hidden, it is not drawn at all.
@@ -826,10 +831,13 @@ function Message({
   const reading = messageReadingOf(entry, value, override, picked);
   const view = reading.view;
   const [hovered, hover] = useHover();
+  // In a note row the rail stands in the row's own line, so the gap is margins as it was.
+  const inNote = useContext(InNoteContext);
+  const air = (above: number, below: number): { marginTop: number; marginBottom: number } => (inNote ? { marginTop: above, marginBottom: below } : { marginTop: RAIL_AIR, marginBottom: RAIL_AIR });
   const held = rails?.press?.held === true;
   const body =
     view === "markdown" && typeof value === "string" ? (
-      <Markdown text={value} scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, 12, 2]} />
+      <Markdown text={value} scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, inNote ? 12 : 2, 2]} />
     ) : view === "text" && typeof value === "string" ? (
       // The line height as a factor (unitless) on web: Blink multiplies it out in float and floors to
       // its layout unit, so five lines of 13 × 1.6 are 103.98 tall, not 104.
@@ -837,11 +845,11 @@ function Message({
     ) : (
       <ValueView value={value} hint={reading.hint} view={view} chrome={false} />
     );
-  // The rail's room: invisible at rest. A row of 21px controls, 4 above. With the host's controls it
+  // The rail's room, which is the gap to the next message: invisible at rest. A row of 21px controls. With the host's controls it
   // shows under the pointer, or — with no pointer that hovers — once the message is pressed.
   const rail =
     rails === undefined ? (
-      <View marginTop={4} minHeight={22} paddingHorizontal={1} />
+      <RailRoom />
     ) : (
       <MessageRail
         entry={entry}
@@ -888,7 +896,7 @@ function Message({
   if (entry.role === "user") {
     const sent = entry.by !== undefined;
     return (
-      <Reach reach={reach} {...stamped} minWidth={0} marginTop={14} marginBottom={10} {...(doomed ? { opacity: 0.38 } : {})} {...(sent ? { flexDirection: "column", alignItems: "flex-end" } : {})}>
+      <Reach reach={reach} {...stamped} minWidth={0} {...air(14, 10)} {...(doomed ? { opacity: 0.38 } : {})} {...(sent ? { flexDirection: "column", alignItems: "flex-end" } : {})}>
         {source(false)}
         <View
           paddingVertical={8}
@@ -911,14 +919,14 @@ function Message({
   }
   if (entry.role === "assistant") {
     return (
-      <Reach reach={reach} {...stamped} minWidth={0} marginTop={10} marginBottom={14} {...(doomed ? { opacity: 0.38 } : {})}>
+      <Reach reach={reach} {...stamped} minWidth={0} {...air(10, 14)} {...(doomed ? { opacity: 0.38 } : {})}>
         {entry.withdrawn === true ? <Withdrawn>{body}</Withdrawn> : said || entry.output !== undefined ? body : <Empty>(no answer was recorded)</Empty>}
         {rail}
       </Reach>
     );
   }
   return (
-    <Reach reach={reach} {...stamped} minWidth={0} marginTop={10} marginBottom={14} paddingTop={1} paddingBottom={1} paddingLeft={12} {...(doomed ? { opacity: 0.38 } : {})} {...(edge(t, { left: 2 }, "rule") as object)}>
+    <Reach reach={reach} {...stamped} minWidth={0} {...air(10, 14)} paddingTop={1} paddingBottom={1} paddingLeft={12} {...(doomed ? { opacity: 0.38 } : {})} {...(edge(t, { left: 2 }, "rule") as object)}>
       {entry.by !== undefined ? (
         <TagLine role={entry.role}>{source(true)}</TagLine>
       ) : (

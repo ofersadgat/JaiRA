@@ -6,6 +6,7 @@ import { actOnWaiting, useLimits, useNow } from "@jaira/ui/limitsStore";
 import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
+import { RAIL_AIR, RAIL_HEIGHT } from "../panel/noteContext";
 import { Button } from "@mist-weaver-framework/ui";
 
 /**
@@ -14,7 +15,7 @@ import { Button } from "@mist-weaver-framework/ui";
  * again, delete). What they do is `limitsStore.ts`'s `actOnWaiting`. How it looks:
  *
  *   the host           column, gap 6, padding 0 16 6, 900 at most, centred
- *   the message        at the end, at most 78%, margin 14 0 10; its bubble at .7, its edge dashed
+ *   the message        at the end, at most 78%, 2 above and below; its bubble at .7, its edge dashed
  *   the line under     row, wrapping, centred, to the end, gap 6 12, 6 above, app 12.5/12.5
  *   its reason         row, gap 6, --dim (refused: --bad); the time 600 --text; the clock 1em
  *   the retry tick     row, gap 7, a 14 checkbox in --accent
@@ -93,7 +94,7 @@ export function WaitingLine({ item, run = false, onStop }: { item: WaitingItem; 
 export function WaitingMessage({ item }: { item: WaitingItem }): JSX.Element {
   const t = useTokens();
   return (
-    <View alignSelf="flex-end" maxWidth="78%" minWidth={0} marginTop={14} marginBottom={10}>
+    <View alignSelf="flex-end" maxWidth="78%" minWidth={0} marginTop={RAIL_AIR} marginBottom={RAIL_AIR}>
       <View
         paddingVertical={8}
         paddingHorizontal={13}
@@ -112,7 +113,7 @@ export function WaitingMessage({ item }: { item: WaitingItem }): JSX.Element {
         </Txt>
       </View>
       <WaitingLine item={item} />
-      <View flexDirection="row" alignItems="center" marginTop={4} minHeight={22} paddingHorizontal={1}>
+      <View flexDirection="row" alignItems="center" marginTop={RAIL_AIR} minHeight={RAIL_HEIGHT} paddingHorizontal={1}>
         <View flex={1} />
         <Press
           onPress={() => actOnWaiting(item.id, "drop")}

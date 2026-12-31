@@ -1167,7 +1167,6 @@ resume its current active state.
 - GitHub or GitLab integration.
 - Deployment automation.
 - Arbitrary custom UI components.
-- Arbitrary webhooks.
 - General DAG execution beyond async child states.
 - Cross-project workflow libraries.
 - Rich workflow migration tooling.

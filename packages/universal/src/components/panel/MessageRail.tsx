@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type JSX } from "react";
+import { useContext, useEffect, useState, type JSX, type ReactNode } from "react";
 import { typeNameOf, type ContextReading, type ViewId } from "@jaira/shared/browser";
 import type { JsonValue } from "@declarative-ai/json";
 import { familyIcon } from "@jaira/ui/iconPaths";
@@ -13,7 +13,7 @@ import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
 import { anchorRectOf } from "../floats/anchor";
 import { Icon, type IconName } from "./Icon";
 import { TurnContext } from "./TurnContext";
-import { InNoteContext } from "./noteContext";
+import { InNoteContext, RAIL_AIR, RAIL_HEIGHT } from "./noteContext";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { tip } from "@mist-weaver-framework/ui";
 
@@ -22,7 +22,7 @@ import { tip } from "@mist-weaver-framework/ui";
  * rest, shown under the pointer (or, with no pointer that hovers, once the message is pressed). The menus' rows,
  * the tooltips and the clock are `messageReading.ts`'s. How it looks:
  *
- *   the rail       row, centred, gap 2, 4 above, padding 0 1, at least 22 tall, wraps, --dim; opacity 0
+ *   the rail       in the gap after the message (`RAIL_AIR`): row, centred, gap 2, 2 above, padding 0 1, at least 22 tall, wraps, --dim; opacity 0
  *                  at rest; a user message's to the right
  *   an action      padding 4, radius --control-radius-sm, the icon 13, --dim; hovered
  *                  --fill-ghost-hover and --text
@@ -46,8 +46,17 @@ export function MessageRail(props: RailProps): JSX.Element {
   // rail stands in the row's line, where its room is its width: drawn from the start.
   const [woke, setWoke] = useState(props.shown);
   if (props.shown && !woke) setWoke(true);
-  if (!woke && !inNote) return <View marginTop={4} minHeight={22} paddingHorizontal={1} />;
+  if (!woke && !inNote) return <RailRoom />;
   return <Rail {...props} />;
+}
+
+/** The room a rail takes, with none drawn in it. */
+export function RailRoom({ children }: { children?: ReactNode }): JSX.Element {
+  return (
+    <View flexDirection="row" alignItems="center" gap={7} marginTop={RAIL_AIR} minHeight={RAIL_HEIGHT} paddingHorizontal={1}>
+      {children}
+    </View>
+  );
 }
 
 type RailProps = Parameters<typeof Rail>[0];
@@ -134,7 +143,7 @@ function Rail({
       alignItems="center"
       gap={2}
       // Inside a note row (an adopted task's history) the rail is the note's: at the row's end, on one line.
-      {...(inNote ? { marginLeft: "auto", alignSelf: "center", flexWrap: "nowrap" } : { marginTop: 4, paddingHorizontal: 1, minHeight: 22, flexWrap: "wrap" })}
+      {...(inNote ? { marginLeft: "auto", alignSelf: "center", flexWrap: "nowrap" } : { marginTop: RAIL_AIR, paddingHorizontal: 1, minHeight: RAIL_HEIGHT, flexWrap: "wrap" })}
       opacity={shown ? 1 : 0}
       {...(entry.role === "user" ? { justifyContent: "flex-end" } : {})}
     >

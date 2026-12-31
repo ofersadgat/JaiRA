@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { iconOf, takenApartOf, type ToolEntry, type TranscriptEntry, type WorkEntry } from "../src/renderer/transcript";
 import { ACTIVE_NAME, approvalWordsOf, askedCallOf, checkedAbove, checkWordsOf, chipsOf, runToneOf, countOf, currentPhaseOf, inFlight, isIdle, isQuiet, liveIndexOf, phasesOf, runsOf, secondsOf, sentenceOf, spanOf, thoughtLineOf, windowOf, WITHHELD } from "../src/renderer/workSummary";
-import { approvalCallIndex, askDrawnAtItsCall, askOfTask } from "../src/renderer/approvalCall";
+import { approvalCallIndex, askDrawnAtItsCall, askOfTask, stillAsked, withAnswered } from "../src/renderer/approvalCall";
 import { toolLineOf } from "../src/renderer/transcriptRows";
 import { durationOf } from "../src/renderer/runActivityModel";
 import { thoughtTime } from "../src/renderer/liveStatusModel";
@@ -392,6 +392,16 @@ describe("in the transcript", () => {
       expect(askDrawnAtItsCall([said, live] as TranscriptEntry[], { requestId: "approval-5" }, true)).toBe(false);
       // …but a question found in the record after the app closed is drawn at its call wherever it is.
       expect(askDrawnAtItsCall(thread, { requestId: "approval-2", recovered: true }, false)).toBe(true);
+    });
+
+    it("leaves with the press, before the list of asks is read again — and comes back if it could not be sent", () => {
+      const asks = [{ requestId: "approval-1" }, { requestId: "approval-2" }];
+      const none: ReadonlySet<string> = new Set();
+      expect(stillAsked(asks, none)).toBe(asks);
+      const pressed = withAnswered(none, "approval-1", true);
+      expect(stillAsked(asks, pressed)).toEqual([{ requestId: "approval-2" }]);
+      expect(withAnswered(pressed, "approval-1", true)).toBe(pressed);
+      expect(stillAsked(asks, withAnswered(pressed, "approval-1", false))).toBe(asks);
     });
 
     it("is no longer waited on once answered as abandoned — the turn stops saying it waits for you", () => {

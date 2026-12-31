@@ -19,6 +19,11 @@ export function draftOf(db: JairaDb, key: string): Draft | null {
   return row === undefined ? null : { text: row.text, at: row.updated_at };
 }
 
+/** The conversations whose composer holds words not sent (`chat:<task>`) — a box of blanks holds none. */
+export function draftedChats(db: JairaDb): string[] {
+  return (db.prepare(`SELECT task_id FROM drafts WHERE task_id IS NOT NULL AND key = 'chat:' || task_id AND TRIM(text, ' ' || char(9, 10, 13)) <> '' ORDER BY task_id`).all() as Array<{ task_id: string }>).map((row) => row.task_id);
+}
+
 export function keepDraft(db: JairaDb, key: string, taskId: string | null, text: string, nowMs = Date.now()): void {
   if (text.length === 0) {
     db.prepare(`DELETE FROM drafts WHERE key = ?`).run(key);

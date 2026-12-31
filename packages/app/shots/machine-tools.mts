@@ -93,6 +93,9 @@ async function main(): Promise<void> {
     const press = async (find: string): Promise<void> => {
       const at = await e.evaluate<{ x: number; y: number } | null>(`(() => { const n = ${find}; if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       if (at === null) throw new Error(`nothing to press: ${find}`);
+      // As a mouse does it: over the thing first.
+      await e.hover(at.x, at.y);
+      await settle(250);
       await e.clickAt(at.x, at.y);
       await settle(600);
     };
@@ -112,7 +115,8 @@ async function main(): Promise<void> {
     await openIn("Write there", "Write files");
     await e.shot("1-write-electron", undefined, false);
     check(await e.evaluate<boolean>(says("on mac-mini")), "Electron's card says which machine");
-    const n = process.argv.includes("--electron") ? undefined : (native = await NativeApp.launch(world, { out: OUT, width: 1280, height: 900 }));
+    // Tall, so that no card scrolls: after a scroll the native places can be the old ones, and a press lands beside.
+    const n = process.argv.includes("--electron") ? undefined : (native = await NativeApp.launch(world, { out: OUT, width: 1280, height: 1350 }));
     const onIt = async (): Promise<string[]> => JSON.parse(await n!.evaluate<string>(`(function(){var out=[],h=globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__;h.renderers.forEach(function(_,id){h.getFiberRoots(id).forEach(function(r){var s=[r.current];while(s.length){var f=s.pop();if(f.sibling)s.push(f.sibling);if(f.child)s.push(f.child);if(f.tag===6&&String(f.memoizedProps).indexOf("mac-mini")>=0)out.push(String(f.memoizedProps));}});});return JSON.stringify(out);})()`)) as string[];
     if (n !== undefined) {
       await n.says("Chat", 90);
@@ -156,6 +160,23 @@ async function main(): Promise<void> {
     await settle(4000);
     await e.shot("4-done-electron", undefined, false);
     await n?.shot("4-done-native");
+
+    // Answered, the card opens again from its row in the work: still about that machine.
+    check(!(await e.evaluate<boolean>(says("on mac-mini"))), "the answered card is gone from Electron's window");
+    // The turn's own work; the last one is "Every step".
+    await press(`document.querySelector('[aria-label="Show steps"]')`);
+    await press(`[...document.querySelectorAll("*")].filter((n) => n.children.length === 0 && (n.textContent || "").trim() === "Approved").pop()`);
+    await e.shot("5-reopened-electron", undefined, false);
+    check(await e.evaluate<boolean>(says("on mac-mini")), "opened again in Electron, it says which machine");
+    if (n !== undefined) {
+      await n.press({ label: "Show steps", nth: 0 });
+      await settle(800);
+      await n.press({ text: "Approved", nth: -1 });
+      await settle(1000);
+      await n.shot("5-reopened-native");
+      const again = (await onIt()).filter((each) => each.includes("on mac-mini"));
+      check(again.length > 0, `opened again in the native window, it says which machine (${JSON.stringify(again.slice(0, 4))})`);
+    }
     const kept = (await e.ipc<{ runtime?: Record<string, string> }>("permissionSets:stack", { taskId: copy.taskId, permissionSet: overrides.permissionSet })).runtime ?? {};
     console.log(`machine-tools: this conversation keeps ${JSON.stringify(kept)}`);
     if (n !== undefined) check(n.complaints.length === 0, `the native window complained of nothing (${n.complaints.slice(0, 3).join(" | ")})`);

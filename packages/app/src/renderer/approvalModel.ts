@@ -692,7 +692,7 @@ function rulesOf(pending: PendingApproval, choices: CardChoices): ApprovalCard["
     const lines = linesOfAnswer(approval.parts[answer.part]!, answer);
     if (lines === undefined) continue;
     const set = answer.reach === "add" ? layerOptionsOf(pending).find((option) => option.addTo === answer.addTo && option.layer === answer.layer) : undefined;
-    const title = set !== undefined ? `${set.name}: ${shortFile(set.file)}` : "This conversation";
+    const title = set !== undefined ? `${set.name}${set.file !== "" ? `: ${shortFile(set.file)}` : ""}` : "This conversation";
     const held = out.get(title) ?? new Set<string>();
     for (const line of ruleLines(lines)) held.add(line);
     out.set(title, held);

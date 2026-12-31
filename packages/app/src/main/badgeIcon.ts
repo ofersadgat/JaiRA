@@ -1,6 +1,7 @@
 /**
  * The taskbar button's overlay (`attention.ts`'s `badge`) drawn as a bitmap, so it needs no image files:
- * a filled circle — amber with the count of open asks, red with "!", green with a tick — and its glyph
+ * a filled circle — amber with how many sessions ask, red with "!", blue with how many work, green with a
+ * tick — and its glyph
  * in a 5×7 pixel font. 32×32 BGRA, which Windows scales to the overlay's 16×16 (sharp at 200%).
  */
 import type { TaskbarState } from "./attention";
@@ -24,8 +25,8 @@ const GLYPHS: Record<string, readonly string[]> = {
 };
 
 type Rgb = readonly [number, number, number];
-const FILL: Record<NonNullable<TaskbarState["badge"]>["kind"], Rgb> = { asking: [0xf3, 0xc4, 0x64], failed: [0xe5, 0x48, 0x4d], done: [0x30, 0xa4, 0x6c] };
-const INK: Record<NonNullable<TaskbarState["badge"]>["kind"], Rgb> = { asking: [0x1a, 0x14, 0x00], failed: [0xff, 0xff, 0xff], done: [0xff, 0xff, 0xff] };
+const FILL: Record<NonNullable<TaskbarState["badge"]>["kind"], Rgb> = { asking: [0xf3, 0xc4, 0x64], failed: [0xe5, 0x48, 0x4d], working: [0x25, 0x63, 0xeb], done: [0x30, 0xa4, 0x6c] };
+const INK: Record<NonNullable<TaskbarState["badge"]>["kind"], Rgb> = { asking: [0x1a, 0x14, 0x00], failed: [0xff, 0xff, 0xff], working: [0xff, 0xff, 0xff], done: [0xff, 0xff, 0xff] };
 
 /** The text a badge carries: the count (9+ past nine), "!" or a tick. */
 export function badgeText(badge: NonNullable<TaskbarState["badge"]>): string {

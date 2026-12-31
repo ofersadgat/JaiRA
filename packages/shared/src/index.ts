@@ -80,6 +80,8 @@ export * from "./scopes";
 export * from "./hiddenPaths";
 export * from "./userEvents";
 export * from "./events";
+export * from "./eventGuards";
+export * from "./schedules";
 export * from "./automations";
 export * from "./repoWatch";
 export * from "./adopt";

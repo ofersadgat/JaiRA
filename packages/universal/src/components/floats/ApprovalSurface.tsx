@@ -3,6 +3,7 @@ import type { PlaceKind } from "@jaira/shared/browser";
 import type { ApprovalSurfaceProps } from "@jaira/ui/approvalSurfaceTypes";
 import { approvalAnswerOf, approvalCard, freshChoices, setRow, type CardChoices, type Keep } from "@jaira/ui/approvalModel";
 import { PermissionCard } from "@mist-weaver-framework/ui";
+import { settledCard, type SettledApproval } from "@jaira/ui/settledApproval";
 import { Icon, type IconName } from "../panel/Icon";
 import { DescribeCommand } from "./DescribeCommand";
 
@@ -27,6 +28,31 @@ type SurfaceProps = ApprovalSurfaceProps & {
   /** Its reasons; not under a check's row that said why already ("Auto is unsure · …", option B). */
   reasons?: boolean;
 };
+
+/**
+ * The same card once it is answered (`settledApproval.ts`): what was chosen on it, the button that was
+ * pressed marked, and nothing to press but the full input and the rules.
+ */
+export function AnsweredApproval({ settled, heading = false, reasons = true }: { settled: SettledApproval; heading?: boolean; reasons?: boolean }): JSX.Element {
+  const card = useMemo(() => settledCard(settled), [settled]);
+  return (
+    <PermissionCard
+      card={card}
+      answered={settled.pressed}
+      heading={heading}
+      titleTip={settled.pending.tool}
+      reasons={reasons}
+      renderIcon={(name, size, color) => <Icon name={name as IconName} size={size} color={color} />}
+      onChoose={nothing}
+      onMode={nothing}
+      onKeep={nothing}
+      onLength={nothing}
+      onPress={nothing}
+    />
+  );
+}
+
+const nothing = (): void => undefined;
 
 function Surface({ pending, error, onDecide, initialMenu, heading = true, reasons = true }: SurfaceProps): JSX.Element {
   const [describing, setDescribing] = useState<number | null>(null);

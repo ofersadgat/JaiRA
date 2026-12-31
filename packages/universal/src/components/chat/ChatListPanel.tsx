@@ -38,6 +38,8 @@ export interface ChatListSurface {
   asked?: Readonly<Record<string, number>> | undefined;
   /** What each conversation is doing through the tasks under it — `ChatSurface.liveKinds`. */
   liveKinds?: Readonly<Record<string, "running" | "waiting">> | undefined;
+  /** The conversations with unsent words in their composer — `ChatSurface.drafted`. */
+  drafted?: readonly string[] | undefined;
   /** When each working conversation's work counts from — `ChatSurface.workedAt`. */
   workedAt?: Readonly<Record<string, number>> | undefined;
   seen: Readonly<Record<string, number>>;
@@ -106,7 +108,8 @@ function homeOf(task: ChatRow, surface: ChatListSurface): string | undefined {
  *   a row              row, centred, gap 6, padding 4 8, radius 6, app 12.5/12.5; hovered --panel-2;
  *                      selected --accent 14% over transparent
  *   its ring           22 round (`StatusRing.tsx`): a segment for answering, asking, and how it
- *                      stopped while unread; the oldest ask's age, or the answer's clock, inside
+ *                      stopped while unread; the oldest ask's age, or the answer's clock, inside;
+ *                      a pencil on its corner while its composer holds words not sent, and it is not open
  *   its title          flex 1, one line; a fork's glyph 11 square, 4 right, --accent 70% into --dim
  *   when               app 11/12.5, --dim: the newest turn anywhere under it (`whenOf`), the tasks
  *                      under it in its tooltip; after the work's clock (data 600, --accent) when the
@@ -311,7 +314,8 @@ function Row({
       {...row}
       box={({ hovered }) => ({ backgroundColor: ground(hovered) })}
     >
-      <RowRing items={ring} />
+      {/* The one open shows its words in its own box: no mark for them. */}
+      <RowRing items={ring} drafted={!selected && surface.drafted?.includes(task.taskId) === true} />
       <Txt spec={{ voice: "app", scale: 1, color: "text" }} ellip flex={1} minWidth={0} {...(((fork !== undefined ? tip(fork) : {})) as object)}>
         {task.origin !== undefined ? (
           <View display={"inline-flex" as never} width={11} height={11} marginRight={4} {...((isWeb ? { verticalAlign: -1 } : {}) as object)}>

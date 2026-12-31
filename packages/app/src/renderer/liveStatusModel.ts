@@ -4,6 +4,7 @@
  */
 import { APPROVAL_PROMPT_FUNCTION, PERMISSION_CHECK, permissionFunctionLabel, toolDisplayOf } from "@jaira/shared/browser";
 import { aboutTokens } from "./eventWords";
+import { momentOf } from "./runActivityModel";
 import type { LiveStatus } from "./transcript";
 
 /** Bytes as a person reads them — what a size looks like beside a name. */
@@ -59,12 +60,14 @@ export function statusFigureOf(status: LiveStatus, elapsed: number | undefined, 
  *  - `you`: the approval prompt — drawn in the waiting amber, with the board's pause mark;
  *  - `check`: a permission function deciding whether the call may run ("Checking with auto");
  *  - `retry`: nobody — the model's service did not answer, and the agent waits to ask again;
+ *  - `asleep`: nobody — a script's `sleep()`, over at the moment it says;
  *  - `work`: the model, or a tool actually running.
  */
-export type StatusTone = "you" | "check" | "retry" | "work";
+export type StatusTone = "you" | "check" | "retry" | "asleep" | "work";
 
 export function statusToneOf(status: LiveStatus): StatusTone {
   if (status.kind === "retrying") return "retry";
+  if (status.kind === "asleep") return "asleep";
   if (status.kind !== "running") return "work";
   if (status.name === APPROVAL_PROMPT_FUNCTION) return "you";
   if (status.name === PERMISSION_CHECK) return "check";
@@ -78,6 +81,7 @@ export function verbOf(status: LiveStatus): string {
   if (status.kind === "thinking") return "Thinking";
   if (status.kind === "compacting") return "Compacting";
   if (status.kind === "retrying") return "Retrying";
+  if (status.kind === "asleep") return "Asleep until";
   if (status.kind === "running") {
     // The approval prompt is the turn waiting on the PERSON, not on a program.
     if (status.name === APPROVAL_PROMPT_FUNCTION) return "Waiting for you";
@@ -92,6 +96,7 @@ export function verbOf(status: LiveStatus): string {
 export function whatOf(status: LiveStatus): string {
   if (status.kind === "writing") return status.path ?? toolDisplayOf(status.name).title;
   if (status.kind === "compacting") return "the conversation";
+  if (status.kind === "asleep") return momentOf(status.until);
   if (status.kind !== "running") return "";
   const about = status.about !== undefined ? callWords(status.about.name, status.about.summary) : undefined;
   if (status.name === APPROVAL_PROMPT_FUNCTION) return about !== undefined ? `to approve · ${about}` : status.summary.length > 0 ? `to approve · ${status.summary}` : "to approve a command";

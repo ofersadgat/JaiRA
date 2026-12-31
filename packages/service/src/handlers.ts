@@ -93,6 +93,8 @@ export function serviceHandlers(service: AppService, options: { local?: boolean;
     const remote = await service.federation.everyMachine("task:all", request);
     return [...local, ...remote, ...service.offlineTasks(request as { workflows?: string[] } | undefined)];
   }) as Handler;
+  // So does what is typed and not sent: each conversation's words are with the engine that owns it.
+  routed["draft:list"] = (async (request: unknown) => [...service.draftedChats(), ...(await service.federation.everyMachine("draft:list", request))]) as Handler;
   return routed;
 }
 
@@ -201,6 +203,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "task:all": ((request: { workflows?: string[] } | undefined) => service.listAllTasks(request ?? {})) as Handler,
     "sync:since": ((request: { since: number }) => service.syncSince(request.since)) as Handler,
     "lazy:value": ((request: { hash: string }) => service.lazy.value(request.hash)) as Handler,
+    "draft:list": (() => service.draftedChats()) as Handler,
     "draft:get": ((request: { key: string }) => service.draftGet(request.key)) as Handler,
     "window:keep": ((request: { device: string; window: string; state: unknown }) => service.windowKeep(request.device, request.window, request.state)) as Handler,
     "window:last": ((request: { device: string }) => service.windowLast(request.device)) as Handler,
@@ -318,6 +321,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "permissionSets:saveStack": ((request: Parameters<typeof service.savePermissionStack>[0]) => service.savePermissionStack(request)) as Handler,
     "permissionSets:forgetRuntime": ((request: Parameters<typeof service.forgetRuntimeAnswers>[0]) => service.forgetRuntimeAnswers(request)) as Handler,
     "events:status": ((request: Parameters<typeof service.readEventStatus>[0]) => service.readEventStatus(request)) as Handler,
+    "events:webhook": ((request: Parameters<typeof service.webhookAddress>[0]) => service.webhookAddress(request)) as Handler,
     "notices:list": (() => service.notices()) as Handler,
     "desktop:driving": (() => service.driving()) as Handler,
     "desktop:stop": (() => service.stopDriving()) as Handler,

@@ -96,10 +96,30 @@ export interface RepoWatchPort {
  * resumed on the next start, still counts what the watcher catches up on as arriving AFTER that.
  */
 export interface EventWaitPort {
-  /** When this task's guards first waited on this event name — epoch ms — or `undefined`. */
-  since(taskId: string, name: EventName): number | undefined;
-  open(taskId: string, name: EventName, since: number): void;
+  /** When this task's guards first waited on this topic (an event's name; for a webhook, its name and the hook's) — epoch ms — or `undefined`. */
+  since(taskId: string, topic: string): number | undefined;
+  open(taskId: string, topic: string, since: number): void;
   /** Every subscription of one task ends: its run ended for good. */
+  closeTask(taskId: string): void;
+}
+
+/**
+ * The events nothing could bring again, kept until their task takes them (decision 0038): a webhook is
+ * told once. What a repository did is seen again by looking, and what a schedule missed by the clock.
+ */
+export interface EventQueuePort {
+  /** The tasks waiting on a topic, whether or not one is running now. */
+  tasks(topic: string): string[];
+  add(taskId: string, topic: string, delivery: EventDelivery): number;
+  /** What is kept for a task, oldest first. */
+  list(taskId: string, topic: string): Array<{ id: number; delivery: EventDelivery }>;
+  remove(id: number): void;
+}
+
+/** When each of a task's schedules last came due, kept across a restart (decision 0038). */
+export interface SchedulePort {
+  last(taskId: string, schedule: string): number | undefined;
+  set(taskId: string, schedule: string, at: number): void;
   closeTask(taskId: string): void;
 }
 
@@ -108,6 +128,17 @@ export interface EventWaitPort {
  * its name, its payload, and when JaiRA saw it happen (ISO 8601).
  */
 export type EventDelivery = JairaEvent & { at: string };
+
+/** Where a webhook is reached (`events:webhook`, decision 0038). Whoever holds an address can call it. */
+export interface WebhookAddress {
+  hook: string;
+  /** The path on JaiRA's own listener — what to publish for a service that is not on this machine. */
+  path: string;
+  /** On this machine. Absent: this JaiRA is not listening. */
+  local?: string;
+  /** From the person's own tailnet, while this machine is on it. */
+  tailnet?: string;
+}
 
 // --- what Settings → Tools → Events shows (`events:status`) ------------------------------------
 

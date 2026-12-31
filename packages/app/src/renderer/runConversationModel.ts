@@ -8,6 +8,7 @@
 import type { JsonValue } from "@declarative-ai/json";
 import { GET_UI_SUBMIT_VALUE, uiComponentNameOf, compactionOfEvent, contextDropped, isComponentName, parseComponentConfig, readCall, type ContextReading, type InstanceNode, type OperationRecordView, type PendingInteraction, type ReadCall, type SessionRef, type SessionView } from "@jaira/shared/browser";
 import type { BandNote } from "./sessionBands";
+import type { ToolEntry } from "./transcript";
 import { cutNameOf } from "./sessionRows";
 import { surfaceKindOf } from "./stateSurfaceModel";
 
@@ -62,15 +63,31 @@ export function settledGateCallOf(node: InstanceNode, records: Record<string, Op
  * gate. What the record does not carry is which project parked it, spelled here as the empty
  * project, which `GateSurface` reads as "the focused one".
  */
-export function settledGateOf(call: ReadCall, node: InstanceNode, taskId: string | undefined, project: string | undefined): PendingInteraction {
-  const component = call.name ?? call.ref ?? "function";
+export function settledGateOf(call: ReadCall, node: Pick<InstanceNode, "instanceId">, taskId: string | undefined, project: string | undefined): PendingInteraction {
+  return settledGate(call.name ?? call.ref ?? "function", call.args, node.instanceId, taskId, project);
+}
+
+/**
+ * A call row's question, once it is answered: what {@link settledGateOf} is to a state, for the row a
+ * program's own call has in its conversation. `undefined` for a call that asked nothing, one still
+ * waiting or that failed, and one whose arguments no longer read as the question they were.
+ */
+export function answeredGateOf(entry: ToolEntry, taskId: string | undefined, project: string | undefined): { pending: PendingInteraction; value: JsonValue } | undefined {
+  const component = entry.fn ?? entry.name;
+  const { args, result } = entry;
+  if (!isComponentName(component) || result === undefined || entry.ok === false || args === null || typeof args !== "object" || Array.isArray(args)) return undefined;
+  const pending = settledGate(component, args as Record<string, JsonValue>, entry.callId ?? "", taskId, project);
+  return pending.configError === undefined ? { pending, value: result } : undefined;
+}
+
+function settledGate(component: string, args: Record<string, JsonValue>, id: string, taskId: string | undefined, project: string | undefined): PendingInteraction {
   // A UI function's question (decision 0035): the COMPONENT it drew, with the props it was given —
   // what the call's arguments name — and never `get_ui_submit_value` itself, which draws nothing.
-  const asked = uiComponentNameOf(call.args["component"]);
+  const asked = uiComponentNameOf(args["component"]);
   if (component === GET_UI_SUBMIT_VALUE && asked !== undefined) {
-    const props = call.args["props"];
+    const props = args["props"];
     return {
-      requestId: `settled:${node.instanceId}`,
+      requestId: `settled:${id}`,
       taskId: taskId ?? "",
       project: project ?? "",
       component: asked,
@@ -79,15 +96,15 @@ export function settledGateOf(call: ReadCall, node: InstanceNode, taskId: string
     };
   }
   const pending: PendingInteraction = {
-    requestId: `settled:${node.instanceId}`,
+    requestId: `settled:${id}`,
     taskId: taskId ?? "",
     project: project ?? "",
     component,
-    inputs: call.args,
+    inputs: args,
   };
   if (isComponentName(component)) {
     try {
-      pending.config = parseComponentConfig(component, call.args);
+      pending.config = parseComponentConfig(component, args);
     } catch (e) {
       pending.configError = (e as Error).message;
     }

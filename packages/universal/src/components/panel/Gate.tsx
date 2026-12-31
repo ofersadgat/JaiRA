@@ -1,5 +1,5 @@
 import { useState, type JSX } from "react";
-import { View } from "@tamagui/core";
+import { View, isWeb } from "@tamagui/core";
 import { choicesOfConfig, fillFormSchema, isComponentName, type Choice, type PendingInteraction } from "@jaira/shared/browser";
 import type { Schema } from "@jaira/ui/schemaForm/types";
 import { SchemaForm } from "../form/SchemaForm";
@@ -12,8 +12,8 @@ import { Press, Txt, edge, scrollbarProps, viewScrollbarProps } from "@mist-weav
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { gateBodyOf, subjectOf } from "../floats/GateBodies";
-import { ApprovalSurface } from "../floats/ApprovalSurface";
-import { pendingOfPrompt } from "@jaira/ui/approvalModel";
+import { AnsweredApproval } from "../floats/ApprovalSurface";
+import { settledPromptOf } from "@jaira/ui/settledApproval";
 import { ChangesetGate, EditArtifactGate, ReviewArtifactGate, serveOfGate } from "../artifact/ArtifactGates";
 import type { ComponentServices } from "@jaira/ui/changesetReviewModel";
 import { GateTitle } from "../floats/GateTitle";
@@ -194,14 +194,48 @@ function ChooseOption({ choices, onSubmit, inFlex = false }: { choices: readonly
   );
 }
 
-/** One option of a question. */
-function Option({ label, icon, description, primary = false, danger = false, selected = false, disabled = false, onPress }: { label: string; icon?: keyof typeof PATHS; description?: string; primary?: boolean; danger?: boolean; selected?: boolean; disabled?: boolean; onPress: () => void }): JSX.Element {
+/** The option a plain question was answered with, where it is one of them. */
+function pickedOf(choices: readonly Choice[], answers: Record<string, Answer>): string | undefined {
+  const only = choices[0]!;
+  const answer = answers[only.question];
+  const picked = answer?.own === true ? undefined : answer?.picked[0];
+  return only.options.some((option) => option.value === picked) ? picked : undefined;
+}
+
+/** `ChooseOption` as it was answered: the same options in the same places, the one picked lit — filled, among bare ones — and none of them live. */
+function ChosenOption({ choices, picked, inFlex }: { choices: readonly Choice[]; picked: string; inFlex: boolean }): JSX.Element {
+  const only = choices[0]!;
+  const bare = only.options.every((o) => o.description === undefined);
+  return (
+    <View marginTop={14}>
+      <View flexDirection={bare ? "row" : "column"} flexWrap="wrap" gap={8} marginTop={inFlex ? 12 : 0}>
+        {only.options.map((option) => (
+          <Option
+            key={option.value}
+            label={option.label ?? option.value}
+            {...(option.icon !== undefined && option.icon in PATHS ? { icon: option.icon as keyof typeof PATHS } : {})}
+            {...(option.description !== undefined ? { description: option.description } : {})}
+            primary={bare && option.value === picked && option.tone !== "danger"}
+            danger={option.tone === "danger"}
+            selected={option.value === picked}
+            inert
+            {...(option.value === picked ? {} : { disabled: true })}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** One option of a question. `inert`: answered already, drawn and not pressed. */
+function Option({ label, icon, description, primary = false, danger = false, selected = false, disabled = false, inert = false, onPress }: { label: string; icon?: keyof typeof PATHS; description?: string; primary?: boolean; danger?: boolean; selected?: boolean; disabled?: boolean; inert?: boolean; onPress?: () => void }): JSX.Element {
   const t = useTokens();
   const accentOr = t.replayed ? t.v("accent") : "var(--accent, var(--text))";
   return (
     <Press
-      onPress={onPress}
-      disabled={disabled}
+      {...(onPress !== undefined ? { onPress } : {})}
+      disabled={disabled || inert}
+      {...(inert && isWeb ? ({ "aria-pressed": selected } as object) : {})}
       {...(description !== undefined ? { title: description } : { title: "" })}
       flexShrink={0}
       paddingVertical={8}
@@ -268,6 +302,8 @@ function SettledGateSurface({ pending, settled, error, plain, services }: { pend
           <SettledBody pending={pending} value={settled.value} lift={plain ? 0 : never ? 10 : 8} plain={plain} services={services} />
         ) : config?.component === "choose_option" && config.questions !== undefined ? (
           <ChoiceSteps choices={choices} answers={answers} onAnswer={onAnswer} onSubmit={() => undefined} readOnly />
+        ) : plainChoice(choices) && pickedOf(choices, answers) !== undefined ? (
+          <ChosenOption choices={choices} picked={pickedOf(choices, answers)!} inFlex={plain} />
         ) : (
           <ChoiceList choices={choices} answers={answers} onAnswer={onAnswer} readOnly />
         )}
@@ -320,7 +356,7 @@ const recordOf = (value: unknown): Record<string, unknown> => (value !== null &&
 /**
  * The settled bodies other than `choose_option`'s: a form as it was submitted (a field it did not name is
  * "not answered"), a confirmation with the button that was pressed filled, a tool call's approval as it
- * was asked (the same surface: nothing it presses goes anywhere), an artifact reviewed or edited as it
+ * was answered (`AnsweredApproval`: the same card, the button pressed marked), an artifact reviewed or edited as it
  * was decided (`artifact/ArtifactGates.tsx` with `settled`), and anything else's JSON (`JsonSource`, folded,
  * 14 above, no box). The changeset reviewer answered
  * (`review_artifacts`) is the reviewer read-only (`ChangesetGate` with `settled`), given the host's
@@ -375,7 +411,7 @@ function SettledBody({ pending, value, lift, plain, services }: { pending: Pendi
       <View marginTop={lift}>
         {/* In a state's panel its heading is the panel's plain one too (the surface's own is the dialog's). */}
         {plain ? <PlainTitle icon="shield">Approve this command?</PlainTitle> : null}
-        <ApprovalSurface pending={pendingOfPrompt(pending.requestId, config.prompt, (pending.inputs as Record<string, unknown>)["request"])} onDecide={() => undefined} heading={!plain} />
+        <AnsweredApproval settled={settledPromptOf(pending.requestId, config.prompt, (pending.inputs as Record<string, unknown>)["request"], value)} heading={!plain} />
       </View>
     );
   }

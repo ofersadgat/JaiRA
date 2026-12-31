@@ -254,6 +254,14 @@ export class Fleet {
     return machineIdentity(this.options.baseDir);
   }
 
+  /** Where this engine's own listener is reached: on this machine, and on the tailnet while it is on one. */
+  listenedAt(): { local?: string; tailnet?: string } {
+    return {
+      ...(this.loopbackPort !== undefined ? { local: `http://127.0.0.1:${this.loopbackPort}` } : {}),
+      ...(this.tailnetState.state === "on" && this.tailnetState.url !== undefined ? { tailnet: this.tailnetState.url.replace(/\/$/, "") } : {}),
+    };
+  }
+
   /** This machine as others remember it. */
   selfPeer(): PeerMachine {
     const me = this.identity();

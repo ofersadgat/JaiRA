@@ -1129,7 +1129,9 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * Whether the run is still getting going: it has somewhere to run and has said nothing — no record,
    * nothing streaming. What the placement summary's second phase is in progress for.
    */
-  const starting = running && thread === null && surface.live === null && afterglow === null;
+  // A program whose first step is a call has begun too, though no agent has said a word.
+  const calling = status?.kind === "running" || status?.kind === "asleep";
+  const starting = running && thread === null && surface.live === null && afterglow === null && !calling;
   /** Why the run failed before it said anything ({@link startFailureOf}). */
   const startFailure = startFailureOf({ hasThread: thread !== null, status: surface.detail?.status, runs: surface.detail?.runs, startFailure: surface.detail?.startFailure });
   // Placed, the placement summary says it at the launch it stopped; never placed, it is the error.

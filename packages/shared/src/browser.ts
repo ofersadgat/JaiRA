@@ -51,6 +51,8 @@ export * from "./unifiedDiff";
 export * from "./grammars";
 export * from "./userEvents";
 export * from "./events";
+export * from "./eventGuards";
+export * from "./schedules";
 export * from "./automations";
 export * from "./repoWatch";
 export * from "./adopt";

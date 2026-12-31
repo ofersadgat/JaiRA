@@ -13,6 +13,10 @@
  *              that re-parks every conversation says nothing
  *   failed     a run that ended `failed` — toasted, and the badge's "!" until the window is looked at
  *   done       a run that ended `completed` — the badge's tick until the window is looked at, no toast
+ *
+ * And, under those that want something, how many sessions are working (the person, 2026-12-30: "the
+ * JaiRA icon in the taskbar should indicate the number of active sessions (with less priority than the
+ * number of sessions that need attention)"): counted by `taskbarWatch.ts`, which both windows use.
  */
 import type { PendingApproval, PendingInteraction, PendingQuestion, PushMessage } from "@jaira/shared";
 
@@ -102,22 +106,23 @@ export class AttentionLedger {
 
 /** What the taskbar button shows. */
 export interface TaskbarState {
-  /** The overlay: a count of open asks, else "!" for a failure, else a tick, else none. */
-  badge: { kind: "asking"; count: number } | { kind: "failed" } | { kind: "done" } | undefined;
+  /** The overlay: how many sessions ask, else "!" for a failure, else how many work, else a tick, else none. */
+  badge: { kind: "asking" | "working"; count: number } | { kind: "failed" } | { kind: "done" } | undefined;
   /** The bar under the button (`setProgressBar`): amber while something asks, red on a failure, moving while work runs. */
   progress: "paused" | "error" | "indeterminate" | "none";
   /** The badge's words, for the overlay's description (read by a screen reader). */
   description: string;
 }
 
-export function taskbarOf(ledger: Pick<AttentionLedger, "asking" | "failed" | "done">, working: boolean): TaskbarState {
-  const asking = ledger.asking.size;
+export function taskbarOf(ledger: Pick<AttentionLedger, "asking" | "failed" | "done">, working: number): TaskbarState {
+  // Sessions, not prompts: one that asks three things is one to go to. An ask of no task is its own.
+  const asking = new Set([...ledger.asking.values()].map((ask) => ask.taskId ?? ask.requestId)).size;
   const failed = ledger.failed.size;
   const done = ledger.done.size;
-  const words = [asking > 0 ? `${asking} asking` : "", failed > 0 ? `${failed} failed` : "", done > 0 ? `${done} finished` : ""].filter((w) => w !== "");
+  const words = [asking > 0 ? `${asking} asking` : "", failed > 0 ? `${failed} failed` : "", working > 0 ? `${working} working` : "", done > 0 ? `${done} finished` : ""].filter((w) => w !== "");
   return {
-    badge: asking > 0 ? { kind: "asking", count: asking } : failed > 0 ? { kind: "failed" } : done > 0 ? { kind: "done" } : undefined,
-    progress: asking > 0 ? "paused" : failed > 0 ? "error" : working ? "indeterminate" : "none",
+    badge: asking > 0 ? { kind: "asking", count: asking } : failed > 0 ? { kind: "failed" } : working > 0 ? { kind: "working", count: working } : done > 0 ? { kind: "done" } : undefined,
+    progress: asking > 0 ? "paused" : failed > 0 ? "error" : working > 0 ? "indeterminate" : "none",
     description: words.length === 0 ? "" : `JaiRA: ${words.join(", ")}`,
   };
 }

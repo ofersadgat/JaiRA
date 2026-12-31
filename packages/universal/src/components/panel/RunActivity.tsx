@@ -120,6 +120,8 @@ export function RunActivity({ detail, asking, askedIn, onStop, onRerun, onResume
     body = strip(pulse(false), <>Stopping {at(activity.where)} — waiting for the agent to finish what it is doing</>, null, <StripButton kind="danger" words="Force stop" onPress={onStop} t={t} />);
   } else if (activity.kind === "listening") {
     body = strip(mark("rule"), <>Listening for <Txt spec={{ ...base, weight: 600, color: "text" }}>{activity.listening.join(", ")}</Txt></>, null, <StripButton kind="quiet" words="Stop" onPress={onStop} t={t} />);
+  } else if (activity.kind === "asleep") {
+    body = strip(mark("rule"), <>Asleep until <Txt spec={{ ...base, weight: 600, color: "text" }}>{activity.until}</Txt></>, null, <StripButton kind="quiet" words="Stop" onPress={onStop} t={t} />);
   } else if (activity.kind === "going") {
     body = strip(
       pulse(activity.waiting),

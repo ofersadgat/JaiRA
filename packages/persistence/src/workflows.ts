@@ -27,7 +27,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { FunctionCapabilities } from "@declarative-ai/exec";
 import { parseReferencedFile, resolveStateRef, snapshotHash, stateIdFromPath, validateBundle, type LoadedState, type Vfs } from "@declarative-ai/hw";
-import { baseAsProjectPaths, componentConfigIssues, isEventEnabled, isEventName, parseJsonText, type JairaConfig, type JairaPaths } from "@jaira/shared";
+import { baseAsProjectPaths, componentConfigIssues, eventFilterProblem, isEventEnabled, isEventName, onEventCallsOf, parseJsonText, type JairaConfig, type JairaPaths } from "@jaira/shared";
 import { approvalRefusalMessage, approveCommandFor } from "@jaira/shared";
 import type { LintIssue, StatePermissionSetIssue, WorkflowBrowser, WorkflowEntry, WorkflowFileEntry, WorkflowLayer, WritableLayer } from "@jaira/shared";
 import type { Project } from "./project";
@@ -760,12 +760,18 @@ const ON_EVENT_CALL = /\bon_event\(\s*(['"])([^'"]+)\1/g;
 
 /**
  * Every `on_event('<name>')` in one state's guards — its own transitions and its mounts' — whose event
- * the effective Settings switch off: a warning, because the rule never fires until the event is on.
+ * the effective Settings switch off: a warning, because the rule never fires until the event is on. And
+ * each whose filter cannot be waited on, an error.
  */
 export function switchedOffEventGuards(stateId: string, state: unknown, config: Pick<JairaConfig, "events">): LintIssue[] {
   const out: LintIssue[] = [];
   const check = (when: unknown, path: string): void => {
     if (typeof when !== "string") return;
+    // A schedule that is none, or a webhook with no name: the wait would be refused as it began.
+    for (const { event, filter } of onEventCallsOf(when)) {
+      const problem = isEventName(event) ? eventFilterProblem(event, filter) : undefined;
+      if (problem !== undefined) out.push({ stateId, path, message: `${event}: ${problem}`, severity: "error" });
+    }
     for (const match of when.matchAll(ON_EVENT_CALL)) {
       const name = match[2]!;
       if (!isEventName(name) || isEventEnabled(config, name)) continue;

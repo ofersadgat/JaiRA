@@ -107,17 +107,18 @@ export class RepoWatchStore implements RepoWatchPort {
 export class EventWaitStore implements EventWaitPort {
   constructor(private readonly db: JairaDb) {}
 
-  since(taskId: string, name: EventName): number | undefined {
+  since(taskId: string, name: string): number | undefined {
     const row = this.db.prepare(`SELECT since FROM event_waits WHERE task_id = ? AND name = ?`).get(taskId, name) as { since: number } | undefined;
     return row?.since;
   }
 
   /** The first wait wins: a second call for the same name keeps the earlier start. */
-  open(taskId: string, name: EventName, since: number): void {
+  open(taskId: string, name: string, since: number): void {
     this.db.prepare(`INSERT INTO event_waits (task_id, name, since) VALUES (?, ?, ?) ON CONFLICT(task_id, name) DO NOTHING`).run(taskId, name, since);
   }
 
   closeTask(taskId: string): void {
     this.db.prepare(`DELETE FROM event_waits WHERE task_id = ?`).run(taskId);
+    this.db.prepare(`DELETE FROM event_queue WHERE task_id = ?`).run(taskId);
   }
 }

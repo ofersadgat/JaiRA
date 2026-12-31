@@ -588,6 +588,23 @@ export async function serverCommand(sub: string | undefined, io: EngineIo): Prom
  * tags <tag,...>` (decisions 0013 §1–§3, 0022). Always through the running engine: pairing codes and the
  * connections to other machines live there, and a command that ends would take them with it.
  */
+/** `jaira webhook`: where a project's webhook is reached, from the engine that answers it. */
+export async function webhookCommand(dir: string, hook: string, renew: boolean, io: EngineIo): Promise<number> {
+  const baseDir = resolveBaseDir(process.env["JAIRA_HOME"] || undefined);
+  const found = await discoverEngine({ baseDir });
+  if (found.kind !== "found") {
+    io.stderr("error: nothing hosts the engine here: start JaiRA or `jaira serve --detach` first — it is what answers a webhook\n");
+    return 1;
+  }
+  const client = await connectEngine({ baseDir, client: "jaira webhook", version: cliVersion(), address: found.address });
+  try {
+    io.stdout(json(await client.invoke("events:webhook", { project: await openIn(client, dir), hook, ...(renew ? { renew } : {}) })));
+    return 0;
+  } finally {
+    client.close();
+  }
+}
+
 export async function machineCommand(sub: string | undefined, args: string[], io: EngineIo): Promise<number> {
   const baseDir = resolveBaseDir(process.env["JAIRA_HOME"] || undefined);
   const found = await discoverEngine({ baseDir });

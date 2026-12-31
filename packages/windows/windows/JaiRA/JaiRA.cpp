@@ -45,6 +45,9 @@ static LRESULT CALLBACK WindowActivation(HWND window, UINT message, WPARAM wPara
     if (JairaHostImpl::g_windowActive.exchange(active) != active && JairaHostImpl::g_windowFocus)
       JairaHostImpl::g_windowFocus(active);
   }
+  // The button made, or made again when Explorer starts again: what it said is said once more.
+  static const UINT buttonMade = RegisterWindowMessageW(L"TaskbarButtonCreated");
+  if (message == buttonMade && buttonMade != 0) JairaHostImpl::DrawTaskbar(window);
   return DefSubclassProc(window, message, wParam, lParam);
 }
 

@@ -571,7 +571,7 @@ describe("start_task in a conversation that is a program", () => {
     const child = done.task;
     expect(child).not.toBe(talk);
     // The link every started child has: its origin names the conversation and the call that started it…
-    expect(metaOf(child)).toMatchObject({ workflow: "lib/needs", inputs: { text: "the thing" }, inputProvenance: { text: { via: "asked" } }, origin: { kind: "started", taskId: talk, key: "call_0" } });
+    expect(metaOf(child)).toMatchObject({ workflow: "lib/needs", inputs: { text: "the thing" }, inputProvenance: { text: { via: "asked" } }, origin: { kind: "started", taskId: talk, key: "reply" } });
     // …and the conversation's journal mirrors it there.
     expect(journal(talk).some((e) => e.type === "instance.entered" && e.instanceId === child && (e as { started?: boolean }).started === true)).toBe(true);
     // The work runs in its own task, and asks its own question.
