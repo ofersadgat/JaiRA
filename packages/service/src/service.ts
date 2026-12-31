@@ -239,6 +239,7 @@ import {
   PROCESS_ENDED,
   ownerOf,
   draftOf,
+  draftedChats,
   keepDraft,
   keepWindowState,
   lastWindowState,
@@ -2342,6 +2343,9 @@ export class AppService {
         });
       },
       onResolved: (requestId, decision, by, reach) => {
+        // Said before its answer is written into the conversation: a window that read the answer first
+        // found no row holding the prompt, and drew it once more under the page (2026-12-30).
+        this.publish({ type: "approval:resolved", requestId, decision: decision.decision });
         const answered = this.sessions.get(key);
         if (answered !== undefined) this.recordApprovalAnswer(answered, requestId, decision, by, reach);
         // The human's answer is the audit entry policy alone could not produce.
@@ -2369,7 +2373,6 @@ export class AppService {
           });
         }
         session?.approvalsSeen.delete(requestId);
-        this.publish({ type: "approval:resolved", requestId, decision: decision.decision });
         if (session !== undefined) this.publishFor(session, { type: "store:invalidate", scope: "tasks" });
       },
       // Stamped like a gate's, for the same reason: the request lives on in the record as the call
@@ -5648,6 +5651,12 @@ export class AppService {
   draftGet(key: string): { text: string; at: number } | null {
     const db = this.syncDb();
     return db === undefined ? null : draftOf(db, key);
+  }
+
+  /** The conversations with words typed and not sent, for the mark on their rows. */
+  draftedChats(): string[] {
+    const db = this.syncDb();
+    return db === undefined ? [] : draftedChats(db);
   }
 
   /** Where a device's window stands (decision 0018 §9) — the window's own, of which this is the copy. */

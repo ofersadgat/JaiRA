@@ -35,6 +35,7 @@
     "desktop:stop",
     "device:self",
     "draft:get",
+    "draft:list",
     "draft:put",
     "engine:status",
     "environment:view",

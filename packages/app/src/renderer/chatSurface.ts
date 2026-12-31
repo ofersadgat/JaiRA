@@ -112,6 +112,8 @@ export interface ChatSurface {
   unplaced: Readonly<Record<string, "placing" | "waiting">>;
   /** When each conversation asked the person — its oldest open approval or question — for the ring on its row (`ringModel.ts`). */
   asked: Readonly<Record<string, number>>;
+  /** The conversations with words typed in their composer and not sent: a mark on each row's ring. */
+  drafted?: readonly string[] | undefined;
   /** What the engine says each live conversation is doing, itself or through a task it started (`ProjectSummary.live`). */
   liveKinds?: Readonly<Record<string, "running" | "waiting">> | undefined;
   /** When each working conversation's work counts from — the newest turn in its tree, by the engine (`workedAtOf`). */
@@ -272,6 +274,7 @@ export function chatSurfaceOf(
     producing: state.producing,
     unplaced: Object.fromEntries(state.queue.map((q) => [q.taskId, q.phase])),
     asked: askedAtOf([...state.approvals, ...state.questions], state.projects),
+    drafted: state.drafted,
     liveKinds: Object.fromEntries(liveKindsOf(state.projects)),
     workedAt: workedAtOf(state.projects),
     seen: state.settings.ui.seen,

@@ -239,6 +239,7 @@ const SHOWS: Partial<Record<string, readonly string[]>> = {
   "history:size": ["task", "event", "record", "job"],
   "interaction:pending": ["gate"],
   "approval:pending": ["approval"],
+  "draft:list": ["draft"],
   "question:pending": ["question"],
   "userEvent:pending": ["userEvent"],
   "state:view": ["task", "event"],

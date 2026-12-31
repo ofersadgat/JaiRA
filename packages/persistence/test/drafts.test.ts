@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { openDb, type JairaDb } from "../src/db";
-import { draftOf, keepDraft } from "../src/drafts";
+import { draftedChats, draftOf, keepDraft } from "../src/drafts";
 import { changesSince } from "../src/sync";
 
 let dir: string;
@@ -34,6 +34,17 @@ it("forgets an emptied draft, and the change log says so — for the task's othe
   keepDraft(db, "chat:t-a", "t-a", "", 20);
   expect(draftOf(db, "chat:t-a")).toBeNull();
   expect(changesSince(db, 0, { collections: ["draft"] })).toEqual([{ collection: "draft", id: "chat:t-a", taskId: "t-a", at: expect.any(Number), deleted: true }]);
+});
+
+it("lists the conversations with words not sent — not a workflow step's box, a new conversation's, or blanks", () => {
+  keepDraft(db, "chat:t-b", "t-b", "later", 10);
+  keepDraft(db, "chat:t-a", "t-a", "words", 10);
+  keepDraft(db, "chat:t-c", "t-c", " \n\t", 10);
+  keepDraft(db, "task:t-d#1", "t-d", "for its step", 10);
+  keepDraft(db, "chat:new:/w/a", null, "a new conversation", 10);
+  expect(draftedChats(db)).toEqual(["t-a", "t-b"]);
+  keepDraft(db, "chat:t-a", "t-a", "", 20);
+  expect(draftedChats(db)).toEqual(["t-b"]);
 });
 
 it("keeps a draft that belongs to no task yet", () => {

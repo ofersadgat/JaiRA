@@ -1972,6 +1972,8 @@ export interface IpcContract {
    */
   "draft:get": { request: { key: string; taskId?: string; project?: string }; response: { text: string; at: number } | null };
   "draft:put": { request: { key: string; taskId?: string; text: string; project?: string }; response: void };
+  /** The conversations, by task id, whose composer holds words not sent — on every machine: the mark on a conversation's row. */
+  "draft:list": { request: void; response: string[] };
   /**
    * Where a window stands, kept for its device (decision 0018 §9): written as it moves; read by a window
    * opening with nothing of its own, which stands where the device's most recently used one did.
@@ -3255,6 +3257,7 @@ export const IPC_CHANNELS = [
   "lazy:value",
   "draft:get",
   "draft:put",
+  "draft:list",
   "window:keep",
   "window:last",
   "layout:get",

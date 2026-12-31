@@ -68,6 +68,31 @@ inline std::function<void(int button)> g_mouseButton;
  * (JaiRA.cpp), said to the script as `jairaWindowFocus` and read at start with `windowFocused`.
  */
 inline std::atomic<bool> g_windowActive{true};
+
+/**
+ * What the taskbar button carries over the app's icon (`setTaskbar`), as Electron's `setOverlayIcon` and
+ * `setProgressBar` give its window: the badge, its words, and the bar's state. The UI thread's alone.
+ */
+struct Taskbar {
+  HICON badge{nullptr};
+  std::wstring words;
+  TBPFLAG bar{TBPF_NOPROGRESS};
+};
+inline Taskbar g_taskbar;
+
+/** `g_taskbar` put on the window's button. On the UI thread. */
+inline void DrawTaskbar(HWND window) noexcept {
+  static winrt::com_ptr<ITaskbarList3> list = []() {
+    winrt::com_ptr<ITaskbarList3> made;
+    if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(made.put()))) || FAILED(made->HrInit())) made = nullptr;
+    return made;
+  }();
+  if (!list || window == nullptr) return;
+  list->SetOverlayIcon(window, g_taskbar.badge, g_taskbar.words.c_str());
+  list->SetProgressState(window, g_taskbar.bar);
+  // A state of its own colour is drawn over a full bar; the moving one has no value.
+  if (g_taskbar.bar == TBPF_PAUSED || g_taskbar.bar == TBPF_ERROR) list->SetProgressValue(window, 1, 1);
+}
 inline std::function<void(bool focused)> g_windowFocus;
 
 /**
@@ -1372,6 +1397,38 @@ struct JairaHost {
   REACT_METHOD(setWindowTitle)
   void setWindowTitle(std::string title) noexcept {
     if (HWND window = MainWindow()) SetWindowTextW(window, JairaHostImpl::Wide(title).c_str());
+  }
+
+  /** The taskbar button's badge and bar (`JairaHostImpl::Taskbar`; `taskbar.ts` says what they are). */
+  REACT_METHOD(setTaskbar)
+  void setTaskbar(std::string badge, int size, std::string words, std::string bar) noexcept {
+    HWND window = MainWindow();
+    std::vector<BYTE> pixels;
+    DWORD length = 0;
+    if (!badge.empty() && size > 0 && size <= 256) {
+      CryptStringToBinaryA(badge.c_str(), static_cast<DWORD>(badge.size()), CRYPT_STRING_BASE64, nullptr, &length, nullptr, nullptr);
+      pixels.resize(length);
+      if (length > 0) CryptStringToBinaryA(badge.c_str(), static_cast<DWORD>(badge.size()), CRYPT_STRING_BASE64, pixels.data(), &length, nullptr, nullptr);
+    }
+    m_context.UIDispatcher().Post([window, size, pixels = std::move(pixels), words = JairaHostImpl::Wide(words), bar = std::move(bar)]() {
+      HICON icon = nullptr;
+      if (size > 0 && pixels.size() == static_cast<size_t>(size) * size * 4) {
+        // The colours carry their own alpha; the mask an icon must have hides nothing.
+        std::vector<BYTE> open(static_cast<size_t>((size + 15) / 16 * 2) * size, 0);
+        HBITMAP color = CreateBitmap(size, size, 1, 32, pixels.data());
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, open.data());
+        ICONINFO info{TRUE, 0, 0, mask, color};
+        icon = CreateIconIndirect(&info);
+        DeleteObject(color);
+        DeleteObject(mask);
+      }
+      HICON was = JairaHostImpl::g_taskbar.badge;
+      JairaHostImpl::g_taskbar.badge = icon;
+      JairaHostImpl::g_taskbar.words = words;
+      JairaHostImpl::g_taskbar.bar = bar == "indeterminate" ? TBPF_INDETERMINATE : bar == "paused" ? TBPF_PAUSED : bar == "error" ? TBPF_ERROR : TBPF_NOPROGRESS;
+      JairaHostImpl::DrawTaskbar(window);
+      if (was != nullptr) DestroyIcon(was);
+    });
   }
 
   /**
