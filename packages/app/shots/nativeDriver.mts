@@ -22,6 +22,13 @@ import type { World } from "./world.mjs";
 
 const WINDOWS = resolve(import.meta.dirname, "../../windows");
 const METRO = "http://localhost:8081";
+/** Win32's mouse messages. */
+const MOVE = 0x0200;
+const DOWN = 0x0201;
+const UP = 0x0202;
+const RIGHT_DOWN = 0x0204;
+const RIGHT_UP = 0x0205;
+const WHEEL = 0x020a;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** What a thing is found by: its accessible name (whole, or its start with `starts`), or the text it draws. */
@@ -31,6 +38,8 @@ export interface Find {
   /** A box to type in. */
   box?: true;
   starts?: boolean;
+  /** Also what is drawn and kept from a screen reader (`aria-hidden`): a chip that only decorates. */
+  hidden?: true;
   /** The one to take of several, from the end when negative. */
   nth?: number;
 }
@@ -38,6 +47,8 @@ export interface Find {
 /** In the window: every host view that matches, on the window, innermost first for a text. Run by Hermes. */
 const FINDER = `(function (q) {
   var hook = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__, out = [], ui = globalThis.nativeFabricUIManager;
+  // The window answers before its interface has started: nothing is on it yet.
+  if (!hook || !hook.renderers) return "[]";
   var is = function (s, want) { return typeof s === "string" && (q.starts ? s.indexOf(want) === 0 : s === want); };
   /** All a text draws, its nested ones' with it: a match marked in a title is a text within a text. */
   var textOf = function (f) {
@@ -60,7 +71,7 @@ const FINDER = `(function (q) {
         if (p && typeof p === "object") {
           // A copy kept to be measured (a bar's folded and unfolded faces) is not on the window.
           var style = Object.assign.apply(null, [{}].concat(Array.isArray(p.style) ? p.style.flat(9) : p.style || {}));
-          if (p.opacity === 0 || style.opacity === 0 || p["aria-hidden"] === true || p.accessibilityElementsHidden === true || p.importantForAccessibility === "no-hide-descendants") dim = true;
+          if (p.opacity === 0 || style.opacity === 0 || !q.hidden && (p["aria-hidden"] === true || p.accessibilityElementsHidden === true || p.importantForAccessibility === "no-hide-descendants")) dim = true;
           if (typeof f.type === "string" && !dim) {
             var hit = q.box ? /TextInput$/.test(f.type) : q.label !== undefined ? is(p.accessibilityLabel, q.label) || is(p["aria-label"], q.label) : /Text$|Paragraph$/.test(f.type) && is(textOf(f), q.text) || (/TextInput$/.test(f.type) && !p.value && !p.text && is(p.placeholder, q.text));
             if (hit) { var b = boxOf(f); if (b) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: p.accessibilityLabel || p["aria-label"] || null, off: p.accessibilityState && p.accessibilityState.disabled === true || p["aria-disabled"] === true }); }
@@ -72,6 +83,12 @@ const FINDER = `(function (q) {
   }); });
   return JSON.stringify(out);
 })`;
+
+/** A point of the window's content. */
+export interface Point {
+  x: number;
+  y: number;
+}
 
 export interface Found {
   x: number;
@@ -201,9 +218,8 @@ export class NativeApp {
     await this.until(() => this.shows(text), `"${text}"`, seconds);
   }
 
-  /** Press what matches, as a pointer does: over it, down, up. */
-  async press(what: Find): Promise<void> {
-    // Once it has stood still: a bar still laying itself out moves the thing from under the pointer.
+  /** Where what matches stands, once it has stood still: a bar still laying itself out moves the thing from under the pointer. */
+  async place(what: Find): Promise<Found> {
     let at: Found | undefined;
     let still = 0;
     await this.until(async () => {
@@ -212,13 +228,110 @@ export class NativeApp {
       still = at !== undefined && was !== undefined && at.x === was.x && at.y === was.y && at.w === was.w ? still + 1 : 0;
       return still >= 2;
     }, `${what.label ?? what.text ?? "a box"} to press`, 20);
-    const x = Math.round((at!.x + at!.w / 2) * this.scale);
-    const y = Math.round((at!.y + at!.h / 2) * this.scale);
-    for (const [message, held] of [[0x0200, 0], [0x0201, 1], [0x0202, 0]] as const) {
-      await this.ask(`mouse ${x} ${y} ${message} ${held}`);
-      await sleep(60);
+    return at!;
+  }
+
+  /** The middle of what matches, or the point itself. */
+  private async at(where: Find | Point): Promise<Point> {
+    if ("x" in where) return where;
+    const box = await this.place(where);
+    return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  }
+
+  /** A mouse message at a point of the content: `held` is what is down with it (1 left, 2 right), or the wheel's turn. */
+  async mouse(message: number, at: Point, held = 0): Promise<void> {
+    await this.ask(`mouse ${Math.round(at.x * this.scale)} ${Math.round(at.y * this.scale)} ${message} ${held}`);
+    await sleep(60);
+  }
+
+  /** Press what matches, as a pointer does: over it, down, up. */
+  async press(what: Find | Point): Promise<void> {
+    const at = await this.at(what);
+    await this.mouse(MOVE, at);
+    await this.mouse(DOWN, at, 1);
+    await this.mouse(UP, at);
+    await sleep(350);
+  }
+
+  async rightPress(what: Find | Point): Promise<void> {
+    const at = await this.at(what);
+    await this.mouse(MOVE, at);
+    await this.mouse(RIGHT_DOWN, at, 2);
+    await this.mouse(RIGHT_UP, at);
+    await sleep(350);
+  }
+
+  /** Two presses close enough to be a double-click. */
+  async doublePress(what: Find | Point): Promise<void> {
+    const at = await this.at(what);
+    await this.mouse(MOVE, at);
+    for (let i = 0; i < 2; i++) {
+      await this.mouse(DOWN, at, 1);
+      await this.mouse(UP, at);
     }
     await sleep(350);
+  }
+
+  /** The pointer over what matches, and left there. */
+  async hover(what: Find | Point): Promise<void> {
+    const at = await this.at(what);
+    await this.mouse(MOVE, { x: at.x - 2, y: at.y });
+    await this.mouse(MOVE, at);
+    await sleep(350);
+  }
+
+  /** The wheel over a point: `turns` notches, down the page when positive. */
+  async wheel(at: Point, turns: number): Promise<void> {
+    await this.mouse(MOVE, at);
+    for (let i = 0; i < Math.abs(turns); i++) await this.mouse(WHEEL, at, ((turns > 0 ? -120 : 120) & 0xffff) * 0x10000);
+    await sleep(350);
+  }
+
+  /**
+   * The button held on `from` and carried over `through`, let go on the last of them once `hold` has
+   * looked at it. The press is a real pointer's; the way it goes is told to the script as
+   * `JairaHost.trackMouse` tells it (`jairaMouseTrack`), since that one reads the person's own mouse.
+   */
+  async drag(from: Find | Point, through: (Find | Point)[], hold?: () => Promise<void>): Promise<void> {
+    const start = await this.at(from);
+    const to: Point[] = [];
+    for (const one of through) to.push(await this.at(one));
+    const tell = (phase: "move" | "up", p: Point): Promise<void> => this.evaluate(`globalThis.__jairaDrag.emit("jairaMouseTrack", ${JSON.stringify({ phase, x: p.x, y: p.y })})`);
+    await this.evaluate(`(function () {
+      if (globalThis.__jairaDrag) return;
+      var emitter;
+      __r.getModules().forEach(function (m) {
+        if (m.isInitialized && /RCTDeviceEventEmitter\\.js$/.test(m.verboseName || "")) emitter = m.publicModule.exports.default;
+      });
+      // The window's own word of the person's mouse is not heard, only this script's.
+      var emit = emitter.emit.bind(emitter);
+      emitter.emit = function (name) {
+        if (name !== "jairaMouseTrack") return emit.apply(null, arguments);
+      };
+      globalThis.__jairaDrag = { emit: emit };
+    })()`);
+    await this.mouse(MOVE, start);
+    await this.mouse(DOWN, start, 1);
+    let last = start;
+    for (const next of to) {
+      for (let i = 1; i <= 8; i++) {
+        await tell("move", { x: last.x + ((next.x - last.x) * i) / 8, y: last.y + ((next.y - last.y) * i) / 8 });
+        await sleep(16);
+      }
+      last = next;
+    }
+    await sleep(300);
+    await hold?.();
+    await tell("up", last);
+    await this.mouse(UP, last);
+    await sleep(350);
+  }
+
+  /** The size of the tooltip showing once the pointer has rested ({@link hover}) — its words are drawn, not a window's text — or null with none. */
+  async tooltip(): Promise<string | null> {
+    await sleep(1200);
+    const said = await this.ask(`tooltip ${this.exe.pid}`);
+    return said === "none" ? null : said;
   }
 
   /** The box with these words before its text is (`placeholder`) given the keyboard, and typed into: as a pointer in it, which only the window in front keeps. */

@@ -6,6 +6,7 @@ import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
 import { Icon } from "../panel/Icon";
 import { SaidText, normalLineOf } from "../panel/WorkSummary";
@@ -132,6 +133,7 @@ function Phase({ t, phase, n, now, faces, clock, startNow }: { t: Tokens; phase:
 
 function Chip({ t, chip }: { t: Tokens; chip: PlaceChip }): JSX.Element {
   const hue = String(t.v(chip.live === true ? "accent" : chip.failed > 0 ? "bad" : HUES[chip.hue]));
+  const ring = `inset 0px 0px 0px ${chip.live === true ? 1.5 : 1}px ${chip.live === true ? hue : t.mix(hue, 22, "transparent")}`;
   return (
     <View
       testID="ws-chip"
@@ -144,8 +146,9 @@ function Chip({ t, chip }: { t: Tokens; chip: PlaceChip }): JSX.Element {
       paddingRight={8}
       borderRadius={999}
       backgroundColor={t.mix(hue, 11, "transparent") as never}
-      {...({ boxShadow: `inset 0px 0px 0px ${chip.live === true ? 1.5 : 1}px ${chip.live === true ? hue : t.mix(hue, 22, "transparent")}` } as object)}
+      {...(shadowOf(ring) as object)}
     >
+      <RingEdge shadow={ring} radius={999} />
       {chip.live === true ? <Pulse color="accent" /> : <Icon name={chip.icon} size={12} color={hue} />}
       <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "text", lineHeight: 1 }} numberOfLines={1}>
         {chip.label}

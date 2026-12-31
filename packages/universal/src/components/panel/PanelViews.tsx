@@ -4,6 +4,7 @@ import type { ArtifactSummary, SessionRef, TaskDetail } from "@jaira/shared/brow
 import { sizeOf } from "@jaira/ui/liveStatusModel";
 import { countOf, durationWords, previewOf, runMetricsOf, valueRowsOf } from "@jaira/ui/panelViewsModel";
 import { invoke } from "@jaira/ui/store";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { PublishedList } from "./PublishedList";
@@ -130,7 +131,7 @@ export function PanelRow({
   const box = { flexDirection: "row", alignItems: "baseline", gap: 12, width: "100%", minWidth: 0, paddingVertical: 6, paddingHorizontal: 10, ...(after ? edge(t, { top: 1 }) : {}) } as const;
   if (onPress === undefined) {
     return (
-      <View {...(box as object)} {...((title !== undefined ? { title } : {}) as object)} {...(selected ? { backgroundColor: t.v("fill-ghost-selected") as never } : {})}>
+      <View {...(box as object)} {...(tip(title) as object)} {...(selected ? { backgroundColor: t.v("fill-ghost-selected") as never } : {})}>
         {body}
       </View>
     );
@@ -180,7 +181,7 @@ export function Chip({ children, tone, title, live = false }: { children: ReactN
   const t = useTokens();
   const ink = live ? "text" : (tone ?? "dim");
   return (
-    <View flexShrink={0} borderWidth={1} borderStyle="solid" borderColor={t.v(tone ?? "line") as never} borderRadius={999} paddingHorizontal={6} {...(live ? { backgroundColor: t.mix(t.v("accent"), 22, "transparent") as never } : {})} {...((title !== undefined ? { title } : {}) as object)}>
+    <View flexShrink={0} borderWidth={1} borderStyle="solid" borderColor={t.v(tone ?? "line") as never} borderRadius={999} paddingHorizontal={6} {...(live ? { backgroundColor: t.mix(t.v("accent"), 22, "transparent") as never } : {})} {...(tip(title) as object)}>
       <Txt spec={{ voice: "app", scale: 10 / 12.5, color: ink, lineHeight: 1.3333 }} {...({ whiteSpace: "nowrap" } as object)}>
         {children}
       </Txt>

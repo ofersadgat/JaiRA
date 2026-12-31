@@ -17,6 +17,7 @@ import { CallGateContext, CallInterruptContext, programCallInstance } from "@jai
 import { askedOf, pictureOf, producedArtifact, publishedOf, shownInChain, shownOf, toolLineOf, type CallSurface, type RowMark, type RowTone } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { useFilled } from "@jaira/ui/useView";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
@@ -163,7 +164,7 @@ export function Row({
         <Icon name={iconOf(entry)} size={14} color={String(t.v(ink.icon))} />
       </View>
       {name !== undefined ? (
-        <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 600, color: ink.name }} ellip flexShrink={1} minWidth={0} {...(called !== undefined && called !== name ? { title: called } : {})}>
+        <Txt spec={{ voice: "app", scale: 12 / 12.5, weight: 600, color: ink.name }} ellip flexShrink={1} minWidth={0} {...(tip(called !== undefined && called !== name ? called : undefined) as object)}>
           {name}
         </Txt>
       ) : null}
@@ -180,7 +181,7 @@ export function Row({
         flex={1}
         minWidth={0}
         // The whole line on a hover, each of its commands on a line of its own.
-        {...(command !== undefined ? { title: commandLinesOf(command, called !== undefined ? nativeShellDialect(called) : undefined) } : {})}
+        {...(tip(command !== undefined ? commandLinesOf(command, called !== undefined ? nativeShellDialect(called) : undefined) : undefined) as object)}
       >
         {command !== undefined ? <ShellLine line={command} tool={called} /> : preview}
       </Txt>
@@ -203,7 +204,7 @@ export function Row({
         ) : mark === "denied" ? (
           <Icon name="lock" size={13} color={String(t.v(tone === "bad" ? "bad" : "dim"))} />
         ) : mark === "cut" ? (
-          <Txt spec={{ voice: "app", scale: 13 / 12.5, color: markInk }} title="No result was recorded">
+          <Txt spec={{ voice: "app", scale: 13 / 12.5, color: markInk }} {...(tip("No result was recorded") as object)}>
             –
           </Txt>
         ) : null}
@@ -554,7 +555,7 @@ function ProcCard({ summary, project }: { summary: TerminalSummary; project: str
   return (
     <View flexDirection="row" alignItems="center" gap={8} minWidth={0} paddingLeft={2}>
       <Icon name="terminal" size={13} color={String(t.v(summary.endedAt === undefined ? "accent" : "dim"))} />
-      <Txt spec={{ voice: "data", scale: 11.5 / 12, weight: 600 }} ellip flexShrink={1} minWidth={0} title={summary.command}>
+      <Txt spec={{ voice: "data", scale: 11.5 / 12, weight: 600 }} ellip flexShrink={1} minWidth={0} {...(tip(summary.command) as object)}>
         {summary.command}
       </Txt>
       <View flex={1} />
@@ -864,7 +865,7 @@ export function OutcomeNote({ outcome }: { outcome: WorkflowOutcome }): JSX.Elem
   const words = { voice: "app" as const, scale: 11.5 / 12.5, color: "dim" };
   const b = { ...words, weight: 600, color: "text" };
   const state = (text: string): JSX.Element => (
-    <Txt spec={words} ellip flexShrink={0} maxWidth="30%" title={text}>
+    <Txt spec={words} ellip flexShrink={0} maxWidth="30%" {...(tip(text) as object)}>
       {text}
     </Txt>
   );

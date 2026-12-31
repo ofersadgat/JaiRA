@@ -7,6 +7,7 @@ import { useTokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
 import { Button } from "@mist-weaver-framework/ui";
 import { ModalBox } from "./Modal";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * The code another machine or a phone asked this one to show (decision 0022 §5): over whatever the
@@ -36,7 +37,7 @@ export function PairCodeDialog(): JSX.Element | null {
             {words.title}
           </Txt>
         </View>
-        <Txt
+        <RoundText
           spec={{ voice: "data", scale: 24 / 12, weight: 500, ls: 0.04 }}
           textAlign="center"
           paddingVertical={14}
@@ -46,7 +47,7 @@ export function PairCodeDialog(): JSX.Element | null {
           selectable
         >
           {asked.code}
-        </Txt>
+        </RoundText>
         <Txt spec={{ voice: "app", scale: 1, lineHeight: 1.45, color: "dim" }}>{words.note}</Txt>
         <View flexDirection="row" justifyContent="flex-end">
           <Button kind="ghost" onPress={refuse}>

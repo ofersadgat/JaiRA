@@ -5,6 +5,7 @@ import { thoughtTime } from "@jaira/ui/liveStatusModel";
 import { useElapsed } from "@jaira/ui/runActivityModel";
 import { Press, Txt, edge, lengthToken, padToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { InNoteContext } from "../panel/noteContext";
 import { Pulse } from "@mist-weaver-framework/ui";
@@ -195,13 +196,15 @@ export function ChildRunLine({
   );
 }
 
+const hereRing = (t: ReturnType<typeof useTokens>): string => `0px 0px 0px 3px ${String(t.mix(t.v("accent"), 16, "transparent"))}`;
+
 /** A pill's ground and ring: its step on screen wears the accent. */
 function pillFrame(t: ReturnType<typeof useTokens>, here: boolean, hovered: boolean, radius: number): Record<string, unknown> {
   return {
     borderRadius: radius,
     backgroundColor: t.mix(t.v("warn"), hovered ? 18 : 10, t.v("panel")),
     ...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, here ? t.mix(t.v("accent"), 70, t.v("line")) : t.mix(t.v("warn"), 30, t.v("line"))) as object),
-    boxShadow: here ? `0px 0px 0px 3px ${String(t.mix(t.v("accent"), 16, "transparent"))}, 0px 4px 14px rgba(15, 20, 30, 0.12)` : "0px 4px 14px rgba(15, 20, 30, 0.12)",
+    ...shadowOf(`${here ? `${hereRing(t)}, ` : ""}0px 4px 14px rgba(15, 20, 30, 0.12)`),
   };
 }
 
@@ -226,6 +229,7 @@ function WaitPill({ wait, level, here, clock, onGo }: { wait: RunWait; level: Pi
       paddingRight={14}
       box={({ hovered }) => pillFrame(t, here, hovered, second !== "" ? 14 : 999) as never}
     >
+      {here ? <RingEdge shadow={hereRing(t)} radius={second !== "" ? 14 : 999} border={1} /> : null}
       <Icon name={wait.kind === "approve" ? "shield" : "pause"} size={12} color={String(t.v("warn"))} />
       <View minWidth={0}>
         <View flexDirection="row" alignItems="baseline" gap={4}>

@@ -13,6 +13,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Conversation } from "./Conversation";
 import { SessionPanel } from "./SessionPanel";
 import { tip } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * The Debug room's page: the self-test — what it runs, where its state files come from, the buttons that
@@ -374,7 +375,7 @@ function Field({ label, children }: { label: string; children: string }): JSX.El
 function Badge({ status }: { status: string }): JSX.Element {
   const hue = status === "running" || status === "interrupted" ? "accent" : status === "waiting_for_user" ? "warn" : status === "completed" ? "ok" : status === "failed" || status === "blocked" || status === "timeout" ? "bad" : "dim";
   return (
-    <Txt spec={{ voice: "app", scale: 13 / 12.5, color: hue }} width={16} textAlign="center" flexShrink={0}>
+    <Txt spec={{ voice: "app", scale: 13 / 12.5, color: hue }} width={16} textAlign="center" flexShrink={0} {...glyphFace(BADGE[status] ?? "")}>
       {BADGE[status] ?? "·"}
     </Txt>
   );

@@ -39,6 +39,7 @@ import {
 } from "@jaira/ui/changesetReviewModel";
 import { repliesOnForge, stripWords } from "@jaira/ui/remoteStrip";
 import { Island, type IslandHandle } from "../../islands";
+import { tip } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken, scrollbarProps, useHover, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { FieldFrame } from "../floats/Choices";
@@ -53,6 +54,7 @@ import { NoteComposer, NoteList, PlainBox } from "./ReviewNotes";
 import { SettledBy } from "./SettledBy";
 import { SourceMark } from "./SourceMark";
 import { Toggle } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * The changeset reviewer: a chooser of the set's changes and the one under review — its diff, its
@@ -385,22 +387,22 @@ function ChooserRow({ change, decision, selected, opened, moved, notes, last, on
       >
         <ActionBadge action={change.action} short />
         {/* `direction: rtl`: a long path is cut at its START, so the file's own name stays. */}
-        <Txt spec={{ ...body, color: out ? "dim" : "text" }} flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} numberOfLines={1} ellipsizeMode="head" title={change.path} {...(out ? { textDecorationLine: "line-through" } : {})} {...((isWeb ? { style: { direction: "rtl", textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } } : {}) as object)}>
+        <Txt spec={{ ...body, color: out ? "dim" : "text" }} flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} numberOfLines={1} ellipsizeMode="head" {...(tip(change.path) as object)} {...(out ? { textDecorationLine: "line-through" } : {})} {...((isWeb ? { style: { direction: "rtl", textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } } : {}) as object)}>
           {pathLabelOf(change)}
         </Txt>
         {notes > 0 ? (
-          <View flexDirection="row" alignItems="center" gap={2} flexShrink={0} {...({ title: `${notes} note${notes === 1 ? "" : "s"}` } as object)}>
+          <View flexDirection="row" alignItems="center" gap={2} flexShrink={0} {...(tip(`${notes} note${notes === 1 ? "" : "s"}`) as object)}>
             <Icon name="comment" size={13} color={String(t.v("warn"))} />
             <Txt spec={{ ...body, color: "warn" }}>{String(notes)}</Txt>
           </View>
         ) : null}
         {moved ? (
-          <Txt spec={{ ...body, color: "warn" }} flexShrink={0} title="this file moved since the review was produced">
+          <Txt spec={{ ...body, color: "warn" }} flexShrink={0} {...(tip("this file moved since the review was produced") as object)} {...glyphFace("⚠")}>
             ⚠
           </Txt>
         ) : null}
         {!opened ? (
-          <Txt spec={{ ...body, color: "accent" }} flexShrink={0} title="you have not opened this one">
+          <Txt spec={{ ...body, color: "accent" }} flexShrink={0} {...(tip("you have not opened this one") as object)}>
             •
           </Txt>
         ) : null}
@@ -668,7 +670,7 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }): 
 /** One of the summary's counts: a glyph and its number, gap 5. */
 function Count({ icon, color, weight = 400, title, children }: { icon: "check" | "cross" | "comment" | "alert"; color: string; weight?: 400 | 600; title?: string; t: Tokens; children: ReactNode }): JSX.Element {
   return (
-    <View flexDirection="row" alignItems="center" gap={5} {...(title !== undefined ? { title } : {})}>
+    <View flexDirection="row" alignItems="center" gap={5} {...(tip(title) as object)}>
       <Icon name={icon} size={13} color={color} />
       <Txt spec={{ voice: "app", scale: 13 / 12.5, weight, color }}>{children}</Txt>
     </View>
@@ -715,7 +717,7 @@ function RemoteStrip({ remote, status, busy, onCheck }: { remote: ReviewRemote; 
       <View flexGrow={1} flexShrink={1} flexBasis="auto" />
       {words.who !== undefined ? <Txt spec={{ ...size, color: "dim" }}>{words.who}</Txt> : null}
       {words.error !== undefined || words.window !== undefined ? (
-        <View flexDirection="row" alignItems="center" gap={6} {...((words.error !== undefined ? status?.error : words.window?.title) !== undefined ? { title: words.error !== undefined ? status?.error : words.window?.title } : {})}>
+        <View flexDirection="row" alignItems="center" gap={6} {...(tip((words.error !== undefined ? status?.error : words.window?.title) !== undefined ? words.error !== undefined ? status?.error : words.window?.title : undefined) as object)}>
           <Icon name={words.error !== undefined ? "alert" : "clock"} size={13} color={String(t.v(warnOrBad))} />
           <Txt spec={{ ...size, color: warnOrBad, tabular: true }}>{words.error ?? words.window?.text}</Txt>
         </View>
@@ -742,19 +744,13 @@ function PathLink({ label, onPress }: { label: string; onPress: () => void }): J
   // runs past its box and is cut there. A phone's text wraps instead — squeezed to nothing beside the
   // toggle and Revert it stood a letter a line, and the head was three hundred tall — so there it is
   // kept on one line at its own width (`OneLine`), and does not shrink.
-  if (!isWeb) {
-    return (
-      <Press onPress={onPress} fill={false} flexShrink={0}>
-        <OneLine spec={{ voice: "data", scale: 12 / 12, color: "accent" }}>{label}</OneLine>
-      </Press>
-    );
-  }
+  const Words = isWeb ? Txt : OneLine;
   return (
-    <Press onPress={onPress} fill={false} flexShrink={1} minWidth={0}>
+    <Press onPress={onPress} fill={false} {...(isWeb ? { flexShrink: 1, minWidth: 0 } : { flexShrink: 0 })}>
       {({ hovered }) => (
-        <Txt spec={{ voice: "data", scale: 12 / 12, color: "accent" }} {...(hovered ? { textDecorationLine: "underline" } : {})}>
+        <Words spec={{ voice: "data", scale: 12 / 12, color: "accent" }} {...(hovered ? { textDecorationLine: "underline" } : {})}>
           {label}
-        </Txt>
+        </Words>
       )}
     </Press>
   );

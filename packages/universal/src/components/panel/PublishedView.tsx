@@ -10,12 +10,14 @@ import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { PLACES, artifactEntryOf } from "@jaira/ui/splitModel";
 import type { ShownSet } from "@jaira/ui/panelStack";
 import { usePhone } from "../../app/phone";
-import { dragFrom } from "../../app/placeDrag";
+import { dragProps } from "../../app/placeDrag";
 import { pressPlace, surfaceOf, usePlacesHere, useLitPlaces } from "../../app/places";
 import { useConversationPublishes, useFollowPublishes } from "../../app/conversationPublishes";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Markdown } from "../Markdown";
 import { LinkRootContext } from "../links/links";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
+import { isDesktop } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Press, Txt, scrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -245,7 +247,7 @@ export function PublishedView({
 
   const openVersions = (e: GestureResponderEvent): void => {
     const el = (e as unknown as { currentTarget?: { getBoundingClientRect?: () => DOMRect } }).currentTarget;
-    const rect = isWeb && typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect() : undefined;
+    const rect = anchorRectOf(el) ?? undefined;
     const at = rect !== undefined ? { x: rect.left, y: rect.bottom + 3 } : { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY + 12 };
     const show = (list: PublishedVersion[]): void =>
       setMenu({
@@ -280,18 +282,15 @@ export function PublishedView({
     newest === null || superseded ? null : (
       <PlaceButtons offered={offered} lit={lit} onPlace={(place) => pressPlace(place, lit, atVersion, artifacts ?? surfaceOf(taskId, undefined), phone, following, within)} />
     );
-  // Its title bar dragged takes it to a place (decision 0025, board 08; `placeDrag.ts`): web, not a phone,
+  // Its title bar dragged takes it to a place (decision 0025, board 08; `placeDrag.ts`): not on a phone,
   // and not from a button on the bar, which keeps its press.
-  const bar = useRef<unknown>(null);
   const dragged = useRef({ ref: atVersion, project: artifacts?.project, follows: following });
   dragged.current = { ref: atVersion, project: artifacts?.project, follows: following };
-  const draggable = isWeb && !phone && newest !== null && !superseded;
-  useEffect(() => {
-    if (!draggable) return undefined;
-    return dragFrom(bar.current, (target) =>
-      target.closest("button, [role='button'], [role='group']") !== null ? null : { entry: artifactEntryOf(dragged.current.ref, dragged.current.project, dragged.current.follows), label: dragged.current.ref.title ?? dragged.current.ref.entry, kind: "place" },
-    );
-  }, [draggable]);
+  const draggable = isDesktop && !phone && newest !== null && !superseded;
+  const grab = dragProps(
+    draggable ? () => ({ entry: artifactEntryOf(dragged.current.ref, dragged.current.project, dragged.current.follows), label: dragged.current.ref.title ?? dragged.current.ref.entry, kind: "place" }) : undefined,
+    true,
+  );
   const verbs =
     onBack !== undefined ? (
       <>
@@ -302,7 +301,7 @@ export function PublishedView({
       places
     );
   const titleBar = (
-    <View ref={bar as never} flexDirection="row" alignItems="center" gap={8} paddingTop={6} paddingHorizontal={fill ? 10 : 2} paddingBottom={4} minWidth={0} {...((draggable ? { cursor: "grab", userSelect: "none" } : {}) as object)}>
+    <View {...(grab as object)} flexDirection="row" alignItems="center" gap={8} paddingTop={6} paddingHorizontal={fill ? 10 : 2} paddingBottom={4} minWidth={0} {...((draggable ? { cursor: "grab", userSelect: "none" } : {}) as object)}>
       <View width={16} height={16} borderRadius={4} backgroundColor={t.v("panel-3") as never} alignItems="center" justifyContent="center" flexShrink={0}>
         <Text color={t.v("accent") as never} fontSize={10}>
           {glyph}

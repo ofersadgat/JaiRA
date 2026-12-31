@@ -2,7 +2,7 @@
 import { rootLaidOut } from "./windowMetrics";
 import type { JSX } from "react";
 import { TextInput, View, type LayoutChangeEvent } from "react-native";
-import { dispatchWindowKey } from "@mist-weaver-framework/ui";
+import { dispatchWindowKey, useFocusHome } from "@mist-weaver-framework/ui";
 import { TamaguiProvider } from "@tamagui/core";
 import { Replayed, TokenRoot, UniversalApp, config, installNativeErrorReporting } from "@jaira/universal";
 import { useEffect, useState } from "react";
@@ -48,6 +48,7 @@ const laidOut = (e: LayoutChangeEvent): void => rootLaidOut(e.nativeEvent.layout
 
 export function WindowsApp(): JSX.Element {
   const test = useTestScreen();
+  const focus = useFocusHome();
   if (test === "scrolltest") return <ScrollTest />;
   if (test === "scrolltest:fast") return <ScrollTest fast />;
   if (test === "scrolltest:local") return <ScrollTest local />;
@@ -135,8 +136,10 @@ export function WindowsApp(): JSX.Element {
       {...({
         onKeyDownCapture: (e: never) => dispatchWindowKey(e, "capture", TextInput.State.currentlyFocusedInput() != null),
         onKeyDown: (e: never) => dispatchWindowKey(e, "bubble", TextInput.State.currentlyFocusedInput() != null),
+        ...focus.events,
       } as object)}
     >
+      {focus.home}
       <StrictLayout>
         <Remote
           frame={(screen) => (

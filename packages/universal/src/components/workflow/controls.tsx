@@ -235,7 +235,7 @@ export function Area({
   const padH = code ? 8 : 9;
   if (reading) {
     return (
-      <View paddingVertical={pad} borderWidth={1} borderStyle="solid" borderColor="transparent" {...(isWeb && title !== undefined ? { title } : {})}>
+      <View paddingVertical={pad} borderWidth={1} borderStyle="solid" borderColor="transparent" {...(tip(title) as object)}>
         <Txt spec={{ ...spec, color: "text" }} {...({ style: { whiteSpace: "pre-wrap", overflowWrap: "break-word" } } as object)}>
           {value.length > 0 ? value : " "}
         </Txt>
@@ -353,7 +353,7 @@ export function Pick({
       borderRadius={lengthToken(t, "control-radius", 7)}
       backgroundColor={(reading ? "transparent" : t.v(disabled ? "panel-2" : "bg")) as never}
       {...(edge(t, { top: width, right: width, bottom: width, left: width }, ring) as object)}
-      {...(isWeb && title !== undefined ? { title } : {})}
+      {...(tip(title) as object)}
       {...(off ? {} : hover)}
       {...layout}
     >
@@ -505,7 +505,7 @@ export function Reason({ children, ...rest }: { children: ReactNode } & Record<s
 export function SlotOpt({ checked, onChange, children, title, wide = false }: { checked: boolean; onChange: (next: boolean) => void; children: string; title?: string | undefined; wide?: boolean }): JSX.Element {
   const scale = (wide ? 11 : 10.5) / 12.5;
   return (
-    <View flexDirection="row" alignItems="center" gap={3} flexShrink={0} {...(isWeb && title !== undefined ? { title } : {})}>
+    <View flexDirection="row" alignItems="center" gap={3} flexShrink={0} {...(tip(title) as object)}>
       <Tick checked={checked} onChange={onChange} />
       <Press onPress={() => onChange(!checked)} flexShrink={0}>
         <Txt spec={{ voice: "app", scale, color: "dim" }} numberOfLines={1}>

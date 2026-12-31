@@ -6,7 +6,10 @@ import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import type { CardProps } from "@jaira/ui/boardModel";
 import { taskNameNote, taskNameOf, taskNamePending } from "@jaira/ui/taskNameModel";
 import type { InstanceStatus, TaskStatus } from "@jaira/shared/browser";
+import { OwnPress } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, faceOf } from "@mist-weaver-framework/ui";
+import { isDesktop } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { MachineChip } from "./MachineChip";
 import { NextChips } from "./NextChips";
@@ -106,6 +109,18 @@ export function TaskCard(props: TaskCardProps): JSX.Element {
 /** Two taps this close together on a phone are a double tap: they open the run. */
 const DOUBLE_TAP = 320;
 
+/**
+ * Whether this press is the second of a double one. By the press's own time where it says one: the first
+ * press's drawing can hold the second back past `DOUBLE_TAP`, and it was no slower for that.
+ */
+export function pressedAgain(last: { current: number }, e: unknown): boolean {
+  const said = (e as { nativeEvent?: { timestamp?: unknown } } | undefined)?.nativeEvent?.timestamp;
+  const at = typeof said === "number" && said > 0 ? said : Date.now();
+  const again = at - last.current < DOUBLE_TAP;
+  last.current = again ? 0 : at;
+  return again;
+}
+
 /** The card itself; `ages` is only what makes it draw again when an age it shows has moved on. */
 const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string }): JSX.Element {
   const t = useTokens();
@@ -114,6 +129,8 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
   const lastTap = useRef(0);
   const { card, selected, unseen = null, onSelect, onDrill, onMenu, onDragStart, onDragEnd, onUndo, onMove, onOrigin, child = false, last = false, inTray = false, inProcessLane = false } = props;
   const strong = selected || unseen !== null;
+  // Off the DOM the pointer over the card, heard by its pressable.
+  const [hovered, setHovered] = useState(false);
   // A process task (decision 0032, "The view"): an ordinary card, drawn from its process; a parent's card
   // counts its processes, from the window's index.
   const processFacts = card.type === "process" ? card.process : undefined;
@@ -169,6 +186,8 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
 
   // --- type: the data voice, on the body's line height of 1.5 in every row ---
   const line = (factor: number, weight = 400): object => ({
+    // Before the face, which says its own weight on native: Windows thickens a bold cut asked for in bold.
+    fontWeight: String(weight),
     ...faceOf(t, "data", weight, t.scaled("size-data", factor)),
     fontSize: t.scaled("size-data", factor),
     // A length on native: Tamagui 3 reads a bare number as a factor of the size.
@@ -212,13 +231,16 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
       }
     : {};
 
+  const edgeRing = hovered ? (hoverRing ?? ring) : ring;
   const drawn = (
     <View
       {...(web as object)}
       position="relative"
-      // Hovered, the tile's hover ground and ring (Tamagui 3's flat values; `hoverStyle` is gone).
-      backgroundColor={{ default: ground, hover: hoverGround } as never}
-      {...((ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) as object)}
+      // Hovered, the tile's hover ground and ring: Tamagui's flat values on the DOM. Elsewhere they would
+      // make the box a pressable of its own, which takes the card's press, so the card's own hover says it.
+      {...((isWeb
+        ? { backgroundColor: { default: ground, hover: hoverGround }, ...(ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) }
+        : { backgroundColor: hovered ? (hoverGround ?? ground) : ground, ...shadowOf(edgeRing) }) as object)}
       borderRadius={radius as never}
       paddingTop={7}
       paddingRight={9}
@@ -229,8 +251,9 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
       {...((child
         ? { marginLeft: 14, ...edge(t, { left: 2 }, t.mix(t.v("accent"), 45, t.v("line"))) }
         : {}) as object)}
-      {...((archived ? { opacity: selected ? 1 : { default: 0.62, hover: 1 } } : {}) as object)}
+      {...((archived ? { opacity: selected || (!isWeb && hovered) ? 1 : isWeb ? { default: 0.62, hover: 1 } : 0.62 } : {}) as object)}
     >
+      <RingEdge shadow={edgeRing} radius={radius} />
       {processFacts !== undefined ? (
         <ProcessCardFace card={{ ...card, process: processFacts }} inLane={inProcessLane} onParent={onOrigin !== undefined ? (taskId, e) => onOrigin(taskId, e as never) : undefined} />
       ) : (
@@ -248,7 +271,6 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
           flexBasis={0}
           minWidth={0}
           {...({ letterSpacing: isWeb ? "-0.01em" : Number(t.scaled("size-data", 0.96)) * -0.01 } as object)}
-          fontWeight={strong ? "600" : "400"}
           color={(wash === "success" || pending ? t.v("dim") : t.v("text")) as never}
           {...((pending ? { fontStyle: "italic" } : {}) as object)}
           {...((fallback
@@ -307,12 +329,9 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
   // the card's menu (its right-click), or with none the run.
   // A press that became a lift (JaiRA for Windows) is neither: the press never heard the drag.
   const long = onMenu !== undefined ? (e: unknown) => !pressWasLift() && onMenu(e as never) : onDrill !== undefined ? () => !pressWasLift() && onDrill() : undefined;
-  const tapped = (): void => {
+  const tapped = (e: unknown): void => {
     if (pressWasLift()) return;
-    const now = Date.now();
-    const again = onDrill !== undefined && now - lastTap.current < DOUBLE_TAP;
-    lastTap.current = again ? 0 : now;
-    if (again) onDrill();
+    if (onDrill !== undefined && pressedAgain(lastTap, e)) onDrill();
     else onSelect(undefined as never);
   };
   // A desktop off the DOM (JaiRA for Windows) right-clicks for the menu, and shows the card's tooltip,
@@ -322,7 +341,7 @@ const CardFace = memo(function CardFace(props: TaskCardProps & { ages: string })
     onMenu(e as never);
   }) : {};
   return (
-    <Pressable {...(useMenuPress(tapped, menu) as object)} {...(long !== undefined ? { onLongPress: long } : {})} {...(tipProps(tip) as object)}>
+    <Pressable {...(useMenuPress(tapped, menu) as object)} {...(isDesktop ? { onHoverIn: () => setHovered(true), onHoverOut: () => setHovered(false) } : {})} {...(long !== undefined ? { onLongPress: long } : {})} {...(tipProps(tip) as object)}>
       {drawn}
     </Pressable>
   );
@@ -357,47 +376,40 @@ function UndoLink({ onUndo }: { onUndo: () => void }): JSX.Element {
  */
 function OriginLine({ card, onGo }: { card: CardProps["card"]; onGo?: CardProps["onOrigin"] }): JSX.Element | null {
   const t = useTokens();
-  const [hovered, setHovered] = useState(false);
   const line = originLineOf(card);
   if (line === undefined) return null;
-  const link = onGo !== undefined;
   // The mark is 1em of the line's own size.
   const em = Number(t.scaled("size-data", 0.84));
-  const web = isWeb
-    ? {
-        title: link ? "Started by the events task — click to open it at the automation that started this" : "Started by the events task",
-        ...(link
-          ? {
-              onClick: (e: ReactMouseEvent) => {
-                e.stopPropagation();
-                onGo(line.taskId, e, line.stateId);
-              },
-              onMouseEnter: () => setHovered(true),
-              onMouseLeave: () => setHovered(false),
-            }
-          : {}),
-      }
-    : {};
-  const drawn = (
-    <View flexDirection="row" alignItems="flex-start" gap={5} marginTop={4} overflow="hidden" {...(web as object)}>
-      <Svg
-        width={em}
-        height={em}
-        color={String(t.v("accent"))}
-        box={{ marginTop: 2 }}
-        shapes={[
-          { kind: "path", d: "M6 3v6a3 3 0 0 0 3 3h7" },
-          { kind: "path", d: "M6 21v-6" },
-          { kind: "path", d: "m13 9 3 3-3 3" },
-        ]}
-      />
-      <Txt spec={{ voice: "data", scale: 0.84, color: hovered ? "text" : "dim" }} ellip flex={1} minWidth={0}>
-        {line.words}
-      </Txt>
-    </View>
+  return (
+    <OwnPress
+      onPress={onGo === undefined ? undefined : (e) => onGo(line.taskId, e as never, line.stateId)}
+      title={onGo !== undefined ? "Started by the events task — click to open it at the automation that started this" : "Started by the events task"}
+      flexDirection="row"
+      alignItems="flex-start"
+      gap={5}
+      marginTop={4}
+      overflow="hidden"
+    >
+      {(hovered) => (
+        <>
+          <Svg
+            width={em}
+            height={em}
+            color={String(t.v("accent"))}
+            box={{ marginTop: 2 }}
+            shapes={[
+              { kind: "path", d: "M6 3v6a3 3 0 0 0 3 3h7" },
+              { kind: "path", d: "M6 21v-6" },
+              { kind: "path", d: "m13 9 3 3-3 3" },
+            ]}
+          />
+          <Txt spec={{ voice: "data", scale: 0.84, color: hovered ? "text" : "dim" }} ellip flex={1} minWidth={0}>
+            {line.words}
+          </Txt>
+        </>
+      )}
+    </OwnPress>
   );
-  if (isWeb || !link) return drawn;
-  return <Pressable onPress={() => onGo(line.taskId, undefined as never, line.stateId)}>{drawn}</Pressable>;
 }
 
 /**

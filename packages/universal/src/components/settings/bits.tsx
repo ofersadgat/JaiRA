@@ -1,6 +1,8 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import { brandHex, brandMark, brandOf } from "@mist-weaver-framework/connections/brands";
+import { tip } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Txt, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Svg } from "@mist-weaver-framework/ui";
@@ -97,7 +99,7 @@ export function Status({
       paddingLeft={7}
       borderRadius={lengthToken(t, "control-radius-sm", 5)}
       backgroundColor={ground as never}
-      {...(title !== undefined ? ({ title } as object) : {})}
+      {...(tip(title) as object)}
     >
       {dot ? <View width={6} height={6} borderRadius={999} flexShrink={0} backgroundColor={t.v(ink) as never} /> : null}
       {/* Inline in a hint, the pill's words take the hint's line (1.4); elsewhere the body's. */}
@@ -141,7 +143,9 @@ export function Mark({ brand, state }: { brand: string; state: "available" | "un
   return (
     <View position="relative" width={20} height={20} flexShrink={0} alignItems="center" justifyContent="center">
       <BrandIcon name={brand} size={17} />
-      <View position="absolute" left={-2} top={-2} width={8} height={8} borderRadius={999} backgroundColor={t.v(dot) as never} {...({ boxShadow: `0 0 0 2px ${String(t.v("bg"))}` } as object)} />
+      <View position="absolute" left={-2} top={-2} width={8} height={8} borderRadius={999} backgroundColor={t.v(dot) as never} {...(shadowOf(`0 0 0 2px ${String(t.v("bg"))}`) as object)}>
+        <RingEdge shadow={`0 0 0 2px ${String(t.v("bg"))}`} radius={4} />
+      </View>
     </View>
   );
 }

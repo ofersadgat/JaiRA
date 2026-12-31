@@ -7,6 +7,7 @@
 #   mouse <x> <y> <msg> <w> a mouse message at a point (`JairaTestInput`, development builds only)
 #   char <code>             a character to what has the keyboard's focus in it
 #   key <vk>                a key pressed and let go
+#   tooltip <pid>           the size of the tooltip showing, or none
 #   shot <file>
 $ErrorActionPreference = "Stop"
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -45,7 +46,11 @@ public class W {
     SetWindowPos(win, (IntPtr)1, 0, 0, (int)(w * k) + (o.R - o.L - c.R), (int)(h * k) + (o.B - o.T - c.B), 0x0010 | 0x0002);
     return "ok";
   }
-  public static string Mouse(int x, int y, long m, long w) { PostMessage(win, RegisterWindowMessage("JairaTestInput"), (IntPtr)((m << 32) | w), (IntPtr)(((long)y << 16) | (uint)x)); return "ok"; }
+  public static string Mouse(int x, int y, long m, long w) {
+    // A wheel's point is the screen's, as Windows sends it.
+    if (m == 0x020a) { var p = new POINT { X = x, Y = y }; ClientToScreen(win, ref p); x = p.X; y = p.Y; }
+    PostMessage(win, RegisterWindowMessage("JairaTestInput"), (IntPtr)((m << 32) | w), (IntPtr)(((long)(y & 0xffff) << 16) | (uint)(x & 0xffff))); return "ok";
+  }
   // The content's own window, which is given keys whether or not JaiRA is the window in front.
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
   static IntPtr Focus() {
@@ -55,6 +60,13 @@ public class W {
   }
   public static string Char(int c) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0102, (IntPtr)c, (IntPtr)1); return "ok"; }
   public static string Key(int vk) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0100, (IntPtr)vk, (IntPtr)1); PostMessage(f, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); return "ok"; }
+  public static string Tooltip(uint pid) {
+    string said = "none";
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
+      var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString() != "RN_TOOLTIP") return true;
+      RECT r; GetWindowRect(h, out r); said = (r.R - r.L) + "x" + (r.B - r.T); return false; }, IntPtr.Zero);
+    return said;
+  }
   public static string Shot(string file) {
     RECT o, c; GetWindowRect(win, out o); GetClientRect(win, out c); var p = new POINT(); ClientToScreen(win, ref p);
     using (var b = new Bitmap(o.R - o.L, o.B - o.T, PixelFormat.Format32bppArgb)) {
@@ -76,6 +88,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "mouse" { [W]::Mouse([int]$p[1], [int]$p[2], [long]$p[3], [long]$p[4]) }
       "char" { [W]::Char([int]$p[1]) }
       "key" { [W]::Key([int]$p[1]) }
+      "tooltip" { [W]::Tooltip([uint32]$p[1]) }
       "shot" { [W]::Shot($line.Substring(5)) }
     }
   } catch { $said = "error " + $_.Exception.Message.Replace("`n", " ") }

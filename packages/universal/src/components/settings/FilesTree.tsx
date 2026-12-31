@@ -11,6 +11,7 @@ import { FormInput } from "../form/inputs";
 import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
 import { SettingsSection } from "@mist-weaver-framework/settings-ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * Settings → Appearance → Files tree: what the Files tree leaves out, rule by rule, with what each rule
@@ -234,7 +235,7 @@ function Line({
   const { rule } = entry;
   const { mine, off, put, amount, notes, switchLabel, toggle, offNote, samples, origin, later } = tree.lineOf(entry);
   const chip = (words: string, tone: "plain" | "ok" | "accent"): JSX.Element => (
-    <Txt
+    <RoundText
       spec={{ voice: "app", scale: 0.8, lineHeight: 1.6, color: tone === "plain" ? "dim" : tone }}
       paddingHorizontal={6}
       borderRadius={999}
@@ -245,7 +246,7 @@ function Line({
       {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, tone === "plain" ? "line" : t.mix(t.v(tone), tone === "ok" ? 40 : 45, "transparent")) as object)}
     >
       {words}
-    </Txt>
+    </RoundText>
   );
   const pattern = (
     <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6} minWidth={0} paddingLeft={INSET}>
@@ -283,9 +284,9 @@ function Line({
         </Txt>
       )}
       {notes.map((note) => (
-        <Txt key={note} spec={{ voice: "app", scale: 0.86, color: "warn" }} alignSelf="flex-start" paddingVertical={1} paddingHorizontal={6} borderRadius={lengthToken(t, "control-radius-sm", 5)} backgroundColor={t.v("tint-warn") as never}>
+        <RoundText key={note} spec={{ voice: "app", scale: 0.86, color: "warn" }} alignSelf="flex-start" paddingVertical={1} paddingHorizontal={6} borderRadius={lengthToken(t, "control-radius-sm", 5)} backgroundColor={t.v("tint-warn") as never}>
           {note}
-        </Txt>
+        </RoundText>
       ))}
     </View>
   );

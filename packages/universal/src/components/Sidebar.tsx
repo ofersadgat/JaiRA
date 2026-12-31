@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type MutableRefObject, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { ScrollView, type HostInstance, type ScrollViewInstance } from "react-native";
+import { anchorRectOf, pressedOn } from "@mist-weaver-framework/ui";
+import { ScrollBox } from "@mist-weaver-framework/ui";
 import { Lift } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { LiftScroller } from "@mist-weaver-framework/ui";
 import type { LiftProps } from "@mist-weaver-framework/ui";
 import { useEdgeScroll, useLiftTargets, type EdgeScroller } from "@mist-weaver-framework/ui";
@@ -210,7 +213,7 @@ function Column({
   const railProjects = reorder === null ? projects : reorder.order.flatMap((key) => projects.find((p) => p.project === key) ?? []);
 
   const openProjectMenu = (e: unknown): void => {
-    const box = isWeb ? (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
+    const box = anchorRectOf(pressedOn(e)) ?? undefined;
     const touch = (e as { nativeEvent?: { pageX?: number; pageY?: number } }).nativeEvent;
     setOpenMenu({
       x: box !== undefined ? box.right + 4 : (touch?.pageX ?? 0),
@@ -854,7 +857,7 @@ function ActButton({ act }: { act: SidebarAct }): JSX.Element {
     <Press
       // The button itself, for a verb that opens a menu under it (`SidebarAct.onAct`): on web the press
       // event's element; a phone has none, and the menu takes its own place.
-      onPress={(e) => act.onAct((isWeb ? (e as unknown as { currentTarget: HTMLElement }).currentTarget : undefined) as never)}
+      onPress={(e) => act.onAct(pressedOn(e) as never)}
       label={act.label}
       title={act.label}
       {...((act.on !== undefined ? { "aria-pressed": act.on } : {}) as object)}
@@ -873,9 +876,9 @@ function ActButton({ act }: { act: SidebarAct }): JSX.Element {
 
 /** What fills the panel below its head: a drawer, its own scroller or not. */
 function Drawer({ children, scrolls = false }: { children: ReactNode; scrolls?: boolean }): JSX.Element {
-  const t = useTokens();
+  const Box = scrolls ? ScrollBox : View;
   return (
-    <View
+    <Box
       flexDirection="column"
       // `flex: 1` with its basis said as CSS reads it: Yoga's 0 would collapse a drawer to nothing.
       flexGrow={1}
@@ -884,10 +887,10 @@ function Drawer({ children, scrolls = false }: { children: ReactNode; scrolls?: 
       minHeight={0}
       paddingHorizontal={6}
       paddingBottom={6}
-      {...((scrolls ? (isWeb ? { overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } : { overflow: "hidden" }) : {}) as object)}
+      {...((scrolls && isWeb ? { overflowY: "auto", overflowX: "hidden" } : {}) as object)}
     >
       {children}
-    </View>
+    </Box>
   );
 }
 
@@ -979,7 +982,7 @@ function RoomBar({ acts, room }: { acts: readonly SidebarAct[]; room: string }):
   const t = useTokens();
   const phone = usePhone();
   const height = phone ? 34 : 28;
-  const pressOf = (act: SidebarAct) => (e: unknown) => act.onAct((isWeb ? (e as { currentTarget: HTMLElement }).currentTarget : undefined) as never);
+  const pressOf = (act: SidebarAct) => (e: unknown) => act.onAct(pressedOn(e) as never);
   return (
     <View flexDirection="row" alignItems="center" gap={4} paddingHorizontal={8} paddingBottom={4} flexShrink={0}>
       {acts.map((act) =>
@@ -1028,7 +1031,7 @@ function RoomBar({ acts, room }: { acts: readonly SidebarAct[]; room: string }):
             </Press>
             {act.more !== undefined ? (
               <Press
-                onPress={(e) => act.more!((isWeb ? (e as unknown as { currentTarget: HTMLElement }).currentTarget : undefined) as never)}
+                onPress={(e) => act.more!(pressedOn(e) as never)}
                 label="More ways to start"
                 title="more ways to start"
                 {...({ "aria-haspopup": "menu" } as object)}
@@ -1110,7 +1113,7 @@ function Crumb({
     return (
       <View flexShrink={1} minWidth={0} flexDirection="row" alignItems="center" gap={6} {...(menuProps(onMenu) as object)}>
         {icon !== undefined ? <ProjectIconPlate icon={icon} size={16} radius={4} /> : null}
-        <Txt register="data-title" ellip flexShrink={1} minWidth={0} {...({ title: project.project } as object)}>
+        <Txt register="data-title" ellip flexShrink={1} minWidth={0} {...(tip(project.project) as object)}>
           {project.label}
         </Txt>
       </View>
@@ -1123,7 +1126,7 @@ function Crumb({
   const fit = crumbFit({ project: project.label, ...(machine !== undefined ? { machine: machine.label } : {}), ...(workspace !== undefined ? { workspace: workspace.label } : {}) }, width - (narrowed ? 20 : 0) - (icon !== undefined ? NAME_ICON + 6 : 0));
   const hue = colorOf(t, project.hue);
   const anchor = (e: unknown): { x: number; y: number } => {
-    const box = isWeb ? (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
+    const box = anchorRectOf(pressedOn(e)) ?? undefined;
     const touch = (e as { nativeEvent?: { pageX?: number; pageY?: number } }).nativeEvent;
     return { x: box?.left ?? touch?.pageX ?? 0, y: box !== undefined ? box.bottom + 4 : (touch?.pageY ?? 0) };
   };
@@ -1353,9 +1356,9 @@ function SettingsPane({
         ) : null}
         </DragStrip>
       </View>
-      <View flexGrow={0} flexShrink={1} flexBasis="auto" minHeight={0} paddingHorizontal={6} {...((isWeb ? { overflowY: "auto", overflowX: "hidden", ...viewScrollbarProps(t) } : { overflow: "hidden" }) as object)}>
+      <ScrollBox flexGrow={0} flexShrink={1} flexBasis="auto" minHeight={0} paddingHorizontal={6} {...((isWeb ? { overflowY: "auto", overflowX: "hidden" } : {}) as object)}>
         {settings.panel}
-      </View>
+      </ScrollBox>
       <View flexDirection="column" gap={1} flexShrink={0} marginTop="auto" paddingTop={6} paddingHorizontal={6} paddingBottom={6} {...(edge(t, { top: 1 }) as object)}>
         {footer.map((v) => (
           <ListRow key={v.id} on={view === v.id} glyph={v.glyph} label={v.label} counts={v.counts} onSeen={v.onSeen} seenTitle={v.seenTitle} onPress={() => onView(v.id)} />
@@ -1390,14 +1393,16 @@ function ListRow({
   const look = useLook();
   const phone = usePhone();
   const [hovered, hover] = useHover();
+  const onRing =
+    look.palette === "contrast" ? `inset 0 0 0 1.5px ${String(t.v("rule"))}` : look.palette === "zinc" && look.scheme !== "dark" ? `0 0 0 1px ${String(t.v("line"))}` : undefined;
   // The row you are on, as each palette draws it.
   const onStyle: Record<string, unknown> =
     look.palette === "contrast"
-      ? { backgroundColor: "transparent", boxShadow: `inset 0 0 0 1.5px ${String(t.v("rule"))}` }
+      ? { backgroundColor: "transparent", ...shadowOf(onRing) }
       : look.palette === "zinc"
         ? look.scheme === "dark"
           ? { backgroundColor: "#191a1d" }
-          : { backgroundColor: t.v("panel"), boxShadow: `0 0 0 1px ${String(t.v("line"))}` }
+          : { backgroundColor: t.v("panel"), ...shadowOf(onRing) }
         : { backgroundColor: t.v("tint-accent") };
   return (
     <View
@@ -1411,6 +1416,7 @@ function ListRow({
       backgroundColor={(hovered ? t.v("fill-ghost-hover") : "transparent") as never}
       {...((on ? onStyle : {}) as object)}
     >
+      {on ? <RingEdge shadow={onRing} radius={6} /> : null}
       <Press
         onPress={onPress}
         label={label}

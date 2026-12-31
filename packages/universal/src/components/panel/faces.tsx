@@ -48,6 +48,7 @@ import { StatePanel } from "../workflow/StatePanel";
 import { RevealContext } from "../chat/StartedTaskLine";
 import { LinkedFileView } from "../links/LinkedFileView";
 import { WebPageView } from "../links/WebPageView";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 type OnStack = (next: (stack: PanelStack) => PanelStack) => void;
 
@@ -142,7 +143,7 @@ function Badge({ status }: { status: string }): JSX.Element {
   const size = useContext(GlyphSizeContext);
   const hue = status === "running" || status === "interrupted" ? "accent" : status === "waiting_for_user" ? "warn" : status === "completed" ? "ok" : status === "failed" || status === "blocked" || status === "timeout" ? "bad" : "dim";
   return (
-    <Txt spec={{ voice: "app", scale: 1, color: hue, lineHeight: { px: size * 1.5 } }} fontSize={size} width={16} textAlign="center" flexShrink={0}>
+    <Txt spec={{ voice: "app", scale: 1, color: hue, lineHeight: { px: size * 1.5 } }} fontSize={size} width={16} textAlign="center" flexShrink={0} {...glyphFace(BADGE[status] ?? "")}>
       {BADGE[status] ?? "·"}
     </Txt>
   );

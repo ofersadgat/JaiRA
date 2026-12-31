@@ -1,8 +1,9 @@
 import type { JSX } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { KIND_GLYPH, LAYER_LABEL, entriesUnder } from "@jaira/ui/filesModel";
+import { ScrollBox } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Chip } from "@mist-weaver-framework/ui";
@@ -51,7 +52,7 @@ export function DirectoryPanel({
   ];
   return (
     <ScrollView {...(scrollbarProps(t) as object)} style={{ flex: 1, minHeight: 0, ...PLAIN_SCROLLER } as never} contentContainerStyle={PLAIN_SCROLLER as never}>
-      <View flexDirection="column" paddingVertical={8} paddingHorizontal={10} gap={1} maxHeight={320} {...(isWeb ? ({ overflow: "auto", ...viewScrollbarProps(t) } as object) : { overflow: "hidden" })} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={t.v("control-radius") as never}>
+      <ScrollBox flexDirection="column" paddingVertical={8} paddingHorizontal={10} gap={1} maxHeight={320} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={t.v("control-radius") as never}>
         {rows.map((row, i) => (
           <Press
             key={row.key}
@@ -88,7 +89,7 @@ export function DirectoryPanel({
             This folder is empty.
           </Txt>
         ) : null}
-      </View>
+      </ScrollBox>
     </ScrollView>
   );
 }

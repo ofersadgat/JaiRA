@@ -38,6 +38,7 @@ import {
 } from "@jaira/ui/functionsModel";
 import { permissionSetLayersOf } from "@jaira/ui/permissionSetsHost";
 import { PLAIN_SCROLLER, Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
 import { Disclosure } from "../form/Field";
@@ -47,6 +48,7 @@ import { Hint } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { SelectInput } from "./fields";
 import { SettingsSection } from "@mist-weaver-framework/settings-ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * Every function a run can call: the table of what each permission set gives a function an agent
@@ -273,8 +275,9 @@ function Cell({ column, name, onOpenSet }: { column: SetColumn; name: string; on
       borderRadius={999}
       backgroundColor={ground as never}
       {...(kind === "unavailable" ? { borderWidth: 1, borderStyle: "dashed", borderColor: t.v("line") as never } : {})}
-      {...(column.here && kind !== "none" ? ({ boxShadow: `inset 0 0 0 1.5px ${String(t.v("warn"))}` } as object) : {})}
+      {...(column.here && kind !== "none" ? (shadowOf(`inset 0 0 0 1.5px ${String(t.v("warn"))}`) as object) : {})}
     >
+      {column.here && kind !== "none" ? <RingEdge shadow={`inset 0 0 0 1.5px ${String(t.v("warn"))}`} radius={999} /> : null}
       <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: ink }} numberOfLines={1} textAlign="center">
         {short}
       </Txt>
@@ -474,7 +477,7 @@ function FunctionDetail({ name, columns, writer, onOpenSet }: { name: string; co
           {name === SMART_FUNCTION && showsDefaultPrompt(writer) ? (
             <View>
               <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>The prompt it uses now — the one JaiRA ships. The call being judged is appended as JSON.</Txt>
-              <Txt
+              <RoundText
                 spec={{ voice: "data", scale: 11 / 12, lineHeight: 1.55 }}
                 marginTop={4}
                 paddingVertical={10}
@@ -486,7 +489,7 @@ function FunctionDetail({ name, columns, writer, onOpenSet }: { name: string; co
                 {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
               >
                 {DEFAULT_SMART_PROMPT}
-              </Txt>
+              </RoundText>
             </View>
           ) : null}
         </View>
@@ -558,9 +561,9 @@ function WorkflowFunction({
         <Txt spec={{ voice: "app", scale: 10.5 / 12.5, color: "dim" }} flexShrink={0}>
           {defaults}
         </Txt>
-        <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: available ? "ok" : "bad" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v(available ? "tint-ok" : "tint-bad") as never}>
+        <RoundText spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: available ? "ok" : "bad" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v(available ? "tint-ok" : "tint-bad") as never}>
           {available ? "available" : "not reachable"}
-        </Txt>
+        </RoundText>
         <View width={14} height={14} flexShrink={0} transform={[{ rotate: open ? "0deg" : "-90deg" }]}>
           <Icon name="chevron" size={14} color={String(t.v("dim"))} />
         </View>

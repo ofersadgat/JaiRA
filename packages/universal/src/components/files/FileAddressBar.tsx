@@ -4,6 +4,7 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { FileSource, FileTree, WorkflowLayer } from "@jaira/shared/browser";
 import { LAYER_LABEL, ROOT_WORD, crumbInputOf, crumbsOf, folderFactsOf, issueCountsOf, runToggleableOf, stateIdsOf, type CrumbInput, type FileSelection } from "@jaira/ui/filesModel";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
+import { ScrollBox } from "@mist-weaver-framework/ui";
 import { NO_STACK, PLAIN_SCROLLER, Press, Txt, scrollbarProps, textFont, useNoDrag, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { CrumbBar } from "../Crumbs";
@@ -137,16 +138,14 @@ export function FactsButton({ children }: { children: ReactNode }): JSX.Element 
       </Press>
       {open !== null ? (
         <MenuLayer onClose={() => setOpen(null)}>
-          <View
+          // A scrollbar only when the facts outgrow 60% of the window.
+          <ScrollBox
             onLayout={hole}
             position="absolute"
             right={Math.max(4, open.right)}
             top={open.top}
             width={320}
             maxHeight={win.height * 0.6}
-            // `overflow: auto` on web (a scrollbar only when the facts outgrow 60% of the window).
-            overflow={(isWeb ? "auto" : "hidden") as never}
-            {...(viewScrollbarProps(t) as object)}
             padding={12}
             backgroundColor={t.v("panel") as never}
             borderWidth={1}
@@ -158,7 +157,7 @@ export function FactsButton({ children }: { children: ReactNode }): JSX.Element 
             aria-label="About this"
           >
             {children}
-          </View>
+          </ScrollBox>
         </MenuLayer>
       ) : null}
     </RNView>
@@ -198,7 +197,7 @@ function Inspector({ name, what, rows, file }: { name: string; what: string; row
       </View>
       {file !== null ? (
         // Cut at its START (`direction: rtl` on web; a phone's Text says it as `ellipsizeMode="head"`).
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} numberOfLines={1} {...((isWeb ? { title: file, style: { direction: "rtl" } } : { ellipsizeMode: "head" }) as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} numberOfLines={1} {...(tip(file) as object)} {...((isWeb ? { style: { direction: "rtl" } } : { ellipsizeMode: "head" }) as object)}>
           {file}
         </Txt>
       ) : null}

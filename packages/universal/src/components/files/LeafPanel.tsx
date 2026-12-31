@@ -1,6 +1,6 @@
 import { useMemo, useState, type JSX, type ReactNode } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { BoardCard } from "@jaira/shared/browser";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";
 import { BADGE } from "@jaira/ui/panelFaceModel";
@@ -14,6 +14,7 @@ import { Transcript } from "../panel/SessionTranscript";
 import { SidechainConversation } from "../run/SidechainConversation";
 import { Button } from "@mist-weaver-framework/ui";
 import { tip } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * A leaf state opened in the Files room — the tasks in it down the side, and what the selected one
@@ -192,7 +193,7 @@ const BADGE_INK: Record<string, string> = {
 function Badge({ status, spec }: { status: string; spec: FontSpec }): JSX.Element {
   const ink = BADGE_INK[status];
   return (
-    <Txt spec={{ ...spec, ...(ink !== undefined ? { color: ink } : {}) }} width={16} textAlign="center" flexShrink={0} {...(tip(status))}>
+    <Txt spec={{ ...spec, ...(ink !== undefined ? { color: ink } : {}) }} width={16} textAlign="center" flexShrink={0} {...(tip(status))} {...glyphFace(BADGE[status] ?? "")}>
       {BADGE[status] ?? "·"}
     </Txt>
   );

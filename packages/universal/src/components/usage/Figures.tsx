@@ -6,6 +6,7 @@ import { formatResetAt, formatUntil } from "@jaira/shared/browser";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { useLimits, useNow, useUsageFigures } from "@jaira/ui/limitsStore";
 import { USAGE_PREVIEW_EXAMPLES, keyFigureOf, weeklyFigureOf, weeklyTitleOf, type UsageFigure } from "@jaira/ui/usageFigure";
+import { tip } from "@mist-weaver-framework/ui";
 import { NO_STACK, Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { AccountCard } from "../chat/UsageCards";
@@ -117,7 +118,7 @@ function RingWrap({ children, auto = true }: { children: ReactNode; auto?: boole
 function ResetLine({ children, spent, title }: { children: ReactNode; spent: boolean; title?: string | undefined }): JSX.Element {
   return (
     <View flexDirection="row" justifyContent="flex-end" alignItems="center" marginTop={-3}>
-      <Txt spec={{ voice: "data", scale: 10.5 / 12, weight: spent ? 500 : 400, color: spent ? "bad" : "dim", tabular: true, lineHeight: { px: 13.65 } }} fontSize={10.5} numberOfLines={1} {...(title !== undefined ? { title } : {})}>
+      <Txt spec={{ voice: "data", scale: 10.5 / 12, weight: spent ? 500 : 400, color: spent ? "bad" : "dim", tabular: true, lineHeight: { px: 13.65 } }} fontSize={10.5} numberOfLines={1} {...(tip(title) as object)}>
         {children}
       </Txt>
     </View>

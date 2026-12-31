@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from "react";
 import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
+import { tip } from "@mist-weaver-framework/ui";
 import { Reads, steadyMemo, useDictation, useHeld, useSteadyHandlers, withDictation } from "@mist-weaver-framework/ui";
 import { transcribeHere, useDictationOffer } from "@jaira/ui/speechOffer";
 import {
@@ -588,7 +589,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
           {files.length > 0 ? (
             <View flexDirection="row" flexWrap="wrap" gap={6} paddingTop={9} paddingHorizontal={12}>
               {files.map((file, i) => (
-                <View key={`${file.name}:${i}`} flexDirection="row" alignItems="center" gap={5} maxWidth={260} paddingTop={2} paddingRight={4} paddingBottom={2} paddingLeft={7} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} backgroundColor={t.v("panel-2") as never} {...({ title: file.note ?? `${(file.text ?? "").length} characters` } as object)}>
+                <View key={`${file.name}:${i}`} flexDirection="row" alignItems="center" gap={5} maxWidth={260} paddingTop={2} paddingRight={4} paddingBottom={2} paddingLeft={7} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} backgroundColor={t.v("panel-2") as never} {...(tip(file.note ?? `${(file.text ?? "").length} characters`) as object)}>
                   <Icon name="clip" size={12} color={String(t.v("dim"))} />
                   <Txt spec={{ voice: "app", scale: 11.5 / 12.5 }} ellip minWidth={0} flexShrink={1}>
                     {file.name}
@@ -778,7 +779,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
             >
               {live !== undefined ? (
                 // Its words go with the chips': drawn while they have words, the pulse alone after.
-                <View flexDirection="row" alignItems="center" gap={6} flexShrink={0} {...({ title: live === "steerable" ? "A message now is queued for after this turn — its Send now joins it" : "A message now is queued for after this turn" } as object)}>
+                <View flexDirection="row" alignItems="center" gap={6} flexShrink={0} {...(tip(live === "steerable" ? "A message now is queued for after this turn — its Send now joins it" : "A message now is queued for after this turn") as object)}>
                   <Pulse color={live === "busy" ? "dim" : "accent"} />
                   {noteShown ? (
                     <Txt spec={{ voice: "app", scale: 11 / 12.5, color: live === "busy" ? "dim" : "accent" }} numberOfLines={1}>

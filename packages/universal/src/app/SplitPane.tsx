@@ -39,8 +39,9 @@ import {
 import { registerLayoutPart } from "@jaira/ui/projectLayout";
 import { PANE, PANEL_RAIL, paneDefault, paneOf } from "@jaira/ui/uiState";
 import { Splitter } from "../components/files/Splitter";
-import { anchorRectOf } from "../components/floats/anchor";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../components/Menu";
+import { usePlaceBox } from "./placeDrag";
 import { PagePress } from "@mist-weaver-framework/ui";
 import { panelOnStack } from "../components/panel/panelBridge";
 import { PanelEmpty } from "../components/panel/PanelViews";
@@ -246,7 +247,7 @@ function PaneHead({ pane, path, crumbs, closable, lead, gutter, strip, onStep, o
                 </View>
               ) : null}
               {crumb.address === true ? (
-                <View flexDirection="row" alignItems="center" flex={1} minWidth={0}>
+                <View flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
                   <RoomAddress />
                 </View>
               ) : last ? (
@@ -377,9 +378,12 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
     });
   };
   const hidden = splitOn && narrow && split.tab !== pane;
+  // Where a drag finds this pane to drop on (`placeDrag.ts`).
+  const placeBox = usePlaceBox(pane === 0 ? "main" : "split");
   return (
     <View
-      {...((isWeb ? { "aria-label": "Pane", "data-pane": String(pane), "data-place": pane === 0 ? "main" : "split" } : {}) as object)}
+      ref={placeBox as never}
+      {...((isWeb ? { "aria-label": "Pane", "data-pane": String(pane) } : {}) as object)}
       {...(width !== null ? { width, flexShrink: 0 } : { flex: 1 })}
       minWidth={0}
       minHeight={0}
@@ -523,7 +527,7 @@ export function Panes({ view, here = ROOM, at: where, room, roomBox = {}, onFoll
           : WINDOW_GUTTER.right(0);
   if (phone) {
     return (
-      <View flex={1} minWidth={0} minHeight={0} position="relative" {...((isWeb ? { "data-place": "main" } : {}) as object)} {...roomBox}>
+      <View flex={1} minWidth={0} minHeight={0} position="relative" {...roomBox}>
         {room}
       </View>
     );

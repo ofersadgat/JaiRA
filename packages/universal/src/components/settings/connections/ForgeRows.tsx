@@ -1,4 +1,4 @@
-import { useContext, useState, type JSX } from "react";
+import { Fragment, useContext, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { SECRET_SOURCE_LABELS, SECRET_TARGET_LABELS, type ForgeCheck, type JairaForgeConnection, type SecretTarget } from "@jaira/shared/browser";
 import { layerWriter } from "@jaira/ui/configWriter";
@@ -237,7 +237,7 @@ function ForgeRow({
         </>
       }
       // An empty slot where there is nothing, so the switch keeps one column down the card.
-      boxes={[slot ?? <View key="none" />]}
+      boxes={[<Fragment key="slot">{slot ?? <View />}</Fragment>]}
       controls={
         <>
           <Switch

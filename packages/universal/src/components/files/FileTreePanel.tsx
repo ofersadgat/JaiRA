@@ -1,3 +1,4 @@
+import { isDesktop } from "@mist-weaver-framework/ui";
 import { copyText } from "@mist-weaver-framework/ui";
 import { useRef, useState, type JSX } from "react";
 import { ScrollView, TextInput, View as RNView, type HostInstance } from "react-native";
@@ -255,7 +256,7 @@ function RootRow({ root, writable, onNew, onMenu }: { root: FileRoot; writable: 
 function MoreButton({ label, shown, onMenu }: { label: string; shown: boolean; onMenu: (x: number, y: number) => void }): JSX.Element | null {
   const t = useTokens();
   const at = useRef<HostInstance>(null);
-  if (!isWeb) return null;
+  if (!isDesktop) return null;
   return (
     <RNView ref={at} collapsable={false} style={{ flexShrink: 0, ...PLAIN_SCROLLER } as never}>
       <Press

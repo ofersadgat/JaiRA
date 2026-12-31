@@ -38,6 +38,7 @@ import { useView } from "@jaira/ui/useView";
 import { PhoneConnectContext, phoneMachines, type PhoneConnect } from "../../app/remoteStatus";
 import { useShell } from "../../app/shell";
 import { Connect, unreachedWords } from "../../screens/Connect";
+import { tip } from "@mist-weaver-framework/ui";
 import { copyText } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -53,6 +54,7 @@ import { TextField } from "./fields";
 import { SettingsLayerContext } from "./layers";
 import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
 import { Words } from "./Words";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * Settings → Machines (decisions 0013 and 0022): this machine's name, tags, what it is, and its one
@@ -294,7 +296,7 @@ function Tags({ os, tags, onChange, disabled = false }: { os: string; tags: stri
   const words = { voice: "app", scale: 10 / 12.5, color: "dim" } as const;
   return (
     <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6}>
-      <View {...chip(true)} {...({ title: "From the machine itself" } as object)}>
+      <View {...chip(true)} {...(tip("From the machine itself") as object)}>
         <Txt spec={words} numberOfLines={1}>
           {os}
         </Txt>
@@ -559,7 +561,7 @@ function PairPhone({ view, onView }: { view: MachinesView; onView: (v: MachinesV
             description={<Words parts={pairCodeWords(view, pairing.expiresAt)} />}
             control={
               <>
-                <Txt
+                <RoundText
                   spec={{ voice: "data", scale: (15 / 12.5) * (12.5 / 12), ls: 0.08 }}
                   paddingVertical={4}
                   paddingHorizontal={10}
@@ -568,7 +570,7 @@ function PairPhone({ view, onView }: { view: MachinesView; onView: (v: MachinesV
                   selectable
                 >
                   {pairing.code}
-                </Txt>
+                </RoundText>
                 <Button kind="ghost" onPress={() => void copyText(pairing.code)}>
                   Copy
                 </Button>

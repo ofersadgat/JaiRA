@@ -4,10 +4,12 @@ import { View, isWeb } from "@tamagui/core";
 import type { ConfigPath } from "@jaira/shared/browser";
 import type { LayerState } from "@jaira/ui/configWriter";
 import { partIdOf, splitHint } from "@jaira/ui/settingsRows";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext, useInheritLabel, useLayerRow } from "../settings/layers";
 import { InfoIcon, InheritButton, SettingsSection, chOf, useDrawnRow } from "@mist-weaver-framework/settings-ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * `Field`, `FieldGrid`, `Level` and `Disclosure`: the one shape every typed value in the app is filled
@@ -287,16 +289,16 @@ export function Field({
           </Txt>
           {layer?.stated === true ? <InheritButton label={layer.label ?? inherit} onInherit={layer.onInherit} disabled={layer.disabled} /> : null}
           {set && layer === undefined ? (
-            <Txt
+            <RoundText
               spec={{ voice: "app", scale: 9.5 / 12.5, ls: 0.04, upper: true, color: "accent" }}
-              title="set in the layer you are editing"
+              {...(tip("set in the layer you are editing") as object)}
               backgroundColor={t.v("tint-accent") as never}
               borderRadius={4}
               paddingVertical={1}
               paddingHorizontal={5}
             >
               set here
-            </Txt>
+            </RoundText>
           ) : null}
           {after}
           {more.length > 0 ? <InfoIcon info={more} /> : null}
@@ -316,6 +318,8 @@ export function Field({
             {typeof hint === "string" ? hint.replace(/\s+/g, " ").trim() : hint}
             {shownParam !== undefined && !row ? (
               <Txt spec={{ voice: "data", scale: 10 / 12, lineHeight: 1.4, color: "dim" }} marginLeft={6} {...({ whiteSpace: "nowrap" } as object)}>
+                {/* A word in a line has no margin off the DOM. */}
+                {isWeb ? null : "\u00a0\u00a0"}
                 {shownParam}
               </Txt>
             ) : null}

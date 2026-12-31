@@ -28,13 +28,14 @@ import { agentLaneName } from "@jaira/ui/sessionRows";
 import { subagentLineOf } from "@jaira/ui/subagentModel";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { ChildRunLine } from "../chat/ChildRun";
+import { tip } from "@mist-weaver-framework/ui";
 import { useSteadyHandlers } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { GateSurface } from "./Gate";
 import { UiFunctionTaskContext, UiFunctionView, useUiFunctionNames } from "../ui/UiFunction";
 import { Icon } from "./Icon";
-import { SessionBands, baselineOf, collapsed, sheetLookOf, type CutOffer } from "./SessionBands";
+import { PageScrollContext, SessionBands, baselineOf, collapsed, sheetLookOf, type CutOffer } from "./SessionBands";
 import { Transcript } from "./SessionTranscript";
 import { ValueView } from "./ValueView";
 import { Button } from "@mist-weaver-framework/ui";
@@ -520,6 +521,15 @@ export function RunTranscript({
       </View>
     );
   }
+  // Where a fork's mark takes the reader, off the DOM (`PageScrollContext`).
+  const scrollToNode = (el: unknown): void => {
+    const host = el as { measureLayout?: (to: unknown, ok: (x: number, y: number) => void, fail: () => void) => void };
+    if (content.current === null) return;
+    host.measureLayout?.(content.current, (_x, y) => {
+      follow.unpin();
+      follow.ref.current?.scrollTo({ y: Math.max(0, y), animated: true });
+    }, () => undefined);
+  };
   const { at: _at, following: _following, unpin: _unpin, onScroll: followScroll, ...scroller } = follow;
   return (
     <ScrollView
@@ -534,6 +544,7 @@ export function RunTranscript({
       }}
     >
       <View ref={content as never} flexGrow={1} flexDirection="column" backgroundColor={t.v("bg") as never} paddingTop={14} paddingHorizontal={16} paddingBottom={22 + bottomInset}>
+        <PageScrollContext.Provider value={scrollToNode}>
         <RowSpyContext.Provider value={spy}>
         {programRows !== null ? (
           programRows
@@ -565,6 +576,7 @@ export function RunTranscript({
           />
         )}
         </RowSpyContext.Provider>
+        </PageScrollContext.Provider>
         {waits.map((request) => (
           <WaitingOn key={request.requestId} request={request} onDeliver={() => source.onDeliverUserEvent?.(request.requestId)} />
         ))}
@@ -949,7 +961,7 @@ function CallBlock({ call }: { call: ReadCall }): JSX.Element {
       <View flexDirection="row" alignItems="center" gap={7} minWidth={0} marginBottom={8}>
         <Icon name="sigma" size={13} color={String(t.v("dim"))} />
         {/* The call's name: the size is the data voice's, the face the app's. */}
-        <Txt spec={{ voice: "app", scale: 1, weight: 600, color: "text" }} fontSize={t.scaled("size-data", 1)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", 1.5))}px` : undefined} minWidth={0} flexShrink={1} title={call.ref ?? call.name}>
+        <Txt spec={{ voice: "app", scale: 1, weight: 600, color: "text" }} fontSize={t.scaled("size-data", 1)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", 1.5))}px` : undefined} minWidth={0} flexShrink={1} {...(tip(call.ref ?? call.name) as object)}>
           {call.name ?? call.kind ?? "call"}
         </Txt>
         {call.status !== "completed" ? (
@@ -1035,7 +1047,7 @@ function Slots({ slots, gap, marginBottom = 0, provenance }: { slots: [string, u
             </Txt>
             {provenance?.[name] !== undefined ? <Provenance via={provenance[name]!.via} /> : null}
           </View>
-          <Txt spec={{ voice: "data", scale: 1, color: "text" }} ellip minWidth={0} title={previewOf(value as never)}>
+          <Txt spec={{ voice: "data", scale: 1, color: "text" }} ellip minWidth={0} {...(tip(previewOf(value as never)) as object)}>
             {previewOf(value as never)}
           </Txt>
         </View>

@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { BoardCard } from "@jaira/shared/browser";
 import { agoOf } from "@jaira/ui/chatListModel";
 import { TASK_WHENS, TASK_WHEN_LABELS, cardWhenOf, standingOf, unseenKindOf, type TaskSection, type TaskWhen } from "@jaira/ui/taskListModel";
@@ -8,11 +8,13 @@ import { flatRows, nestProcessRows, originLabelOf, processBadgeOf, processWordOf
 import { ProcessGlyph } from "../process/ProcessBits";
 import { RING_INK } from "@mist-weaver-framework/projects/ui";
 import { ProcessPlaces } from "../process/ProcessCardFace";
+import { anchorRectOf, pressedOn } from "@mist-weaver-framework/ui";
+import { taskPaneEntryOf } from "@jaira/ui/splitModel";
 import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { ListHead, type SortHead } from "../ListHead";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { pressWasDrag } from "../../app/placeDrag";
+import { dragProps, pressWasDrag } from "../../app/placeDrag";
 import { contextMenuProps, tip } from "@mist-weaver-framework/ui";
 
 /** No task read yet: what a list given no marks reads them from. */
@@ -231,8 +233,8 @@ function TaskRow({
   );
   return (
     // The row's tools are siblings of its button, over its right end: a button in a button is not one.
-    // On web it can be dragged onto a pane (decision 0025, `placeDrag.ts`): it says what it is.
-    <View {...(hover as object)} position="relative" {...((isWeb ? { "data-drag-task": card.taskId, "data-drag-project": card.project ?? "", "data-drag-label": card.title } : {}) as object)}>
+    // It can be dragged onto a pane (decision 0025, `placeDrag.ts`).
+    <View {...(hover as object)} position="relative" {...({ "data-drag-task": card.taskId } as object)} {...(dragProps(() => ({ entry: taskPaneEntryOf(card.taskId, card.project || undefined), label: card.title, kind: "pane" })) as object)}>
       <Press
         onPress={onOpen}
         onLongPress={(e) => !pressWasDrag() && onMenu(e.nativeEvent.pageX, e.nativeEvent.pageY)}
@@ -270,13 +272,13 @@ function TaskRow({
           {agoOf(cardWhenOf(card, when))}
         </Txt>
       </Press>
-      {hovered && isWeb ? (
+      {hovered ? (
         <View position="absolute" right={3} top={2} bottom={2} flexDirection="row" alignItems="center" gap={2}>
           {facts !== undefined ? <ProcessPlaces taskId={card.taskId} project={card.project} /> : null}
           {stoppable ? tool("Stop", "■", () => onStop()) : null}
           {tool("More", "⋯", (e) => {
-            const box = (e as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect();
-            onMenu(box.right - MENU_WIDTH, box.bottom + 4);
+            const box = anchorRectOf(pressedOn(e));
+            if (box !== null) onMenu(box.right - MENU_WIDTH, box.bottom + 4);
           })}
         </View>
       ) : null}

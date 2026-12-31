@@ -1,4 +1,4 @@
-import { Fragment, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useRef, useState, type JSX, type ReactNode } from "react";
 import { Linking } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { FloatAlign, FloatRect, FloatSide } from "@jaira/ui/floatPlace";
@@ -6,11 +6,12 @@ import { pressUpdateRow, showsUpdateTip, updateRowTone } from "@jaira/ui/updateR
 import { publishedWords, sidebarUpdateOf, updateMenu, type UpdateMenu } from "@jaira/ui/updatesModel";
 import { applyUpdate, dismissUpdate, refreshBusy, useUpdate } from "@jaira/ui/updatesStore";
 import type { UpdateRestartChoice } from "@jaira/shared/browser";
+import { anchorRectOf, pressedOn } from "@mist-weaver-framework/ui";
+import { hoverProps } from "@mist-weaver-framework/ui";
 import { Glyph, Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
-import { anchorRectOf } from "./anchor";
 import { Float } from "./Float";
 import { TipLayer } from "@mist-weaver-framework/ui";
 
@@ -43,6 +44,7 @@ export function UpdateRow({ collapsed, onOpenAbout, onNotes, onRetry }: { collap
   if (row === null || update === null) return null;
   const next = update.available;
   const open = menuAt !== undefined;
+  const rowRef = useRef<unknown>(null);
   const tone = updateRowTone(row);
   // The label keeps the app-label register's --dim whatever the row's state; the glyph is in --accent,
   // --bad after a failure.
@@ -53,7 +55,7 @@ export function UpdateRow({ collapsed, onOpenAbout, onNotes, onRetry }: { collap
   const act = (label: string, glyph: JSX.Element, onPress: (from: unknown) => void, { on, ...rest }: Record<string, unknown> = {}): JSX.Element => (
     <Press
       key={label}
-      onPress={(e) => onPress(isWeb ? (e as unknown as { currentTarget: unknown }).currentTarget : undefined)}
+      onPress={(e) => onPress(pressedOn(e))}
       label={label}
       title={label}
       width={20}
@@ -81,6 +83,8 @@ export function UpdateRow({ collapsed, onOpenAbout, onNotes, onRetry }: { collap
       borderRadius={6}
       backgroundColor={(tone === "ready" ? t.v("tint-accent") : hovered ? t.v("fill-ghost-hover") : "transparent") as never}
     >
+      {/* The hover is on the box round the press: a hover given to a `Press` takes the press on Windows. */}
+      <View ref={rowRef as never} flex={1} minWidth={0} alignSelf="stretch" flexDirection="row" {...(hoverProps(() => setTipAt(anchorRectOf(rowRef.current)), () => setTipAt(null)) as object)}>
       <Press
         onPress={click}
         disabled={row.kind === "restarting"}
@@ -96,12 +100,6 @@ export function UpdateRow({ collapsed, onOpenAbout, onNotes, onRetry }: { collap
         paddingRight={collapsed ? 0 : 7}
         justifyContent={collapsed ? "center" : "flex-start"}
         borderRadius={6}
-        {...((isWeb
-          ? {
-              onMouseEnter: (e: { currentTarget: unknown }) => setTipAt(anchorRectOf(e.currentTarget)),
-              onMouseLeave: () => setTipAt(null),
-            }
-          : {}) as object)}
       >
         <Glyph width={15} color={glyphInk}>
           {row.glyph}
@@ -122,6 +120,7 @@ export function UpdateRow({ collapsed, onOpenAbout, onNotes, onRetry }: { collap
           <Version auto>{row.version}</Version>
         ) : null}
       </Press>
+      </View>
       {collapsed ? null : (
         <>
           {row.kind === "error" ? act("Check again", <Glyph scale={11 / 12.5} color="dim">↻</Glyph>, onRetry, { marginRight: 3 }) : null}

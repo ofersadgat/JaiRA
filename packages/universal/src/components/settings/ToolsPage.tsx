@@ -32,17 +32,13 @@ export function ToolsPage(): JSX.Element {
   const { at, machine } = useSettingsWhere();
   const config = state.settingsConfig;
   const channel = useMemo(() => permissionSetsChannelOf(at, machine), [at, machine]);
-  const automationsChannel = useMemo(() => automationsChannelOf(at, machine), [at, machine]);
   const mcp = useMcpData(true, config);
   const [data, setData] = useState<PermissionSetsData | null>(null);
   const standing = useMemo(() => standingLayersOf(config), [config]);
   const [focus, setFocus] = useState<{ id: string; nonce: number } | undefined>(undefined);
   const editable = config !== null;
-  const eventsProject = eventsProjectOf(state.configLayer, at);
   // The machine's projects folder: the place sets' `root folder`.
   const machines = useView("machines:view", machine !== undefined ? { machine } : {}).value;
-  // A paired machine the path names: its watcher's word, asked there (the engine forwards a request naming it).
-  const eventStatus = useEventStatus(() => invoke("events:status", { project: eventsProject, ...(machine !== undefined ? { machine } : {}) }), `${machine ?? ""}:${eventsProject}`);
   return (
     <>
       <PermissionSetsSection key={`${machine ?? ""}:${at ?? "shared"}`} channel={channel} layer={state.configLayer} busy={state.busy} focus={focus} onData={setData} mcp={mcp.report?.servers} standing={standing} />
@@ -82,6 +78,25 @@ export function ToolsPage(): JSX.Element {
           goToPart("permission-sets");
         }}
       />
+      <EventParts editable={editable} />
+    </>
+  );
+}
+
+/**
+ * The events and the automations, which say what the watcher last said. They ask it themselves: asked by
+ * the page, each answer drew every permission set again (seconds of work in JaiRA for Windows, 2026-12-30).
+ */
+function EventParts({ editable }: { editable: boolean }): JSX.Element {
+  const { state, actions } = useShell();
+  const { at, machine } = useSettingsWhere();
+  const config = state.settingsConfig;
+  const automationsChannel = useMemo(() => automationsChannelOf(at, machine), [at, machine]);
+  const eventsProject = eventsProjectOf(state.configLayer, at);
+  // A paired machine the path names: its watcher's word, asked there (the engine forwards a request naming it).
+  const eventStatus = useEventStatus(() => invoke("events:status", { project: eventsProject, ...(machine !== undefined ? { machine } : {}) }), `${machine ?? ""}:${eventsProject}`);
+  return (
+    <>
       <EventsSection
         status={eventStatus.status}
         events={eventsConfigOf(config)}
@@ -95,7 +110,7 @@ export function ToolsPage(): JSX.Element {
         onOpenConnections={() => actions.setSection("connections")}
       />
       <AutomationsSection
-        key={`${machine ?? ""}:${at ?? "shared"}`}
+        key={`automations:${machine ?? ""}:${at ?? "shared"}`}
         channel={automationsChannel}
         layer={state.configLayer}
         hasProject={at !== null}

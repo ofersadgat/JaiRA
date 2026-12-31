@@ -436,7 +436,7 @@ function wovenByPlace(entries: readonly TranscriptEntry[], calls: readonly Progr
  */
 export const STEP_SLACK_MS = 250;
 
-/** A drawn block's first and last moments (`data-from`, `data-to` on its element). */
+/** A drawn block's first and last moments (`chat/pageMarks.tsx`). */
 export interface BlockSpan {
   from: number;
   to: number;

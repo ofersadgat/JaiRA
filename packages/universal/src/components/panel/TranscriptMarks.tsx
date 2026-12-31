@@ -1,5 +1,5 @@
-import type { JSX } from "react";
-import { View } from "@tamagui/core";
+import { useEffect, useImperativeHandle, useRef, useState, type JSX, type Ref } from "react";
+import { View, isWeb } from "@tamagui/core";
 import { formatTokens } from "@jaira/shared/browser";
 import type { Gap } from "@jaira/ui/transcript";
 import { Txt, edge } from "@mist-weaver-framework/ui";
@@ -96,13 +96,47 @@ export function CompactionLine({
   );
 }
 
-/** `DayChip`: which day the reader is looking at, floating over the top of the transcript. */
-export function DayChip({ day, moving }: { day: string | null; moving: boolean }): JSX.Element | null {
+export interface DayChipHandle {
+  /** The page stands on `day`; null leaves what it said. */
+  say: (day: string | null) => void;
+  /** The page is scrolling: the chip is plain to see until it has stood still for a moment. */
+  moving: () => void;
+}
+
+/**
+ * `DayChip`: which day the reader is looking at, floating over the top of the transcript.
+ *
+ * Told by the page through its handle, so a scroll draws the chip again and not the page. In a browser it
+ * is a sticky line of no height at the head of what scrolls; elsewhere, where nothing sticks, the page
+ * draws it over its scroller.
+ */
+export function DayChip({ ref }: { ref: Ref<DayChipHandle> }): JSX.Element | null {
   const t = useTokens();
   const look = useLook();
+  const [day, setDay] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      say: (next) => setDay((was) => next ?? was),
+      moving: () => {
+        setMoving(true);
+        if (idle.current !== null) clearTimeout(idle.current);
+        idle.current = setTimeout(() => setMoving(false), 900);
+      },
+    }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      if (idle.current !== null) clearTimeout(idle.current);
+    },
+    [],
+  );
   if (day === null) return null;
   return (
-    <View {...({ position: "sticky" } as object)} top={0} zIndex={3} height={0} flexShrink={0} flexDirection="row" justifyContent="center" alignItems="flex-start" pointerEvents="none" aria-hidden>
+    <View {...((isWeb ? { position: "sticky" } : { position: "absolute", left: 0, right: 0 }) as object)} top={0} zIndex={3} height={0} flexShrink={0} flexDirection="row" justifyContent="center" alignItems="flex-start" pointerEvents="none" aria-hidden>
       <View
         transform={[{ translateY: 4 }]}
         paddingVertical={3}
@@ -113,7 +147,7 @@ export function DayChip({ day, moving }: { day: string | null; moving: boolean }
         borderRadius={999}
         backgroundColor={t.mix(t.v("panel"), 88, "transparent") as never}
         opacity={moving ? 1 : 0.34}
-        {...({ boxShadow: look.scheme === "dark" ? "0px 2px 12px rgba(0, 0, 0, 0.45)" : "0px 2px 10px rgba(20, 26, 38, 0.08)", backdropFilter: "blur(6px)", transition: "opacity 0.25s ease" } as object)}
+        {...((isWeb ? { boxShadow: look.scheme === "dark" ? "0px 2px 12px rgba(0, 0, 0, 0.45)" : "0px 2px 10px rgba(20, 26, 38, 0.08)", backdropFilter: "blur(6px)", transition: "opacity 0.25s ease" } : {}) as object)}
       >
         <Txt spec={{ voice: "data", scale: 10 / 12, ls: 0.05, color: "dim", tabular: true }} numberOfLines={1}>
           {day}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import { listSchemas, propertiesOf, schemaById, type SchemaEntry, type SchemaFormat, type SchemaProperty, type ValidateSchemaResult } from "@jaira/shared/browser";
 import { docKey, useDraftBox } from "@jaira/ui/drafts";
 import { schemaFormatOf, useSchemaChoice } from "@jaira/ui/fileEditModel";
@@ -19,6 +19,7 @@ import {
 } from "@jaira/ui/schemaEditorModel";
 import { FOLD, PANE } from "@jaira/ui/uiState";
 import { Island } from "../../islands";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Checkbox } from "../form/inputs";
@@ -233,7 +234,7 @@ function Chip({ tone = "plain", title, children }: { tone?: "plain" | "ok" | "ba
   const t = useTokens();
   const ink = tone === "plain" ? "dim" : tone;
   return (
-    <View flexShrink={0} borderRadius={999} paddingHorizontal={6} {...((isWeb && title !== undefined ? { title } : {}) as object)} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, tone === "plain" ? "line" : tone) as object)}>
+    <View flexShrink={0} borderRadius={999} paddingHorizontal={6} {...(tip(title) as object)} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, tone === "plain" ? "line" : tone) as object)}>
       <Txt spec={{ voice: "app", scale: 10 / 12.5, color: ink }} numberOfLines={1}>
         {children}
       </Txt>
@@ -257,7 +258,7 @@ function WrapToggle({ on, onChange }: { on: boolean; onChange: (next: boolean) =
   return (
     // A box, not a button: the checkbox is its own button, and a button inside a button is markup a
     // browser rebuilds (and a press that toggles twice). The word under it is the toggle's other half.
-    <View flexShrink={0} flexDirection="column" alignItems="flex-start" {...({ title: "wrap long lines instead of scrolling sideways" } as object)}>
+    <View flexShrink={0} flexDirection="column" alignItems="flex-start" {...(tip("wrap long lines instead of scrolling sideways") as object)}>
       {/* The toggle's width: both on one line, laid out and not drawn. */}
       <View flexDirection="row" height={0} overflow="hidden" aria-hidden>
         <View width={20} />

@@ -10,6 +10,7 @@ import { unseenKindOf } from "@jaira/ui/taskListModel";
 import { shownOf, stackedParts, swipeColumn, type BoardShown, type StripColumn } from "@jaira/ui/phoneModel";
 import { usePhone } from "../app/phone";
 import { ContextMenu, type MenuAt } from "./Menu";
+import { isDesktop } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, hostRef, useHover } from "@mist-weaver-framework/ui";
 import { useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
 import { ConnectPop, Kind } from "./ConnectPop";
@@ -17,7 +18,7 @@ import { Chip } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
 import { Lift } from "@mist-weaver-framework/ui";
 import { ghostAt, ghostOf, ghostScrolled, useEdgeScroll, useLiftTargets, type EdgeScroller, type Ghost } from "@mist-weaver-framework/ui";
-import { claimed, TaskCard } from "./TaskCard";
+import { claimed, pressedAgain, TaskCard } from "./TaskCard";
 import { contextMenuProps, tip as desktopTip, useMenuPress } from "@mist-weaver-framework/ui";
 
 /**
@@ -426,7 +427,7 @@ export function Board({
         </View>
       ) : (
         // On a phone the board's own row scrolls sideways: a column scrolls one way at a time.
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={isDesktop} contentContainerStyle={{ flexGrow: 1 }}>
           <View flexDirection="row" alignItems="stretch" gap={10} flexGrow={1}>
             {columns}
             {board.columns.length === 0 ? <NoChildren /> : null}
@@ -822,6 +823,7 @@ export function Column({
   children: (select: (() => void) | undefined, followed: boolean) => ReactNode;
 }): JSX.Element {
   const [hovered, hover] = useHover();
+  const lastPress = useRef(0);
   // How far the heading may travel down its column on a phone (`StickyHead`): the body's height.
   const [bodyHeight, setBodyHeight] = useState(0);
   // Whether the pointer is over THIS column — a different fact from whether it would take the card.
@@ -833,7 +835,8 @@ export function Column({
   const box = {
     flexGrow: 1,
     flexShrink: 0,
-    ...(wide ? { width: "100%" } : { flexBasis: 210, maxWidth: 320 }),
+    // Natively a width: Yoga minds no basis in a row that scrolls sideways, and sized each by its words.
+    ...(wide ? { width: "100%" } : { ...(isWeb ? { flexBasis: 210 } : { width: 210 }), maxWidth: 320 }),
     minWidth: 0,
     flexDirection: "column",
     backgroundColor: s.column.ground,
@@ -867,7 +870,7 @@ export function Column({
           register="data-num"
           flexShrink={0}
           {...((s.head.nameInk ?? s.head.ink) !== undefined ? { color: s.head.nameInk ?? s.head.ink } : {})}
-          {...(s.head.nameInk !== undefined ? { fontWeight: "700" } : {})}
+          {...(s.head.nameInk !== undefined ? { spec: { weight: 700 } } : {})}
         >
           {seq}
         </Txt>
@@ -945,11 +948,16 @@ export function Column({
   // A phone: a tap anywhere not on a card describes the column, a long press opens its menu (or, with
   // none, walks in — the menu's Open).
   const long = onMenu !== undefined ? (e: unknown) => onMenu(menuPointOf(e)) : onOpen;
+  // With a mouse a second press opens it, as web's double-click does.
+  const pressed = (e: unknown): void => {
+    if (isDesktop && onOpen !== undefined && pressedAgain(lastPress, e)) onOpen();
+    else onSelect?.();
+  };
   // A desktop off the DOM (JaiRA for Windows): a right-click opens the menu, unless a card in the
   // column took it first (`contextMenuProps` stands down for a claimed click), and the tooltip shows.
   const menu = onMenu !== undefined ? contextMenuProps((e) => onMenu(menuPointOf(e))) : {};
   return (
-    <Pressable ref={host} {...(useMenuPress(onSelect, menu) as object)} {...(long !== undefined ? { onLongPress: long } : {})} {...(desktopTip(tip) as object)} style={box as never}>
+    <Pressable ref={host} {...(useMenuPress(onSelect !== undefined || (isDesktop && onOpen !== undefined) ? pressed : undefined, menu) as object)} {...((isDesktop ? { onHoverIn: hover["onMouseEnter"], onHoverOut: hover["onMouseLeave"] } : {}) as object)} {...(long !== undefined ? { onLongPress: long } : {})} {...(desktopTip(tip) as object)} style={box as never}>
       {contents}
     </Pressable>
   );

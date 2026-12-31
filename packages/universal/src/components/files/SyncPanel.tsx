@@ -5,6 +5,8 @@ import type { Change, SyncDirection, WorkflowSyncEdit, WorkflowSyncResult } from
 import { docKey } from "@jaira/ui/drafts";
 import type { FileSurfaceProps } from "@jaira/ui/fileTypes";
 import { SYNC_HINT, SYNC_LABEL, agoOf, driftOf, plural, syncSentence } from "@jaira/ui/syncState";
+import { ScrollBox } from "@mist-weaver-framework/ui";
+import { useHover } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Txt, edge, lengthToken, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ChangesView, type ChangeOutcome } from "../panel/ValueReadings";
@@ -143,11 +145,11 @@ export function WorkflowSyncPanel({ doc, busy, context, preview }: FileSurfacePr
           <View flexDirection="column" gap={4}>
             <Txt spec={SUB}>Reading the workflows and the description…</Txt>
             {(sync?.progress ?? []).length > 0 ? (
-              <View maxHeight={140} {...((isWeb ? { overflow: "auto" } : { overflow: "hidden" }) as object)}>
+              <ScrollBox bars={false} maxHeight={140}>
                 <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim" }} {...({ style: { whiteSpace: "pre-wrap" } } as object)}>
                   {(sync?.progress ?? []).slice(-8).join("\n")}
                 </Txt>
-              </View>
+              </ScrollBox>
             ) : null}
           </View>
         ) : null}
@@ -332,12 +334,15 @@ function Edits({ edits, changeset, onOpen, t }: { edits: WorkflowSyncEdit[]; cha
  * hovered — a run of the line rather than a box, so it keeps the line's baseline.
  */
 function InlineLink({ children, onPress }: { children: string; onPress: () => void }): JSX.Element {
-  const [hovered, setHovered] = useState(false);
+  const [hovered, hover] = useHover();
   return (
     <Txt
       spec={{ voice: "data", scale: 11 / 12, color: "accent", lineHeight: 1.5 }}
       onPress={onPress}
-      {...((isWeb ? { role: "button", onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false), style: { cursor: "pointer", whiteSpace: "nowrap", ...(hovered ? { textDecorationLine: "underline" } : {}) } } : {}) as object)}
+      role="button"
+      {...(hover as object)}
+      {...(hovered ? { textDecorationLine: "underline" } : {})}
+      {...((isWeb ? { style: { cursor: "pointer", whiteSpace: "nowrap" } } : {}) as object)}
     >
       {children}
     </Txt>

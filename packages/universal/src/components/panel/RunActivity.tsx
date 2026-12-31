@@ -3,6 +3,7 @@ import { View } from "@tamagui/core";
 import type { TaskDetail } from "@jaira/shared/browser";
 import { activityOf, durationOf, startedAtOf, useElapsed } from "@jaira/ui/runActivityModel";
 import { listed, type ArmedRewind } from "@jaira/ui/runConversationModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
@@ -105,7 +106,7 @@ export function RunActivity({ detail, asking, askedIn, onStop, onRerun, onResume
         {of > 0 ? (
           <>
             {cut}
-            <Txt spec={{ voice: "data", scale: 1, color: "dim" }} fontSize={t.scaled("size-app", 11 / 12.5)} flexShrink={0} title={forward.through.join(", ")}>
+            <Txt spec={{ voice: "data", scale: 1, color: "dim" }} fontSize={t.scaled("size-app", 11 / 12.5)} flexShrink={0} {...(tip(forward.through.join(", ")) as object)}>
               {Math.max(forward.step, 1)} of {of}
             </Txt>
           </>

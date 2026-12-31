@@ -6,6 +6,7 @@ import { GROUPS, LETTER, STATE_WORDS, STEP_WORDS, baseOf, fromOf, groupFactsOf, 
 import { clockOf } from "@jaira/ui/runActivityModel";
 import { invoke } from "@jaira/ui/store";
 import { useValuePanel } from "@jaira/ui/valuePanel";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, font, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
@@ -184,7 +185,7 @@ function By({ by, ctx }: { by: ChangeAuthor | undefined; ctx: Ctx }): JSX.Elemen
         {inside}
       </Press>
     ) : (
-      <View {...box} {...({ title } as object)}>
+      <View {...box} {...(tip(title) as object)}>
         {inside}
       </View>
     );

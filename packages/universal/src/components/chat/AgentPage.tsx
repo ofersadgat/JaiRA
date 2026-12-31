@@ -1,15 +1,17 @@
 import { Fragment, isValidElement, useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
-import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
+import { ScrollView, View as RNView, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { InstanceNode, SessionView } from "@jaira/shared/browser";
 import { ApprovalAskContext, type ApprovalAsk } from "@jaira/ui/workSummaryContext";
 import { CallGateContext, CallInterruptContext } from "@jaira/ui/programCalls";
 import type { LiveTail, TranscriptEntry } from "@jaira/ui/transcript";
 import type { ArtifactSurface, EditMessage } from "@jaira/ui/transcriptViewTypes";
-import { PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
+import { isDesktop, keyHandler, PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Transcript } from "../panel/SessionTranscript";
-import { DayChip } from "../panel/TranscriptMarks";
+import { DayChip, type DayChipHandle } from "../panel/TranscriptMarks";
+import { dayAt } from "@jaira/ui/pageReading";
+import { PageMarksProvider, usePageMarks } from "./pageMarks";
 import { OutcomeHostContext, StartedTaskHostContext } from "../panel/outcomeHost";
 import { SubagentHostContext } from "../panel/subagentHost";
 import { AgentHostContext } from "../panel/AgentRail";
@@ -31,7 +33,7 @@ const NO_ENTRIES: readonly TranscriptEntry[] = [];
  * conversation's own, or a subagent it started, however deep) and wherever it stands (the main view, a
  * split's pane, the side panel; the person, 2026-11-25: "a subagent should render the same way a normal
  * agent renders … no matter where it appears"). The scroller that follows the live edge while the reader
- * is on it, the day over it (web), the steps it marks, the thread drawn from its end with more drawn
+ * is on it, the day over it, the steps it marks, the thread drawn from its end with more drawn
  * above as the reader reaches it (`earlier.ts`), and the hosts its rows reach for; what is ON the page is `children` (`AgentTranscript` on a
  * `Paper`, with what the host adds around it). How it looks:
  *
@@ -222,34 +224,20 @@ export function AgentPage({
       // Which day the page stands on once it has settled where it opened: a page opened at its end, that
       // nothing then scrolls or grows, had no day over it (2026-11-13, two panes on one conversation drew
       // the chip in one and not the other).
-      if (isWeb) readDay();
+      readDay();
     }, 400);
     return () => clearTimeout(settleTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...grew, page]);
-  // Which day the reader is looking at (`DayChip`): the last message whose top has passed under the
-  // chip, read off the `data-day` stamps the messages carry (web), and whether the page is moving.
-  const [day, setDay] = useState<string | null>(null);
-  const [moving, setMoving] = useState(false);
-  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Where the messages and blocks stand (`pageMarks.tsx`): what the day over the page and the steps
+  // beside it are read off. Not on a phone, which draws neither.
+  const pageMarks = usePageMarks(scroller, { content: () => scrollWindow.window.content(), at: () => ({ y: edge.current.y, height: viewportOf.current ?? edge.current.viewport }) });
+  const chip = useRef<DayChipHandle>(null);
   const readDay = (): void => {
-    const box = (scroller.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
-    if (box === null || box === undefined || typeof box.querySelectorAll !== "function") return;
-    const top = box.getBoundingClientRect().top;
-    let found: string | null = null;
-    const stamped = Array.from(box.querySelectorAll<HTMLElement>("[data-day]"));
-    for (const node of stamped) {
-      if (node.getBoundingClientRect().top - top > 30) break;
-      found = node.dataset["day"] ?? found;
-    }
-    // None passed under the chip yet: the day of the first one under it — a function of where the page
-    // stands alone, not of where it stood before.
-    if (found === null) found = stamped[0]?.dataset["day"] ?? null;
-    setDay((was) => (was === found ? was : (found ?? was)));
+    if (!isDesktop) return;
+    const stand = pageMarks.stand();
+    if (stand !== null) chip.current?.say(dayAt(stand.marks.flatMap((one) => (one.day !== undefined ? [{ day: one.day, top: one.top }] : []))));
   };
-  useEffect(() => () => {
-    if (idle.current !== null) clearTimeout(idle.current);
-  }, []);
   // The thread on the page is drawn from its end (`earlier.ts`). What shows when blocks are drawn above
   // it is kept where it stands, while the reader is off the live edge: as the page grows, it scrolls as
   // far as the thread's anchor moved (`Earlier.keep`), every growth until the drawing settles — a page
@@ -342,21 +330,34 @@ export function AgentPage({
     setRevealed({ page, at });
     return true;
   };
-  const marks = useStepBookmarks(scroller, steps?.root, steps?.entries ?? NO_ENTRIES, steps?.focus, steps?.onHere, () => settle(readerUp(edge.current)), () => edge.current.pinned, String(t.v("accent")), { at: revealAt, to: reveal });
+  const marks = useStepBookmarks(scroller, pageMarks.stand, steps?.root, steps?.entries ?? NO_ENTRIES, steps?.focus, steps?.onHere, () => settle(readerUp(edge.current)), () => edge.current.pinned, { at: revealAt, to: reveal });
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
-    if (isWeb) {
-      setMoving(true);
-      readDay();
-      marks.track();
-      if (idle.current !== null) clearTimeout(idle.current);
-      idle.current = setTimeout(() => setMoving(false), 900);
-    }
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     keptScrolled(contentOffset.y);
     scrollWindow.scrolled(contentOffset.y);
     settle(scrolled(edge.current, { y: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }, Date.now()));
+    chip.current?.moving();
+    readDay();
+    marks.track();
     // A page with more than one thread keeps from the one the view is on now.
     if (!isWeb && headsOf.current.size > 1) chooseHead();
+  };
+  // What only the reader does, in JaiRA for Windows: a key upward, and a press that may unfold what it is
+  // on — one nothing on the page took (its text) is not; the page is asked again on the way back up.
+  const unpressed = useRef<EdgeState | null>(null);
+  const reader = {
+    onKeyDown: keyHandler((e: { key: string; shiftKey: boolean }) => {
+      if ((UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey)) && edge.current.y > 0) settle(readerUp(edge.current));
+    }),
+    onStartShouldSetResponderCapture: () => {
+      unpressed.current = edge.current;
+      edge.current = pressed(edge.current, Date.now());
+      return false;
+    },
+    onStartShouldSetResponder: () => {
+      if (unpressed.current !== null) edge.current = unpressed.current;
+      return false;
+    },
   };
   // What only the reader does (web): a wheel or a key upward lets go at once, before the scroll it makes
   // is reported (a word arriving in between would otherwise be followed back down); a drag of the
@@ -406,7 +407,8 @@ export function AgentPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return (
+  const dayChip = isDesktop ? <DayChip ref={chip} /> : null;
+  const scrolling = (
     <ScrollView
       ref={scroller}
       {...(scrollbarProps(t) as object)}
@@ -454,17 +456,17 @@ export function AgentPage({
         if (follow) toEnd();
         // Blocks drawn above what shows: what shows stays where it stood.
         else keepInPlace();
-        if (isWeb) {
-          readDay();
-          marks.track();
-        }
+        pageMarks.moved();
+        readDay();
+        marks.track();
       }}
     >
       <ScrollWindowProvider window={scrollWindow.window}>
+      <PageMarksProvider value={pageMarks.registry}>
        <EarlierContext.Provider value={earlier}>
        <FlatPageContext.Provider value={flatPage}>
-        {/* Which day you are reading, floating over the page (sticky, 0 tall). */}
-        {isWeb ? <DayChip day={day} moving={moving} /> : null}
+        {/* Which day you are reading, floating over the page (sticky, 0 tall; over the scroller where nothing sticks). */}
+        {isWeb ? dayChip : null}
         <OutcomeHostContext.Provider value={hosts?.outcomeHost}>
           <StartedTaskHostContext.Provider value={hosts?.startedHost}>
             <SubagentHostContext.Provider value={hosts?.subagentHost}>
@@ -484,8 +486,16 @@ export function AgentPage({
         {pillSpace > 0 ? <View height={pillSpace} flexShrink={0} /> : null}
        </FlatPageContext.Provider>
        </EarlierContext.Provider>
+      </PageMarksProvider>
       </ScrollWindowProvider>
     </ScrollView>
+  );
+  if (isWeb || dayChip === null) return scrolling;
+  return (
+    <RNView {...(reader as object)} style={{ flex: 1, minHeight: 0 }}>
+      {scrolling}
+      {dayChip}
+    </RNView>
   );
 }
 

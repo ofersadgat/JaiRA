@@ -18,6 +18,8 @@ import { layerActsOf } from "@jaira/ui/permissionBoard";
 import type { LayerHost, SetChoice } from "@jaira/ui/permissionBoardHost";
 import type { WritableSetLayer } from "@jaira/shared/browser";
 import { TextInput } from "react-native";
+import { cursorStyle, isDesktop, tip, useHover } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { font } from "@mist-weaver-framework/ui";
 import { SubMenu, useAnchorRect } from "./ComposerCards";
 import { Box, Dense, Press, Txt } from "@mist-weaver-framework/ui";
@@ -113,6 +115,22 @@ function sticky(stick: Column["stick"] | "label", z = 2): Record<string, unknown
   if (!isWeb || stick === undefined) return {};
   if (stick === "label") return { style: { position: "sticky", left: 0, zIndex: z + 1 } };
   return { style: { position: "sticky", [stick.side]: stick.at, zIndex: z } };
+}
+
+type LiftHandlers = Pick<Parameters<typeof Lift>[0], "onLift" | "onMove" | "onLand" | "onCancel">;
+
+/** Whether a dragged layer can be put before this one. */
+const takesLayer = (layer: BoardLayer): boolean => layerActsOf(layer).move || layer.role === "runtime" || layer.writes === "conversation";
+
+/** A layer's handle, held by a `Lift` where one is what drags it. */
+function LayerHandle({ lift, children }: { lift: LiftHandlers | undefined; children: ReactNode }): JSX.Element {
+  if (lift === undefined) return <>{children}</>;
+  // Taken hold of a little past the 10px swatch, which stays where it stands.
+  return (
+    <Lift {...lift} enabled style={{ padding: 3, margin: -3 }}>
+      {children}
+    </Lift>
+  );
 }
 
 /** The answers each column group has a chip in, over every row. */
@@ -254,6 +272,8 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
   };
   // The drag off the DOM (`Lift`): the row's cells measured as it lifts, the chip drawn where the pointer is.
   const targets = useLiftTargets();
+  /** The layers' heads, which a lifted layer lands before. */
+  const heads = useLiftTargets();
   const cells = useRef(new Map<string, Cell>());
   const grid = useRef<HostInstance>(null);
   const [ghost, setGhost] = useState<(Ghost & { held: Held }) | undefined>(undefined);
@@ -417,6 +437,20 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
                   if (draggedLayer !== undefined && draggedLayer.key !== target.key) layers.moveBefore(draggedLayer, target);
                   setDraggedLayer(undefined);
                 }}
+                lift={{
+                  onLift: () => {
+                    setDraggedLayer(layer);
+                    heads.measure();
+                  },
+                  onMove: () => undefined,
+                  onLand: (x, y) => {
+                    setDraggedLayer(undefined);
+                    const onto = layerOf(heads.hit(x, y) ?? undefined);
+                    if (onto !== undefined && onto.key !== layer.key && takesLayer(onto)) layers.moveBefore(layer, onto);
+                  },
+                  onCancel: () => setDraggedLayer(undefined),
+                }}
+                place={heads.host(group.group)}
                 onSwap={(set) => {
                   if (layers.holdsLines(layer)) setLayerAsk({ kind: "swap", layer, set });
                   else runLayer(() => layers.swap(layer, set, "replace"), `${layer.label} → ${set.id}.`);
@@ -616,8 +650,8 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
               </Box>
             </Box>
           ) : (
-            <ScrollView {...(maxHeight !== undefined ? { style: { maxHeight } } : {})}>
-              <ScrollView horizontal showsHorizontalScrollIndicator>
+            // Sideways outside, so the head stands over the rows as they scroll under it (web's is sticky).
+            <ScrollView horizontal showsHorizontalScrollIndicator {...(maxHeight !== undefined ? { style: { maxHeight }, contentContainerStyle: { maxHeight } } : {})}>
                 <Box
                   ref={grid as never}
                   collapsable={false}
@@ -634,10 +668,11 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
                     : {})}
                 >
                   {head}
-                  {rows}
+                  <ScrollView nestedScrollEnabled style={{ flexGrow: 0, flexShrink: 1 }}>
+                    <Box flexDirection="column">{rows}</Box>
+                  </ScrollView>
                   {ghost !== undefined ? <ChipGhost t={t} ghost={ghost} board={board} /> : null}
                 </Box>
-              </ScrollView>
             </ScrollView>
           )}
         </Box>
@@ -955,6 +990,7 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
       ) : null}
     </>
   );
+  const openRing = `0 0 0 2px ${String(t.tint("accent", 30))}`;
   const box = {
     flexDirection: "row",
     alignItems: "center",
@@ -970,7 +1006,7 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
     maxWidth: "100%",
     ...(column.result && from !== undefined ? { borderLeftWidth: 3, borderLeftColor: t.v(layerHue(from)) } : {}),
     ...(chip.overruled !== undefined ? { opacity: 0.42 } : {}),
-    ...(open ? { borderColor: t.v("accent"), boxShadow: `0 0 0 2px ${String(t.tint("accent", 30))}` } : {}),
+    ...(open ? { borderColor: t.v("accent"), ...shadowOf(openRing) } : {}),
     ...(lifted !== undefined ? { opacity: lifted === "moving" ? 0.3 : 0.55 } : {}),
     ...(preview ? { borderStyle: "dashed", borderColor: t.v("accent"), backgroundColor: t.mix(t.v("accent"), 10, t.v("panel")), opacity: 0.85 } : {}),
     ...(ghost ? { margin: 0 } : {}),
@@ -1011,6 +1047,7 @@ function Chip({ t, chip, column, board, open, lifted, preview = false, ghost = f
   return (
     // A press that was a drag (`Lift`) opens nothing.
     <Press onPress={() => (pressWasLift() ? undefined : onInspect())} label={`${chip.label}, ${chip.answer}`} title={title} fill={false} box={() => box}>
+      {open ? <RingEdge shadow={openRing} radius={6} border={1} /> : null}
       {body}
     </Press>
   );
@@ -1168,6 +1205,8 @@ function LayerHead({
   onFold,
   onDrag,
   onDropOn,
+  lift,
+  place,
   onSwap,
   onAct,
 }: {
@@ -1182,20 +1221,22 @@ function LayerHead({
   onFold: () => void;
   onDrag: (layer: BoardLayer | undefined) => void;
   onDropOn: (target: BoardLayer) => void;
+  /** The handle picked up off the DOM (`Lift`; web's is HTML5 drag, on the handle itself). */
+  lift: LiftHandlers;
+  /** The head's view, for a layer lifted to find it. */
+  place: (node: HostInstance | null) => void;
   onSwap: (set: SetChoice) => void;
   onAct: (act: LayerAct) => void;
 }): JSX.Element {
   const acts = layerActsOf(layer);
-  const [hovered, setHovered] = useState(false);
+  const [hovered, hover] = useHover();
   const [menu, setMenu] = useState<{ which: "swap" | "more"; at: { left: number; top: number; right: number; bottom: number } } | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [swapRef, measureSwap] = useAnchorRect();
   const [moreRef, measureMore] = useAnchorRect();
-  const target = dragged !== undefined && dragged.key !== layer.key && (acts.move || layer.role === "runtime" || layer.writes === "conversation");
+  const target = dragged !== undefined && dragged.key !== layer.key && takesLayer(layer);
   const web = isWeb
     ? {
-        onMouseEnter: () => setHovered(true),
-        onMouseLeave: () => setHovered(false),
         ...(target
           ? {
               onDragOver: (e: ReactDragEvent) => e.preventDefault(),
@@ -1220,6 +1261,8 @@ function LayerHead({
   ];
   return (
     <Box
+      ref={place as never}
+      collapsable={false}
       width={width}
       flexShrink={0}
       position="relative"
@@ -1235,9 +1278,10 @@ function LayerHead({
       borderTopColor={t.v(hue) as never}
       borderLeftWidth={2}
       borderLeftColor={t.v(hue) as never}
+      {...(hover as object)}
       {...(web as object)}
     >
-      {acts.addBefore && (hovered || !isWeb) ? (
+      {acts.addBefore && (hovered || !isDesktop) ? (
         <Press onPress={() => onAct("add")} label={`Add a layer before ${layer.label}`} title="Add a new layer here, kept with this conversation" fill={false} position="absolute" left={-10} top={6} zIndex={3} box={() => ({ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: t.v("fill-accent"), borderWidth: 2, borderColor: t.v("panel") })}>
           <Icon name="plus" size={10} color={String(t.v("on-accent"))} />
         </Press>
@@ -1245,17 +1289,17 @@ function LayerHead({
       <Press onPress={onFold} label={folded ? `Unfold ${layer.label}` : `Fold ${layer.label}`} title="Fold or unfold its columns" fill={false} box={() => ({ width: 12, alignItems: "center" })}>
         <Icon name="chevron" size={10} color={String(t.v("tok-hint"))} box={folded ? { transform: [{ rotate: "-90deg" }] } : undefined} />
       </Press>
+      <LayerHandle lift={isDesktop && !isWeb && acts.move ? lift : undefined}>
       <Box
         width={10}
         height={10}
         borderRadius={3}
         flexShrink={0}
         backgroundColor={t.v(hue) as never}
+        {...((acts.move ? { ...tip("Drag to move this layer"), ...cursorStyle("grab") } : {}) as object)}
         {...((isWeb && acts.move
           ? {
               draggable: true,
-              title: "Drag to move this layer",
-              cursor: "grab",
               "data-layer-handle": layer.label,
               onDragStart: (e: ReactDragEvent) => {
                 e.dataTransfer?.setData("text/plain", layer.key);
@@ -1266,6 +1310,7 @@ function LayerHead({
             }
           : {}) as object)}
       />
+      </LayerHandle>
       <RNView ref={swapRef} collapsable={false} style={{ flexShrink: 1, minWidth: 0 }}>
         {acts.swap ? (
           <Press

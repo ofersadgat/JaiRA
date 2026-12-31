@@ -1,5 +1,7 @@
 import type { JSX } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
+import { anchorRectOf, pressedOn } from "@mist-weaver-framework/ui";
+import { isDesktop } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import type { MenuAt } from "./Menu";
@@ -22,10 +24,9 @@ export interface SortHead {
 
 /** Where a menu opened from a head stands: under the element pressed, else where the finger was. */
 function anchorOf(e: unknown): { x: number; y: number } {
-  const ev = e as { currentTarget?: HTMLElement | null; target?: HTMLElement | null; nativeEvent?: { pageX?: number; pageY?: number }; clientX?: number; clientY?: number };
-  const el = isWeb ? (ev.currentTarget ?? ev.target ?? null) : null;
-  const box = el !== null && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : undefined;
-  if (box !== undefined && box.width > 0) return { x: box.left, y: box.bottom + 4 };
+  const ev = e as { currentTarget?: unknown; target?: unknown; nativeEvent?: { pageX?: number; pageY?: number }; clientX?: number; clientY?: number };
+  const box = anchorRectOf(ev.currentTarget ?? ev.target);
+  if (box !== null) return { x: box.left, y: box.bottom + 4 };
   return { x: ev.clientX ?? ev.nativeEvent?.pageX ?? 0, y: ev.clientY ?? ev.nativeEvent?.pageY ?? 0 };
 }
 
@@ -69,7 +70,7 @@ export function ListHead({
               items: head.choices!.map((c) => ({ label: c.label, checked: c.id === (chosen?.id ?? head.choices![0]!.id), onSelect: () => head.onChoice!(c.id) })),
             })
         : undefined;
-    const hint = choose !== undefined ? `; hold${isWeb ? " or right-click" : ""} to show ${head.choices!.filter((c) => c.id !== chosen?.id).map((c) => c.label.toLowerCase()).join(" or ")} instead` : "";
+    const hint = choose !== undefined ? `; hold${isDesktop ? " or right-click" : ""} to show ${head.choices!.filter((c) => c.id !== chosen?.id).map((c) => c.label.toLowerCase()).join(" or ")} instead` : "";
     return (
       <Press
         key={head.key}
@@ -105,7 +106,7 @@ export function ListHead({
     <View flexDirection="row" alignItems="center" gap={4} height={24} paddingHorizontal={4} flexShrink={0} {...(edge(t, { bottom: 1 }) as object)}>
       <Press
         onPress={(e) => {
-          const box = isWeb ? (e as unknown as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect() : undefined;
+          const box = anchorRectOf(pressedOn(e)) ?? undefined;
           const touch = (e as unknown as { nativeEvent?: { pageX?: number; pageY?: number } }).nativeEvent;
           onMenu({
             x: box?.left ?? touch?.pageX ?? 0,

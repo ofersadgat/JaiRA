@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type JSX } from "react";
 import { Platform, TextInput, View as RNView, useWindowDimensions, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
 import { isInstalled, shownFamilies } from "@jaira/ui/appearance";
+import { tip } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, placeholderColor } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
@@ -93,7 +94,7 @@ export function FamilyStack({
               {...(chosen
                 ? { backgroundColor: t.v(note !== undefined ? "tint-warn" : "fill-ghost-hover") }
                 : { backgroundColor: "transparent", ...edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, "line", "dashed") })}
-              {...({ title: note ?? (chosen ? undefined : "JaiRA's own — choosing a family replaces it") } as object)}
+              {...(tip(note ?? (chosen ? undefined : "JaiRA's own — choosing a family replaces it")) as object)}
             >
               <Txt register="data-num" flexShrink={0}>
                 {i + 1}
@@ -277,7 +278,7 @@ function FaceMenu({
           />
         </View>
         {sep}
-        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingHorizontal={8} {...({ title: fallback } as object)}>
+        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingHorizontal={8} {...(tip(fallback) as object)}>
           <View width={12} flexShrink={0} />
           <Txt register="app-secondary">always ends with the default stack</Txt>
         </View>

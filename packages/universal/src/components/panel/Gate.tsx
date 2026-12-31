@@ -4,6 +4,7 @@ import { choicesOfConfig, fillFormSchema, isComponentName, type Choice, type Pen
 import type { Schema } from "@jaira/ui/schemaForm/types";
 import { SchemaForm } from "../form/SchemaForm";
 import { Button } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { EMPTY_ANSWER, answerOf, answersOfValue, initialAnswers, submitsOnClick, type Answer } from "@jaira/ui/choicesModel";
 import { ChoiceList, ChoiceSteps, FieldFrame } from "../floats/Choices";
 import { COMPONENT_ICON } from "@jaira/ui/gateModel";
@@ -214,9 +215,10 @@ function Option({ label, icon, description, primary = false, danger = false, sel
         // A danger option has no ground of its own, where the others stand on --bg.
         backgroundColor: primary ? (hovered ? t.v("fill-accent-hover") : t.v("fill-accent")) : danger ? "transparent" : t.v("bg"),
         borderColor: primary ? (hovered ? t.v("fill-accent-hover") : t.v("fill-accent")) : hovered || selected ? accentOr : danger ? t.mix(t.v("bad"), 45, t.v("line")) : t.v("line"),
-        ...(primary ? { boxShadow: t.v("sheen") } : selected ? { boxShadow: `inset 0 0 0 1px ${String(accentOr)}` } : {}),
+        ...(primary ? { boxShadow: t.v("sheen") } : selected ? shadowOf(`inset 0 0 0 1px ${String(accentOr)}`) : {}),
       })}
     >
+      {selected && !primary ? <RingEdge shadow={`inset 0 0 0 1px ${String(accentOr)}`} radius={8} border={1} /> : null}
       <View flexDirection="row" alignItems="center">
         {/* The authored glyph (13, 2 under the baseline) inline in the label, a space after it. */}
         <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: primary ? 600 : 400, color: primary ? "on-accent" : danger ? "bad" : "text" }} numberOfLines={1}>

@@ -3,6 +3,8 @@ import { View } from "@tamagui/core";
 import { EVENT_SPECS, statesPath, type EventsStatusView, type JairaEventsConfig, type PathWrite } from "@jaira/shared/browser";
 import { MISSED_WHILE_CLOSED, branchesHint, eventBranchesPath, eventGroupsOf, eventStatusLine, eventSwitchWrites, type ConnectionBadge, type EventRowView } from "@jaira/ui/eventsModel";
 import type { Schema } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
@@ -39,13 +41,18 @@ export function ConnectionPill({ badge, onOpenConnections, first = false }: { ba
   const box = { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: first ? 0 : 8, paddingLeft: 5, paddingRight: 7, borderRadius: 999, flexShrink: 0 } as const;
   if (badge.none) {
     return (
-      <Press onPress={onOpenConnections} title={badge.title} {...box} box={({ hovered }) => ({ backgroundColor: "transparent", boxShadow: `inset 0 0 0 1px ${String(t.v(hovered ? "rule" : "line"))}` })}>
-        {words}
+      <Press onPress={onOpenConnections} title={badge.title} {...box} box={({ hovered }) => ({ backgroundColor: "transparent", ...shadowOf(`inset 0 0 0 1px ${String(t.v(hovered ? "rule" : "line"))}`) })}>
+        {({ hovered }) => (
+          <>
+            <RingEdge shadow={`inset 0 0 0 1px ${String(t.v(hovered ? "rule" : "line"))}`} radius={999} />
+            {words}
+          </>
+        )}
       </Press>
     );
   }
   return (
-    <View {...box} backgroundColor={t.v("panel-2") as never} {...({ title: badge.title } as object)}>
+    <View {...box} backgroundColor={t.v("panel-2") as never} {...(tip(badge.title) as object)}>
       {words}
     </View>
   );

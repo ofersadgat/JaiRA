@@ -3,7 +3,8 @@ import { ScrollView } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { SessionRef, SessionTurn, SessionView } from "@jaira/shared/browser";
 import type { JsonValue } from "@declarative-ai/json";
-import { PLAIN_SCROLLER, Press, Txt, edge, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
+import { ScrollBox } from "@mist-weaver-framework/ui";
+import { PLAIN_SCROLLER, Press, Txt, edge, faceOf, scrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Breathing, Caret } from "./motion";
 import { tip } from "@mist-weaver-framework/ui";
@@ -188,11 +189,11 @@ function Part({ part, t }: { part: { type: string; toolName?: string; args?: unk
         {part.toolName !== undefined ? <Txt spec={{ voice: "data", scale: dataOfApp(t, 11 / 12.5) }}>{part.toolName}</Txt> : null}
       </Press>
       {open ? (
-        <View marginTop={4} marginBottom={6} marginLeft={12} maxHeight={220} {...((isWeb ? { overflow: "auto" } : { overflow: "hidden" }) as object)}>
-          <Txt spec={{ voice: "app", scale: 11 / 12.5 }} {...({ style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(isWeb ? { fontFamily: "monospace" } : {}) } } as object)}>
+        <ScrollBox bars={false} marginTop={4} marginBottom={6} marginLeft={12} maxHeight={220}>
+          <Txt spec={{ voice: "app", scale: 11 / 12.5 }} {...({ style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(isWeb ? { fontFamily: "monospace" } : faceOf(t, "data", 400, t.scaled("size-app", 11 / 12.5))) } } as object)}>
             {JSON.stringify(part.args ?? part.result ?? part.text ?? part, null, 2)}
           </Txt>
-        </View>
+        </ScrollBox>
       ) : null}
     </View>
   );

@@ -659,6 +659,8 @@ function lookProps(looked: (() => void) | undefined): Record<string, unknown> {
           looked();
           return false;
         },
+        // JaiRA for Windows' keys; a phone has none to hear.
+        onKeyDownCapture: looked,
       };
 }
 

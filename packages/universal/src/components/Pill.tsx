@@ -1,8 +1,10 @@
 import type { JSX } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { PillSlotProps } from "@jaira/ui/pillModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { faceOf } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * A status pill (SHELL.md §4): a glyph, then a count or a word. An ACTIVE pill (running, waiting) states
@@ -41,9 +43,9 @@ export function Pill({ kind, n, word, title }: PillSlotProps): JSX.Element {
   const active = kind === "running" || kind === "waiting";
   const ink = t.v(INK[kind]);
   const run = {
+    fontWeight: "600",
     ...faceOf(t, "data", 600, t.scaled("size-data", 0.8)),
     fontSize: t.scaled("size-data", 0.8),
-    fontWeight: "600",
     lineHeight: "15px",
     color: ink,
     ...(isWeb ? { whiteSpace: "nowrap", fontVariant: "tabular-nums" } : { fontVariant: ["tabular-nums"] }),
@@ -51,7 +53,7 @@ export function Pill({ kind, n, word, title }: PillSlotProps): JSX.Element {
   return (
     <View
       render="span"
-      {...(isWeb && title !== undefined ? { title } : {})}
+      {...(tip(title) as object)}
       display={isWeb ? ("inline-flex" as "flex") : "flex"}
       flexDirection="row"
       alignItems="center"
@@ -65,7 +67,7 @@ export function Pill({ kind, n, word, title }: PillSlotProps): JSX.Element {
       flexShrink={0}
       backgroundColor={(active ? t.tint(INK[kind], 15) : "transparent") as never}
     >
-      <Text render="span" {...run} {...({ fontSize: t.scaled("size-data", 0.78), lineHeight: isWeb ? "1" : `${Number(t.scaled("size-data", 0.78))}px` } as object)}>
+      <Text render="span" {...run} {...({ fontSize: t.scaled("size-data", 0.78), lineHeight: isWeb ? "1" : `${Number(t.scaled("size-data", 0.78))}px`, ...glyphFace(GLYPH[kind]) } as object)}>
         {GLYPH[kind]}
       </Text>
       {word !== undefined ? (

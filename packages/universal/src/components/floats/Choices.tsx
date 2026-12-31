@@ -1,9 +1,11 @@
-import { createContext, useContext, useRef, useState, type JSX, type ReactNode } from "react";
-import { TextInput } from "react-native";
+import { createContext, useContext, useRef, useState, type JSX, type ReactNode, type Ref } from "react";
+import { TextInput, type TextInputInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { Choice } from "@jaira/shared/browser";
 import { EMPTY_ANSWER, answerOf, settled, submitsOnClick, useTypedStep, type Answer } from "@jaira/ui/choicesModel";
 import { PATHS } from "@jaira/ui/iconPaths";
+import { useHover } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { ENTER_KEEPS_FOCUS, Press, Txt, appCh, font, lengthToken, placeholderColor, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Chip } from "@mist-weaver-framework/ui";
@@ -226,7 +228,7 @@ export function OptionButton({
       onPress={onPress}
       disabled={disabled}
       title={description ?? ""}
-      {...((isWeb && checkable ? { role: "checkbox", "aria-checked": selected } : {}) as object)}
+      {...((checkable ? { role: "checkbox", "aria-checked": selected } : {}) as object)}
       flexShrink={0}
       paddingVertical={8}
       paddingHorizontal={12}
@@ -240,10 +242,11 @@ export function OptionButton({
           // A chosen affirmative takes the accent edge and ring rather than its fill's (only its hovered
           // edge outranks that) — but a record's keeps its sheen.
           borderColor: primary ? (hover ? t.v("fill-accent-hover") : selected ? accentOr : t.v("fill-accent")) : hover || selected ? accentOr : danger ? t.mix(t.v("bad"), 45, t.v("line")) : t.v("line"),
-          ...(primary && (disabled || !selected) ? { boxShadow: t.v("sheen") } : selected ? { boxShadow: `inset 0 0 0 1px ${String(accentOr)}` } : {}),
+          ...(primary && (disabled || !selected) ? { boxShadow: t.v("sheen") } : selected ? shadowOf(chosenRing(accentOr)) : {}),
         };
       }}
     >
+      {selected && !primary ? <RingEdge shadow={chosenRing(accentOr)} radius={8} border={1} /> : null}
       {checkable ? (
         <View flexDirection="row" alignItems="center" gap={10}>
           {words}
@@ -269,19 +272,23 @@ export function OptionButton({
   );
 }
 
+/** A chosen answer's second pixel of edge. */
+const chosenRing = (colour: unknown): string => `inset 0 0 0 1px ${String(colour)}`;
+
 /** The box's tick: `check` at 11, stroked at 3. */
 function CheckTick({ color }: { color: string }): JSX.Element {
   return <Svg width={11} height={11} color={color} strokeWidth={3} shapes={PATHS.check.map((d) => ({ kind: "path" as const, d }))} />;
 }
 
 /** A textarea: data 12/12 on the body's 1.5, --bg, 1px --line (--rule hovered), radius --control-radius, padding 5 9. */
-function TextArea({ value, onChange, rows, placeholder, readOnly, own = false, onFocus }: { value: string; onChange: (text: string) => void; rows: number; placeholder: string; readOnly: boolean; own?: boolean; onFocus?: () => void }): JSX.Element {
+function TextArea({ value, onChange, rows, placeholder, readOnly, own = false, onFocus, input }: { input?: Ref<TextInputInstance>; value: string; onChange: (text: string) => void; rows: number; placeholder: string; readOnly: boolean; own?: boolean; onFocus?: () => void }): JSX.Element {
   const t = useTokens();
   const [hovered, setHovered] = useState(false);
   const spec: FontSpec = own ? BODY : { voice: "data", scale: 12 / 12 };
   const line = (Number(t.scaled(`size-${spec.voice}`, spec.scale)) || 13) * 1.5;
   return (
     <TextInput {...(ENTER_KEEPS_FOCUS as object)}
+      ref={input as never}
       value={value}
       onChangeText={onChange}
       multiline
@@ -334,9 +341,9 @@ function FreeText({ choice, answer, onAnswer, readOnly }: { choice: Choice; answ
 /** The `instead` free text: one more option, said in words — chosen by pressing it or typing in it. */
 function OwnAnswer({ choice, answer, onAnswer, readOnly }: { choice: Choice; answer: Answer; onAnswer: (question: string, answer: Answer) => void; readOnly: boolean }): JSX.Element | null {
   const t = useTokens();
-  const [hovered, setHovered] = useState(false);
+  const [hovered, hover] = useHover();
   const field = choice.freeText;
-  const box = useRef<unknown>(null);
+  const box = useRef<TextInputInstance>(null);
   if (field === undefined) return null;
   const selected = answer.own === true;
   const select = (): void => {
@@ -345,20 +352,17 @@ function OwnAnswer({ choice, answer, onAnswer, readOnly }: { choice: Choice; ans
   const accentOr = t.replayed ? t.v("accent") : "var(--accent, var(--text))";
   return (
     <View
-      ref={box as never}
-      {...((isWeb
-        ? {
-            role: "radio",
-            "aria-checked": selected,
-            onMouseEnter: () => setHovered(true),
-            onMouseLeave: () => setHovered(false),
-            onClick: () => {
-              select();
-              (box.current as HTMLElement | null)?.querySelector("textarea")?.focus();
-            },
-            cursor: "text",
-          }
-        : {}) as object)}
+      {...({
+        role: "radio",
+        "aria-checked": selected,
+        ...hover,
+        // Pressed anywhere, it is chosen and typed in.
+        [isWeb ? "onClick" : "onPress"]: () => {
+          select();
+          box.current?.focus();
+        },
+        ...(isWeb ? { cursor: "text" } : {}),
+      } as object)}
       // The whole width, as a line of its own. Not `flexBasis: 100%`: among a stepped question's options
       // the box is in a COLUMN, where a basis is a height, and it was cut to the column's — the box and
       // its Next button clipped (seen 2026-10-25 on a five-question gate).
@@ -371,10 +375,11 @@ function OwnAnswer({ choice, answer, onAnswer, readOnly }: { choice: Choice; ans
       borderStyle="solid"
       backgroundColor={t.v("bg") as never}
       borderColor={(hovered || selected ? accentOr : t.v("line")) as never}
-      {...((selected ? { boxShadow: `inset 0 0 0 1px ${String(accentOr)}` } : {}) as object)}
+      {...((selected ? shadowOf(chosenRing(accentOr)) : {}) as object)}
     >
+      {selected ? <RingEdge shadow={chosenRing(accentOr)} radius={8} border={1} /> : null}
       <Txt spec={BODY}>{field.label}</Txt>
-      <TextArea own value={answer.text} rows={1} placeholder={readOnly ? "" : (field.placeholder ?? "")} readOnly={readOnly} onFocus={select} onChange={(text) => onAnswer(choice.question, { ...answer, text, own: true })} />
+      <TextArea own input={box} value={answer.text} rows={1} placeholder={readOnly ? "" : (field.placeholder ?? "")} readOnly={readOnly} onFocus={select} onChange={(text) => onAnswer(choice.question, { ...answer, text, own: true })} />
     </View>
   );
 }

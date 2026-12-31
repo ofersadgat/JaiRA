@@ -2,6 +2,8 @@ import type { JSX } from "react";
 import { View } from "@tamagui/core";
 import type { MachineFace } from "@jaira/ui/environmentModel";
 import { MACHINE_ANCHORS, MACHINE_MARKS, MACHINE_SHAPES, WORK_RING, machineIconAt, machineIconSizes } from "@jaira/ui/machineIcons";
+import { tip } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Svg } from "@mist-weaver-framework/ui";
@@ -51,8 +53,10 @@ export function MachineIcon({ face, size = 16, color, ground = "panel" }: { face
           height={sizes.dot}
           borderRadius={999}
           backgroundColor={t.v(face.dot === "on" ? "ok" : face.dot === "slow" ? "warn" : "bad") as never}
-          {...({ boxShadow: `0px 0px 0px ${sizes.ring}px ${under}` } as object)}
-        />
+          {...(shadowOf(`0px 0px 0px ${sizes.ring}px ${under}`) as object)}
+        >
+          <RingEdge shadow={`0px 0px 0px ${sizes.ring}px ${under}`} radius={sizes.dot / 2} />
+        </View>
       ) : null}
     </View>
   );
@@ -69,7 +73,7 @@ export function WorkRing({ count, size = 18, title }: { count: number; size?: nu
   const t = useTokens();
   const px = Math.round(size * 0.48 * 10) / 10;
   return (
-    <View position="relative" width={size} height={size} flexShrink={0} alignItems="center" justifyContent="center" {...((title !== undefined ? { title } : {}) as object)}>
+    <View position="relative" width={size} height={size} flexShrink={0} alignItems="center" justifyContent="center" {...(tip(title) as object)}>
       <View position="absolute" left={0} top={0}>
         <Svg width={size} height={size} color={String(t.v("accent"))} strokeWidth={2.6} shapes={WORK_RING.map((s) => ({ kind: "path" as const, d: s.d, ...(s.opacity !== undefined ? { opacity: s.opacity } : {}) }))} />
       </View>

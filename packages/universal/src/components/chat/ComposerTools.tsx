@@ -34,11 +34,13 @@ import {
 } from "@jaira/ui/composerPermissionSet";
 import { runtimeWordsOf, type RuntimeAnswer, type RuntimeRows } from "@jaira/ui/composerStack";
 import { SCRIPT_HINT, SHELL_HINT, TOOL_ICONS, modeMeta } from "@jaira/ui/permissionSetWords";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import type { IconName } from "../panel/Icon";
 import { AddLine, ChipIcon, CommandGroupRow, Count, FoldBody, ImplPicker, ModeChip, ModePicker, OptText } from "../settings/permissions/rows";
 import { CardHint } from "./ComposerCards";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * The composer's Tools card: the categories — each a fold with the mode its tools share, its tools
@@ -269,7 +271,7 @@ function RunMark({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() =>
       paddingRight={onForget !== undefined ? 4 : 7}
       borderRadius={999}
       backgroundColor={t.mix(t.v("accent"), 13, "transparent") as never}
-      {...({ title: `${answer.width}: answered ${answer.decision} for this run${answer.place !== undefined ? `, in ${answer.place}` : ""}` } as object)}
+      {...(tip(`${answer.width}: answered ${answer.decision} for this run${answer.place !== undefined ? `, in ${answer.place}` : ""}`) as object)}
     >
       <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "accent" }} numberOfLines={1}>
         {runtimeWordsOf(answer)}
@@ -303,17 +305,17 @@ function RunLine({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() =>
 export function LayerTag({ layer }: { layer: string }): JSX.Element {
   const t = useTokens();
   return (
-    <Txt
+    <RoundText
       spec={{ voice: "app", scale: 10 / 12.5, weight: 500, lineHeight: 1.5, color: "dim" }}
       flexShrink={0}
       paddingHorizontal={7}
       borderRadius={999}
       backgroundColor={t.v("panel-2") as never}
       numberOfLines={1}
-      {...({ title: `decided by ${layer}` } as object)}
+      {...(tip(`decided by ${layer}`) as object)}
     >
       {layer}
-    </Txt>
+    </RoundText>
   );
 }
 

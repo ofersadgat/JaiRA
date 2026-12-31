@@ -19,7 +19,9 @@ phone draws the same tree, and a feature has its narrow form too.
 1. **One implementation.** The component is in `packages/universal`, its logic in
    `packages/app/src/renderer`. Never a feature behind `isWeb`, and never one window's own copy. Where a
    platform lacks something, the platform's layer is mended (`@mist-weaver-framework/ui`'s `.windows.ts`
-   files, `packages/windows`), so the component asks for one thing everywhere.
+   files, `packages/windows`), so the component asks for one thing everywhere. A fix that is not JaiRA's
+   own goes in the library that owns it, when the library is ours (`mist-weaver-framework`), never in a
+   copy here.
 2. **`isWeb` means the DOM, not "desktop".** What a mouse and a keyboard do (hover, a tooltip, a
    right-click, a shortcut) is `isDesktop`, `hoverProps`, `useCanHover`, `onWindowKey`: `isWeb` leaves
    JaiRA for Windows out.

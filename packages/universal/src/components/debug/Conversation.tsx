@@ -5,6 +5,7 @@ import { BADGE } from "@jaira/ui/panelFaceModel";
 import { Txt, edge, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * The journal read as turns — what the Debug room's self-test shows under its run. How it looks:
@@ -65,7 +66,7 @@ export function Conversation({ conversation, waiting, onAnswer }: { conversation
       {waiting ? (
         // Pinned rather than in the flow: it is the one turn that is not history.
         <View flexDirection="row" alignItems="center" gap={9} paddingVertical={9} paddingHorizontal={11} borderRadius={8} backgroundColor={t.v("bg") as never} flexShrink={0} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, "warn") as object)}>
-          <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "warn" }} width={16} textAlign="center" flexShrink={0}>
+          <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "warn" }} width={16} textAlign="center" flexShrink={0} {...glyphFace(BADGE["waiting_for_user"] ?? "")}>
             {BADGE["waiting_for_user"] ?? "·"}
           </Txt>
           <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "warn" }} flex={1} minWidth={0}>

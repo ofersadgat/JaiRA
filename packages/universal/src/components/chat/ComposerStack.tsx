@@ -57,6 +57,7 @@ import { arriveMotion, columnMotion, morphMotion, turnMotion } from "./stackMoti
 import { boardWidthAtOpen, PermissionBoard } from "./PermissionBoard";
 import type { PermissionBoardHost } from "@jaira/ui/permissionBoardHost";
 import { TITLE_BAND, onWindowKey } from "@mist-weaver-framework/ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * The composer's permission STACK (decision 0023 §4.1, design 6 of round 8): the Permissions chip as one
@@ -281,6 +282,7 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
         {...({ boxShadow: String(t.v("lift")) } as object)}
         {...(placed !== null ? morphMotion(settled ? "on" : "opening") : {})}
       >
+        <Tall>
         <View
           flexShrink={0}
           onLayout={(e: { nativeEvent: { layout: { height: number } } }) => {
@@ -291,8 +293,19 @@ function MorphFloat({ anchor, width, onClose, children }: { anchor: FloatRect; w
         >
           {children}
         </View>
+        </Tall>
       </View>
     </MenuLayer>
+  );
+}
+
+/** What the float holds, scrolled where it is taller than the window: web's box scrolls itself, and off the DOM a box only cuts. */
+function Tall({ children }: { children: ReactNode }): JSX.Element {
+  if (isWeb) return <>{children}</>;
+  return (
+    <ScrollView nestedScrollEnabled style={{ flexGrow: 1, flexShrink: 1 }}>
+      {children}
+    </ScrollView>
   );
 }
 
@@ -827,7 +840,7 @@ function SetListView({
           ))
         )}
       </Scroller>
-      {hover && isWeb ? (
+      {hover ? (
         <Txt spec={{ voice: "app", scale: 10 / 12.5, color: "tok-hint" }} paddingHorizontal={12} paddingBottom={6}>
           ↑ ↓ pick · → contents · ↵ {still ? "—" : "use"}
         </Txt>
@@ -876,9 +889,9 @@ function BrowserLinks({ host, onClose }: { host: StackCardHost; onClose: () => v
 function GreyTag({ children }: { children: string }): JSX.Element {
   const t = useTokens();
   return (
-    <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "dim" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v("panel-2") as never} numberOfLines={1}>
+    <RoundText spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "dim" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v("panel-2") as never} numberOfLines={1}>
       {children}
-    </Txt>
+    </RoundText>
   );
 }
 
@@ -1341,9 +1354,9 @@ function VerbButton({ verb, disabled, onPress }: { verb: string; disabled: boole
 function StackTag(): JSX.Element {
   const t = useTokens();
   return (
-    <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "accent" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.mix(t.v("accent"), 13, "transparent") as never} numberOfLines={1}>
+    <RoundText spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "accent" }} flexShrink={0} paddingHorizontal={7} borderRadius={999} backgroundColor={t.mix(t.v("accent"), 13, "transparent") as never} numberOfLines={1}>
       in the stack
-    </Txt>
+    </RoundText>
   );
 }
 

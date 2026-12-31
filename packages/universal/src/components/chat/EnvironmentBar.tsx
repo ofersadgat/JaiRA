@@ -4,6 +4,7 @@ import { View } from "@tamagui/core";
 import type { EnvironmentView, RunTarget } from "@jaira/shared/browser";
 import { AUTO_FACE, barFactsOf, gitAtDrop, gitDropOf, listRowsOf, type EnvironmentStage, type GitDrop, type GitFacts, type ListRow, type ListScope, type Meter } from "@jaira/ui/environmentModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
+import { tip } from "@mist-weaver-framework/ui";
 import { NO_STACK, Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { MachineIcon, WorkRing } from "../MachineIcon";
@@ -96,7 +97,7 @@ export function EnvironmentBar({
     </>
   );
   return (
-    <View testID="environment-bar" flexDirection="row" alignItems="center" gap={10} minWidth={0} paddingTop={28} paddingHorizontal={16} paddingBottom={6} borderBottomLeftRadius={20} borderBottomRightRadius={20} backgroundColor={wash as never} {...(edge(t, { right: 1, bottom: 1, left: 1 }) as object)} {...({ title: bar.title } as object)} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
+    <View testID="environment-bar" flexDirection="row" alignItems="center" gap={10} minWidth={0} paddingTop={28} paddingHorizontal={16} paddingBottom={6} borderBottomLeftRadius={20} borderBottomRightRadius={20} backgroundColor={wash as never} {...(edge(t, { right: 1, bottom: 1, left: 1 }) as object)} {...(tip(bar.title) as object)} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
       {/* The ruler: the left as written out, and the checkout with none, one and two of its facts
           dropped, laid out in a box of no size that clips. */}
       <View position="absolute" left={0} top={0} width={0} height={0} overflow="hidden" pointerEvents="none" {...({ "aria-hidden": true, importantForAccessibility: "no-hide-descendants" } as object)}>
@@ -290,7 +291,7 @@ export function GitLine({
           </Press>
         </RNView>
       ) : git.ahead !== undefined ? (
-        <Txt spec={num} numberOfLines={1} flexShrink={0} {...({ title: "commits to push (↑) and to pull (↓)" } as object)}>
+        <Txt spec={num} numberOfLines={1} flexShrink={0} {...(tip("commits to push (↑) and to pull (↓)") as object)}>
           {git.ahead}
         </Txt>
       ) : null}
@@ -310,7 +311,7 @@ export function GitLine({
           </Press>
         </RNView>
       ) : git.added !== undefined && git.removed !== undefined ? (
-        <View flexDirection="row" alignItems="center" gap={4} {...({ title: "lines changed since the last commit" } as object)}>
+        <View flexDirection="row" alignItems="center" gap={4} {...(tip("lines changed since the last commit") as object)}>
           <Txt spec={{ ...num, color: "ok" }}>{git.added}</Txt>
           <Txt spec={{ ...num, color: "bad" }}>{git.removed}</Txt>
         </View>

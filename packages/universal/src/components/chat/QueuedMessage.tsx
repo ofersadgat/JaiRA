@@ -4,6 +4,7 @@ import type { MachineFace } from "@jaira/ui/environmentModel";
 import type { StartNow as StartNowOffer } from "@jaira/ui/placementSummary";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
@@ -77,7 +78,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
       </View>
       {waiting ? (
         <>
-          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={startNow !== undefined ? 0 : 1} paddingLeft={8} paddingRight={startNow !== undefined ? 0 : 8} borderRadius={999} overflow="hidden" backgroundColor={t.mix(t.v(tone), 13, t.v("panel")) as never} {...(unsent && why !== undefined ? ({ title: why } as object) : {})}>
+          <View flexDirection="row" alignItems="center" gap={4} marginTop={6} paddingVertical={startNow !== undefined ? 0 : 1} paddingLeft={8} paddingRight={startNow !== undefined ? 0 : 8} borderRadius={999} overflow="hidden" backgroundColor={t.mix(t.v(tone), 13, t.v("panel")) as never} {...(tip(unsent && why !== undefined ? why : undefined) as object)}>
             <Icon name={unsent ? "alert" : "clock"} size={11} color={String(t.v(tone))} />
             <Txt spec={{ voice: "app", scale: 11 / 12.5, color: tone, tabular: true }} numberOfLines={1}>
               {unsent ? "not sent" : `${about === "opening" ? "waiting for workspaces" : "queued"} · ${secondsOf(Math.max(0, now - since))}`}
@@ -93,7 +94,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
                   </Txt>
                 </View>
               ) : sendingNow === "waits" && onSendNow === undefined ? (
-                <View padding={4} {...({ title: "The reply ended before it could take this message, so it is sent as the next message instead" } as object)}>
+                <View padding={4} {...(tip("The reply ended before it could take this message, so it is sent as the next message instead") as object)}>
                   <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim", lineHeight: 1 }} numberOfLines={1}>
                     the reply ended first — this goes next
                   </Txt>

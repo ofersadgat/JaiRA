@@ -4,6 +4,8 @@ import { View, isWeb } from "@tamagui/core";
 import type { AgentInstall, InstallWay } from "@jaira/shared/browser";
 import { shelfTileOf, type InstallMenuRow } from "@jaira/ui/connectionsModel";
 import type { FloatRect } from "@jaira/ui/floatPlace";
+import { tip } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
@@ -138,11 +140,12 @@ export function Tile({
       borderRadius={lengthToken(t, "card-radius", 10)}
       backgroundColor={t.v("panel") as never}
       {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, chosen ? "accent" : "line") as object)}
-      {...(chosen ? ({ boxShadow: `inset 0 0 0 1px ${String(t.v("accent"))}` } as object) : {})}
+      {...(chosen ? (shadowOf(`inset 0 0 0 1px ${String(t.v("accent"))}`) as object) : {})}
     >
+      {chosen ? <RingEdge shadow={`inset 0 0 0 1px ${String(t.v("accent"))}`} radius={lengthToken(t, "card-radius", 10)} border={1} /> : null}
       <View flexDirection="row" alignItems="flex-start" gap={8} minWidth={0}>
         {brand !== undefined ? <BrandIcon name={brand} size={17} /> : null}
-        <Txt spec={TILE_NAME} numberOfLines={2} flexShrink={1} minWidth={0} {...({ title } as object)}>
+        <Txt spec={TILE_NAME} numberOfLines={2} flexShrink={1} minWidth={0} {...(tip(title) as object)}>
           {title}
         </Txt>
       </View>

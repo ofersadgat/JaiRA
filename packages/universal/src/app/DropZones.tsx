@@ -1,13 +1,13 @@
 import { useEffect, type JSX } from "react";
-import { View, isWeb } from "@tamagui/core";
-import { isSplit, openHereLine, openInPane, paneOfPlace, taskPaneEntryOf, zoneAt, type DropZone, type Place } from "@jaira/ui/splitModel";
+import { View } from "@tamagui/core";
+import { isSplit, openHereLine, openInPane, paneOfPlace, zoneAt, type DropZone, type Place } from "@jaira/ui/splitModel";
 import { TipLayer } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "../components/panel/Icon";
 import { colourOr } from "../components/panel/SidePanel";
 import { Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { placeEntry } from "./places";
-import { dragFrom, setDropper, usePlaceDrag } from "./placeDrag";
+import { setDropper, usePlaceDrag } from "./placeDrag";
 import { usePhone } from "./phone";
 import { paneTitles, splitView } from "./viewState";
 
@@ -54,17 +54,6 @@ export function DropZones(): JSX.Element | null {
     });
     return () => setDropper(null);
   }, [phone]);
-  // A row of the sidebar's Chat or Tasks list, picked up by what it says it is (`data-drag-task`).
-  useEffect(() => {
-    if (!isWeb || phone || typeof document === "undefined") return undefined;
-    return dragFrom(document.body, (target) => {
-      const row = target.closest("[data-drag-task]");
-      const taskId = row?.getAttribute("data-drag-task");
-      if (row === null || taskId === null || taskId === undefined) return null;
-      const project = row.getAttribute("data-drag-project") ?? "";
-      return { entry: taskPaneEntryOf(taskId, project === "" ? undefined : project), label: row.getAttribute("data-drag-label") ?? taskId, kind: "pane" };
-    });
-  }, [phone]);
   if (drag === null) return null;
   const hot = zoneAt(drag.zones, drag.x, drag.y);
   const panes = drag.kind === "pane" && isSplit(split);
@@ -82,7 +71,9 @@ export function DropZones(): JSX.Element | null {
       gap={6}
       paddingHorizontal={16}
       backgroundColor={colourOr(t, "tint-accent", "panel-2") as never}
-      {...({ border: `2px dashed ${String(t.v("accent"))}` } as object)}
+      borderWidth={2}
+      borderStyle="dashed"
+      borderColor={t.v("accent") as never}
     >
       <Txt spec={{ voice: "app", scale: 14 / 12.5, weight: 600, color: "accent" }}>Open here</Txt>
       <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }} textAlign="center">
@@ -105,9 +96,11 @@ export function DropZones(): JSX.Element | null {
         alignItems="center"
         justifyContent="center"
         backgroundColor={(on ? colourOr(t, "tint-accent", "panel-2") : "transparent") as never}
-        {...({ border: `1.5px ${on ? "solid" : "dashed"} ${on ? String(t.v("accent")) : t.mix(t.v("accent"), 60, "transparent")}` } as object)}
+        borderWidth={1.5}
+        borderStyle={on ? "solid" : "dashed"}
+        borderColor={(on ? t.v("accent") : t.mix(t.v("accent"), 60, "transparent")) as never}
       >
-        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={6} paddingHorizontal={12} borderRadius={8} backgroundColor={t.v("panel") as never} {...({ border: `1px solid ${String(t.v("line"))}` } as object)}>
+        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={6} paddingHorizontal={12} borderRadius={8} backgroundColor={t.v("panel") as never} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never}>
           <Icon name={icon} size={16} color={String(on ? t.v("accent") : t.v("dim"))} />
           <Txt spec={{ voice: "app", scale: 1, weight: 600, color: on ? "accent" : "text" }} numberOfLines={1}>
             {label}
@@ -122,7 +115,7 @@ export function DropZones(): JSX.Element | null {
           under it would otherwise take the moves and the release. */}
       <View position="absolute" top={0} right={0} bottom={0} left={0} pointerEvents="auto" {...({ cursor: "grabbing" } as object)} />
       {panes ? (hot !== undefined ? openHere(hot) : null) : drag.zones.map(placeZone)}
-      <View position="absolute" left={drag.x + 12} top={drag.y + 14} maxWidth={260} paddingVertical={4} paddingHorizontal={10} borderRadius={7} backgroundColor={t.v("panel") as never} {...({ boxShadow: t.v("lift"), border: `1px solid ${String(t.v("line"))}` } as object)}>
+      <View position="absolute" left={drag.x + 12} top={drag.y + 14} maxWidth={260} paddingVertical={4} paddingHorizontal={10} borderRadius={7} backgroundColor={t.v("panel") as never} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} {...({ boxShadow: t.v("lift") } as object)}>
         <Txt spec={{ voice: "app", scale: 0.95, weight: 500 }} numberOfLines={1}>
           {drag.label}
         </Txt>

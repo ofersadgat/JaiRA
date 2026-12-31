@@ -5,6 +5,7 @@ import { copyWordsOf, readingTitleOf, useEffectiveState } from "@jaira/ui/config
 import type { ConfigPanelServices } from "@jaira/ui/configPanelModel";
 import { useEventsTaskAutomations, type EventsTaskAutomationsProps } from "@jaira/ui/eventsTaskModel";
 import { ReadOnlyContext, RunReadingContext } from "@jaira/ui/reading";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
@@ -67,10 +68,10 @@ export function ConfigReading({
   return (
     <View flexDirection="column" gap={8} flexGrow={1} flexShrink={1} flexBasis="auto" minHeight={0} paddingTop={10} paddingHorizontal={12} paddingBottom={12}>
       <View flexDirection="row" alignItems="center" gap={8} minWidth={0} flexShrink={0}>
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} numberOfLines={1} flexShrink={1} minWidth={0} {...({ title: readingTitleOf(state) } as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} numberOfLines={1} flexShrink={1} minWidth={0} {...(tip(readingTitleOf(state)) as object)}>
           {state.stateId}
         </Txt>
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: state.from === "moved" ? "warn" : "dim" }} numberOfLines={1} flexShrink={1} minWidth={0} {...({ title: state.snapshotHash } as object)}>
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: state.from === "moved" ? "warn" : "dim" }} numberOfLines={1} flexShrink={1} minWidth={0} {...(tip(state.snapshotHash) as object)}>
           {copyWordsOf(state)}
         </Txt>
         {onOpenState !== undefined ? (

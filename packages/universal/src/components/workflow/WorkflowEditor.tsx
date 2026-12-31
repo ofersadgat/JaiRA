@@ -167,7 +167,7 @@ function BindingTable({
               <View key={i} flexDirection="column" gap={2}>
                 <FixedGrid tracks={[1, { px: 14 }, 1.4, "auto"]}>
                   {[
-                    <Box key="n" value={row.name} onChange={(name) => edit(i, { name })} placeholder="the child's input" size={ROW} listed={slotList} mark={view.unwired && view.nameMark === "" ? "warn" : markOf(view.nameMark)} title={view.slot?.description} />,
+                    <Box key="n" value={row.name} onChange={(name) => edit(i, { name })} placeholder="the child's input" size={ROW} listed={slotList} mark={view.unwired && view.nameMark === "" ? "warn" : markOf(view.nameMark)} {...(tip(view.slot?.description) as object)} />,
                     <Arrow key="a">←</Arrow>,
                     <Box
                       key="v"
@@ -178,7 +178,7 @@ function BindingTable({
                       listed={lists.bindings}
                       disabled={row.structured === true}
                       mark={view.unwired && view.valueMark === "" ? "warn" : markOf(view.valueMark)}
-                      title={view.valueTitle}
+                      {...(tip(view.valueTitle) as object)}
                     />,
                     ...(readOnly
                       ? []
@@ -247,7 +247,7 @@ function ChildrenTable({
                       {/* The box is the flex item (`flex: 1 1 auto` on its `width: 100%`), padding and all. */}
                       <Box value={row.state} onChange={(state) => edit(i, { state })} placeholder={view.statePlaceholder} size={ROW} listed={lists.childStates} mark={markOf(view.stateMark)} flexGrow={1} flexShrink={1} />
                       {view.resolved.length > 0 ? (
-                        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim" }} numberOfLines={1} ellipsizeMode="tail" flexGrow={0} flexShrink={1} minWidth={0} {...({ title: `this mount runs the state '${view.resolved}'` } as object)}>
+                        <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim" }} numberOfLines={1} ellipsizeMode="tail" flexGrow={0} flexShrink={1} minWidth={0} {...(tip(`this mount runs the state '${view.resolved}'`) as object)}>
                           → {view.resolved}
                         </Txt>
                       ) : null}
@@ -342,7 +342,7 @@ function TransitionsTable({ rows, issues, onChange }: { rows: TransitionRow[]; i
                   listed={lists.guards}
                   disabled={row.structured === true}
                   mark={markOf(marks.when)}
-                  title={row.structured === true ? "a lowered guard — edit it on the JSON tab" : undefined}
+                  {...(tip(row.structured === true ? "a lowered guard — edit it on the JSON tab" : undefined) as object)}
                 />,
                 <Arrow key="a">→</Arrow>,
                 <Box key="t" value={row.to} onChange={(to) => edit(i, { to })} placeholder="child key or terminate.success" size={ROW} listed={lists.transitions} mark={markOf(marks.to)} />,
@@ -368,7 +368,7 @@ export function Chip({ tone = "plain", title, children }: { tone?: "plain" | "wa
   const t = useTokens();
   const ink = tone === "plain" ? "dim" : tone;
   return (
-    <View flexShrink={0} paddingHorizontal={6} borderRadius={999} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, tone === "plain" ? "line" : tone) as object)} {...(isWeb && title !== undefined ? { title } : {})}>
+    <View flexShrink={0} paddingHorizontal={6} borderRadius={999} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, tone === "plain" ? "line" : tone) as object)} {...(tip(title) as object)}>
       <Txt spec={{ voice: "app", scale: 10 / 12.5, color: ink }} numberOfLines={1}>
         {children}
       </Txt>

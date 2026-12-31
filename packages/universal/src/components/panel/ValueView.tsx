@@ -35,6 +35,7 @@ import { RENDERER_META, VIEW_META, base64Of, fileNameOf, hintText, schemaDescrib
 import { invoke } from "@jaira/ui/store";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, textFont, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { Island } from "../../islands";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
@@ -339,7 +340,7 @@ export function ValueView({
   /** Where a press was: on web the element's box (its `side`, and under it by `dy`); on a phone the finger. */
   const pressedAt = (e: GestureResponderEvent, side: "left" | "right", dx: number, dy: number): { x: number; y: number } => {
     const el = (e as unknown as { currentTarget?: { getBoundingClientRect?: () => DOMRect } }).currentTarget;
-    const rect = isWeb && typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect() : undefined;
+    const rect = anchorRectOf(el) ?? undefined;
     return rect !== undefined ? { x: rect[side], y: rect.bottom + dy } : { x: e.nativeEvent.pageX + dx, y: e.nativeEvent.pageY + 12 };
   };
 

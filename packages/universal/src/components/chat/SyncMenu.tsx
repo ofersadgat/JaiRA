@@ -4,6 +4,7 @@ import { View } from "@tamagui/core";
 import type { WorkspaceCommit, WorkspaceSync, WorkspaceSyncAction } from "@jaira/shared/browser";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { invoke } from "@jaira/ui/store";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { MenuLayer } from "@mist-weaver-framework/ui";
@@ -74,7 +75,7 @@ export function SyncMenu({ anchor, project, onClose }: { anchor: FloatRect; proj
     </Txt>
   );
   const commit = (c: WorkspaceCommit): JSX.Element => (
-    <View key={c.hash} flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingHorizontal={9} {...({ title: [c.subject, c.author].filter((x) => x !== undefined).join(" — ") } as object)}>
+    <View key={c.hash} flexDirection="row" alignItems="center" gap={8} paddingVertical={4} paddingHorizontal={9} {...(tip([c.subject, c.author].filter((x) => x !== undefined).join(" — ")) as object)}>
       <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim" }} flexShrink={0}>
         {c.short}
       </Txt>

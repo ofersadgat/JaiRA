@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { contextMenuProps, isDesktop, useMenuPress } from "@mist-weaver-framework/ui";
 import { steadyMemo } from "@mist-weaver-framework/ui";
-import { Pressable, type GestureResponderEvent } from "react-native";
+import { Pressable, type GestureResponderEvent, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { CAP, MID, bumpPath, centresFor, forkPath, gutterWidth, insideOf, joinPath, lanesOf, lobePath, needsFan, paletteOf, railOf, stackPaint, stacksOf, type RailLane, type RailRow, type RailStep } from "@jaira/ui/rail";
 import { hiddenExits, type DisplayItem, type VisibleRow } from "@jaira/ui/stepCompaction";
@@ -187,6 +188,18 @@ export function RailedRows({
     });
   };
 
+  /** The pointer over a gutter: the lane under it lit and named, a squeezed gutter spread. */
+  const point = (hit: Hit | null, inGutter: boolean, x: number, y: number): void => {
+    tip.current?.show(hit === null ? null : { name: hit.name, x, y });
+    const lane = hit?.lane ?? null;
+    if (lane !== (hot?.lane ?? null)) setHot(lane === null ? null : { lane, stack: hit!.stack });
+    setFan(inGutter && compressed);
+  };
+  const unpoint = (): void => {
+    setHot(null);
+    tip.current?.show(null);
+    setFan(false);
+  };
   // Web: the pointer on the rail, handled once. The gutter under it is found in the page
   // react-native-web draws, and the lane in its geometry.
   const pointed = (e: WebPointer): { hit: Hit | null; inGutter: boolean } => {
@@ -201,19 +214,14 @@ export function RailedRows({
     ? {
         onPointerMove: (e: WebPointer) => {
           const { hit, inGutter } = pointed(e);
-          tip.current?.show(hit === null ? null : { name: hit.name, x: e.clientX, y: e.clientY });
-          const lane = hit?.lane ?? null;
-          if (lane !== (hot?.lane ?? null)) setHot(lane === null ? null : { lane, stack: hit!.stack });
-          setFan(inGutter && compressed);
+          point(hit, inGutter, e.clientX, e.clientY);
         },
         onPointerLeave: (e: WebPointer & { currentTarget: { getBoundingClientRect: () => DOMRect } }) => {
           // A float laid over the page (a lane's menu) takes the pointer without it having left the rail:
           // the lane stays lit and named under it.
           const box = e.currentTarget.getBoundingClientRect();
           if (e.clientX > box.left && e.clientX < box.right && e.clientY > box.top && e.clientY < box.bottom) return;
-          setHot(null);
-          tip.current?.show(null);
-          setFan(false);
+          unpoint();
         },
         onClick: (e: WebPointer) => {
           // Still gated on the gutter: `hot` is stale once the pointer leaves without a move to clear it.
@@ -232,7 +240,8 @@ export function RailedRows({
           : {}),
       }
     : {};
-  // A phone: a press on a gutter is on the lane under the finger — its knot or its line.
+  // Off the DOM: a press on a gutter is on the lane under it — its knot or its line — and a mouse (JaiRA
+  // for Windows) lights and names that lane as it passes, and right-clicks it for its menu.
   const touch = isWeb
     ? undefined
     : {
@@ -259,9 +268,17 @@ export function RailedRows({
             {isWeb ? (
               gutter
             ) : (
-              <Pressable onPress={(e) => touch?.onPress(one.geo, e)} onLongPress={(e) => touch?.onLongPress(one.geo, e)} style={{ flexShrink: 0, alignSelf: "stretch", flexDirection: "row" }}>
+              <Gut
+                onPress={(e) => touch?.onPress(one.geo, e)}
+                onLongPress={(e) => touch?.onLongPress(one.geo, e)}
+                onPoint={(at) => (at === null ? unpoint() : point(hitOf(one.geo, centres, columns, at.x, at.y), true, at.sx, at.sy))}
+                onMenu={(at) => {
+                  const hit = hitOf(one.geo, centres, columns, at.x, at.y);
+                  if (hit !== null) onContext?.(hit.lane, { x: at.sx, y: at.sy });
+                }}
+              >
                 {gutter}
-              </Pressable>
+              </Gut>
             )}
             <View flex={1} minWidth={0} flexDirection="column" justifyContent="center" paddingTop={one.turn ? 0 : 7} paddingBottom={one.turn ? 0 : 7} paddingLeft={10}>
               {one.content}
@@ -269,12 +286,46 @@ export function RailedRows({
           </View>
         );
       })}
-      {isWeb ? <RailTip ref={tip} /> : null}
+      {isDesktop ? <RailTip ref={tip} /> : null}
     </View>
   );
 }
 
 const NONE: ReadonlySet<string> = new Set();
+
+/** A point of a gutter: in its own box, and in the window. */
+interface GutPoint {
+  x: number;
+  y: number;
+  sx: number;
+  sy: number;
+}
+
+/** A row's gutter off the DOM: pressed and held as a finger does, and followed and right-clicked by a mouse. */
+function Gut({ onPress, onLongPress, onPoint, onMenu, children }: { onPress: (e: GestureResponderEvent) => void; onLongPress: (e: GestureResponderEvent) => void; onPoint: (at: GutPoint | null) => void; onMenu: (at: GutPoint) => void; children: ReactNode }): JSX.Element {
+  const host = useRef<HostInstance>(null);
+  const at = (sx: number, sy: number): GutPoint | null => {
+    const box = (host.current as unknown as { getBoundingClientRect?: () => { left: number; top: number } } | null)?.getBoundingClientRect?.();
+    return box === undefined ? null : { x: sx - box.left, y: sy - box.top, sx, sy };
+  };
+  const mouse = isDesktop
+    ? {
+        onPointerMove: (e: { nativeEvent: { clientX: number; clientY: number } }) => onPoint(at(e.nativeEvent.clientX, e.nativeEvent.clientY)),
+        onHoverOut: () => onPoint(null),
+      }
+    : {};
+  const menu = contextMenuProps((e) => {
+    const where = at(e.clientX, e.clientY);
+    if (where === null) return;
+    e.preventDefault();
+    onMenu(where);
+  });
+  return (
+    <Pressable ref={host} {...(useMenuPress(onPress, menu) as object)} onLongPress={onLongPress} {...(mouse as object)} style={{ flexShrink: 0, alignSelf: "stretch", flexDirection: "row" }}>
+      {children}
+    </Pressable>
+  );
+}
 
 /** The lane under the pointer, in every row it crosses: its straights and its curves, brightened. */
 const LIT = "brightness(1.4) saturate(1.4)";
@@ -401,8 +452,18 @@ function onStroke(d: string, x: number, y: number): boolean {
 }
 
 /** A lane's colour: the trunk in --rule, every other lane its state's hue (`laneColour`). */
-function laneColour(t: Tokens, lane: RailLane, root: boolean, palette: ReadonlyMap<string, string>): string {
-  return cssColour(t, root ? "var(--rule)" : (palette.get(lane.stateId) ?? "var(--rule)"));
+function laneColour(t: Tokens, lane: RailLane, root: boolean, palette: ReadonlyMap<string, string>, lit: string | null): string {
+  const colour = cssColour(t, root ? "var(--rule)" : (palette.get(lane.stateId) ?? "var(--rule)"));
+  return !isWeb && lane.key === lit ? brightened(colour) : colour;
+}
+
+/** `LIT` worked out for an `rgb()` colour, where a view takes no filter: brightness 1.4, then saturate 1.4. */
+function brightened(colour: string): string {
+  const found = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(colour);
+  if (found === null) return colour;
+  const [r, g, b] = [1, 2, 3].map((i) => Math.min(255, Number(found[i]) * 1.4)) as [number, number, number];
+  const grey = 0.213 * r + 0.715 * g + 0.072 * b;
+  return `rgb(${[r, g, b].map((c) => Math.round(Math.max(0, Math.min(255, grey + (c - grey) * 1.4)))).join(", ")})`;
 }
 
 /**
@@ -529,9 +590,9 @@ function Gutter({
     const on = lit !== null && row.open[head]!.key === lit;
     straights.push(
       mates.length > 1 ? (
-        <Stack key={head} left={centre - 2} colours={mates.map((j) => laneColour(t, row.open[j]!, j === 0, palette))} lit={on} />
+        <Stack key={head} left={centre - 2} colours={mates.map((j) => laneColour(t, row.open[j]!, j === 0, palette, lit))} lit={on} />
       ) : (
-        <Straight key={head} left={centre - 1} colour={laneColour(t, lane, i === 0, palette)} lit={on} />
+        <Straight key={head} left={centre - 1} colour={laneColour(t, lane, i === 0, palette, lit)} lit={on} />
       ),
     );
   }
@@ -540,17 +601,17 @@ function Gutter({
   const ground = cssColour(t, "var(--bg)");
   if (mark !== undefined) {
     const depth = row.open.length;
-    const colour = laneColour(t, mark, false, palette);
+    const colour = laneColour(t, mark, false, palette, lit);
     const cx = centres[depth] ?? 0;
     shapes.push({ kind: "path", d: lobePath(centres, depth - 1, depth), stroke: colour, strokeWidth: 2, nonScaling: true, ...shine(mark) });
     shapes.push({ kind: "circle", cx, cy: MID, r: 3.5, fill: ground, stroke: colour, strokeWidth: 2, ...shine(mark) });
     if (here) shapes.push({ kind: "circle", cx, cy: MID, r: 7.5, fill: "none", stroke: cssColour(t, "var(--accent)"), strokeWidth: 1.5 });
   }
   const exit = hideExit ? undefined : row.exit;
-  if (exit !== undefined) shapes.push({ kind: "path", d: joinPath(centres, exit.depth, exit.depth - 1), stroke: laneColour(t, exit.lane, exit.depth === 0, palette), strokeWidth: 2, nonScaling: true, ...shine(exit.lane) });
+  if (exit !== undefined) shapes.push({ kind: "path", d: joinPath(centres, exit.depth, exit.depth - 1), stroke: laneColour(t, exit.lane, exit.depth === 0, palette, lit), strokeWidth: 2, nonScaling: true, ...shine(exit.lane) });
   if (row.enter !== undefined) {
     const { lane, depth, root } = row.enter;
-    const colour = laneColour(t, lane, root, palette);
+    const colour = laneColour(t, lane, root, palette, lit);
     const cx = centres[root ? 0 : depth - 1] ?? 0;
     if (!root) shapes.push({ kind: "path", d: folded ? bumpPath(centres, depth - 1, depth) : forkPath(centres, depth - 1, depth), stroke: colour, strokeWidth: 2, nonScaling: true, ...shine(lane) });
     shapes.push({ kind: "circle", cx, cy: MID, r: 4.5, fill: ground, stroke: colour, strokeWidth: 2, ...shine(lane) });
@@ -578,9 +639,9 @@ function GapGutter({ lanes, centres, palette, t, lit, box }: GutterProps & { lan
   return (
     <View width={width} flexShrink={0} alignSelf="stretch" position="relative" {...(box as object)}>
       {lanes.slice(0, -1).map((lane, i) => (
-        <Straight key={lane.key} left={(centres[i] ?? 0) - 1} colour={laneColour(t, lane, i === 0, palette)} lit={lane.key === lit} />
+        <Straight key={lane.key} left={(centres[i] ?? 0) - 1} colour={laneColour(t, lane, i === 0, palette, lit)} lit={lane.key === lit} />
       ))}
-      {inner >= 0 ? <Cap width={width} shapes={[{ kind: "path", d: `M${x} 2 L${x} ${CAP - 2}`, stroke: laneColour(t, lanes[inner]!, inner === 0, palette), strokeWidth: 2.5, linecap: "round", dash: "0 5", nonScaling: true }]} /> : null}
+      {inner >= 0 ? <Cap width={width} shapes={[{ kind: "path", d: `M${x} 2 L${x} ${CAP - 2}`, stroke: laneColour(t, lanes[inner]!, inner === 0, palette, lit), strokeWidth: 2.5, linecap: "round", dash: "0 5", nonScaling: true }]} /> : null}
     </View>
   );
 }
@@ -592,11 +653,11 @@ function CrumbGutter({ lanes, centres, palette, t, lit, box }: GutterProps & { l
   return (
     <View width={width} flexShrink={0} alignSelf="stretch" position="relative" {...(box as object)}>
       {lanes.map((lane, i) => (
-        <Straight key={lane.key} left={(centres[i] ?? 0) - 1} top={MID} colour={laneColour(t, lane, i === 0, palette)} lit={lane.key === lit} />
+        <Straight key={lane.key} left={(centres[i] ?? 0) - 1} top={MID} colour={laneColour(t, lane, i === 0, palette, lit)} lit={lane.key === lit} />
       ))}
       <Cap
         width={width}
-        shapes={lanes.map((lane, i) => ({ kind: "circle" as const, cx: centres[i] ?? 0, cy: MID, r: i === lanes.length - 1 ? 4.5 : 3.2, fill: ground, stroke: laneColour(t, lane, i === 0, palette), strokeWidth: 2, ...(lane.key === lit ? { filter: LIT } : {}) }))}
+        shapes={lanes.map((lane, i) => ({ kind: "circle" as const, cx: centres[i] ?? 0, cy: MID, r: i === lanes.length - 1 ? 4.5 : 3.2, fill: ground, stroke: laneColour(t, lane, i === 0, palette, lit), strokeWidth: 2, ...(lane.key === lit ? { filter: LIT } : {}) }))}
       />
     </View>
   );

@@ -2,6 +2,7 @@ import { useRef, useState, type JSX, type ReactNode } from "react";
 import { View as RNView, type HostInstance } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { isAllCrumb, type Crumb } from "@jaira/ui/crumbModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, textFont, Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "./Menu";
@@ -192,6 +193,9 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
   // with the name; in a button it is an item of the button's row, where a trailing space would be
   // dropped at the end of its line, so it stands 5 before the name instead.
   const mark = { ...spec, color: "dim" } as const;
+  // Natively only a name too long for its box is given its measured width: a second layout, which the bar
+  // round it does not follow, so it cut a short name (or the crumb after it).
+  const overflows = natural !== null && natural > 240 - 10 - (icon !== undefined ? 12 : 5) - 4;
   const words = (hovered: boolean, button: boolean): JSX.Element => (
     <>
       {project && !all ? icon !== undefined ? <ProjectIconPlate icon={icon} size={12} radius={3} /> : <View width={5} height={5} borderRadius={999} flexShrink={0} backgroundColor={hue as never} /> : null}
@@ -202,7 +206,7 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
       ) : null}
       <Txt
         spec={{ ...spec, ...(hovered && crumb.kind === "folder" ? { color: "text" } : {}) }}
-        {...(project && button ? { flexShrink: 0, ...(isWeb ? { whiteSpace: "nowrap" } : { numberOfLines: 1, ...(natural !== null ? { width: natural } : {}) }) } : { ellip: true, flexShrink: 1, minWidth: 0 })}
+        {...(project && button ? (isWeb ? { flexShrink: 0, whiteSpace: "nowrap" } : overflows ? { flexShrink: 0, numberOfLines: 1, width: natural } : { ellip: true, flexShrink: 1, minWidth: 0 }) : { ellip: true, flexShrink: 1, minWidth: 0 })}
       >
         {run && !button ? <Text {...(textFont(t, mark) as object)}>{"▸ "}</Text> : null}
         {crumb.text}
@@ -218,7 +222,7 @@ function CrumbButton({ crumb, last, t }: { crumb: Crumb; last: boolean; t: Token
   );
   if (crumb.go === undefined) {
     return (
-      <View {...box} backgroundColor={ground(false) as never} {...({ title: crumb.title } as object)}>
+      <View {...box} backgroundColor={ground(false) as never} {...(tip(crumb.title) as object)}>
         {words(false, false)}
       </View>
     );

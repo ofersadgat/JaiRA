@@ -4,13 +4,16 @@ import { Text, View, isWeb } from "@tamagui/core";
 import type { InstanceNode, InstanceStatus, StateChild, TaskStatus } from "@jaira/shared/browser";
 import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import { NO_RUN_OFFERS, restingOf, runColumnsOf, runTileWordsOf, runsByChild } from "@jaira/ui/runBoardModel";
+import { pressWasLift, tip as titled } from "@mist-weaver-framework/ui";
+import { isDesktop } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, faceOf, hostRef, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { Column, GraphPaper, graphPaperWeb } from "../Board";
 import { Lift } from "@mist-weaver-framework/ui";
 import { ghostAt, ghostOf, useLiftTargets, type Ghost } from "@mist-weaver-framework/ui";
 import { Pill } from "../Pill";
-import { claimed, tileChromeOf } from "../TaskCard";
+import { claimed, pressedAgain, tileChromeOf } from "../TaskCard";
 
 /**
  * A composite's board as EXECUTIONS — one column per declared child (`Column`, the task board's own),
@@ -215,11 +218,14 @@ function RunTile({
 }): JSX.Element {
   const t = useTokens();
   const look = useLook();
+  const lastTap = useRef(0);
   const words = runTileWordsOf(node);
   const pill = pillKindOf(node.status as TaskStatus | InstanceStatus | undefined);
   const { wash, ground, ring, hoverGround, hoverRing, radius, below } = tileChromeOf(t, look, { pill, selected, last, inTray: false });
   // The data voice at a factor of --size-data, line-height 1.5 as the body sets it (as `TaskCard`'s).
   const line = (factor: number, lh = 1.5, weight = 400): object => ({
+    // Before the face, which says its own weight on native: Windows thickens a bold cut asked for in bold.
+    fontWeight: String(weight),
     ...faceOf(t, "data", weight, t.scaled("size-data", factor)),
     fontSize: t.scaled("size-data", factor),
     // A length on native: Tamagui 3 reads a bare number as a factor of the size.
@@ -252,13 +258,17 @@ function RunTile({
           : {}),
       }
     : {};
+  // Off the DOM the pointer over the tile, heard by its pressable.
+  const [hovered, setHovered] = useState(false);
+  const edgeRing = hovered ? (hoverRing ?? ring) : ring;
   const drawn = (
     <View
       {...(web as object)}
       position="relative"
-      // Hovered, the tile's hover ground and ring (Tamagui 3's flat values; `hoverStyle` is gone).
-      backgroundColor={{ default: ground, hover: hoverGround } as never}
-      {...((ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) as object)}
+      // Hovered, the tile's hover ground and ring, as `TaskCard` draws them.
+      {...((isWeb
+        ? { backgroundColor: { default: ground, hover: hoverGround }, ...(ring !== undefined || hoverRing !== undefined ? { boxShadow: { default: ring ?? "none", hover: hoverRing ?? ring } } : {}) }
+        : { backgroundColor: hovered ? (hoverGround ?? ground) : ground, ...shadowOf(edgeRing) }) as object)}
       borderRadius={radius as never}
       paddingTop={7}
       paddingRight={9}
@@ -266,6 +276,7 @@ function RunTile({
       paddingLeft={9}
       marginBottom={below}
     >
+      <RingEdge shadow={edgeRing} radius={radius} />
       <View flexDirection="row" alignItems="center" gap={6}>
         <Text
           {...(line(0.96, 1.5, selected ? 600 : 400) as object)}
@@ -275,7 +286,6 @@ function RunTile({
           flexBasis={0}
           minWidth={0}
           {...({ letterSpacing: isWeb ? "-0.01em" : Number(t.scaled("size-data", 0.96)) * -0.01 } as object)}
-          fontWeight={selected ? "600" : "400"}
           color={(wash === "success" ? t.v("dim") : t.v("text")) as never}
         >
           {words.title}
@@ -283,7 +293,7 @@ function RunTile({
         {pill !== null ? <Pill kind={pill} word={PILL_WORD[pill]} title={node.status} /> : null}
         {total > 1 ? (
           <View flexShrink={0} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} paddingHorizontal={6}>
-            <Text fontFamily={t.v("font-app") as never} fontSize={t.scaled("size-app", 10 / 12.5) as never} lineHeight={(isWeb ? "1.5" : `${Number(t.scaled("size-app", 10 / 12.5)) * 1.5}px`) as never} color={t.v("dim") as never} {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}>
+            <Text {...(faceOf(t, "app", 400, t.scaled("size-app", 10 / 12.5)) as object)} fontSize={t.scaled("size-app", 10 / 12.5) as never} lineHeight={(isWeb ? "1.5" : `${Number(t.scaled("size-app", 10 / 12.5)) * 1.5}px`) as never} color={t.v("dim") as never} {...((isWeb ? { whiteSpace: "nowrap" } : {}) as object)}>
               {index + 1}
             </Text>
           </View>
@@ -297,7 +307,7 @@ function RunTile({
             </Text>
           ))}
           {words.more > 0 ? (
-            <Text fontFamily={t.v("font-data") as never} fontSize={t.scaled("size-app", 11 / 12.5) as never} lineHeight={(isWeb ? "1.45" : `${Number(t.scaled("size-app", 11 / 12.5)) * 1.45}px`) as never} color={t.v("dim") as never}>
+            <Text {...(faceOf(t, "data", 400, t.scaled("size-app", 11 / 12.5)) as object)} fontSize={t.scaled("size-app", 11 / 12.5) as never} lineHeight={(isWeb ? "1.45" : `${Number(t.scaled("size-app", 11 / 12.5)) * 1.45}px`) as never} color={t.v("dim") as never}>
               +{words.more} more
             </Text>
           ) : null}
@@ -314,9 +324,15 @@ function RunTile({
     </View>
   );
   if (isWeb) return drawn;
-  // A phone: a tap marks it, a long press walks in (the desktop's double-click).
+  // Off the DOM: a tap marks it, a second soon after or a long press walks in (web's double-click).
+  // Not one the pointer dragged away with (`Lift`).
+  const tapped = (e: unknown): void => {
+    if (pressWasLift()) return;
+    if (pressedAgain(lastTap, e)) onOpen();
+    else onSelect();
+  };
   return (
-    <Pressable onPress={onSelect} onLongPress={onOpen}>
+    <Pressable onPress={tapped} {...(isDesktop ? { onHoverIn: () => setHovered(true), onHoverOut: () => setHovered(false) } : {})} onLongPress={() => (pressWasLift() ? undefined : onOpen())} {...(titled(words.tip) as object)}>
       {drawn}
     </Pressable>
   );

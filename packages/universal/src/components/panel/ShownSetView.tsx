@@ -6,17 +6,19 @@ import { shownKindOf, shownMimeOf, type PublishedRef } from "@jaira/ui/transcrip
 import type { PinnedValue } from "@jaira/ui/valuePanel";
 import { modeOf } from "@jaira/ui/uiState";
 import { Press, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { surfaceOf } from "../../app/places";
 import { useShellOrNull } from "../../app/shell";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { anchorRectOf } from "../floats/anchor";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { ViewCarryContext, carryOf } from "../viewCarry";
 import { Picture } from "@mist-weaver-framework/ui";
 import { Icon, type IconName } from "./Icon";
 import { PreviewCard } from "./PreviewCard";
 import { ShownFilesView, isPicture, useShownSrc } from "./ShownFiles";
 import { SpIcon } from "./SidePanel";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * A shown set in the side panel (the person, 2026-11-22): the set itself, a level of the path drawn as
@@ -219,7 +221,7 @@ function SetTabs({ set, index, onStep }: { set: ShownSet; index: number; onStep:
               >
                 {({ hovered }) => (
                   <>
-                    <Txt
+                    <RoundText
                       spec={{ voice: "data", scale: 10 / 12.5, weight: 600, color: on ? "accent" : "dim", lineHeight: { px: 16 } }}
                       minWidth={16}
                       paddingHorizontal={5}
@@ -228,7 +230,7 @@ function SetTabs({ set, index, onStep }: { set: ShownSet; index: number; onStep:
                       backgroundColor={t.v(on ? "tint-accent" : "panel-2") as never}
                     >
                       {i + 1}
-                    </Txt>
+                    </RoundText>
                     <Txt spec={{ voice: "app", scale: 0.98, weight: 500, color: on || hovered ? "text" : "dim", lineHeight: 1.2 }} numberOfLines={1} maxWidth={200}>
                       {name}
                     </Txt>
@@ -272,7 +274,7 @@ function RailItem({ item, project, on, onPress }: { item: PublishedRef; project:
             justifyContent="center"
             backgroundColor={t.v("panel") as never}
             {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, on ? String(t.v("accent")) : undefined) as object)}
-            {...(on ? ({ boxShadow: `0 0 0 2px ${String(t.v("tint-accent"))}` } as object) : {})}
+            {...(on ? (shadowOf(`0 0 0 2px ${String(t.v("tint-accent"))}`) as object) : {})}
             opacity={on || hovered ? 1 : 0.8}
           >
             {picture && src !== null ? (

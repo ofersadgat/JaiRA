@@ -3,7 +3,7 @@ import { Pressable, TextInput } from "react-native";
 import { Text, View, isWeb } from "@tamagui/core";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../components/MachineIcon";
-import { useTokens } from "@mist-weaver-framework/ui";
+import { faceOf, useTokens } from "@mist-weaver-framework/ui";
 import { nearbySearchWords, nearbyStepWords, phoneTailnetWords, sentence, tailnetChoiceWords, tailnetSearchWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetSearch } from "./connectWords";
 
 export { GONE_FROM_TAILNET, elapsedWords, nearbySearchWords, nearbyStepWords, phoneTailnetWords, tailnetChoiceWords, tailnetSearchWords, unreachedWords, type NearbyAttempt, type NearbyChoice, type NearbySearch, type NearbyStep, type TailnetChoice, type TailnetSearch } from "./connectWords";
@@ -161,9 +161,10 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
     if (!canSignOut) setSigningOut(false);
   }, [canSignOut]);
   const now = useNow(nearby !== undefined && !byAddress && picked === undefined);
-  const app = { fontFamily: t.v("font-app") as string, color: t.v("text") as string };
+  // After the size and the weight beside it: a face cut for native says its own weight.
+  const app = (size: number, weight = 400): object => ({ ...faceOf(t, "app", weight, size), color: t.v("text") });
   const field = {
-    fontFamily: t.v("font-data") as string,
+    ...faceOf(t, "data", 400, 13),
     fontSize: 13,
     color: t.v("text") as string,
     borderWidth: 1,
@@ -187,25 +188,25 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
         alignItems="center"
         opacity={dim ? 0.6 : 1}
       >
-        <Text {...(app as object)} fontSize={13} fontWeight="600" color={(kind === "primary" ? t.v("on-accent") : t.v("text")) as never}>
+        <Text fontSize={13} fontWeight="600" {...app(13, 600)} color={(kind === "primary" ? t.v("on-accent") : t.v("text")) as never}>
           {label}
         </Text>
       </View>
     </Pressable>
   );
   const words = (text: string, color: "text" | "dim" | "bad" = "dim"): JSX.Element => (
-    <Text {...(app as object)} fontSize={13} color={t.v(color) as never}>
+    <Text fontSize={13} {...app(13)} color={t.v(color) as never}>
       {text}
     </Text>
   );
   const data = (text: string, color: "text" | "dim" | "bad" = "dim"): JSX.Element => (
-    <Text fontFamily={t.v("font-data") as never} fontSize={12} color={t.v(color) as never}>
+    <Text {...(faceOf(t, "data", 400, 12) as object)} fontSize={12} color={t.v(color) as never}>
       {text}
     </Text>
   );
   const trouble = problem ? words(sentence(problem), "bad") : null;
   const heading = (text: string): JSX.Element => (
-    <Text {...(app as object)} fontSize={15} fontWeight="600">
+    <Text fontSize={15} fontWeight="600" {...app(15, 600)}>
       {text}
     </Text>
   );
@@ -219,18 +220,18 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
         <View key={m.key} flexDirection="row" alignItems="center" gap={10} borderWidth={1} borderColor={t.v("line") as never} borderRadius={7} paddingHorizontal={10} paddingVertical={8} backgroundColor={t.v("panel") as never}>
           <View width={8} height={8} borderRadius={4} backgroundColor={t.v(m.state === "connected" ? "ok" : m.state === "connecting" ? "accent" : "warn") as never} />
           <View flex={1} gap={2} minWidth={0}>
-            <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
+            <Text fontSize={14} fontWeight="600" {...app(14, 600)} {...(linesOf(1) as object)}>
               {m.label}
             </Text>
-            <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
+            <Text {...(faceOf(t, "data", 400, 11) as object)} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
               {m.address}
             </Text>
-            <Text {...(app as object)} fontSize={12} color={t.v(m.state === "connected" ? "dim" : m.state === "connecting" ? "dim" : "bad") as never} {...(linesOf(2) as object)}>
+            <Text fontSize={12} {...app(12)} color={t.v(m.state === "connected" ? "dim" : m.state === "connecting" ? "dim" : "bad") as never} {...(linesOf(2) as object)}>
               {m.state === "connected" ? "Connected" : m.state === "connecting" ? "Connecting…" : sentence(m.reason ?? "not answering")}
             </Text>
           </View>
           <Pressable role="button" accessibilityLabel={`Forget ${m.label}`} onPress={m.onForget}>
-            <Text {...(app as object)} fontSize={13} color={t.v("dim") as never} paddingHorizontal={6} paddingVertical={6}>
+            <Text fontSize={13} {...app(13)} color={t.v("dim") as never} paddingHorizontal={6} paddingVertical={6}>
               Forget
             </Text>
           </Pressable>
@@ -281,7 +282,7 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
               return (
                 <Pressable key={label} role="button" accessibilityLabel={`Keep ${limit === null ? "with no limit" : `up to ${label}`}`} accessibilityState={{ selected: on }} onPress={() => kept.onLimit(limit)}>
                   <View borderWidth={1} borderColor={(on ? t.v("fill-accent") : t.v("line")) as never} backgroundColor={(on ? t.v("fill-accent") : "transparent") as never} borderRadius={14} paddingHorizontal={10} paddingVertical={5}>
-                    <Text {...(app as object)} fontSize={12} fontWeight="600" color={(on ? t.v("on-accent") : t.v("text")) as never}>
+                    <Text fontSize={12} fontWeight="600" {...app(12, 600)} color={(on ? t.v("on-accent") : t.v("text")) as never}>
                       {label}
                     </Text>
                   </View>
@@ -315,13 +316,13 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
                     <View flexDirection="row" alignItems="center" gap={10}>
                       <MachineIcon face={{ shape: m.form === "laptop" || m.form === "server" ? m.form : "desktop", ...(m.os !== undefined && markOf(m.os) !== undefined ? { mark: markOf(m.os)! } : {}), dot: "on" }} size={20} />
                       <View flex={1} gap={2} minWidth={0}>
-                        <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
+                        <Text fontSize={14} fontWeight="600" {...app(14, 600)} {...(linesOf(1) as object)}>
                           {m.label}
                         </Text>
-                        <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
+                        <Text {...(faceOf(t, "data", 400, 11) as object)} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
                           {m.dnsName}
                         </Text>
-                        <Text {...(app as object)} fontSize={12} color={t.v(line.tone === "ok" ? "ok" : line.tone === "bad" ? "bad" : "dim") as never} {...(linesOf(3) as object)}>
+                        <Text fontSize={12} {...app(12)} color={t.v(line.tone === "ok" ? "ok" : line.tone === "bad" ? "bad" : "dim") as never} {...(linesOf(3) as object)}>
                           {line.text}
                         </Text>
                       </View>
@@ -335,7 +336,7 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
                             paddingVertical={6}
                             opacity={m.pairing === true ? 0.6 : 1}
                           >
-                            <Text {...(app as object)} fontSize={13} fontWeight="600" color={t.v("on-accent") as never}>
+                            <Text fontSize={13} fontWeight="600" {...app(13, 600)} color={t.v("on-accent") as never}>
                               {m.pairing === true ? "Pairing…" : "Pair"}
                             </Text>
                           </View>
@@ -377,7 +378,7 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
     return (
       <Frame t={t} embedded={embedded === true}>
         {heading(`Connecting to ${saved.label}`)}
-        <Text fontFamily={t.v("font-data") as never} fontSize={13} color={t.v("dim") as never}>
+        <Text {...(faceOf(t, "data", 400, 13) as object)} fontSize={13} color={t.v("dim") as never}>
           {saved.address}
         </Text>
         {saved.detail !== undefined ? words(saved.detail, /failed/.test(saved.detail) ? "bad" : "dim") : null}
@@ -452,16 +453,16 @@ export function Connect({ saved, initial, problem, busy, onPair, onRetry, onForg
               >
                 <MachineIcon face={{ shape: "desktop", ...(markOf(machine.os) !== undefined ? { mark: markOf(machine.os)! } : {}) }} size={20} />
                 <View flex={1} gap={2}>
-                  <Text {...(app as object)} fontSize={14} fontWeight="600" {...(linesOf(1) as object)}>
+                  <Text fontSize={14} fontWeight="600" {...app(14, 600)} {...(linesOf(1) as object)}>
                     {machine.label}
                   </Text>
                   {place !== undefined ? (
-                    <Text fontFamily={t.v("font-data") as never} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
+                    <Text {...(faceOf(t, "data", 400, 11) as object)} fontSize={11} color={t.v("dim") as never} {...(linesOf(1) as object)}>
                       {place}
                     </Text>
                   ) : null}
                 </View>
-                <Text {...(app as object)} fontSize={15} color={t.v("dim") as never}>
+                <Text fontSize={15} {...app(15)} color={t.v("dim") as never}>
                   ›
                 </Text>
               </View>

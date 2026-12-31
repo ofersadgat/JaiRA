@@ -1,6 +1,6 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
 import { View as RNView, useWindowDimensions, type HostInstance } from "react-native";
-import { View } from "@tamagui/core";
+import { View, isWeb } from "@tamagui/core";
 import type { SettingOrigin } from "@jaira/shared/browser";
 import { EFFORT_HINTS, modalityIcon, originWordsOf } from "@jaira/ui/composerCards";
 import type { FloatRect } from "@jaira/ui/floatPlace";
@@ -179,6 +179,7 @@ export function Opt({ on, icon, name, tag, hint, title, onPick }: { on: boolean;
               {name}
               {tag !== undefined ? (
                 <Txt spec={{ voice: "data", scale: 0.76, weight: 600, lineHeight: 1.45, color: "accent" }} marginLeft={7} paddingHorizontal={6} borderWidth={1} borderStyle="solid" borderColor={t.mix(t.v("accent"), 45, "transparent") as never} borderRadius={999} {...({ display: "inline-block", verticalAlign: 1 } as object)}>
+                  {isWeb ? null : "\u00a0\u00a0"}
                   {tag}
                 </Txt>
               ) : null}

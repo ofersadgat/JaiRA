@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type JSX, type MouseEvent as ReactMouseEvent } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { ProcessCount, ProcessOrigin, ProcessSummary, ProcessTaskFacts } from "@jaira/shared/browser";
 import { countChipOf, originLabelOf, originLookOf, processBadgeOf, processCountsByParent, type ProcessTone } from "@jaira/ui/processTaskModel";
 import { processes } from "@jaira/ui/processStore";
 import { syncCache } from "@jaira/ui/store";
+import { OwnPress } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * The small parts a process task is drawn with wherever it is (decision 0032, "The view", round 2's
@@ -30,7 +33,7 @@ export function ProcessBadge({ facts, title }: { facts: Pick<ProcessTaskFacts, "
   const flat = badge.tone === "dim";
   return (
     <View
-      {...((isWeb && title !== undefined ? { title } : {}) as object)}
+      {...(tip(title) as object)}
       flexDirection="row"
       alignItems="center"
       gap={3}
@@ -42,7 +45,7 @@ export function ProcessBadge({ facts, title }: { facts: Pick<ProcessTaskFacts, "
       flexShrink={0}
       backgroundColor={(flat ? "transparent" : t.tint(INK[badge.tone], 15)) as never}
     >
-      <Txt spec={{ voice: "data", scale: 0.78, weight: 600, color: INK[badge.tone], lineHeight: 1 }}>{badge.glyph}</Txt>
+      <Txt spec={{ voice: "data", scale: 0.78, weight: 600, color: INK[badge.tone], lineHeight: 1 }} {...glyphFace(badge.glyph)}>{badge.glyph}</Txt>
       <Txt spec={{ voice: "data", scale: 0.8, weight: 600, color: INK[badge.tone], lineHeight: { px: 15 }, tabular: true }} whiteSpace="nowrap">
         {badge.text}
       </Txt>
@@ -55,7 +58,7 @@ function Chip({ words, ink, ground, line, dashed = false, weight = 400, title, s
   const t = useTokens();
   return (
     <View
-      {...((isWeb && title !== undefined ? { title } : {}) as object)}
+      {...(tip(title) as object)}
       flexShrink={shrink ? 1 : 0}
       minWidth={shrink ? 0 : undefined}
       paddingHorizontal={5}
@@ -104,25 +107,15 @@ export function ProcessGlyph({ size = 16 }: { size?: number }): JSX.Element {
 
 /** `↰ from Dev server and the gutter`: pressed, it goes to the parent (and only there: the card is not selected on the way). */
 export function FromLine({ words, onGo }: { words: string; onGo?: (() => void) | undefined }): JSX.Element {
-  const web =
-    isWeb && onGo !== undefined
-      ? {
-          onClick: (e: ReactMouseEvent) => {
-            e.stopPropagation();
-            onGo();
-          },
-          onDoubleClick: (e: ReactMouseEvent) => e.stopPropagation(),
-          cursor: "pointer",
-          title: "Open the task that started it",
-        }
-      : {};
   return (
-    // Underlined while hovered, when it goes somewhere (Tamagui 3's flat values; `hoverStyle` is gone).
-    <View flexDirection="row" minWidth={0} flexShrink={1} {...(web as object)} {...((onGo !== undefined ? { textDecorationLine: { default: "none", hover: "underline" } } : {}) as object)}>
-      <Txt spec={{ voice: "data", scale: 0.84, color: onGo !== undefined ? "accent" : "dim" }} ellip>
-        {words}
-      </Txt>
-    </View>
+    <OwnPress onPress={onGo === undefined ? undefined : () => onGo()} title={onGo === undefined ? "" : "Open the task that started it"} flexDirection="row" minWidth={0} flexShrink={1}>
+      {(hovered) => (
+        // Underlined while hovered, when it goes somewhere.
+        <Txt spec={{ voice: "data", scale: 0.84, color: onGo !== undefined ? "accent" : "dim" }} ellip {...(hovered ? { textDecorationLine: "underline" } : {})}>
+          {words}
+        </Txt>
+      )}
+    </OwnPress>
   );
 }
 

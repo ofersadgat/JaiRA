@@ -8,6 +8,7 @@ import { accountFor, refreshAccount, useLimits, useLimitsWatch, useNow } from "@
 import type { ContextTotal } from "@jaira/ui/runConversationModel";
 import { capital, modelWindowOf, readingAgeOf, routeLeftOf, spentNoticeOf, windowRowsOf } from "@jaira/ui/usageCards";
 import { creditPercent, isSpent, toneOfPercent, usedPercentFor } from "@jaira/shared/browser";
+import { tip } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { useCanHover } from "@mist-weaver-framework/ui";
@@ -75,7 +76,7 @@ export function RouteLeft({ route, after }: { route: string; after?: ((afterFigu
   if (left === undefined) return after !== undefined ? after(false) : null;
   return (
     <>
-      <View flexDirection="row" alignItems="center" gap={5} marginLeft="auto" paddingLeft={6} flexShrink={0} {...({ title: left.title } as object)}>
+      <View flexDirection="row" alignItems="center" gap={5} marginLeft="auto" paddingLeft={6} flexShrink={0} {...(tip(left.title) as object)}>
         {left.bar === false ? null : <Bar pct={left.bar} tone={left.tone} width={22} height={4} />}
         <RouteFigure text={left.text} tone={left.tone} />
       </View>
@@ -91,7 +92,7 @@ export function ModelWindow({ route, model }: { route: string; model: string }):
   const own = modelWindowOf(accountFor(limits, route), model, now);
   if (own === undefined) return null;
   return (
-    <View flexDirection="row" alignItems="center" gap={5} marginLeft="auto" paddingLeft={6} flexShrink={0} {...({ title: own.title } as object)}>
+    <View flexDirection="row" alignItems="center" gap={5} marginLeft="auto" paddingLeft={6} flexShrink={0} {...(tip(own.title) as object)}>
       <Bar pct={own.pct} tone={own.tone} width={22} height={4} />
       <RouteFigure text={own.text} tone={own.tone} />
     </View>
@@ -436,7 +437,7 @@ export function ContextCard({ anchor, context, total, route, busy, onCompact, on
               <Big n={fill === null ? formatTokens(context.used, true) : `${Math.round(fill)}%`} tone={tone} of={window === null ? `${formatTokens(context.used)} tokens · the window is not known` : `${formatTokens(context.used)} of ${formatTokens(window)} tokens`} />
               <View flexDirection="row" height={7} borderRadius={4} gap={1} position="relative" backgroundColor={t.mix(t.v("dim"), 16, "transparent") as never} role="img" aria-label="what the context holds">
                 {parts.length > 0 ? (
-                  parts.map((p, k) => <View key={p.name} height="100%" width={`${(p.tokens / whole) * 100}%`} backgroundColor={colorOf(t, colourOf(p.name, k)) as never} {...({ title: `${p.name}: ${formatTokens(p.tokens)}` } as object)} />)
+                  parts.map((p, k) => <View key={p.name} height="100%" width={`${(p.tokens / whole) * 100}%`} backgroundColor={colorOf(t, colourOf(p.name, k)) as never} {...(tip(`${p.name}: ${formatTokens(p.tokens)}`) as object)} />)
                 ) : (
                   <View height="100%" width={`${Math.min(100, (context.used / whole) * 100)}%`} backgroundColor={t.v(TONE[tone] ?? "rule") as never} />
                 )}

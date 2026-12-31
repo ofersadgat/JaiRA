@@ -37,6 +37,7 @@ import {
 import { defaultBaseOf } from "@jaira/ui/stackPreviewModel";
 import { setIconGlyph } from "@jaira/ui/permissionSetWords";
 import type { Schema } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../../form/SchemaForm";
@@ -150,7 +151,7 @@ function OpenPermissionSet({ at, ...props }: PermissionSetsViewProps & { at: Per
   const title = (
     <View flexDirection="row" alignItems="center" gap={8} flexWrap="wrap">
       <ChipIcon name={setIconGlyph(permissionSetIconOf(at.id, at.source.decl))} size={14} />
-      <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} {...({ title: at.source.file } as object)}>
+      <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} {...(tip(at.source.file) as object)}>
         {[...(at.bucket === "" ? [] : at.bucket.split("/")), at.name].join(" / ")}
       </Txt>
       <Status weight={600} kind={standing.here && props.writesTo !== undefined ? "here" : "unchecked"}>

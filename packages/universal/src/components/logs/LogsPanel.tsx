@@ -5,7 +5,7 @@ import type { JobOutputChunk, LogEntry, LogLevel, LogQuery } from "@jaira/shared
 import type { LogsPanelProps } from "@jaira/ui/logsModel";
 import { datedOf, detailParts, keyOf, logQueryOf, nearEnd, reasonOf, sourcesOf, stamp, streamsOf, LEVELS } from "@jaira/ui/logsModel";
 import { isUnseenLog, type LogUnseen } from "@jaira/ui/updatesModel";
-import { PLAIN_SCROLLER, Press, Txt, appCh, edge, scrollbarProps, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { PLAIN_SCROLLER, Press, Txt, appCh, edge, faceOf, scrollbarProps, useHover, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Pills } from "../Pills";
 import { Button } from "@mist-weaver-framework/ui";
@@ -345,7 +345,7 @@ function Console({ chunks, onClose }: { chunks: JobOutputChunk[]; onClose: () =>
                   … {chunk.dropped.toLocaleString()} bytes not kept …
                 </Txt>
               ) : null}
-              <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: stream === "stderr" ? "bad" : "text" }} fontFamily="monospace" {...(isWeb ? { style: { overflowWrap: "anywhere" } } : {})}>
+              <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: stream === "stderr" ? "bad" : "text" }} {...((isWeb ? { fontFamily: "monospace", style: { overflowWrap: "anywhere" } } : faceOf(t, "data", 400, t.scaled("size-app", 11 / 12.5))) as object)}>
                 {chunk.chunk}
               </Txt>
             </View>

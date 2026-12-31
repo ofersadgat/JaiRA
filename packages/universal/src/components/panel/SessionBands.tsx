@@ -1,14 +1,16 @@
-import { Fragment, useCallback, useContext, useRef, useState, type JSX, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useRef, useState, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { formatTokens, type ContextReading, type InstanceNode, type MadeBatch, type MadeTask, type MoveQuestionView, type TaskOrigin } from "@jaira/shared/browser";
 import { pathFrom, placeOf, type BandNote, type SessionBand, type SessionPiece, type SessionSegment } from "@jaira/ui/sessionBands";
 import { addedOf, cutNameOf, keyOfPiece, markedRowsOf, metaOf, pageRowsOf, sideName, sideOf, spanOf, summaryOf } from "@jaira/ui/sessionRows";
 import { KIND_ICON, KIND_WORD, headerToneOf, surfaceKindOf, type HeaderTone, type SurfaceKind } from "@jaira/ui/stateSurfaceModel";
 import { signatureOf } from "@jaira/ui/transcript";
+import { tip } from "@mist-weaver-framework/ui";
 import { InkContext, Press, Txt, appCh, edge, lengthToken, padToken, useHover } from "@mist-weaver-framework/ui";
 import { useLook, useTokens, type Look, type Tokens } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { anchorRectOf } from "../floats/anchor";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { BandLayout, type BandLook } from "./BandLayout";
 import { Icon } from "./Icon";
 import { RailedRows } from "./Rail";
@@ -172,10 +174,11 @@ export function SessionBands({
  * state saying nearly the same thing. The sheets register themselves by position (`data-fork-place`),
  * which is what a side knows about its siblings.
  *
- * Web only for now: a phone has no `scrollIntoView`, and the jump would have to be measured against
- * the transcript's own scroller (`measureLayout` and its `scrollTo`), which the bands do not hold — so
- * there the chip offers the sides and goes nowhere.
+ * Off the DOM, where nothing scrolls itself into view, the page the bands stand on takes the reader there
+ * (`PageScrollContext`): it holds the scroller, and the sheet is measured against what scrolls in it.
  */
+export const PageScrollContext = createContext<((el: unknown) => void) | null>(null);
+
 interface GoTo {
   lit: string | null;
   place: (place: string, el: unknown) => void;
@@ -185,20 +188,21 @@ interface GoTo {
 function useGoTo(): GoTo {
   const [lit, setLit] = useState<string | null>(null);
   const places = useRef(new Map<string, { scrollIntoView?: (options: object) => void }>());
+  const pageScroll = useContext(PageScrollContext);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const place = useCallback((at: string, el: unknown) => {
     if (el === null) places.current.delete(at);
     else places.current.set(at, el as { scrollIntoView?: (options: object) => void });
   }, []);
   const show = useCallback((at: string) => {
-    if (!isWeb) return;
     const found = places.current.get(at);
-    if (typeof found?.scrollIntoView !== "function") return;
-    found.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (found === undefined) return;
+    if (isWeb) found.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    else pageScroll?.(found);
     setLit(at);
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => setLit(null), 1200);
-  }, []);
+  }, [pageScroll]);
   return { lit, place, show };
 }
 
@@ -298,7 +302,7 @@ export function NoteRow({
         </Txt>
       ) : null}
       {where === "" ? null : (
-        <Txt spec={words} ellip flexShrink={0} maxWidth="30%" title={note.stateId ?? where}>
+        <Txt spec={words} ellip flexShrink={0} maxWidth="30%" {...(tip(note.stateId ?? where) as object)}>
           {where}
         </Txt>
       )}
@@ -413,7 +417,7 @@ function MadeRow({ note, made, where, onSelectTask, adopted }: { note: BandNote;
         ))}
       </View>
       {where === "" ? null : (
-        <Txt spec={words} ellip flexShrink={0} maxWidth="30%" title={note.stateId ?? where}>
+        <Txt spec={words} ellip flexShrink={0} maxWidth="30%" {...(tip(note.stateId ?? where) as object)}>
           {where}
         </Txt>
       )}
@@ -749,7 +753,7 @@ function Sheet({
             )
           ) : null}
           {segment.sessionId !== undefined ? (
-            <Txt spec={small} ellip minWidth={0} flexShrink={1} title={segment.sessionId}>
+            <Txt spec={small} ellip minWidth={0} flexShrink={1} {...(tip(segment.sessionId) as object)}>
               {segment.sessionId}
             </Txt>
           ) : (
@@ -814,9 +818,10 @@ function Sheet({
           borderColor={(lit ? t.mix(t.v("accent"), 55, t.v("line")) : t.v(sheet.edge)) as never}
           {...radii}
           overflow="hidden"
-          {...({ boxShadow: lit && look.scheme !== "dark" ? `0px 0px 0px 3px ${String(t.mix(t.v("accent"), 14, "transparent"))}` : sheet.shadow } as object)}
+          {...(shadowOf(lit && look.scheme !== "dark" ? litRing(t) : sheet.shadow) as object)}
           {...(lit && isWeb ? { style: { transition: "box-shadow 0.4s ease-out, border-color 0.4s ease-out" } } : {})}
         >
+          {lit && look.scheme !== "dark" ? <RingEdge shadow={litRing(t)} radius={0} clipped /> : null}
           {segment.resumed && segment.sessionId !== undefined ? <TearBar kind="resumed" id={segment.sessionId} /> : null}
           <View flexDirection="column" alignItems="stretch" paddingTop={13} paddingHorizontal={15} paddingBottom={15} minWidth={0}>
             {segment.pieces.map((piece, i) =>
@@ -859,12 +864,16 @@ function Bare({ id, children }: { id: string; children: ReactNode }): JSX.Elemen
       minWidth={0}
       data-instance={id}
       {...(spy !== undefined ? { ref: spy } : {})}
-      {...(lit ? ({ borderRadius: 8, boxShadow: `0px 0px 0px 3px ${String(t.mix(t.v("accent"), 14, "transparent"))}`, ...(isWeb ? { style: { transition: "box-shadow 0.4s ease-out" } } : {}) } as object) : {})}
+      {...(lit ? ({ borderRadius: 8, ...shadowOf(litRing(t)), ...(isWeb ? { style: { transition: "box-shadow 0.4s ease-out" } } : {}) } as object) : {})}
     >
+      {lit ? <RingEdge shadow={litRing(t)} radius={8} /> : null}
       {children}
     </View>
   );
 }
+
+/** The ring of what a bookmark just landed on. */
+const litRing = (t: Tokens): string => `0px 0px 0px 3px ${String(t.mix(t.v("accent"), 14, "transparent"))}`;
 
 /** A sheet's gutter: the whole line is the fold on a solo sheet (one `Press`), else a plain row. */
 function Gutter({ solo, onPress, children }: { solo: boolean; onPress: () => void; children: ReactNode }): JSX.Element {
@@ -1024,7 +1033,7 @@ function Letterhead({
               // The meta, with the added count in it: the data face, --dim whatever the tone, 10 before the time.
               <View flexDirection="row" alignItems="baseline" flexShrink={0} marginLeft="auto" paddingLeft={10} opacity={0.85}>
                 {added !== undefined ? (
-                  <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim", tabular: true }} marginRight={10} title={`this state added ${formatTokens(added)} tokens to the conversation`}>
+                  <Txt spec={{ voice: "data", scale: 11 / 12, color: "dim", tabular: true }} marginRight={10} {...(tip(`this state added ${formatTokens(added)} tokens to the conversation`) as object)}>
                     +{formatTokens(added, true)}
                   </Txt>
                 ) : null}

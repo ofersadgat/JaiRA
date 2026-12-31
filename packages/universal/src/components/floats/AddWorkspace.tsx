@@ -16,6 +16,7 @@ import {
   type WorkspaceJob,
 } from "@jaira/ui/openProjectModel";
 import { invoke } from "@jaira/ui/store";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { TokenScope, useTokens } from "@mist-weaver-framework/ui";
 import { MachineIcon } from "../MachineIcon";
@@ -255,7 +256,7 @@ function AddCard({
               ellip
               flexShrink={1}
               minWidth={0}
-              {...({ title: lines.where.dir } as object)}
+              {...(tip(lines.where.dir) as object)}
             >
               {tailPath(lines.where.dir)}
             </Txt>

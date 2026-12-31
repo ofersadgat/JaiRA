@@ -26,6 +26,7 @@ import {
 } from "@jaira/ui/schemaForm/model";
 import { presentationFor } from "@jaira/ui/schemaForm/presentation";
 import type { Schema, SchemaFormContext, WidgetProps } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, padToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
@@ -34,6 +35,7 @@ import { Deeper, ErrorLine, Field, FieldGrid, Span, useFormSlot } from "./Field"
 import { BoolField, Chip, FormInput, NumberText, PickWell, TextArea } from "./inputs";
 import { LlmConfigWidget } from "./LlmConfigForm";
 import { suggestionsFrom } from "@mist-weaver-framework/ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * The one recursive form every typed value is filled in through — Settings' config blocks, a run's
@@ -273,16 +275,16 @@ function Member({
       after={
         <>
           {required && !reading ? (
-            <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 700, color: "bad" }} title="required">
+            <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 700, color: "bad" }} {...(tip("required") as object)}>
               *
             </Txt>
           ) : null}
           {hint.length > 0 ? <Txt spec={{ voice: "data", scale: 10 / 12, color: "dim" }}>{hint}</Txt> : null}
           {settled !== undefined ? (
             <>
-              <Txt
+              <RoundText
                 spec={{ voice: "data", scale: (10 / 12.5) * (12.5 / 12), weight: 600, lineHeight: 1.6, color: settled.via === "inferred" ? "accent" : settled.via === "asked" ? "warn" : "dim" }}
-                {...(settled.note !== undefined ? { title: settled.note } : {})}
+                {...(tip(settled.note) as object)}
                 flexShrink={0}
                 paddingHorizontal={6}
                 borderRadius={999}
@@ -293,7 +295,7 @@ function Member({
                 ) as object)}
               >
                 {settled.via}
-              </Txt>
+              </RoundText>
               {settled.confidence !== undefined ? <Txt spec={{ voice: "data", scale: (11 / 12.5) * (12.5 / 12), color: "dim" }}>{settled.confidence.toFixed(2)}</Txt> : null}
             </>
           ) : null}

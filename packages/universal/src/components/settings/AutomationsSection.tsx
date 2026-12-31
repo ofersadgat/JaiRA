@@ -28,6 +28,7 @@ import {
 } from "@jaira/ui/automationsModel";
 import { runSchemaOf } from "@jaira/ui/runForm";
 import type { ValueSources } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge, hostRef, useHover, type FontSpec } from "@mist-weaver-framework/ui";
 import { Lift } from "@mist-weaver-framework/ui";
 import { useLiftTargets, type LiftTargets } from "@mist-weaver-framework/ui";
@@ -100,7 +101,7 @@ function Link({ children, onPress, disabled = false, title, spec = HINT }: { chi
     <Txt
       spec={{ ...spec, color: "accent" }}
       {...(disabled ? { opacity: 0.5 } : { onPress, ...hover })}
-      {...(title !== undefined ? { title } : {})}
+      {...(tip(title) as object)}
       role="button"
       textDecorationLine={hovered && !disabled ? "underline" : "none"}
     >
@@ -378,7 +379,7 @@ function Grip({ index, locked, targets, onDrop }: { index: number; locked: boole
       }
     : {};
   const grip = (
-    <Txt spec={{ voice: "app", scale: BODY, lineHeight: 1.5, color: "tok-hint" }} paddingHorizontal={4} letterSpacing={-3} {...({ title: "drag to reorder — the first line that matches wins" } as object)} {...(web as object)}>
+    <Txt spec={{ voice: "app", scale: BODY, lineHeight: 1.5, color: "tok-hint" }} paddingHorizontal={4} letterSpacing={-3} {...(tip("drag to reorder — the first line that matches wins") as object)} {...(web as object)}>
       ⋮⋮
     </Txt>
   );

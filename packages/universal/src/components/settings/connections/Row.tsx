@@ -1,6 +1,8 @@
 import type { JSX, ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import { stateWord, type ProviderState } from "@jaira/ui/connectionsModel";
+import { tip } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, useHover, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Spinner } from "@mist-weaver-framework/ui";
@@ -10,6 +12,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { Switch } from "@mist-weaver-framework/ui";
 import { useDrawnRow } from "@mist-weaver-framework/settings-ui";
 import { usePhone } from "../../../app/phone";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * One Connections row and the boxes it is made of: the provider, forge and MCP server rows
@@ -141,11 +144,13 @@ export function RowHead({ brand, state, title, mono = false }: { brand: string; 
   const size = t.scaled("size-app", 13 / 12.5);
   return (
     <View flexDirection="row" alignItems="center" gap={8}>
-      <View position="relative" width={20} height={20} flexShrink={0} alignItems="center" justifyContent="center" {...({ title: stateWord(state) } as object)}>
+      <View position="relative" width={20} height={20} flexShrink={0} alignItems="center" justifyContent="center" {...(tip(stateWord(state)) as object)}>
         <View {...(off ? { opacity: 0.55 } : {})}>
           <BrandIcon name={brand} size={17} />
         </View>
-        <View position="absolute" left={-2} top={-2} width={8} height={8} borderRadius={999} backgroundColor={t.v(dot) as never} {...({ boxShadow: `0 0 0 2px ${String(t.v("bg"))}` } as object)} />
+        <View position="absolute" left={-2} top={-2} width={8} height={8} borderRadius={999} backgroundColor={t.v(dot) as never} {...(shadowOf(`0 0 0 2px ${String(t.v("bg"))}`) as object)}>
+        <RingEdge shadow={`0 0 0 2px ${String(t.v("bg"))}`} radius={4} />
+      </View>
       </View>
       <Txt
         spec={mono ? { voice: "data", scale: 13 / 12, weight: 600 } : { voice: "app", scale: 13 / 12.5, weight: 600 }}
@@ -260,9 +265,9 @@ function BoxSlot({ children }: { children: ReactNode }): JSX.Element {
 export function Tag({ tone, children }: { tone: Tone; children: string }): JSX.Element {
   const t = useTokens();
   return (
-    <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: tone }} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v(`tint-${tone}`) as never} numberOfLines={1} flexShrink={0}>
+    <RoundText spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: 1.6, color: tone }} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v(`tint-${tone}`) as never} numberOfLines={1} flexShrink={0}>
       {children}
-    </Txt>
+    </RoundText>
   );
 }
 
@@ -284,8 +289,9 @@ export function LoginCardBox({ active = false, refused = false, children }: { ac
         borderRadius={lengthToken(t, "card-radius", 10)}
         backgroundColor={t.v(refused ? "tint-warn" : "panel") as never}
         {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, active ? "accent" : refused ? t.mix(t.v("warn"), 45, t.v("line")) : "line") as object)}
-        {...(active ? ({ boxShadow: `inset 0 0 0 1px ${String(t.v("accent"))}` } as object) : {})}
+        {...(active ? (shadowOf(`inset 0 0 0 1px ${String(t.v("accent"))}`) as object) : {})}
       >
+        {active ? <RingEdge shadow={`inset 0 0 0 1px ${String(t.v("accent"))}`} radius={lengthToken(t, "card-radius", 10)} border={1} /> : null}
         {children}
       </View>
     </BoxSlot>
@@ -311,7 +317,7 @@ export function LoginMark({ initial, lock = false }: { initial?: string; lock?: 
 /** Who, in the data face, on one line. */
 export function Who({ children, grow = false }: { children: string; grow?: boolean }): JSX.Element {
   return (
-    <Txt spec={{ voice: "data", scale: 11.5 / 12 }} numberOfLines={1} {...({ title: children } as object)} {...(grow ? { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 } : { minWidth: 0 })}>
+    <Txt spec={{ voice: "data", scale: 11.5 / 12 }} numberOfLines={1} {...(tip(children) as object)} {...(grow ? { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 } : { minWidth: 0 })}>
       {children}
     </Txt>
   );

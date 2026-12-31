@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type JSX } from "react";
 import { terminals } from "@jaira/ui/terminalStore";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import { SHARED_SESSION, type TaskDetail } from "@jaira/shared/browser";
 import { isConversationTask } from "../components/chat/ConversationView";
 import { EVENTS_STATE_ID } from "@jaira/ui/automationsModel";
@@ -27,6 +27,7 @@ import { PanelSheet } from "../components/panel/PanelSheet";
 import { close as closeStack } from "@jaira/ui/panelStack";
 import { paneTween } from "../components/panel/panelMotion";
 import { Splitter } from "../components/files/Splitter";
+import { usePlaceBox } from "./placeDrag";
 import { edge, landmark } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { useShell } from "./shell";
@@ -414,6 +415,9 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
     return () => phonePanelOpener.set(null);
   }, [canOpen, foldKey, unfolded, actions]);
 
+  // Where a drag finds the panel to drop on (`placeDrag.ts`), while it stands open.
+  const panelBox = usePlaceBox(top !== undefined && geometry.open && !phone ? "panel" : undefined);
+
   if (top === undefined) return null;
   // A phone's panel is a sheet over the room (`PanelSheet`). Tasks always has it, at its head at least; a
   // room whose panel folds to a rail (Chat, Files) has it while it is unfolded, and folding it closes it.
@@ -454,8 +458,7 @@ export function PanelColumn({ chat }: { chat?: { taskId: string | null; project:
         backgroundColor={t.v("panel") as never}
         {...(edge(t, { left: 1 }, geometry.open ? "line" : "rule") as object)}
         {...(paneTween(tween) as object)}
-        // Where a drag finds the panel to drop on (`placeDrag.ts`), while it stands open.
-        {...((isWeb && geometry.open ? { "data-place": "panel" } : {}) as object)}
+        ref={panelBox as never}
       >
         <ToolsFieldProvider value={toolsFieldData}>
           <SidePanel stack={panelStack} onStack={onStack} face={face} folded={!geometry.open} onFold={(folded) => geometry.foldKey !== null && actions.setFold(geometry.foldKey, !folded)} closeFolds={closeFoldsOf(panelStack)} top={splits} />

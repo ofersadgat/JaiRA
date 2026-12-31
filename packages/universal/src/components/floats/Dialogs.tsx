@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ModuleApproval } from "@jaira/shared/browser";
 import type { ApprovalSurfaceProps } from "@jaira/ui/approvalSurfaceTypes";
+import { ScrollBox } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
@@ -74,19 +75,19 @@ export function ModuleApprovalDialog({
             {file.symbols !== undefined && file.symbols.length > 0 ? ` · ${file.runsIn === "window" ? "draws" : "calls"} ${file.symbols.join(", ")}` : ""}
             {file.runsIn === "window" ? " · runs in this window with the app's privileges" : ""}
           </Txt>
-          <View
+          <ScrollBox
+            bars={false}
             marginTop={12}
             padding={10}
             maxHeight={320}
             backgroundColor={t.v("bg") as never}
             borderRadius={8}
             {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
-            {...((isWeb ? { overflow: "auto" } : { overflow: "hidden" }) as object)}
           >
             <Txt spec={{ voice: "data", scale: 1 }} {...((isWeb ? { whiteSpace: "pre-wrap" } : {}) as object)}>
               {file.source}
             </Txt>
-          </View>
+          </ScrollBox>
         </View>
       ))}
       {/* The wide dialog is a flex column, so nothing collapses: the last source's 1em stands, and 14 more. */}

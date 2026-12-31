@@ -33,6 +33,7 @@ import {
 } from "@jaira/ui/operationFieldsModel";
 import { useRunReading } from "@jaira/ui/reading";
 import { useToolsFieldData } from "@jaira/ui/toolsFieldModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
@@ -105,7 +106,7 @@ function SimpleFieldControl({
       ) : spec.multiline ? (
         <Area value={value} onChange={(v) => onChange(spec.name, v)} rows={spec.name === "prompt" ? 6 : 3} placeholder={structured ? "" : spec.placeholder} disabled={structured} mark={mark} title={title} />
       ) : (
-        <Box value={value} onChange={(v) => onChange(spec.name, v)} placeholder={structured ? "" : spec.placeholder} disabled={structured} mark={mark} title={title} listed={spec.name === "functionRef" && lists.functions} {...(spec.type === "number" ? { inputMode: "decimal" as const } : {})} />
+        <Box value={value} onChange={(v) => onChange(spec.name, v)} placeholder={structured ? "" : spec.placeholder} disabled={structured} mark={mark} {...(tip(title) as object)} listed={spec.name === "functionRef" && lists.functions} {...(spec.type === "number" ? { inputMode: "decimal" as const } : {})} />
       )}
       {structured ? <Sub>{REF_HINT}</Sub> : null}
       {linked ? <Sub>{LINKED_NOTE}</Sub> : null}
@@ -136,8 +137,8 @@ function SessionControl({ value, path, issues, onChange }: { value: SessionForm;
           title={value.mode === "structured" ? REF_HINT : SESSION_TITLE}
           onChange={(mode) => onChange({ ...value, mode: mode as SessionForm["mode"] })}
         />
-        {value.mode === "named" ? <Box value={value.name} onChange={(name) => onChange({ ...value, name })} placeholder="review" title={SESSION_NAME_TITLE} /> : null}
-        {value.mode === "structured" ? <Box value={value.text} onChange={() => undefined} disabled title={REF_HINT} /> : null}
+        {value.mode === "named" ? <Box value={value.name} onChange={(name) => onChange({ ...value, name })} placeholder="review" {...(tip(SESSION_NAME_TITLE) as object)} /> : null}
+        {value.mode === "structured" ? <Box value={value.text} onChange={() => undefined} disabled {...(tip(REF_HINT) as object)} /> : null}
       </RowControls>
     </Field>
   );

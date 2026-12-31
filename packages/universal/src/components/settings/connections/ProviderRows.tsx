@@ -48,6 +48,7 @@ import { accountFor, useLimits } from "@jaira/ui/limitsStore";
 import { providerBlockPath, type FieldSpec, type ProviderSpec } from "@jaira/ui/providerSpecs";
 import { layerRowOf } from "@jaira/ui/settingsRows";
 import type { ProvidersPaneProps } from "@jaira/ui/providersPaneTypes";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt } from "@mist-weaver-framework/ui";
 import { Field, FieldGrid, Level } from "../../form/Field";
 import { FormInput, TextArea } from "../../form/inputs";
@@ -567,7 +568,7 @@ export function InstallPanel({
           weights
           name={row.name}
           at={
-            <Txt spec={row.words === true ? { voice: "app", scale: 11 / 12.5 } : { voice: "data", scale: 11 / 12 }} numberOfLines={1} {...({ title: row.at } as object)}>
+            <Txt spec={row.words === true ? { voice: "app", scale: 11 / 12.5 } : { voice: "data", scale: 11 / 12 }} numberOfLines={1} {...(tip(row.at) as object)}>
               {row.at}
             </Txt>
           }

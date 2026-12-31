@@ -70,7 +70,7 @@ export function ProcessCardFace({
           {shortAge(Date.now() - since)}
         </Txt>
       </View>
-      {hovered && isWeb ? (
+      {hovered ? (
         <Over>
           <ProcessPlaces taskId={card.taskId} project={card.project} />
         </Over>

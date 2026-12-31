@@ -9,6 +9,7 @@ import { shownInChain } from "@jaira/ui/transcriptRows";
 import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
+import { cursorStyle } from "@mist-weaver-framework/ui";
 import { useCanHover } from "@mist-weaver-framework/ui";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -679,7 +680,7 @@ function LaneHit({ hit, hovers, onPoint, onLeave, onPress }: { hit: Hit; hovers:
       <View
         {...box}
         {...({
-          style: { cursor: "pointer" },
+          ...(isWeb ? { style: { cursor: "pointer" } } : cursorStyle("pointer")),
           onMouseEnter: (e: never) => {
             const at = centre(e);
             onPoint(at.sx, at.sy);
@@ -689,7 +690,7 @@ function LaneHit({ hit, hovers, onPoint, onLeave, onPress }: { hit: Hit; hovers:
             onPoint(at.sx, at.sy);
           },
           onMouseLeave: onLeave,
-          onClick: onPress,
+          ...(isWeb ? { onClick: onPress } : { onPress }),
         } as object)}
       />
     );

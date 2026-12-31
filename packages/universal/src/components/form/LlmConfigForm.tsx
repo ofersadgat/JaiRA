@@ -1,5 +1,5 @@
-import { useState, type JSX, type ReactNode } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { View } from "@tamagui/core";
 import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
 import {
   LIMIT_FIELDS,
@@ -23,12 +23,14 @@ import {
   type LlmConfigDoc,
 } from "@jaira/ui/llmConfigModel";
 import type { WidgetProps } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
 import { Deeper, Field, FieldGrid } from "./Field";
 import { FormInput, NumInput, TextArea } from "./inputs";
 import { SchemaForm } from "./SchemaForm";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * The call-settings form and its `TabRail`: a rail of categories, each with its live one-line summary,
@@ -87,10 +89,17 @@ export function TabRail({
   // With nothing chosen the first tab holds the rail's one tab stop, or the rail could not be reached.
   const tabItems = items.filter((item) => item.heading === undefined);
   const stop = tabItems.some((item) => item.id === selected) ? selected : tabItems[0]?.id;
+  const rail = useRef<RailTabs>({ boxes: new Map(), stop }).current;
+  rail.stop = stop;
+  const rails = useContext(RailsContext);
+  useLayoutEffect(() => {
+    rails?.current.push(rail);
+    return () => {
+      if (rails !== null) rails.current = rails.current.filter((one) => one !== rail);
+    };
+  }, [rails, rail]);
   return (
     <View
-      // Web only, so the event is the DOM's; React Native 0.88 types `onKeyDown` with its own key event.
-      {...(isWeb ? { onKeyDown: (event: object) => railKey(event as RailKey, tabItems, onSelect) } : {})}
       width={width}
       flexShrink={0}
       flexDirection="column"
@@ -115,6 +124,8 @@ export function TabRail({
             key={item.id}
             onPress={() => onSelect(item.id)}
             {...({ role: "tab", "aria-selected": item.id === selected } as object)}
+            ref={(box: unknown) => void (box === null ? rail.boxes.delete(item.id) : rail.boxes.set(item.id, box))}
+            onKeyDown={(event: RailKey) => railKey(event, item.id, rail, rails?.current ?? [rail], tabItems.map((one) => one.id), onSelect)}
             focusable={item.id === stop}
             {...(item.title !== undefined ? { title: item.title } : {})}
             flexDirection="column"
@@ -143,45 +154,55 @@ export function TabRail({
   );
 }
 
-type RailKey = { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; currentTarget: HTMLElement; preventDefault: () => void };
+type RailKey = { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void };
+
+/** A rail as the keys see it: its tabs' boxes by id, in order, and the tab a step across lands on. */
+interface RailTabs {
+  boxes: Map<string, unknown>;
+  stop: string | undefined;
+}
+
+/** The rails side by side in one box (`RailFrame`), in the order they stand. */
+const RailsContext = createContext<{ current: RailTabs[] } | null>(null);
+
+/** Focus a tab: the tab IS its pressable, which stands round the box a ref is handed (`Press`). */
+const focusTab = (box: unknown): boolean => {
+  const tab = (box as { parentElement?: { focus?: () => void } | null } | null | undefined)?.parentElement;
+  if (typeof tab?.focus !== "function") return false;
+  tab.focus();
+  return true;
+};
 
 /**
- * `TabRail`'s `onKeyDown` (web): the keys that run ALONG the rail choose the tab before or after, Home and
+ * `TabRail`'s `onKeyDown`: the keys that run ALONG the rail choose the tab before or after, Home and
  * End the ends; the pair that runs ACROSS it steps to the rail beside it in the same box (`RailFrame`) —
  * `llmConfigModel.ts`'s `railMoveOf` and `railStep`.
  */
-function railKey(event: RailKey, tabItems: readonly RailItem[], onSelect: (id: string) => void): void {
+function railKey(event: RailKey, at: string, rail: RailTabs, rails: readonly RailTabs[], ids: readonly string[], onSelect: (id: string) => void): void {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
-  const rail = event.currentTarget;
-  const move = railMoveOf(event.key, getComputedStyle(rail).flexDirection.startsWith("row"));
+  const move = railMoveOf(event.key, false);
   if (move === undefined) return;
-  // The tab IS its pressable (`Press` writes the role on the element that takes the focus).
-  const focusable = (tab: Element | null | undefined): HTMLElement | null => (tab as HTMLElement | null | undefined) ?? null;
   if (move === "in" || move === "out") {
     // The rail beside this one, in the same box. Nothing there is not an error — a lone rail simply has
     // no "across" — and the key is left alone so the page can still scroll with it.
-    const rails = Array.from(rail.closest("[data-llm-config]")?.querySelectorAll<HTMLElement>('[role="tablist"]') ?? []);
     const other = rails[rails.indexOf(rail) + (move === "in" ? 1 : -1)];
-    const target = focusable(other?.querySelector('[role="tab"][aria-selected="true"]') ?? other?.querySelector('[role="tab"]'));
-    if (target === null) return;
-    event.preventDefault();
-    target.focus();
+    if (other?.stop !== undefined && focusTab(other.boxes.get(other.stop))) event.preventDefault();
     return;
   }
-  const tabs = Array.from(rail.querySelectorAll('[role="tab"]')).map(focusable);
-  const next = railStep(tabs.indexOf(document.activeElement as HTMLElement), tabs.length, move);
-  // Headings are in `items` and not among the tabs, so the nth TAB is the nth item that is one.
-  const item = tabItems[next];
-  if (item === undefined) return;
+  // Headings are in `items` and not among the tabs: `ids` are the tabs' alone.
+  const next = ids[railStep(ids.indexOf(at), ids.length, move)];
+  if (next === undefined) return;
   event.preventDefault();
-  onSelect(item.id);
-  tabs[next]?.focus();
+  onSelect(next);
+  focusTab(rail.boxes.get(next));
 }
 
 /** The rail and the pane, in their box. */
 export function RailFrame({ card = false, children }: { card?: boolean; children: ReactNode }): JSX.Element {
   const t = useTokens();
+  const rails = useRef<RailTabs[]>([]);
   return (
+    <RailsContext.Provider value={rails}>
     <View
       flexDirection="row"
       alignItems="stretch"
@@ -192,13 +213,13 @@ export function RailFrame({ card = false, children }: { card?: boolean; children
       overflow="hidden"
       // Straight in a card: the card's padding, inside its own ring.
       {...(card ? { paddingVertical: 13, paddingHorizontal: 16 } : {})}
-      // What a rail's keys look for to find the rail beside it (`railKey`'s `closest`).
       {...({ "data-llm-config": "" } as object)}
       backgroundColor={t.v("panel") as never}
       {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}
     >
       {children}
     </View>
+    </RailsContext.Provider>
   );
 }
 
@@ -396,9 +417,9 @@ export function LlmConfigForm({
 function SetHere(): JSX.Element {
   const t = useTokens();
   return (
-    <Txt spec={{ voice: "app", scale: 9.5 / 12.5, ls: 0.04, upper: true, color: "accent" }} title="set in the layer you are editing" backgroundColor={t.v("tint-accent") as never} borderRadius={4} paddingVertical={1} paddingHorizontal={5}>
+    <RoundText spec={{ voice: "app", scale: 9.5 / 12.5, ls: 0.04, upper: true, color: "accent" }} {...(tip("set in the layer you are editing") as object)} backgroundColor={t.v("tint-accent") as never} borderRadius={4} paddingVertical={1} paddingHorizontal={5}>
       set here
-    </Txt>
+    </RoundText>
   );
 }
 

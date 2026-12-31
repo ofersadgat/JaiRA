@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import type { AgentChip, ProviderState } from "@jaira/ui/connectionsModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Disclosure } from "../../form/Field";
@@ -34,7 +35,7 @@ const LINE = { voice: "app", scale: 11.5 / 12.5, color: "dim" } as const;
 export function RowLine({ state, word, rest }: { state: ProviderState; word: string; rest: string | undefined }): JSX.Element {
   const whole = rest !== undefined ? `${word}${state === "available" ? " · " : " — "}${rest}` : word;
   return (
-    <Txt spec={LINE} paddingLeft={30} numberOfLines={1} {...({ title: whole } as object)}>
+    <Txt spec={LINE} paddingLeft={30} numberOfLines={1} {...(tip(whole) as object)}>
       <Txt spec={{ ...LINE, color: state === "unavailable" ? "bad" : state === "needs-sign-in" ? "warn" : "text" }}>{word}</Txt>
       {rest !== undefined ? (state === "available" ? " · " : " — ") : null}
       {rest !== undefined ? rest : null}
@@ -103,7 +104,7 @@ export function RunsAs({ chip }: { chip: AgentChip }): JSX.Element {
           <Icon name="lock" size={11} color={String(t.v("dim"))} />
         )}
       </View>
-      <Txt spec={{ voice: "data", scale: 11 / 12 }} numberOfLines={1} flexShrink={1} minWidth={0} {...({ title: who } as object)}>
+      <Txt spec={{ voice: "data", scale: 11 / 12 }} numberOfLines={1} flexShrink={1} minWidth={0} {...(tip(who) as object)}>
         {who}
       </Txt>
       {fact !== undefined && fact !== "" ? (

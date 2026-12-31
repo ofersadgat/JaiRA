@@ -11,6 +11,7 @@ import { useLiveTurnOf } from "@jaira/ui/taskRun";
 import type { TranscriptEntry } from "@jaira/ui/transcript";
 import { useView } from "@jaira/ui/useView";
 import { ApprovalAskContext } from "@jaira/ui/workSummaryContext";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, useLook, useTokens } from "@mist-weaver-framework/ui";
 import { BandLayout } from "../panel/BandLayout";
 import { GateSurface } from "../panel/Gate";
@@ -322,7 +323,7 @@ function Sheet({ name, tabbed, at, took, onContinue, children }: { name: AskName
         ) : (
           <>
             <BrandIcon name={name.maker} size={13} ink="tok-hint" />
-            <Txt spec={{ ...SMALL, weight: 600, color: "text" }} ellip minWidth={0} flexShrink={1} title={name.model}>
+            <Txt spec={{ ...SMALL, weight: 600, color: "text" }} ellip minWidth={0} flexShrink={1} {...(tip(name.model) as object)}>
               {name.name}
             </Txt>
             <Txt spec={{ ...SMALL, color: "dim" }} ellip minWidth={0} flexShrink={2} flexGrow={1}>
@@ -367,7 +368,7 @@ function AnswerTab({ name, on }: { name: AskName; on: boolean }): JSX.Element {
   return (
     <View flexDirection="row" alignItems="center" gap={7} minWidth={0}>
       <BrandIcon name={name.maker} size={13} ink="tok-hint" />
-      <Txt spec={{ ...SMALL, weight: on ? 600 : 400, color: on ? "text" : "dim" }} ellip minWidth={0} flexShrink={1} title={`${name.model} · ${name.sub}`}>
+      <Txt spec={{ ...SMALL, weight: on ? 600 : 400, color: on ? "text" : "dim" }} ellip minWidth={0} flexShrink={1} {...(tip(`${name.model} · ${name.sub}`) as object)}>
         {name.name}
       </Txt>
       {name.tag !== undefined ? (

@@ -29,7 +29,8 @@ import { PILL_WORD, pillKindOf } from "@jaira/ui/pillModel";
 import type { InstanceStatus, TaskStatus } from "@jaira/shared/browser";
 import { useShell } from "../../app/shell";
 import { FileTypesPane } from "../files/FileTypesPane";
-import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
+import { Press, Txt, edge, faceOf, lengthToken } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { Column, GraphPaper, graphPaperWeb } from "../Board";
 import { Markdown } from "../Markdown";
@@ -298,9 +299,10 @@ function ModeTiles({ mode, palette, busy, onTheme }: { mode: ThemeMode; palette:
               ...edge(t, { top: 1, right: 1, bottom: 1, left: 1 }, on ? "accent" : hovered && !busy ? "rule" : "line"),
               borderRadius: 12,
               backgroundColor: on ? t.mix(t.v("accent"), 5, t.v("panel")) : t.v("panel"),
-              ...(on ? { boxShadow: `0 0 0 1px ${String(t.v("accent"))}` } : {}),
+              ...(on ? shadowOf(`0 0 0 1px ${String(t.v("accent"))}`) : {}),
             })}
           >
+            {on ? <RingEdge shadow={`0 0 0 1px ${String(t.v("accent"))}`} radius={12} border={1} /> : null}
             <ThemeMini palette={palette} theme={option} height={70} borderRadius={8} {...edge(t, { top: 1, right: 1, bottom: 1, left: 1 })} />
             <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 500, color: on ? "text" : "dim" }} textAlign="center">
               {label}
@@ -346,10 +348,12 @@ function ThemeCards({ palette, mode, busy, onPick }: { palette: Appearance["pale
                       borderRadius: 12,
                       overflow: "hidden",
                       backgroundColor: t.v("panel"),
-                      ...(on ? { boxShadow: `0 0 0 1px ${String(t.v("accent"))}` } : {}),
+                      ...(on ? shadowOf(`0 0 0 1px ${String(t.v("accent"))}`) : {}),
                     })}
                   >
                     <ThemeMini palette={option} theme={mode} height={96} {...edge(t, { bottom: 1 })} />
+                    {/* Inside the edge here: the card clips what is outside it. */}
+                    {on ? <RingEdge shadow={`inset 0 0 0 1px ${String(t.v("accent"))}`} radius={12} border={1} /> : null}
                     <View gap={2} paddingTop={8} paddingHorizontal={10} paddingBottom={10}>
                       <View flexDirection="row" alignItems="center" gap={6}>
                         <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }}>{card.label}</Txt>
@@ -431,8 +435,10 @@ function PreviewTile({ tile, last }: { tile: (typeof TASK_PREVIEW)[number]["tile
   const pill = pillKindOf(tile.status as TaskStatus | InstanceStatus);
   const { wash, ground, ring, radius, below } = tileChromeOf(t, look, { pill, selected, last, inTray: false });
   // The data voice at a factor of --size-data, line-height 1.5 (as `TaskCard`'s).
-  const line = (factor: number): object => ({
-    fontFamily: t.v("font-data"),
+  const line = (factor: number, weight = 400): object => ({
+    // Before the face, which says its own weight on native: Windows thickens a bold cut asked for in bold.
+    fontWeight: String(weight),
+    ...faceOf(t, "data", weight, t.scaled("size-data", factor)),
     fontSize: t.scaled("size-data", factor),
     lineHeight: isWeb ? "1.5" : `${Number(t.scaled("size-data", factor)) * 1.5}px`,
   });
@@ -441,7 +447,7 @@ function PreviewTile({ tile, last }: { tile: (typeof TASK_PREVIEW)[number]["tile
     <View
       position="relative"
       backgroundColor={ground as never}
-      {...((ring !== undefined ? { boxShadow: ring } : {}) as object)}
+      {...(shadowOf(ring) as object)}
       borderRadius={radius as never}
       paddingTop={7}
       paddingRight={9}
@@ -449,16 +455,16 @@ function PreviewTile({ tile, last }: { tile: (typeof TASK_PREVIEW)[number]["tile
       paddingLeft={9}
       marginBottom={below}
     >
+      <RingEdge shadow={ring} radius={radius} />
       <View flexDirection="row" alignItems="center" gap={6}>
         <Text
-          {...(line(0.96) as object)}
+          {...(line(0.96, selected ? 600 : 400) as object)}
           {...(oneLine as object)}
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
           minWidth={0}
           {...({ letterSpacing: isWeb ? "-0.01em" : Number(t.scaled("size-data", 0.96)) * -0.01 } as object)}
-          fontWeight={selected ? "600" : "400"}
           color={(wash === "success" ? t.v("dim") : t.v("text")) as never}
         >
           {tile.title}
@@ -511,8 +517,10 @@ function WorkPreview({ look }: { look: WorkLook }): JSX.Element {
                   borderRadius={999}
                   flexShrink={0}
                   backgroundColor={t.v(done ? "ok" : "accent") as never}
-                  {...(done ? {} : ({ boxShadow: `0 0 0 3px ${t.mix(t.v("accent"), 18, "transparent")}` } as object))}
-                />
+                  {...(done ? {} : (shadowOf(`0 0 0 3px ${t.mix(t.v("accent"), 18, "transparent")}`) as object))}
+                >
+                  {done ? null : <RingEdge shadow={`0 0 0 3px ${t.mix(t.v("accent"), 18, "transparent")}`} radius={4} />}
+                </View>
                 <Txt spec={head}>{state.label}</Txt>
                 <Txt spec={{ ...head, weight: 400, color: "dim" }} marginLeft="auto">
                   {state.note}

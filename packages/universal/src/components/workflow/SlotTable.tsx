@@ -31,6 +31,7 @@ import {
   slotTypeWords,
   summarizeSchema,
 } from "@jaira/ui/slotTableModel";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Box, Details, FieldName, Live, Pick, ROW, SlotOpt, SlotOptWords, SlotsHead, SmallButton, Sub, markOf, useLists, useReadOnly, useReading, type Mark } from "./controls";
@@ -82,7 +83,7 @@ const SLOT_TRACKS = (optional: boolean): Track[] => (optional ? [1, 1.3, 1.4, "a
 function TypeWords({ children, title, mark = "" }: { children: string; title?: string | undefined; mark?: Mark }): JSX.Element {
   const reading = useReading();
   return (
-    <Txt spec={{ voice: "data", scale: 11 / 12, color: mark === "bad" ? "bad" : mark === "warn" ? "warn" : "dim", ...(mark !== "" ? { weight: 600 } : {}) }} {...(reading ? {} : { numberOfLines: 1, ellipsizeMode: "tail" })} {...({ title } as object)}>
+    <Txt spec={{ voice: "data", scale: 11 / 12, color: mark === "bad" ? "bad" : mark === "warn" ? "warn" : "dim", ...(mark !== "" ? { weight: 600 } : {}) }} {...(reading ? {} : { numberOfLines: 1, ellipsizeMode: "tail" })} {...(tip(title) as object)}>
       {children}
     </Txt>
   );
@@ -144,7 +145,7 @@ export function SlotTypePicker({
         list
       </SlotOpt>
       {type.name === "artifact" ? (
-        <Box value={type.mediaType ?? ""} onChange={(mediaType) => onChange({ ...type, mediaType })} placeholder={DEFAULT_MEDIA_TYPE} size={ROW} title={MEDIA_TITLE} flexGrow={1} flexShrink={1} flexBasis={60} width="auto" />
+        <Box value={type.mediaType ?? ""} onChange={(mediaType) => onChange({ ...type, mediaType })} placeholder={DEFAULT_MEDIA_TYPE} size={ROW} {...(tip(MEDIA_TITLE) as object)} flexGrow={1} flexShrink={1} flexBasis={60} width="auto" />
       ) : null}
       {onLink !== undefined ? <LinkToggle linked={false} onToggle={() => onLink("")} /> : null}
     </View>
@@ -277,7 +278,7 @@ export function SlotTable({
                       {values !== undefined ? (
                         <Pick value={row.default} options={defaultChoicesOf(values, row.default, !(defaultsLive && row.default.length > 0))} onChange={(d) => edit(i, { default: d })} title="the default — one of the values this slot allows" />
                       ) : (
-                        <Box value={row.default} onChange={(d) => edit(i, { default: d })} placeholder={DEFAULT_PLACEHOLDER} title={DEFAULT_TITLE} />
+                        <Box value={row.default} onChange={(d) => edit(i, { default: d })} placeholder={DEFAULT_PLACEHOLDER} {...(tip(DEFAULT_TITLE) as object)} />
                       )}
                     </Live>
                   </Boxed>
@@ -294,7 +295,7 @@ export function SlotTable({
                 <SlotGroup first={i === 0}>
                   <Grid tracks={tracks}>
                     {[
-                      <Box key="n" value={row.name} onChange={(name) => edit(i, { name })} placeholder={namePlaceholderOf(optional)} size={ROW} title={nameTitleOf(row)} />,
+                      <Box key="n" value={row.name} onChange={(name) => edit(i, { name })} placeholder={namePlaceholderOf(optional)} size={ROW} {...(tip(nameTitleOf(row)) as object)} />,
                       <SlotTypePicker key="t" row={row} targets={targets} mark={typeMark} onChange={(type) => edit(i, { type })} onLink={(ref) => onChange(linkedRows(rows, i, ref))} />,
                       <Box
                         key="b"
@@ -305,7 +306,7 @@ export function SlotTable({
                         listed={lists.bindings}
                         mark={markOf(bindingMark)}
                         disabled={row.structured === true}
-                        title={bindingTitleOf(row, emptyBindingMeans)}
+                        {...(tip(bindingTitleOf(row, emptyBindingMeans)) as object)}
                       />,
                       ...(optional
                         ? [

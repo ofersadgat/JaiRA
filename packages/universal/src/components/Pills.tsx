@@ -1,6 +1,8 @@
 import type { JSX } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import { layoutPills, type PillCounts } from "@jaira/ui/pillModel";
+import { pressedOn } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Pill } from "./Pill";
@@ -37,7 +39,7 @@ export function Pills({
       ))}
       {rest > 0 ? (
         <View flexDirection="row" alignItems="center" paddingVertical={1} paddingHorizontal={3} flexShrink={0}>
-          <Txt spec={{ voice: "data", scale: 0.8, weight: 500, lineHeight: { px: 15 }, tabular: true, color: worst === null ? "tok-hint" : INK[worst] }} whiteSpace="nowrap" {...({ title: `${rest} more` } as object)}>
+          <Txt spec={{ voice: "data", scale: 0.8, weight: 500, lineHeight: { px: 15 }, tabular: true, color: worst === null ? "tok-hint" : INK[worst] }} whiteSpace="nowrap" {...(tip(`${rest} more`) as object)}>
             +{rest}
           </Txt>
         </View>
@@ -48,7 +50,7 @@ export function Pills({
   if (onClear === undefined) return <View {...row}>{inner}</View>;
   void t;
   return (
-    <Press onPress={(e) => onClear(isWeb ? (e as unknown as { currentTarget: HTMLElement }).currentTarget : undefined)} title={clearTitle} label={clearTitle} {...row}>
+    <Press onPress={(e) => onClear(pressedOn(e) as HTMLElement | undefined)} title={clearTitle} label={clearTitle} {...row}>
       {inner}
     </Press>
   );

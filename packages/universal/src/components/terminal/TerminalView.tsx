@@ -24,6 +24,7 @@ import {
   type TerminalTone,
 } from "@jaira/ui/terminalModel";
 import { base64Of } from "@jaira/ui/valueViewMeta";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { copyText } from "@mist-weaver-framework/ui";
 import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, textFont } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
@@ -395,7 +396,7 @@ function useTicking(running: boolean): number {
 
 export function pressedAt(e: GestureResponderEvent): { x: number; y: number } {
   const el = (e as unknown as { currentTarget?: { getBoundingClientRect?: () => DOMRect } }).currentTarget;
-  const rect = isWeb && typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect() : undefined;
+  const rect = anchorRectOf(el) ?? undefined;
   return rect !== undefined ? { x: rect.right, y: rect.bottom + 4 } : { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY + 12 };
 }
 

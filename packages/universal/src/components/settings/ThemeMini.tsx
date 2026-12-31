@@ -4,6 +4,7 @@ import { View } from "@tamagui/core";
 import { PALETTE_SURFACE, type BucketStyle, type JairaTheme, type Palette } from "@jaira/shared/browser";
 import { COLUMNS, PALETTE_CARDS, type MiniColors } from "@jaira/ui/paletteCardsModel";
 import { useTokens } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 
 /**
  * A palette's task board in miniature, in one theme or split light | dark for `system` — every colour
@@ -103,8 +104,9 @@ function Pane({ c, buckets, lanes, size }: { c: MiniColors; buckets: BucketStyle
                   borderWidth={1}
                   borderStyle="solid"
                   borderColor={c.tileEdge as never}
-                  {...(shadow !== undefined ? ({ boxShadow: shadow } as object) : {})}
+                  {...(shadowOf(shadow) as object)}
                 >
+                  <RingEdge shadow={shadow} radius={Math.max(0, c.r - 1)} border={1} />
                   <View position="absolute" left="9%" top="32%" width="50%" height="22%" borderRadius={1} backgroundColor={mix(c.ink, 42) as never} />
                   {status !== null ? (
                     <View position="absolute" right="8%" top="24%" width="22%" height="40%" borderRadius={6} backgroundColor={mix(status, 26) as never}>

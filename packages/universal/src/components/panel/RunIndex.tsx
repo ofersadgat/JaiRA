@@ -9,6 +9,7 @@ import type { DisplayItem } from "@jaira/ui/stepCompaction";
 import { Press, Txt, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { useSteadyHandlers } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Icon } from "./Icon";
 import { RailedRows, cssColour } from "./Rail";
@@ -272,6 +273,7 @@ const StepRow = memo(function StepRow({
     const ink = hovered && onGoTo !== undefined ? "text" : "dim";
     return (
       <>
+        <RingEdge shadow={ring} radius={folded ? 6 : 4} clipped />
         <View width={6} height={6} borderRadius={3} flexShrink={0} backgroundColor={t.v("dim") as never} />
         <Txt spec={{ voice: "data", scale: 1, weight: 600, color: toneInk ?? (on ? "accent" : "text") }} flexShrink={0} {...(node.superseded ? { textDecorationLine: "line-through", opacity: 0.5 } : {})}>
           {name}
@@ -299,7 +301,7 @@ const StepRow = memo(function StepRow({
   const go = { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3, paddingHorizontal: 6, borderRadius: folded ? 6 : 4, overflow: "hidden" } as const;
   const paint = (hovered: boolean): Record<string, unknown> => ({
     backgroundColor: ground ?? (hovered && onGoTo !== undefined ? t.v("fill-ghost-hover") : "transparent"),
-    ...(ring !== undefined ? { boxShadow: ring } : {}),
+    ...shadowOf(ring),
   });
   return (
     <View

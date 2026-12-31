@@ -17,6 +17,7 @@ import { ApprovalAskContext, WorkLookContext } from "@jaira/ui/workSummaryContex
 import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { useValuePanel } from "@jaira/ui/valuePanel";
 import { contextDropped, type ContextReading } from "@jaira/shared/browser";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
 import { useCanHover } from "@mist-weaver-framework/ui";
 import { onTouchElsewhere } from "@mist-weaver-framework/ui";
@@ -30,6 +31,7 @@ import { ValueView } from "./ValueView";
 import { LinkRootContext } from "../links/links";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
+import { MarkedBlock, usePageMark } from "../chat/pageMarks";
 import { FlatPageContext, SheetHeadContext, Slice, SliceLayoutContext, SliceTrunkContext } from "../chat/Paper";
 import { Near, Virtual } from "@mist-weaver-framework/ui";
 import { EarlierContext, STEP, type Earlier, earlierThan, firstDrawn, opening, startAt, steppedFrom, type Start } from "../chat/earlier";
@@ -550,8 +552,8 @@ const BlockRow = memo(function BlockRow(p: BlockRowProps): JSX.Element | null {
 function blockRowOf(p: BlockRowProps): JSX.Element | null {
   const { block, index: i } = p;
   const cutLine = p.cut > 0 ? <CutLine count={p.cut} /> : null;
-  // When the block happened (web): what a step picked in the Steps index is found by (`stepBlockOf`).
-  const span = isWeb ? spanOf(block) : {};
+  // When the block happened: what a step picked in the Steps index is found by (`stepBlockOf`).
+  const span = spanOf(block);
   const gap = gapBetween(p.after, startOfBlock(block));
   const before = (
     <>
@@ -566,9 +568,9 @@ function blockRowOf(p: BlockRowProps): JSX.Element | null {
         {before}
         {cutLine}
         <Virtual>
-          <View minWidth={0} {...(p.doomed ? { opacity: 0.38 } : {})} {...span}>
+          <MarkedBlock span={span} minWidth={0} {...(p.doomed ? { opacity: 0.38 } : {})}>
             <WorkBlockView entries={block.entries} working={p.open === true} sidechainOf={p.sidechainOf} onOpenSidechain={p.onOpenSidechain} artifacts={p.artifacts} narrated={p.narrated} calls={p.calls} />
-          </View>
+          </MarkedBlock>
         </Virtual>
       </>
     );
@@ -592,7 +594,7 @@ function blockRowOf(p: BlockRowProps): JSX.Element | null {
       {cutLine}
       {p.dropped !== undefined && context !== undefined ? <CompactionLine derived before={p.dropped.used} after={context.used} window={context.window ?? p.dropped.window} /> : null}
       <Virtual>
-        <View minWidth={0} {...(block.role === "user" ? { alignSelf: "flex-end", maxWidth: "78%" } : {})} {...span}>
+        <MarkedBlock span={span} minWidth={0} {...(block.role === "user" ? { alignSelf: "flex-end", maxWidth: "78%" } : {})}>
           <Message
             entry={block}
             {...(p.workflow !== undefined ? { workflow: p.workflow } : {})}
@@ -600,7 +602,7 @@ function blockRowOf(p: BlockRowProps): JSX.Element | null {
             {...(p.contextBefore !== undefined ? { contextBefore: p.contextBefore } : {})}
             doomed={p.doomed}
           />
-        </View>
+        </MarkedBlock>
       </Virtual>
     </>
   );
@@ -710,11 +712,10 @@ function LoadEarlier({ onPress }: { onPress: () => void }): JSX.Element {
   );
 }
 
-/** A block's first and last moments, stamped on its element (`data-from`, `data-to`); none for a block with no time. */
-function spanOf(block: Parameters<typeof startOfBlock>[0]): Record<string, number> {
+/** A block's first and last moments; none for a block with no time. */
+function spanOf(block: Parameters<typeof startOfBlock>[0]): { from: number; to: number } | undefined {
   const from = startOfBlock(block);
-  if (from === undefined) return {};
-  return { "data-from": from, "data-to": endOfBlock(block) ?? from };
+  return from === undefined ? undefined : { from, to: endOfBlock(block) ?? from };
 }
 
 /** A sub-transcript, for a subagent's conversation under its call — its own doorways walk on. */
@@ -877,9 +878,8 @@ function Message({
   /** Where the pointer, or a press, reaches the message (only with the host's rail). */
   const reach: Record<string, unknown> = rails === undefined ? {} : rails.press !== undefined ? { onPress: rails.press.toggle, onTouchStart: rails.press.touch } : hover;
 
-  // `data-day`: what the day chip over the scroller reads (web; a phone's chip is not drawn).
+  // What the day chip over the page reads.
   const day = dayLabelOf(entry.at);
-  const stamped = isWeb && day !== undefined ? { "data-day": day } : {};
   // The workflow's words open its definition — the file they were written in (`panel.openState`).
   const panel = useValuePanel();
   const openState = panel?.openState;
@@ -888,7 +888,7 @@ function Message({
   if (entry.role === "user") {
     const sent = entry.by !== undefined;
     return (
-      <Reach reach={reach} {...stamped} minWidth={0} marginTop={14} marginBottom={10} {...(doomed ? { opacity: 0.38 } : {})} {...(sent ? { flexDirection: "column", alignItems: "flex-end" } : {})}>
+      <Reach reach={reach} day={day} minWidth={0} marginTop={14} marginBottom={10} {...(doomed ? { opacity: 0.38 } : {})} {...(sent ? { flexDirection: "column", alignItems: "flex-end" } : {})}>
         {source(false)}
         <View
           paddingVertical={8}
@@ -911,14 +911,14 @@ function Message({
   }
   if (entry.role === "assistant") {
     return (
-      <Reach reach={reach} {...stamped} minWidth={0} marginTop={10} marginBottom={14} {...(doomed ? { opacity: 0.38 } : {})}>
+      <Reach reach={reach} day={day} minWidth={0} marginTop={10} marginBottom={14} {...(doomed ? { opacity: 0.38 } : {})}>
         {entry.withdrawn === true ? <Withdrawn>{body}</Withdrawn> : said || entry.output !== undefined ? body : <Empty>(no answer was recorded)</Empty>}
         {rail}
       </Reach>
     );
   }
   return (
-    <Reach reach={reach} {...stamped} minWidth={0} marginTop={10} marginBottom={14} paddingTop={1} paddingBottom={1} paddingLeft={12} {...(doomed ? { opacity: 0.38 } : {})} {...(edge(t, { left: 2 }, "rule") as object)}>
+    <Reach reach={reach} day={day} minWidth={0} marginTop={10} marginBottom={14} paddingTop={1} paddingBottom={1} paddingLeft={12} {...(doomed ? { opacity: 0.38 } : {})} {...(edge(t, { left: 2 }, "rule") as object)}>
       {entry.by !== undefined ? (
         <TagLine role={entry.role}>{source(true)}</TagLine>
       ) : (
@@ -1010,7 +1010,7 @@ function Source({ by, workflow, onOpen, tagged }: { by: MessageAuthor; workflow:
     );
   }
   return (
-    <View {...(pill(false) as object)} {...place} {...({ title } as object)}>
+    <View {...(pill(false) as object)} {...place} {...(tip(title) as object)}>
       {words(false)}
     </View>
   );
@@ -1047,16 +1047,19 @@ function TagLine({ role, children }: { role: string; children: ReactNode }): JSX
  * A message's box, reachable: the pointer's hover, or — with no pointer that hovers — a press, which
  * shows the rail or puts it away. A plain box when the host draws no rail.
  */
-function Reach({ reach, children, ...box }: { reach: Record<string, unknown>; children: ReactNode } & Record<string, unknown>): JSX.Element {
+function Reach({ reach, day, children, ...box }: { reach: Record<string, unknown>; day: string | undefined; children: ReactNode } & Record<string, unknown>): JSX.Element {
+  const mark = usePageMark(day !== undefined ? { day } : {});
   if (typeof reach.onPress === "function") {
     return (
       <Pressable onPress={reach.onPress as () => void} onTouchStart={reach.onTouchStart as () => void} style={{ minWidth: 0 }}>
-        <View {...(box as object)}>{children}</View>
+        <View ref={mark as never} {...(box as object)}>
+          {children}
+        </View>
       </Pressable>
     );
   }
   return (
-    <View {...(reach as object)} {...(box as object)}>
+    <View ref={mark as never} {...(reach as object)} {...(box as object)}>
       {children}
     </View>
   );

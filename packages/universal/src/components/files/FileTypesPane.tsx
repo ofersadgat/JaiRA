@@ -1,11 +1,13 @@
 import { Component, useEffect, useState, type ErrorInfo, type JSX, type ReactNode } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import { LINE_HEIGHT, PANE_FAMILIES, TAB_SIZES, editorKnobApplies, typeNameOf, type EditorKind, type EditorLook, type FileSource, type PaneFamily, type RendererChoices, type RendererEdit, type RenderView } from "@jaira/shared/browser";
 import { takeEditorFront } from "@jaira/ui/editorFront";
 import { EDITOR_THEMES, EDITOR_THEME_APP, editorThemeSpec } from "@jaira/ui/editorThemes";
 import { EMPTY_CONTEXT } from "@jaira/ui/emptySurfaceContext";
 import { KINDS, KNOB_SWITCHES, KNOB_WORDS, VIEWS, fileTypesModel, sampleFor, typeIsSet, type Subject } from "@jaira/ui/fileTypesModel";
 import { RENDER_KINDS, type FileRenderer, type RenderKind } from "@jaira/ui/fileTypes";
+import { ScrollBox } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, useHover, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Chip } from "../form/inputs";
@@ -160,7 +162,7 @@ export function FileTypesPane({
             {named === null ? `All ${family.label.toLowerCase()}` : named.label}
           </Txt>
           <View flex={1} minWidth={0} />
-          <Txt register="app-secondary" ellip flexShrink={1} {...(at.mime !== null ? { title: at.mime } : {})}>
+          <Txt register="app-secondary" ellip flexShrink={1} {...(tip(at.mime) as object)}>
             {at.mime === null ? `${membersOf(at.family).length} types — a value shows where they agree` : at.mime}
           </Txt>
         </View>
@@ -487,7 +489,7 @@ function Swatches({ theme }: { theme: string | null }): JSX.Element | null {
   const spec = theme === null ? undefined : editorThemeSpec(theme);
   if (spec === undefined) return null;
   return (
-    <View flexDirection="row" gap={3} flexShrink={0} {...({ title: spec.source } as object)}>
+    <View flexDirection="row" gap={3} flexShrink={0} {...(tip(spec.source) as object)}>
       {[spec.bg, spec.keyword, spec.string, spec.func, spec.type].map((colour, at) => (
         <View key={at} width={12} height={12} borderRadius={3} backgroundColor={colour as never} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)} />
       ))}
@@ -595,14 +597,14 @@ function RendererPreview({ mime, renderer, view }: { mime: string; renderer: Fil
   const Surface = renderer.surface;
   const doc: FileSource = { layer: "project", path: "sample", file: "sample", mime, text, exists: true };
   return (
-    // The body scrolls on web (`overflow: auto`): an editor is at least 200 tall, ten more than this box,
-    // so it has a scrollbar down its side and the surface is that much narrower. A phone clips.
-    <View height={190} flexDirection="column" {...((isWeb ? { overflow: "auto", ...viewScrollbarProps(t) } : { overflow: "hidden" }) as object)}>
+    // The body scrolls: an editor is at least 200 tall, ten more than this box, so it has a scrollbar
+    // down its side and the surface is that much narrower.
+    <ScrollBox height={190} flexDirection="column">
       <PreviewBoundary label={renderer.label}>
         <HideEditorActions>
           <Surface doc={doc} busy={false} onSave={view === "write" ? setText : () => undefined} context={{ ...EMPTY_CONTEXT, view }} />
         </HideEditorActions>
       </PreviewBoundary>
-    </View>
+    </ScrollBox>
   );
 }

@@ -34,6 +34,7 @@ import {
   type PinRow,
 } from "@jaira/ui/modelPicker";
 import { modelWindowOf } from "@jaira/ui/usageCards";
+import { tip } from "@mist-weaver-framework/ui";
 import { ENTER_KEEPS_FOCUS, Press, TITLE_BAND, Txt, edge, font, hoverProps, placeholderColor, scrollbarProps, useCanHover, useHover, useTokens, viewScrollbarProps } from "@mist-weaver-framework/ui";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
@@ -800,7 +801,7 @@ function VersionRow({ row, route, live, pinned, height, big = false, onPick, onP
         {own ? (
           <ModelWindow route={route} model={row.id} />
         ) : cost !== undefined ? (
-          <Txt spec={{ ...small, color: "dim", tabular: true }} flexShrink={0} {...({ title: cost.title } as object)}>
+          <Txt spec={{ ...small, color: "dim", tabular: true }} flexShrink={0} {...(tip(cost.title) as object)}>
             {cost.text}
           </Txt>
         ) : null}

@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from "react";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import { processEnded, type ProcessSummary } from "@jaira/shared/browser";
 import { fromLabelOf, nextStatesOf, processStepsOf } from "@jaira/ui/processTaskModel";
 import { processes } from "@jaira/ui/processStore";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type MutableRefObject, type ReactNode } from "react";
-import { Pressable } from "react-native";
+import { Dimensions, Pressable } from "react-native";
 import { isWeb } from "@tamagui/core";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { useCanHover } from "@mist-weaver-framework/ui";
@@ -91,8 +91,17 @@ export function useHoverFloat(linger = 160): HoverFloat {
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (!open || !isWeb || typeof window === "undefined") return undefined;
+    if (!open) return undefined;
     const follow = (): void => measure();
+    if (!isWeb) {
+      // The window resized; and nothing says a scroll went by under the pointer, so it is asked for.
+      const sized = Dimensions.addEventListener("change", follow);
+      const moved = setInterval(follow, 250);
+      return () => {
+        sized.remove();
+        clearInterval(moved);
+      };
+    }
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
     return () => {

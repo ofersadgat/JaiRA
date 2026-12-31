@@ -35,6 +35,7 @@ import type { WorkEntry } from "@jaira/ui/transcript";
 import { Press, Txt, edge, faceOf, useHover } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Pulse } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { AskSpot } from "../chat/askSpot";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
 import { Float } from "../floats/Float";
@@ -222,6 +223,7 @@ function Chip({ chip, rowOf }: Rows & { chip: WorkChip }): JSX.Element {
   const hue = chip.live ? String(t.v("accent")) : chip.failed + chip.denied + chip.notRun > 0 ? String(t.v("bad")) : hueOfKind(t, chip.kind);
   const [hovered, setHovered] = useState(false);
   const on = hover.open || hovered;
+  const ring = `inset 0px 0px 0px ${chip.live ? 1.5 : 1}px ${chip.live ? hue : t.mix(hue, 22, "transparent")}`;
   return (
     <>
       <Tap hover={hover} style={{ flexShrink: 0 }}>
@@ -237,7 +239,7 @@ function Chip({ chip, rowOf }: Rows & { chip: WorkChip }): JSX.Element {
         paddingRight={8}
         borderRadius={999}
         backgroundColor={t.mix(hue, on ? 20 : 11, "transparent") as never}
-        {...({ boxShadow: `inset 0px 0px 0px ${chip.live ? 1.5 : 1}px ${chip.live ? hue : t.mix(hue, 22, "transparent")}` } as object)}
+        {...(shadowOf(ring) as object)}
         {...REACHED}
         {...(hover.hovers
           ? {
@@ -253,6 +255,7 @@ function Chip({ chip, rowOf }: Rows & { chip: WorkChip }): JSX.Element {
             }
           : {})}
       >
+        <RingEdge shadow={ring} radius={999} />
         {chip.live ? <Pulse color="accent" /> : <Icon name={chip.icon as IconName} size={12} color={hue} />}
         <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: "text", lineHeight: 1 }} numberOfLines={1}>
           {chip.label}
@@ -382,13 +385,16 @@ function More({ n, before, onPress, onWidth }: { n: number; before: boolean; onP
       alignItems="center"
       justifyContent="center"
       {...(onWidth !== undefined ? { onLayout: (e: LayoutChangeEvent) => onWidth(e.nativeEvent.layout.width) } : {})}
-      {...({ boxShadow: `inset 0px 0px 0px 1px ${String(t.v("line"))}` } as object)}
+      {...(shadowOf(`inset 0px 0px 0px 1px ${String(t.v("line"))}`) as object)}
       box={({ hovered }) => ({ backgroundColor: hovered ? t.v("panel-2") : t.v("panel") })}
     >
       {({ hovered }) => (
-        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: hovered ? "text" : "dim", lineHeight: 1, tabular: true }}>
-          {`+${n}`}
-        </Txt>
+        <>
+          <RingEdge shadow={`inset 0px 0px 0px 1px ${String(t.v("line"))}`} radius={999} />
+          <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 500, color: hovered ? "text" : "dim", lineHeight: 1, tabular: true }}>
+            {`+${n}`}
+          </Txt>
+        </>
       )}
     </Press>
   );

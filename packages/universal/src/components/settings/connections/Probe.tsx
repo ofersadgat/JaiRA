@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type JSX, type ReactNode } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { View } from "@tamagui/core";
+import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Button } from "@mist-weaver-framework/ui";
@@ -148,7 +149,7 @@ export function ProbeRow({
       </View>
       <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0}>
         {typeof at === "string" ? (
-          <Txt spec={{ ...ROW, color: weights || up ? "text" : "dim" }} numberOfLines={1} {...(title !== undefined ? { title } : {})}>
+          <Txt spec={{ ...ROW, color: weights || up ? "text" : "dim" }} numberOfLines={1} {...(tip(title) as object)}>
             {at}
           </Txt>
         ) : (

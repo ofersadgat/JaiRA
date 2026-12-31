@@ -38,7 +38,7 @@ import { SettingsSections } from "../components/settings/SettingsSections";
 import { SettingsCrumb } from "../components/settings/SettingsCrumb";
 import { ChatListPanel, type ChatArrange } from "../components/chat/ChatListPanel";
 import { useChatSurface } from "../components/chat/surface";
-import { anchorRectOf } from "../components/floats/anchor";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
 import { HealthPop } from "../components/floats/HealthCard";
 import { FolderBrowser } from "../components/floats/FolderBrowser";
 import { AddWorkspacePop } from "../components/floats/AddWorkspace";

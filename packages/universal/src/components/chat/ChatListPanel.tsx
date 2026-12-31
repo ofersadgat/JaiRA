@@ -4,12 +4,14 @@ import { View, isWeb } from "@tamagui/core";
 import { CHAT_GROUP_LABELS, CHAT_WHENS, CHAT_WHEN_LABELS, CHAT_WHEN_SHORT, arrangeConversations, whenOf, type ChatGroup, type ChatSort, type ChatWhen, agoOf, chatRowMenu, controlsOf, deleteAskOf, emptyListText, forkTitleOf, isUnread, renamedTitle, shownConversations, type ChatRow } from "@jaira/ui/chatListModel";
 import type { AskSpec } from "@jaira/ui/menuTypes";
 import { projectName } from "@jaira/ui/projects";
+import { anchorRectOf } from "@mist-weaver-framework/ui";
+import { taskPaneEntryOf } from "@jaira/ui/splitModel";
 import { copyText } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, ENTER_KEEPS_FOCUS, Press, Txt, edge, font, scrollbarProps, useHover } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { ProjectChip } from "../ProjectChip";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
-import { pressWasDrag } from "../../app/placeDrag";
+import { dragProps, pressWasDrag } from "../../app/placeDrag";
 import { Icon } from "../panel/Icon";
 import { AskDialog } from "../files/AskDialog";
 import { ListHead, type SortHead } from "../ListHead";
@@ -297,9 +299,9 @@ function Row({
   return (
     // A row's own actions behind a ⋯ that shows on hover, over its right end (the sidebar mockups,
     // board 28) — the menu its right-click opens, for a person who does not know to right-click. A
-    // sibling of the row's button, not inside it: a button in a button is not one. On web it can be
-    // dragged onto a pane (decision 0025, `placeDrag.ts`): it says what it is.
-    <View {...(hover as object)} position="relative" {...((isWeb ? { "data-drag-task": task.taskId, "data-drag-project": homeOf(task, surface) ?? "", "data-drag-label": task.title } : {}) as object)}>
+    // sibling of the row's button, not inside it: a button in a button is not one. It can be dragged
+    // onto a pane (decision 0025, `placeDrag.ts`).
+    <View {...(hover as object)} position="relative" {...({ "data-drag-task": task.taskId } as object)} {...(dragProps(() => ({ entry: taskPaneEntryOf(task.taskId, homeOf(task, surface) || undefined), label: task.title, kind: "pane" })) as object)}>
     <Press
       onPress={onOpen}
       // A phone has no right button: a long press opens the row's menu where the finger is.
@@ -348,11 +350,11 @@ function Row({
         </>
       )}
     </Press>
-    {hovered && isWeb ? (
+    {hovered ? (
       <Press
         onPress={(e) => {
-          const box = (e as unknown as { currentTarget: HTMLElement }).currentTarget.getBoundingClientRect();
-          onMenu(box.right - MENU_WIDTH, box.bottom + 4);
+          const box = anchorRectOf(e.currentTarget);
+          onMenu(box === null ? e.nativeEvent.pageX : box.right - MENU_WIDTH, box === null ? e.nativeEvent.pageY : box.bottom + 4);
         }}
         label={`${task.title}: more`}
         title="more"

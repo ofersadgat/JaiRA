@@ -10,11 +10,15 @@ import { askingInstanceOf, hasAsking } from "@jaira/ui/stateSurfaceModel";
 import { invoke } from "@jaira/ui/store";
 import { nodeAt } from "@jaira/ui/trail";
 import { useNow } from "@jaira/ui/workSummaryContext";
+import { Splitter } from "../files/Splitter";
+import { PANE, PANE_DEFAULTS } from "@jaira/ui/uiState";
+import { tip } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Txt, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { NoneRow, PanelRow, PanelSection, valueRows } from "./PanelViews";
 import { RunIndex } from "./RunIndex";
 import { SpIcon } from "./SidePanel";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /** What the Steps tab needs from the panel's host (`faces.tsx`'s `stepsBody`). */
 export interface StepsHost {
@@ -118,33 +122,18 @@ export function StepsBody({ detail, entry, convo, project, host }: { detail: Tas
   );
 }
 
-/** The divider between the index and the card, dragged to size the index (web). */
+/** The divider between the index and the card, dragged to size the index. */
 function Split({ height, onHeight }: { height: number; onHeight: (height: number) => void }): JSX.Element {
   const t = useTokens();
-  const [hot, setHot] = useState(false);
-  const drag = (e: { clientY: number; preventDefault?: () => void }): void => {
-    const start = e.clientY;
-    const from = height;
-    const move = (ev: PointerEvent): void => onHeight(Math.round(Math.max(30 * 4 + 8, Math.min(2000, from + ev.clientY - start))));
-    const up = (): void => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
   return (
-    <View
-      flexShrink={0}
-      height={9}
-      marginHorizontal={10}
-      position="relative"
-      role="separator"
-      {...({ onPointerDown: drag, onMouseEnter: () => setHot(true), onMouseLeave: () => setHot(false), cursor: "row-resize", title: "Drag to resize the list" } as object)}
-    >
-      <View position="absolute" left={0} right={0} top={4} height={1} backgroundColor={t.v("line") as never} />
-      <View position="absolute" left="50%" top={2} width={34} height={5} marginLeft={-17} borderRadius={3} backgroundColor={t.v(hot ? "accent" : "rule") as never} />
-    </View>
+    <Splitter orientation="horizontal" size={9} box={{ marginLeft: 10, marginRight: 10 }} value={height} onChange={(next) => onHeight(Math.round(next))} min={30 * 4 + 8} max={2000} reset={PANE_DEFAULTS[PANE.panelSteps]!} label="Resize the list" title="Drag to resize the list">
+      {(lit) => (
+        <>
+          <View position="absolute" left={0} right={0} top={4} height={1} backgroundColor={t.v("line") as never} />
+          <View position="absolute" left="50%" top={2} width={34} height={5} marginLeft={-17} borderRadius={3} backgroundColor={t.v(lit ? "accent" : "rule") as never} />
+        </>
+      )}
+    </Splitter>
   );
 }
 
@@ -152,7 +141,7 @@ function Split({ height, onHeight }: { height: number; onHeight: (height: number
 function Badge({ status }: { status: string }): JSX.Element {
   const hue = status === "running" || status === "interrupted" ? "accent" : status === "waiting_for_user" ? "warn" : status === "completed" ? "ok" : status === "failed" || status === "blocked" || status === "timeout" ? "bad" : "dim";
   return (
-    <Txt spec={{ voice: "app", scale: 13 / 12.5, color: hue }} width={16} textAlign="center" flexShrink={0}>
+    <Txt spec={{ voice: "app", scale: 13 / 12.5, color: hue }} width={16} textAlign="center" flexShrink={0} {...glyphFace(BADGE[status] ?? "")}>
       {BADGE[status] ?? "·"}
     </Txt>
   );
@@ -216,7 +205,7 @@ function StepCard({
         <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} flexShrink={0}>
           {name}
         </Txt>
-        <Txt spec={{ voice: "app", scale: 1, color: "dim" }} fontSize={t.scaled("size-data", 10 / 12)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", (10 / 12) * 1.5))}px` : undefined} ellip flex={1} minWidth={0} textAlign="right" title={path.join(" › ")}>
+        <Txt spec={{ voice: "app", scale: 1, color: "dim" }} fontSize={t.scaled("size-data", 10 / 12)} lineHeight={t.replayed ? `${Number(t.scaled("size-data", (10 / 12) * 1.5))}px` : undefined} ellip flex={1} minWidth={0} textAlign="right" {...(tip(path.join(" › ")) as object)}>
           {path.slice(0, -1).join(" › ")}
         </Txt>
         {onGraph !== undefined ? <SpIcon icon="workflow" label="Show it on its state's graph, with how it ran" onPress={onGraph} /> : null}

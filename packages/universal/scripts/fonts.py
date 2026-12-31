@@ -44,6 +44,11 @@ def cut(src: str, name: str, location: dict) -> None:
     inst["OS/2"].usWeightClass = 400
     inst["OS/2"].fsSelection = (inst["OS/2"].fsSelection & ~0b1100001) | 0b1000000
     inst["head"].macStyle = 0
+    # The style attributes still say the size the face was cut at, and DirectWrite adds that to the family's
+    # name: at 9, 14, 18 and 24 it was "DMSans_700_14 14pt", which nothing asks for, so JaiRA for Windows
+    # drew those sizes in the system's font (2026-12-30).
+    if "STAT" in inst:
+        del inst["STAT"]
     inst.save(os.path.join(OUT, f"{name}.ttf"))
 
 

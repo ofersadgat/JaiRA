@@ -1,6 +1,7 @@
 import type { JSX, MouseEvent as ReactMouseEvent } from "react";
 import { Text, View, isWeb } from "@tamagui/core";
 import type { NextMove } from "@jaira/shared/browser";
+import { tip as titled } from "@mist-weaver-framework/ui";
 import { faceOf } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 
@@ -54,7 +55,8 @@ export function NextChips({
           <View
             key={move.path.join("/")}
             render="button"
-            {...((isWeb ? { type: "button", disabled, title: tip(move, name), onClick: () => onMove(move) } : { onPress: () => onMove(move), disabled }) as object)}
+            {...((isWeb ? { type: "button", disabled, onClick: () => onMove(move) } : { onPress: () => onMove(move), disabled }) as object)}
+            {...(titled(tip(move, name)) as object)}
             display={isWeb ? ("inline-flex" as "flex") : "flex"}
             flexDirection="row"
             alignItems="center"
@@ -75,14 +77,14 @@ export function NextChips({
             {...((isWeb ? { cursor: disabled ? "default" : "pointer", style: { whiteSpace: "nowrap", color: lit(ink, t.v("accent")) } } : {}) as object)}
           >
             <Text
-              {...({ ...faceOf(t, "data", 500, size), fontSize: size, lineHeight, fontWeight: "500" } as object)}
+              {...({ fontWeight: "500", ...faceOf(t, "data", 500, size), fontSize: size, lineHeight } as object)}
               color={arrowInk as never}
               {...(isWeb ? { "aria-hidden": true } : {})}
             >
               {move.way === "back" ? "↩" : "→"}
             </Text>
             <Text
-              {...({ ...faceOf(t, "app", 500, size), fontSize: size, lineHeight, fontWeight: "500" } as object)}
+              {...({ fontWeight: "500", ...faceOf(t, "app", 500, size), fontSize: size, lineHeight } as object)}
               {...((isWeb ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { numberOfLines: 1 }) as object)}
               minWidth={0}
               // The name's ink is the chip's on web, inherited, so the chip's hover reaches it. Not

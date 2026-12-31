@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 import { ScrollView } from "react-native";
-import { View, isWeb } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { FileSource } from "@jaira/shared/browser";
 import { HALF_GLYPHS, HALF_WORDS, filePanelOf, nextHalf, type FileSelection } from "@jaira/ui/filesModel";
 import type { FileSurfaceContext } from "@jaira/ui/fileTypes";

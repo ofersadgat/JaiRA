@@ -7,6 +7,7 @@ import { acceptOffer, close, crumbOf, forward, historyButton, historyKey, kindWo
 import { labelPlan } from "@jaira/ui/panelTabs";
 import { DRAG_REGION, DragStrip, PLAIN_SCROLLER, Press, Txt, WINDOW_GUTTER, edge, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
+import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
 import { Icon } from "./Icon";
 import { bodyMotion } from "./panelMotion";
 import { isDesktop, tip, onWindowButton, onWindowKey } from "@mist-weaver-framework/ui";
@@ -310,7 +311,8 @@ function PanelRail({ stack, face, onStack, onUnfold, top = false }: { stack: Pan
               <View position="relative">
                 <Icon name={tab.icon} size={17} color={String(on ? t.v("accent") : t.v("text"))} />
                 {shown ? (
-                  <View position="absolute" top={-5} right={-9} minWidth={14} paddingHorizontal={3} borderRadius={7} backgroundColor={colourOr(t, "panel-3", "panel") as never} {...({ boxShadow: `0 0 0 1px ${String(t.v("line"))}` } as object)}>
+                  <View position="absolute" top={-5} right={-9} minWidth={14} paddingHorizontal={3} borderRadius={7} backgroundColor={colourOr(t, "panel-3", "panel") as never} {...(shadowOf(`0 0 0 1px ${String(t.v("line"))}`) as object)}>
+                    <RingEdge shadow={`0 0 0 1px ${String(t.v("line"))}`} radius={7} />
                     <Txt spec={{ voice: "data", scale: 1, weight: 600, color: tab.tone === "amber" ? "warn" : tab.tone === "accent" ? "accent" : tab.tone === "red" ? "bad" : "dim", lineHeight: { px: 14 } }} fontSize={9} textAlign="center">
                       {String(tab.count)}
                     </Txt>
@@ -466,7 +468,7 @@ export function SidePanel({
   );
   const name = (
     <View flexDirection="row" alignItems="baseline" gap={8} minWidth={0}>
-      <Txt spec={{ voice: "app", scale: 1.08, weight: 600, lineHeight: 1.3 }} ellip minWidth={0} flexShrink={1} title={topFace.titleText}>
+      <Txt spec={{ voice: "app", scale: 1.08, weight: 600, lineHeight: 1.3 }} ellip minWidth={0} flexShrink={1} {...(tip(topFace.titleText) as object)}>
         {topFace.title}
       </Txt>
       {pushed ? (

@@ -2,6 +2,7 @@ import { useMemo, useState, type JSX } from "react";
 import { useWindowDimensions } from "react-native";
 import { View } from "@tamagui/core";
 import { ActivityBar } from "@mist-weaver-framework/threads-ui";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, landmark, useTokens } from "@mist-weaver-framework/ui";
 import type { PendingApproval, PendingInteraction, PendingQuestion, ProjectSummary, ProjectTask } from "@jaira/shared/browser";
 import { SHARED_SESSION } from "@jaira/shared/browser";
@@ -128,7 +129,7 @@ function NoticeItem({
           {noticeMeta(notice, now)}
         </Txt>
         {more > 0 ? (
-          <Txt register="app-secondary" flexShrink={0} {...({ title: moreTitle(more) } as object)}>
+          <Txt register="app-secondary" flexShrink={0} {...(tip(moreTitle(more)) as object)}>
             +{more}
           </Txt>
         ) : null}

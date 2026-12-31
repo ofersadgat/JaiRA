@@ -24,6 +24,7 @@ import { Splitter } from "../components/files/Splitter";
 import { CrashBoundary, LooseErrorBanner } from "../components/floats/CrashScreen";
 import { Disconnected } from "../components/floats/Disconnected";
 import { ShellFloats } from "../components/floats/ShellFloats";
+import { isDesktop } from "@mist-weaver-framework/ui";
 import { DRAG_REGION, DragStrip, edge, landmark } from "@mist-weaver-framework/ui";
 import { TokenRoot, useLook, useTokens } from "@mist-weaver-framework/ui";
 import { TouchRoot, shellTouch } from "@mist-weaver-framework/ui";
@@ -254,7 +255,7 @@ function Frame(): JSX.Element {
       {/* The dialogs the shell raises on its own, over any room: module and orphan approvals, the init prompt. */}
       <FrameFloats />
       {/* Where a thing dragged to a place can land (decision 0025): nothing until something is dragged. */}
-      {isWeb ? <DropZones /> : null}
+      {isDesktop ? <DropZones /> : null}
     </View>
   );
 }

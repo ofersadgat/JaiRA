@@ -31,11 +31,12 @@ import { applyUpdate, checkForUpdate, checkPlugin, installPlugin, refreshBusy, r
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { useShell } from "../../app/shell";
 import { aboutNotes } from "../../app/viewState";
+import { anchorRectOf, pressedOn } from "@mist-weaver-framework/ui";
+import { tip } from "@mist-weaver-framework/ui";
 import { ENTER_KEEPS_FOCUS, Press, Txt, edge, font, lengthToken, padToken, placeholderColor, useHover } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { ContextMenu, type MenuAt } from "../Menu";
 import { Icon } from "../panel/Icon";
-import { anchorRectOf } from "../floats/anchor";
 import { UpdateMenuFloat } from "../floats/UpdateRow";
 import { Disclosure } from "../form/Field";
 import { Button } from "@mist-weaver-framework/ui";
@@ -43,6 +44,7 @@ import { Segmented, Switch } from "@mist-weaver-framework/ui";
 import { SettingsLayerContext } from "./layers";
 import { NeedsAttention } from "./NeedsAttention";
 import { SettingsRow, SettingsSection } from "@mist-weaver-framework/settings-ui";
+import { RoundText } from "@mist-weaver-framework/ui";
 
 /**
  * Settings → About: the build running, how it updates, its plugins, where the engine runs, the `jaira`
@@ -147,9 +149,9 @@ function StatusRow({ view, notesOpen }: { view: UpdateView; notesOpen: boolean }
     next?.notes !== undefined && next.notes.trim() !== "" ? (
       <View marginTop={10}>
         <Disclosure summary="Release notes" desc="as published" defaultOpen={notesOpen}>
-          <Txt spec={{ voice: "data", scale: 11 / 12, lineHeight: 1.6 }} paddingVertical={10} paddingHorizontal={12} borderRadius={8} backgroundColor={t.v("panel-2") as never}>
+          <RoundText spec={{ voice: "data", scale: 11 / 12, lineHeight: 1.6 }} paddingVertical={10} paddingHorizontal={12} borderRadius={8} backgroundColor={t.v("panel-2") as never}>
             {next.notes}
-          </Txt>
+          </RoundText>
         </Disclosure>
       </View>
     ) : undefined;
@@ -263,7 +265,7 @@ export function UpdateSplit({ label }: { label: string }): JSX.Element {
         onPress={(e) => {
           if (open) return setMenuAt(undefined);
           refreshBusy();
-          setMenuAt(anchorRectOf(isWeb ? (e as unknown as { currentTarget: unknown }).currentTarget : undefined));
+          setMenuAt(anchorRectOf(pressedOn(e)));
         }}
         label="Other ways to update"
         {...((isWeb ? { "aria-expanded": open, "aria-haspopup": "menu" } : {}) as object)}
@@ -332,9 +334,9 @@ function UpdatesSection({ machine, config, problem, onTrack }: { machine: AboutM
           ) : (
             <View flexDirection="row" alignItems="center" gap={8}>
               <Txt spec={{ voice: "data", scale: 11.5 / 12 }}>{version}</Txt>
-              <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: { px: 18 }, color: "dim" }} paddingHorizontal={8} borderRadius={999} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}>
+              <RoundText spec={{ voice: "app", scale: 11 / 12.5, lineHeight: { px: 18 }, color: "dim" }} paddingHorizontal={8} borderRadius={999} {...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object)}>
                 {own}
-              </Txt>
+              </RoundText>
             </View>
           )
         }
@@ -356,7 +358,7 @@ function UpdatesSection({ machine, config, problem, onTrack }: { machine: AboutM
 /** "✓ 0.3.282" or "✓ from this checkout 0.3.282": installed. */
 function Ok({ words, version, title }: { words?: string; version?: string | undefined; title?: string }): JSX.Element {
   return (
-    <View flexDirection="row" alignItems="center" gap={2} flexShrink={0} {...(title !== undefined ? ({ title } as object) : {})}>
+    <View flexDirection="row" alignItems="center" gap={2} flexShrink={0} {...(tip(title) as object)}>
       {/* The ✓ and the words are each an item of the row, so its gap stands between them. */}
       <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "ok" }} numberOfLines={1}>
         ✓
@@ -582,9 +584,9 @@ function BuildLine({ family, build }: { family: PluginFamily; build: PluginRow }
         <View flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexWrap="wrap" flexShrink={1}>
           <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 550 }}>{build.name}</Txt>
           {build.status.recommended === true ? (
-            <Txt spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: { px: 17 }, color: "accent" }} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v("tint-accent") as never}>
+            <RoundText spec={{ voice: "app", scale: 10.5 / 12.5, lineHeight: { px: 17 }, color: "accent" }} paddingHorizontal={7} borderRadius={999} backgroundColor={t.v("tint-accent") as never}>
               suggested
-            </Txt>
+            </RoundText>
           ) : null}
           <Txt spec={{ voice: "app", scale: 12 / 12.5, color: "dim" }}>{build.note ?? ""}</Txt>
         </View>

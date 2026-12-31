@@ -316,11 +316,13 @@ npm run dev:native                                  # once: makes the developmen
 npm --workspace @jaira/app run build                # the engine, and Electron's page
 npm --workspace @jaira/windows run start            # leave running: Metro, serving this checkout
 npx tsx packages/app/shots/ask-several-native.mts   # a rig to copy: about a minute
+npx tsx packages/app/shots/native-parity.mts        # hover, tooltips, drags, a second press, the day over a conversation
 ```
 
 - **`nativeDriver.mts`** is `driver.mts` for the native window: it opens a copy of the development build on a
   world's own engine, finds things by name or text in React's tree, presses them with a real pointer
-  message, types, resizes and photographs. The person's screen, pointer and own window are not touched.
+  message (`press`, `doublePress`, `rightPress`, `hover`, `wheel`, `drag`), reads whether a `tooltip` shows,
+  types, resizes and photographs. The person's screen, pointer and own window are not touched.
   `JAIRA_NATIVE_BUILD` names a build kept elsewhere (a worktree has none: the main checkout's).
 - **Press it, do not only look at it.** A picture of a list that is drawn right says nothing of whether its
   rows can be pressed.
@@ -331,10 +333,24 @@ What was right in Electron and wrong there, so far:
 | In the code | In JaiRA for Windows |
 | --- | --- |
 | `onMouseEnter` given to a `Press` | The press never arrives: the box inside takes it. The hover goes on a box around the `Press` (`hoverProps`) |
-| A `key` that draws a list anew on a press in it | The keyboard goes with the row pressed, and Escape and every shortcut are dead until the next press |
 | `opacity={hovered \|\| !isWeb ? 1 : 0}` | What should come on hover is always there: `!isDesktop` |
 | `boxShadow` on a box with round corners | The shadow is square and its corners stand out grey: in a browser only (`isWeb`) |
-| `overflowY: "auto"` on a `View` | The list is cut and does not scroll: a `ScrollView` |
+| `overflowY: "auto"` on a `View` | The list is cut and does not scroll: `ScrollBox`, or a `ScrollView` |
+| `hover:` styles or `onMouseEnter` on a `View` inside a `Pressable` | The box takes the press of what is round it: the hover is the `Pressable`'s `onHoverIn`/`onHoverOut` |
+| A ring drawn with `boxShadow` (`0 0 0 2px`, `inset`) | Nothing: spread and inset are not drawn, nor a second shadow. `shadowOf` and `RingEdge` (`@mist-weaver-framework/ui`) |
+| `title=` as a tooltip | Nothing: `tip("…")` |
+| `borderRadius` on a `Txt` with a ground or an edge | A square: `RoundText` (`@mist-weaver-framework/ui`) |
+| `fontWeight` given after `faceOf(…)` | Bold drawn twice: the face is a cut of its own and says `normal`. The weight goes before it, or in `spec={{ weight }}` |
+| `⏸`, `⚠` or `⏱` in a text | The coloured emoji: `glyphFace(sign)` after the font |
+| A margin on a `Txt` within a `Txt` | No margin: a space is written there |
+| A pressed control that is gone once pressed (a `+` on hover, a list drawn anew by its `key`) | The focus went with it, and no key was heard until the next press. `useFocusHome` (`@mist-weaver-framework/ui`, at the root in `WindowsApp.tsx`) takes it, for Escape and the shortcuts; arrows within the list still want the row focused again |
+| `fontFamily={t.v("font-data")}` on a `Text` | The system's font: a CSS stack names no family. `faceOf(t, "data", weight, size)`, or `Txt` |
+| A `flex={1}` box in a parent as wide as its content; `flexBasis` in a row that scrolls sideways | It counts as needing no width, and its words are cut: `flexGrow` and `flexShrink`; `width` |
+| A double press timed by `Date.now()` | Missed when the window is busy: the event's own `timestamp` (`pressedAgain` in `TaskCard.tsx`) |
+| `getBoundingClientRect` of the event's `target`, to place a menu | There is none: `anchorRectOf` (`@mist-weaver-framework/ui`) |
+| One coloured side of a round border (a spinner's arc); `transform` or an animation inside `web({…})`; paint set on an `Svg` and left off its shapes | Not drawn, not turned, filled black. `Spinner`, `Turn`, a second path for the turned arrow; `fill` and `stroke` on each shape |
+| A one-line text too long for its box | Cut at a word (`**…`), where a browser cuts at a letter: React Native for Windows wraps it before it trims it. Not mended yet |
+| State a timer sets at the top of a big page | Every row is drawn again, seconds of work: the timer goes in the part that shows it |
 
 ## The phone
 

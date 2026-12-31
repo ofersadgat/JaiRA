@@ -7,10 +7,12 @@ import { isFilled, runBlocker, runHistoryOf, runInputsOf, runSchemaOf, runTitle,
 import type { RunSurface } from "@jaira/ui/runPanelTypes";
 import { useTouched } from "@jaira/ui/schemaForm/check";
 import type { ValueSources } from "@jaira/ui/schemaForm/types";
+import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { Button } from "@mist-weaver-framework/ui";
+import { glyphFace } from "@mist-weaver-framework/ui";
 
 /**
  * A state's Run tab — a box per declared input and the button (the one schema form,
@@ -98,7 +100,7 @@ function RunSection({ state, run, startedHere }: { state: StateView | null; run:
   return (
     <View flexDirection="column">
       <Heading name="Run" {...(filled.length > 0 ? { count: `${filled.length} inputs` } : {})} />
-      <Txt spec={SUB} marginBottom={2} title={targetDir ?? target.label}>
+      <Txt spec={SUB} marginBottom={2} {...(tip(targetDir ?? target.label) as object)}>
         runs in <Txt spec={{ ...SUB, weight: 600, color: "text" }}>{target.label}</Txt>
       </Txt>
       {fields === null ? (
@@ -149,7 +151,7 @@ export function RunInputs({
     <View flexDirection="column" gap={6} minWidth={0}>
       {/* Nothing to fill: the value is wired, or the name stands for N slots — shown, not hidden. */}
       {fixed.map((field) => (
-        <View key={field.name} flexDirection="column" {...((field.description !== undefined ? { title: field.description } : {}) as object)}>
+        <View key={field.name} flexDirection="column" {...(tip(field.description) as object)}>
           <Txt spec={{ voice: "app", scale: 1 }}>{field.name}</Txt>
           <Txt spec={SUB}>{field.spread === true ? "a spread — republished from a child" : `bound to ${field.binding}`}</Txt>
         </View>
@@ -181,7 +183,7 @@ function RunRow({ taskId, title, status, at, selected, note, project, onSelect }
       borderRadius={6}
       box={({ hovered }) => ({ backgroundColor: selected ? t.v("fill-ghost-selected") : hovered ? t.v("fill-ghost-hover") : "transparent" })}
     >
-      <Txt spec={{ ...words, color: hue }} width={16} textAlign="center" flexShrink={0}>
+      <Txt spec={{ ...words, color: hue }} width={16} textAlign="center" flexShrink={0} {...glyphFace(BADGE[status] ?? "")}>
         {BADGE[status] ?? "·"}
       </Txt>
       <Txt spec={words} ellip flex={1} minWidth={0}>
@@ -206,7 +208,7 @@ function RunHistorySection({ state, history, run }: { state: StateView | null; h
     <View flexDirection="column">
       <Heading name="History" count={startedHere.length + passedThrough.length} />
       {startedHere.length + passedThrough.length === 0 ? (
-        <Txt spec={SUB} title={`no task in ${run.target.label} names '${state?.stateId ?? ""}' as its workflow`}>
+        <Txt spec={SUB} {...(tip(`no task in ${run.target.label} names '${state?.stateId ?? ""}' as its workflow`) as object)}>
           No runs — searched {searched} task{searched === 1 ? "" : "s"} in {run.target.label}.
         </Txt>
       ) : null}
@@ -219,7 +221,7 @@ function RunHistorySection({ state, history, run }: { state: StateView | null; h
         </>
       ) : null}
       {state?.fileOnly === true ? (
-        <Txt spec={group} marginTop={5} title="open a project to see tasks that ran through this state">
+        <Txt spec={group} marginTop={5} {...(tip("open a project to see tasks that ran through this state") as object)}>
           runs through this state · not known without a project
         </Txt>
       ) : null}
