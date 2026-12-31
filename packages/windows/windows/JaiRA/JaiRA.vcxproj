@@ -18,9 +18,10 @@
   </ItemGroup>
   <!--
     The app's faces (DM Sans and JetBrains Mono, cut per weight and size by scripts/fonts.py into
-    packages/universal/fonts, the phone's too), as Fonts\ in the package: the manifest shares them
-    (`windows.sharedFonts`) so DirectWrite's system collection, the only one React Native for Windows
-    draws text from, has them by the family names `primitives.tsx` asks for (`DMSans_500_14`).
+    packages/universal/fonts, the phone's too), as Fonts\ beside the executable, where the framework's
+    patched React Native for Windows finds them by the family names `faces.native.ts` asks for
+    (`DMSans_500_14`), packaged or not. The manifest shares them too (`windows.sharedFonts`), for what
+    draws from the system's collection.
   -->
   <ItemGroup>
     <AppFont Include="$(MSBuildThisFileDirectory)..\..\..\universal\fonts\*.ttf" />

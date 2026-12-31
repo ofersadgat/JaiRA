@@ -872,7 +872,10 @@ const Row = memo(function Row({
             flexShrink={0}
             minHeight={height}
             paddingVertical={3}
-            paddingHorizontal={4}
+            paddingLeft={4}
+            // A chip at its widest is the cell's whole room with its margins past it, as CSS has it. Off the
+            // DOM the margins are taken out of the room, so the room has them to give: 4 on the right.
+            paddingRight={isWeb ? 4 : 0}
             flexDirection="row"
             flexWrap="wrap"
             alignItems="center"

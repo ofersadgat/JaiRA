@@ -349,7 +349,7 @@ What was right in Electron and wrong there, so far:
 | A double press timed by `Date.now()` | Missed when the window is busy: the event's own `timestamp` (`pressedAgain` in `TaskCard.tsx`) |
 | `getBoundingClientRect` of the event's `target`, to place a menu | There is none: `anchorRectOf` (`@mist-weaver-framework/ui`) |
 | One coloured side of a round border (a spinner's arc); `transform` or an animation inside `web({…})`; paint set on an `Svg` and left off its shapes | Not drawn, not turned, filled black. `Spinner`, `Turn`, a second path for the turned arrow; `fill` and `stroke` on each shape |
-| A one-line text too long for its box | Cut at a word (`**…`), where a browser cuts at a letter: React Native for Windows wraps it before it trims it. Not mended yet |
+| `maxWidth: "100%"` on something with a margin | Narrower by the margin, which CSS puts past the room and Yoga takes out of it: the parent gives it back as less padding (a cell of `PermissionBoard`) |
 | State a timer sets at the top of a big page | Every row is drawn again, seconds of work: the timer goes in the part that shows it |
 
 ## The phone
