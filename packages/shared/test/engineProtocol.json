@@ -300,6 +300,9 @@
     "ui:module",
     "permissions:describeCommand",
     "permissions:protectedBranches",
-    "sandbox:status"
+    "sandbox:status",
+    "phone:list",
+    "phone:act",
+    "phone:watch"
   ]
 }

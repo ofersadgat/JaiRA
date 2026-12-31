@@ -360,7 +360,7 @@ export interface OutputTargets {
 
 /** The machine, as the System tools reach it. Every method may throw; the message reaches the model. */
 export interface SystemBackend {
-  readonly os: "windows" | "macos";
+  readonly os: "windows" | "macos" | "android";
   readSystem(about: SystemAbout, log: LogQuery): Promise<JsonValue>;
   power(action: PowerAction, delaySeconds: number): Promise<JsonValue>;
   processes(): Promise<ProcessRow[]>;

@@ -20,6 +20,7 @@
  *
  * Pure. Which machines there are is handed in ({@link MachineDirectory}).
  */
+import { PHONE_TOOLS } from "./phones";
 import { isAbsolutePath } from "./scopes";
 
 export const MACHINE_SCHEME = "jaira-machine";
@@ -107,6 +108,8 @@ export interface AddressedMachine {
   away?: string;
   /** Where `~` and the project are there. Without a home nothing is judged there: rules about `~` would say nothing. */
   folders?: MachineFolders;
+  /** The phones it holds (decision 0039), as last heard: what an agent is told it can name. Never why a call is refused. */
+  phones?: readonly { name: string; title: string }[];
 }
 
 /** The machines this engine knows. */
@@ -168,6 +171,9 @@ export interface AddressedTool {
   category?: string;
   pathArgs?: readonly string[];
 }
+
+/** Whether a point is this machine itself: neither another one, nor a phone it holds. */
+export const isHere = ({ machine, device }: MachinePoint): boolean => machine.here === true && device === "";
 
 /** The tools that act on a machine, and so on another one. The rest act on a site, a forge or a task. */
 export const actsOnMachine = (tool: AddressedTool | undefined): boolean => tool !== undefined && (tool.category === "system" || ["read_file", "write_file", "edit", "glob", "grep", "shell"].includes(tool.name));
@@ -231,12 +237,11 @@ export function machineOfCall(tool: AddressedTool | undefined, input: unknown, m
   if (refused !== undefined) return { refused };
   if (point === undefined) return undefined;
   // A System tool's paths are on the machine it names; a file tool's bare path is here, whatever is beside it.
-  if (bare !== undefined && point.machine.here !== true && tool!.category !== "system") return { refused: `one call acts on one machine, and this names ${namePoint(point)} and '${bare}' here` };
-  if (point.machine.here !== true) {
-    if (point.machine.away !== undefined) return { refused: point.machine.away };
-    if (point.device !== "") return { refused: `JaiRA cannot reach devices yet, and '${point.device}' is one on ${point.machine.name}` };
-    if (point.machine.folders?.["~"] === undefined) return { refused: `${point.machine.name} has not said where its folders are: try again in a moment` };
-  } else if (point.device !== "") return { refused: `JaiRA cannot reach devices yet, and '${point.device}' is one on this machine` };
+  if (bare !== undefined && !isHere(point) && tool!.category !== "system") return { refused: `one call acts on one machine, and this names ${namePoint(point)} and '${bare}' here` };
+  if (point.machine.here !== true && point.machine.away !== undefined) return { refused: point.machine.away };
+  if (point.device !== "") {
+    if (!PHONE_TOOLS.includes(tool!.name)) return { refused: `${tool!.name} does not act on a phone, and '${point.device}' is one on ${point.machine.here === true ? "this machine" : point.machine.name}: what does is ${PHONE_TOOLS.join(", ")}` };
+  } else if (point.machine.here !== true && point.machine.folders?.["~"] === undefined) return { refused: `${point.machine.name} has not said where its folders are: try again in a moment` };
   return { point, input: out };
 }
 

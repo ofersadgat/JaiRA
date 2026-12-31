@@ -36,11 +36,11 @@ export interface SubagentWalkStep {
 export const TASK_TABS = ["conversation", "steps", "changes", "outputs", "configuration"] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
 /** Beside a conversation that is in the MAIN view — no conversation tab, so it is never on screen twice. */
-export const CONVO_TABS = ["steps", "produced", "changes", "held", "terminals"] as const;
+export const CONVO_TABS = ["steps", "produced", "changes", "held", "terminals", "phones"] as const;
 /** …and, beside the events task's conversation, its automations (`configuration`, see `isEventsTask`). */
 export type ConvoTab = (typeof CONVO_TABS)[number] | "configuration";
 /** Beside a plain chat: a chat has no workflow, so no steps. Terminals: decision 0028, ruling 7. */
-export const CHAT_TABS = ["produced", "changes", "held", "terminals"] as const;
+export const CHAT_TABS = ["produced", "changes", "held", "terminals", "phones"] as const;
 export type ChatTab = (typeof CHAT_TABS)[number];
 /** A state's three readings. Configuration is hidden while the Files editor holds the same file. */
 export const STATE_TABS = ["run", "checks", "configuration"] as const;

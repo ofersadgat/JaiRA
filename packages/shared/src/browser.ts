@@ -72,6 +72,7 @@ export * from "./securityProfiles";
 export * from "./permissionLayers";
 export * from "./permissionSetTree";
 export * from "./machineAddress";
+export * from "./phones";
 export * from "./places";
 export * from "./commandRunners";
 export * from "./mcp";

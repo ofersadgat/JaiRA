@@ -85,7 +85,7 @@ describe("which machine a call acts on", () => {
     expect(of("read_file", { path: `${M}moon/x` })).toMatch(/no machine called 'moon'.*paired: Mac, ofers\.pc/);
     expect(of("read_file", { path: "file:///etc/passwd" })).toMatch(/'file:\/\/' is no address/);
     expect(of("read_file", { path: `${M}mac` })).toMatch(/names a machine and no path/);
-    expect(of("read_file", { path: `${M}iphone.mac/x` })).toMatch(/cannot reach devices yet/);
+    expect(of("read_file", { path: `${M}iphone.mac/x` })).toMatch(/read_file does not act on a phone, and 'iphone' is one on Mac: what does is screenshot/);
     expect(of("screenshot", { machine: `${M}mac/Users` })).toMatch(/names a machine, and/);
     expect(of("read_file", { path: `${M}mac/x` }, { self: desk, all: () => [desk, { ...mac, away: "Mac is offline" }] })).toBe("refused: Mac is offline");
     expect(of("read_file", { path: `${M}mac/x` }, { self: desk, all: () => [desk, { id: "id-mac", name: "Mac" }] })).toMatch(/has not said where its folders are/);

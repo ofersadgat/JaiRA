@@ -14,6 +14,7 @@ import { callAgentOf } from "./callAgent";
 import {
   absolutize,
   isMachineAddress,
+  isHere,
   machineOfCall,
   placesOn,
   isFunctionMode,
@@ -64,7 +65,7 @@ export function namedPlacesOf(workspaceRoot: string | undefined, worktree?: stri
  */
 export function placesForCall<O extends PlaceOptions>(options: O, input: unknown, tool?: string): O {
   const at = tool === undefined ? undefined : machineOfCall(TOOL_SPEC_BY_NAME.get(tool), input, options.machines);
-  if (at !== undefined && "point" in at && at.point.machine.here !== true) return placesOn(options, at.point);
+  if (at !== undefined && "point" in at && !isHere(at.point)) return placesOn(options, at.point);
   const { $AGENT_WORKSPACE: _built, ...named } = options.named ?? {};
   const tree = named.$WORKTREE ?? named.$PROJECT ?? options.root;
   const kept = tree !== undefined ? callAgentOf(input)?.workspace?.(tree) : undefined;

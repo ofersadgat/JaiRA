@@ -40,7 +40,7 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionBaseline, PermissionMode, PermissionRequest, RefusalWords, RefusedCall, ScopeNarrowing, SmartVerdict, ToolGate } from "@declarative-ai/permissions";
-import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart, addressOn, isUnreadPlace, machineOfCall, type MachineDirectory } from "@jaira/shared";
+import { DIRECTORY_CHANGERS, LINES_NO_SET_JUDGES, describeCommand, nativeShellDialect, powershellParameter, readingsOf, takeApart, type CommandDialect, type EnvironmentLookup, type ParsedCommand, type TakenApart, addressOn, isUnreadPlace, isHere, machineOfCall, namePoint, type MachineDirectory } from "@jaira/shared";
 import { callDialectOf } from "./callDialect";
 import { blockNowOf, PLACE_JUDGES, REVEALS, RESOURCE_JUDGES, TOOL_LINES, type ResourceVerdict, type ToolLine } from "./resourceJudges";
 import { MachineFactsCache, type MachineFactsSource, type MachineReading } from "./machineFacts";
@@ -1988,7 +1988,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     if ("refused" in at) return at.refused;
     if (at.point.machine.here !== true && COMMAND_TOOLS.has(name) && (at.input as Record<string, unknown>)["run_in_background"] === true) return noBackgroundOn(at.point.machine);
     // The executor's floor is a list of folders HERE, and what it does not name is refused (decision 0023 §7.2).
-    return at.point.machine.here !== true && (options.scopes?.length ?? 0) > 0 ? `this project's executor is kept to folders on this machine, and ${at.point.machine.name} is another` : undefined;
+    return !isHere(at.point) && (options.scopes?.length ?? 0) > 0 ? `this project's executor is kept to folders on this machine, and ${namePoint(at.point)} is another` : undefined;
   };
 
   const judgeCall: ScopeNarrowing = (tool, input, authored) => {
@@ -2120,7 +2120,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
       const named = COMMAND_TOOLS.has(tool.name) ? SHELL_SUBJECT : (standardOfAnyNative(tool.name) ?? tool.name);
       const at = places === undefined ? undefined : machineOfCall(TOOL_SPEC_BY_NAME.get(named), input, placeOptions.machines);
       // The floor reads this machine's own paths; a call to another it refuses whole (`addressRefusal`).
-      const where = at === undefined ? places?.(tool, input, authored) : "refused" in at || at.point.machine.here !== true ? "deny" : places?.(tool, at.input as FunctionInputs, authored);
+      const where = at === undefined ? places?.(tool, input, authored) : "refused" in at || !isHere(at.point) ? "deny" : places?.(tool, at.input as FunctionInputs, authored);
       const what = narrowing(tool, input, authored);
       if (where === undefined || what === undefined) return where ?? what;
       return MODE_RANK[where] >= MODE_RANK[what] ? where : what;

@@ -336,6 +336,14 @@ const saidOnMachine = (address: string): string => {
   return inner === "" ? `anywhere on ${host}` : `${NAMED_PLACE_WORDS[inner] ?? inner} on ${host}`;
 };
 
+/** What is no path there, an app, whose a process is, what is done: `jaira-machine://Mac/session` is `started by this conversation on Mac`. */
+const namedOnMachine = (kind: PlaceKind, address: string): string => {
+  const [, host = "", rest = ""] = /^jaira-machine:\/\/([^/]*)\/?(.*)$/i.exec(address) ?? [];
+  if (rest === "" || kind === "machine") return `on ${host}`;
+  const said = kind === "owner" ? (OWNER_WORDS[rest] ?? `started by ${rest.replace(/^account:/, "")}`) : kind === "action" ? `${rest} only` : rest;
+  return `${said} on ${host}`;
+};
+
 function placeLabel(where: PartWhere, width: PlaceWidth): string {
   const { place } = width;
   // On another machine: the same words, and which one.
@@ -344,7 +352,7 @@ function placeLabel(where: PartWhere, width: PlaceWidth): string {
     if (width.width === "these") return width.label.split(" and ").map((each) => (each.startsWith("jaira-machine:") ? saidOnMachine(each) : each)).join(" and ");
     if (width.width === "rule-folder") return `any ${fileKind(place)} in ${saidOnMachine(width.label.slice(0, width.label.indexOf("/**/")))}`;
     if (width.width === "prints") return `what ${saidOnMachine(width.label)} prints`;
-    return saidOnMachine(width.label);
+    return where.kind === "path" ? saidOnMachine(width.label) : namedOnMachine(where.kind, width.label);
   }
   if (place === PLACE_ANYWHERE) return where.kind === "branch" && where.protected?.by === undefined ? "any branch, protected too" : ANY_WORDS[where.kind];
   switch (width.width) {

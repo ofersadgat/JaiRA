@@ -261,6 +261,41 @@ export class NativeApp {
     await sleep(60);
   }
 
+  /** A press on the page (a web view, an island) that stands there, or a drag over it through the points given. */
+  async pagePress(from: Point, through: Point[] = []): Promise<void> {
+    const tell = async (message: number, at: Point, held = 0): Promise<void> => {
+      const said = await this.ask(`page ${Math.round(at.x * this.scale)} ${Math.round(at.y * this.scale)} ${message} ${held}`);
+      if (said !== "ok") throw new Error(`the page there does not take the pointer: ${said}`);
+      await sleep(16);
+    };
+    await tell(MOVE, from);
+    await tell(DOWN, from, 1);
+    let last = from;
+    for (const next of through) {
+      for (let i = 1; i <= 8; i++) await tell(MOVE, { x: last.x + ((next.x - last.x) * i) / 8, y: last.y + ((next.y - last.y) * i) / 8 }, 1);
+      last = next;
+    }
+    await tell(UP, last);
+    await sleep(350);
+  }
+
+  /** The wheel over a page: `turns` notches, down it when positive. */
+  async pageWheel(at: Point, turns: number): Promise<void> {
+    for (let i = 0; i < Math.abs(turns); i++) {
+      await this.ask(`page ${Math.round(at.x * this.scale)} ${Math.round(at.y * this.scale)} ${WHEEL} ${((turns > 0 ? -120 : 120) << 16) >>> 0}`);
+      await sleep(60);
+    }
+  }
+
+  /** Letters typed to the page last pressed, as keys. */
+  async pageType(text: string): Promise<void> {
+    for (const letter of text) {
+      const said = await this.ask(`pagekey ${letter.toUpperCase().charCodeAt(0)} ${letter.charCodeAt(0)}`);
+      if (said !== "ok") throw new Error(`the page has no window for keys: ${said}`);
+      await sleep(40);
+    }
+  }
+
   /** Press what matches, as a pointer does: over it, down, up. */
   async press(what: Find | Point): Promise<void> {
     const at = await this.at(what);

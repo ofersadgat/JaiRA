@@ -56,7 +56,8 @@ person is.
 8. **Two things that machine holds whatever it is sent**, as the sandbox does ([0036](0036-sandbox.md)):
    `~/.jaira/system` is not read, and no `.jaira` folder is written.
 9. **What cannot be carried out is refused in words, and nobody is asked**: a machine not paired, offline, or
-   running an older JaiRA; two with one name; another scheme; a phone; a command to keep running; `$PROJECT`
+   running an older JaiRA; two with one name; another scheme; a phone, for any tool but the ones that act on one
+   ([0039](0039-phones.md)); a command to keep running; `$PROJECT`
    where that machine has no one copy of this project open. It is never tried here instead: that path is some
    other file on this machine. The machine that is sent a call takes whole paths alone: any other would be read
    from wherever its engine was started.
@@ -79,10 +80,11 @@ only it knows whose each row is; a row the line asks about is left out, as nobod
 
 Pairing already lets a machine do on another whatever its window can, so this widens no trust between them.
 
+A device on a machine, `jaira-machine://pixel-9.mac`, was an address with nothing behind it until 2026-12-31:
+[0039](0039-phones.md).
+
 ## What it does not do
 
-- **Devices.** `jaira-machine://iphone.mac` is read as a device on that machine, and refused until there is
-  something to reach one with.
 - **`run_in_background`**, and watching a command's output as it runs: the answer comes at the end.
 - **The desktop's facts.** What is on the other machine's screen is not known when the call is judged, so a
   rule about one program there asks for a picture of the whole screen as the strictest of them all.

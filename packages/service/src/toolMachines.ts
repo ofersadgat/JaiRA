@@ -32,8 +32,13 @@ export interface ToolMachinesOptions {
   /** That machine's own copy of the project a conversation is in: its folder there. */
   projectOn: (machineId: string, project: string) => string | undefined;
   /** What a carried call runs with here: this machine's sandbox, and its desktop. */
-  runWith: (from: { id: string; label: string }, carried: CarriedCall) => Pick<RunForMachineOptions, "sandbox" | "system">;
+  runWith: (from: { id: string; label: string }, carried: CarriedCall) => Pick<RunForMachineOptions, "sandbox" | "system" | "phone">;
+  /** The phones a machine was last heard to hold; this one's when none is named (decision 0039). */
+  phonesOn?: (machineId?: string) => Array<{ name: string; title: string }>;
 }
+
+/** A call for a phone goes by a name of its own: a JaiRA from before phones would do it to the machine instead. */
+const PHONE_TOOL = "fleet:phoneTool";
 
 const OLDER = "runs an older JaiRA that cannot run tools for another machine: update it there";
 
@@ -67,11 +72,12 @@ export class ToolMachines {
 
   /** The machines a conversation in `project` can name. Read at each call: a machine comes and goes. */
   directoryFor(project: string, root: string, worktree?: string): MachineDirectory {
+    const { options, folders } = this;
     const self = (): AddressedMachine => {
       const { id, label } = this.options.self();
-      return { id, name: label, here: true, folders: { ...foldersHere(), ...namedPlacesOf(root, worktree) } as MachineFolders };
+      const phones = options.phonesOn?.() ?? [];
+      return { id, name: label, here: true, ...(phones.length > 0 ? { phones } : {}), folders: { ...foldersHere(), ...namedPlacesOf(root, worktree) } as MachineFolders };
     };
-    const { options, folders } = this;
     const learn = (id: string): void => void this.learn(id);
     return {
       get self() {
@@ -83,12 +89,14 @@ export class ToolMachines {
           const held = folders.get(peer.id);
           if (held === undefined && peer.state === "online") learn(peer.id);
           const there = options.projectOn(peer.id, project);
+          const phones = peer.state === "online" ? (options.phonesOn?.(peer.id) ?? []) : [];
           const away = peer.state !== "online" ? `${peer.label} is offline` : held === "older" ? `${peer.label} ${OLDER}` : undefined;
           return {
             id: peer.id,
             name: peer.label,
             os: peer.os === "mac" ? "macos" : peer.os,
             ...(away !== undefined ? { away } : {}),
+            ...(phones.length > 0 ? { phones } : {}),
             ...(held !== undefined && held !== "older" ? { folders: { ...held, ...(there !== undefined ? { $PROJECT: there } : {}) } } : {}),
           };
         }),
@@ -96,8 +104,9 @@ export class ToolMachines {
     };
   }
 
-  /** Carry a call to the machine it names, and bring its answer back. */
+  /** Carry a call to the machine it names, and bring its answer back. One for a phone this machine holds stays here. */
   async run(machine: AddressedMachine, carried: Omit<CarriedCall, "id">, signal: AbortSignal | undefined): Promise<JsonValue> {
+    if (machine.here === true) return this.carryOut(this.options.self(), { id: randomUUID(), ...carried }, signal);
     const client = this.options.client(machine.id);
     if (client === undefined) throw new Error(`${machine.name} is offline`);
     if (signal?.aborted === true) throw new Error("stopped");
@@ -105,26 +114,32 @@ export class ToolMachines {
     const stop = (): void => void client.invoke("fleet:toolStop", { id }).catch(() => undefined);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      return (await client.invoke("fleet:tool", { id, ...carried } satisfies CarriedCall)) as JsonValue;
+      return (await client.invoke(carried.call.phone !== undefined ? PHONE_TOOL : "fleet:tool", { id, ...carried } satisfies CarriedCall)) as JsonValue;
     } finally {
       signal?.removeEventListener("abort", stop);
     }
   }
 
+  private carryOut(from: { id: string; label: string }, carried: CarriedCall, signal: AbortSignal | undefined): Promise<JsonValue> {
+    return runForMachine(carried.call, { baseDir: this.options.baseDir, from: from.id, ...(signal !== undefined ? { signal } : {}), ...this.options.runWith(from, carried) });
+  }
+
   /** What a paired machine may ask of this one's tools. */
   handlersFor(caller: { id: string; label: string }): Record<string, (request: never) => unknown> {
     const key = (id: unknown): string => `${caller.id}\n${String(id)}`;
+    const tool = (async (carried: CarriedCall) => {
+      const abort = new AbortController();
+      this.running.set(key(carried.id), abort);
+      try {
+        return await this.carryOut(caller, carried, abort.signal);
+      } finally {
+        this.running.delete(key(carried.id));
+      }
+    }) as (request: never) => unknown;
     return {
       "fleet:folders": () => foldersHere(),
-      "fleet:tool": (async (carried: CarriedCall) => {
-        const abort = new AbortController();
-        this.running.set(key(carried.id), abort);
-        try {
-          return await runForMachine(carried.call, { baseDir: this.options.baseDir, from: caller.id, signal: abort.signal, ...this.options.runWith(caller, carried) });
-        } finally {
-          this.running.delete(key(carried.id));
-        }
-      }) as (request: never) => unknown,
+      "fleet:tool": tool,
+      [PHONE_TOOL]: tool,
       "fleet:toolStop": ((request: { id: string }) => {
         this.running.get(key(request.id))?.abort();
         return null;

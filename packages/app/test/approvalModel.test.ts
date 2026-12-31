@@ -392,4 +392,12 @@ describe("a command on another machine (decision 0037)", () => {
     expect(said).toContain("anywhere on Mac");
     expect(parts.parts.flatMap((part) => part.where?.widths ?? []).map((width) => width.place)).toContain("jaira-machine://id-mac/Users/me/notes");
   });
+
+  it("says an app, whose it is and what is done to it in words, not as paths", () => {
+    const at = (kind: string, name: string) => ({ kind, at: `jaira-machine://pixel.Mac${name}`, widths: [{ width: "this", place: `jaira-machine://pixel.id-mac${name}`, label: `jaira-machine://pixel.Mac${name}` }, { width: "anywhere", place: "**" }] });
+    const parts = { line: "open_app", dialect: "posix", parts: [{ span: { start: 0, end: 8 }, matched: [], text: "open_app", kind: "tool", subject: "open_app", verdict: "asks", decidedBy: { source: "permissionSet", entry: "open_app", layer: "ask-first", reason: "asks" }, widths: ["open_app"], where: { ...at("program", "/settings"), more: [at("owner", "/session"), at("machine", ""), at("action", "/launch")] } }] } as unknown as CommandApproval;
+    const said = JSON.stringify(approvalCard(pendingOf(parts), freshChoices(pendingOf(parts))));
+    for (const words of ["settings on pixel.Mac", "started by this conversation on pixel.Mac", '"on pixel.Mac', "launch only on pixel.Mac"]) expect(said).toContain(words);
+    expect(said).not.toMatch(/"\/(settings|session|launch) on/);
+  });
 });

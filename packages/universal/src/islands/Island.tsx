@@ -20,6 +20,7 @@ const MarkdownDocument = lazy(() => import("@jaira/ui/markdownDocument").then((m
 const Html = lazy(() => import("@jaira/ui/htmlFrame").then((m) => ({ default: m.Html })));
 const InteractiveArtifact = lazy(() => import("@jaira/ui/interactiveArtifact").then((m) => ({ default: m.InteractiveArtifact })));
 const CanvasBoard = lazy(() => import("@jaira/ui/canvasBoard").then((m) => ({ default: m.CanvasBoard })));
+const PhoneScreen = lazy(() => import("@jaira/ui/phoneScreen").then((m) => ({ default: m.PhoneScreen })));
 const CanvasEditor = lazy(() => import("@jaira/ui/canvasEditor").then((m) => ({ default: m.CanvasEditor })));
 
 export function Island(props: IslandProps): JSX.Element {
@@ -158,6 +159,13 @@ function inline({ component, props: p, height, onEvent, handle }: IslandProps): 
         </Suspense>
       );
     // The canvas editor: web only, so its props carry the host's functions as they are.
+    // A phone's screen (decision 0039), from the engine's listener.
+    case "phone":
+      return (
+        <Suspense fallback={null}>
+          <PhoneScreen url={String(p["url"] ?? "")} title={String(p["title"] ?? "The phone")} height={height ?? 480} look={p["look"] === true} onState={event("state")} />
+        </Suspense>
+      );
     case "canvasEditor":
       return (
         <Suspense fallback={null}>

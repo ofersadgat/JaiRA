@@ -1027,6 +1027,13 @@ export class Fleet {
     return `${door.replace(/^http/, "ws")}${parts[3] ?? "/engine"}`;
   }
 
+  /** A path on another machine's listener (a phone's stream, decision 0039), as this process can reach it. */
+  async addressOn(machineId: string, path: string): Promise<string> {
+    const url = this.known().find((m) => m.id === machineId)?.url;
+    if (url === undefined) throw new Error(`${this.labelOf(machineId)} has not said where it can be reached`);
+    return this.reachable(url.replace(/\/engine$/, path));
+  }
+
   // --- pairing, the shown side ------------------------------------------------------------------------
 
   private newCode(): string {

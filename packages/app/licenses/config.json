@@ -28,6 +28,19 @@
       ]
     },
     {
+      "name": "scrcpy-server",
+      "version": "4.0",
+      "license": "Apache-2.0",
+      "bundles": [
+        "runtime"
+      ],
+      "includeInBundles": [
+        "main"
+      ],
+      "sourceUrl": "https://github.com/Genymobile/scrcpy",
+      "noticeFile": "../../shared/builtin/phone/scrcpy.LICENSE"
+    },
+    {
       "name": "DM Sans",
       "license": "OFL-1.1",
       "bundles": [

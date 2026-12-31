@@ -23,11 +23,15 @@ import type { ExecServices, FunctionInputs, Tool } from "@declarative-ai/exec";
 import type { JsonValue } from "@declarative-ai/json";
 import {
   actsOnMachine,
+  hostOfPoint,
   isAbsolutePath,
+  isHere,
   machineAddress,
   machineOfCall,
   modeStrictness,
+  namePoint,
   normalizePath,
+  PHONE_TOOLS,
   placesOn,
   TOOL_SPEC_BY_NAME,
   type AddressedMachine,
@@ -46,6 +50,7 @@ import { blockNowOf, RESOURCE_JUDGES, TOOL_LINES, type ToolLine } from "./resour
 import type { ShellSandbox } from "./sandbox";
 import { createGlobTool, createGrepTool } from "./searchTools";
 import { createSystemTools, type SystemToolOptions } from "./systemTools";
+import type { SystemBackend } from "./system/types";
 import { createShellTool, lineResourceAnswer } from "./tools";
 
 /** A call carried to the machine it acts on. */
@@ -61,6 +66,8 @@ export interface MachineCall {
   line?: ToolLine;
   /** The machine as the asker knows it, which that line's rules may name. */
   as?: { id: string; name: string };
+  /** The phone it is for, of those that machine holds (decision 0039). */
+  phone?: string;
 }
 
 /** What a conversation reaches other machines through. */
@@ -88,7 +95,7 @@ export function withMachines(name: string, tool: Tool, links: MachineLinks): Too
       if (at === undefined) return tool.run(input, ctx as never);
       if ("refused" in at) return { error: at.refused } as never;
       const there = at.input as Record<string, unknown>;
-      if (at.point.machine.here === true) {
+      if (isHere(at.point)) {
         // The same call, in the words the tool reads: what was noted against it goes with it.
         const agent = callAgentOf(input);
         if (agent !== undefined) noteCallAgent(there, agent);
@@ -96,7 +103,8 @@ export function withMachines(name: string, tool: Tool, links: MachineLinks): Too
         if (decision !== undefined) setCommandDecision(there, decision);
         return tool.run(there as FunctionInputs, ctx as never);
       }
-      const machine = at.point.machine;
+      const { machine, device } = at.point;
+      const where = namePoint(at.point);
       if (name === "shell" && there["run_in_background"] === true) return { error: noBackgroundOn(machine) } as never;
       const services = ctx as { policy?: ExecPolicy; authored?: unknown; scope?: { instanceId: string }; abortSignal?: AbortSignal } | undefined;
       const lineOf = services?.policy?.scopeOf !== undefined ? TOOL_LINES.get(services.policy.scopeOf) : undefined;
@@ -110,12 +118,13 @@ export function withMachines(name: string, tool: Tool, links: MachineLinks): Too
             task: links.task,
             ...(callAgentOf(input) !== undefined ? { agent: true as const } : {}),
             ...(line !== undefined ? { line, as: { id: machine.id, name: machine.name } } : {}),
+            ...(device !== "" ? { phone: device } : {}),
           },
           services?.abortSignal,
         );
-        return keptHere(answer, name, machine, links) as never;
+        return keptHere(answer, name, where, links) as never;
       } catch (error) {
-        return { error: `${name} did not finish on ${machine.name}: ${(error as Error).message ?? String(error)}` } as never;
+        return { error: `${name} did not finish on ${where}: ${(error as Error).message ?? String(error)}` } as never;
       }
     },
   } as Tool;
@@ -124,31 +133,33 @@ export function withMachines(name: string, tool: Tool, links: MachineLinks): Too
 /** What the agent is told of the other machines — only while there are any. */
 function said(name: string, tool: Tool, machines: MachineDirectory): Partial<Tool> {
   const others = machines.all().filter((each) => each.id !== machines.self.id);
-  if (others.length === 0) return {};
   const names = others.map((each) => each.name).join(", ");
-  const example = machineAddress(others[0]!.name);
+  const phones = PHONE_TOOLS.includes(name) ? [machines.self, ...others].flatMap((machine) => (machine.phones ?? []).map((phone) => machineAddress(hostOfPoint({ machine: machine.here === true ? machine : { ...machine, id: machine.name }, device: phone.name })))) : [];
+  if (others.length === 0 && phones.length === 0) return {};
+  const example = others.length > 0 ? machineAddress(others[0]!.name) : phones[0]!;
   if (TOOL_SPEC_BY_NAME.get(name)?.category === "system") {
     const schema = tool.inputSchema as { properties?: Record<string, unknown> };
     return {
       inputSchema: {
         ...schema,
-        properties: { ...schema.properties, machine: { type: "string", description: `Which machine, as an address such as ${example} (this one by default). Paired: ${names}.` } },
+        properties: { ...schema.properties, machine: { type: "string", description: `Which machine, as an address such as ${example} (this one by default).${names !== "" ? ` Paired: ${names}.` : ""}${phones.length > 0 ? ` Phones: ${phones.join(", ")}.` : ""}` } },
       } as unknown as NonNullable<Tool["inputSchema"]>,
     };
   }
+  if (others.length === 0) return {};
   const arg = name === "shell" ? "`cwd`" : "`path`";
   return { description: `${tool.description ?? ""} To act on another machine, give ${arg} as an address: ${example}/<path>. Paired: ${names}.` };
 }
 
-/** A picture taken on another machine, kept with this conversation as one taken here is. */
-function keptHere(answer: JsonValue, tool: string, machine: AddressedMachine, links: MachineLinks): JsonValue {
+/** A picture taken on another machine or a phone, kept with this conversation as one taken here is. */
+function keptHere(answer: JsonValue, tool: string, where: string, links: MachineLinks): JsonValue {
   if (answer === null || typeof answer !== "object" || Array.isArray(answer)) return answer;
   const images = (answer as Record<string, unknown>)[TOOL_IMAGES];
   if (tool !== "screenshot" || !Array.isArray(images) || links.keep === undefined) return answer;
   const first = images[0] as { data?: unknown } | undefined;
   if (typeof first?.data !== "string") return answer;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const saved = links.keep(`system/${tool}-${machine.name.replace(/[^\w.-]+/g, "-")}-${stamp}.png`, Buffer.from(first.data, "base64"));
+  const saved = links.keep(`system/${tool}-${where.replace(/[^\w.-]+/g, "-")}-${stamp}.png`, Buffer.from(first.data, "base64"));
   return saved === undefined ? answer : ({ ...answer, path: saved.path, ...(saved.file !== undefined ? { file: saved.file } : {}) } as JsonValue);
 }
 
@@ -160,6 +171,8 @@ export interface RunForMachineOptions {
   /** What holds a command here: this machine's own setting. */
   sandbox?: ShellSandbox;
   system?: SystemToolOptions;
+  /** One of this machine's phones, by the name an address gives it. */
+  phone?: (name: string) => SystemBackend;
   /** The machine that asked, which keeps two machines' conversations apart. */
   from: string;
   signal?: AbortSignal;
@@ -171,6 +184,15 @@ const ELSEWHERE = { channel: "tools", natives: {} } as unknown as AgentToolDecla
 /** One set of System tools per asking conversation, so a click lands where ITS last picture was taken. */
 const SYSTEM = new Map<string, Record<string, Tool>>();
 const SYSTEM_KEPT = 32;
+
+function systemToolsOf(key: string, make: () => Record<string, Tool>): Record<string, Tool> {
+  let tools = SYSTEM.get(key);
+  if (tools === undefined) {
+    if (SYSTEM.size >= SYSTEM_KEPT) SYSTEM.delete(SYSTEM.keys().next().value!);
+    SYSTEM.set(key, (tools = make()));
+  }
+  return tools;
+}
 
 /** Run a call another machine carried here. Always answers; what cannot be done is an `error`. */
 export async function runForMachine(call: MachineCall, options: RunForMachineOptions): Promise<JsonValue> {
@@ -185,17 +207,20 @@ export async function runForMachine(call: MachineCall, options: RunForMachineOpt
   // Whole when it is sent: anything else would be read from wherever this engine was started.
   for (const name of call.tool === "shell" ? ["cwd"] : (spec!.pathArgs ?? [])) for (const path of [input[name]].flat()) if (typeof path === "string" && path !== "" && !isAbsolutePath(path)) return { error: `'${path}' is no whole path on this machine` };
 
+  if (call.phone !== undefined) {
+    // The same tools, over one of this machine's phones.
+    const { phone } = call;
+    const reach = options.phone;
+    if (!PHONE_TOOLS.includes(call.tool) || reach === undefined) return { error: `${call.tool} does not act on a phone` };
+    return run(systemToolsOf(`${task}\n${phone}`, () => createSystemTools({ backend: reach(phone) }))[call.tool]!, input);
+  }
+
   if (spec!.category === "system") {
     for (const name of spec!.pathArgs ?? []) for (const path of [input[name]].flat()) if (typeof path === "string") {
       const refused = refusal(path, false, options.baseDir);
       if (refused !== undefined) return { error: refused };
     }
-    let tools = SYSTEM.get(task);
-    if (tools === undefined) {
-      if (SYSTEM.size >= SYSTEM_KEPT) SYSTEM.delete(SYSTEM.keys().next().value!);
-      SYSTEM.set(task, (tools = createSystemTools(options.system ?? {})));
-    }
-    const tool = tools[call.tool];
+    const tool = systemToolsOf(task, () => createSystemTools(options.system ?? {}))[call.tool];
     return tool === undefined ? { error: `this machine has no '${call.tool}'` } : run(tool, input);
   }
 

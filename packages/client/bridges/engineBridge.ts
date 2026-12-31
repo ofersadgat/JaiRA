@@ -2,6 +2,7 @@ import {
   ENGINE_PROTOCOL,
   engineUrlOf,
   hostOfUrl,
+  type PhoneStream,
   protocolMismatch,
   type ClientFrame,
   type EngineHostInfo,
@@ -402,6 +403,9 @@ export function engineBridge(options: EngineBridgeOptions): EngineBridge {
         pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
         send({ t: "req", id, channel, request: request === undefined ? null : request });
       });
+      // A phone's stream (decision 0039) is on the listener this connection reached; over a pipe, on this machine's own port.
+      if (channel === "phone:watch" && options.socket === undefined)
+        return answered.then((stream) => ({ ...(stream as PhoneStream), url: `${/^wss:/i.test(url) ? "wss:" : "ws:"}//${hostOfUrl(url)}${(stream as PhoneStream).path}` }) as IpcResponse<C>);
       if (channel !== "artifact:serve") return answered;
       return answered.then((served) => {
         const it = served as { url?: unknown };

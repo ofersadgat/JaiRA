@@ -626,6 +626,8 @@ export function createSystemTools(options: SystemToolOptions = {}): Record<strin
         const level = args["level"] !== undefined ? oneOf<LogLevel>(args["level"], LOG_LEVELS, "level") : undefined;
         const log = { ...(text(args["log"]) !== undefined ? { log: text(args["log"])! } : {}), ...(level !== undefined ? { level } : {}), sinceMinutes: count(args["since_minutes"], "since_minutes", 60, 60 * 24 * 30), limit: count(args["limit"], "limit", 50, 500) };
         const answer = await b.readSystem(about, log);
+        // What follows is this computer's own.
+        if (b.os === "android") return answer;
         if (about !== "summary") return about === "logs" ? cut(Array.isArray(answer) ? answer : [], log.limit, "entries") : answer;
         const os = await import("node:os");
         return {

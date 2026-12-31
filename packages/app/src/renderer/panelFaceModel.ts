@@ -45,6 +45,7 @@ export const TAB_ICONS: Record<string, IconKey> = {
   run: "play",
   checks: "check",
   terminals: "terminal",
+  phones: "phone",
 };
 
 /**
@@ -135,7 +136,7 @@ export function taskVerbsOf(host: VerbHost, detail: TaskDetail, project: string 
  * changed, and what has been held out of it — and its head's words.
  */
 export function chatTabs(held: number, running?: { count: number; waiting: number }): PanelTabSpec[] {
-  return [tab("produced", "Produced"), tab("changes", "Changes"), tab("held", "Held", held > 0 ? { count: held } : {}), terminalsTab(running)];
+  return [tab("produced", "Produced"), tab("changes", "Changes"), tab("held", "Held", held > 0 ? { count: held } : {}), terminalsTab(running), tab("phones", "Phones")];
 }
 export const chatPanelTitleOf = (detail: TaskDetail | null): string => detail?.title ?? "This conversation";
 export const CHAT_PANEL_SUB = "beside the conversation";

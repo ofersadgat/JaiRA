@@ -60,6 +60,7 @@ import type { PermissionSetDecl } from "./permissionSets";
 import type { McpDetectedSource, McpToolsReport } from "./mcp";
 import type { PermissionSetsView, PermissionSetWriteKind } from "./permissionSetSettings";
 import type { OwnPermissionSet, PermissionSetScope, PermissionSetTree, PermissionSetTreeSet, PermissionStackView } from "./permissionSetTree";
+import type { MachinePhones, PhoneButton, PhoneStream } from "./phones";
 import type { EventsStatusView, WebhookAddress } from "./repoWatch";
 import type {
   BoardView,
@@ -2291,6 +2292,12 @@ export interface IpcContract {
    * in it again takes it up from there. `ended: false` for one that is not a program, or already ended.
    */
   "chat:end": { request: { taskId: string; project?: string }; response: { ended: boolean } };
+  /** The phones this machine and the paired ones hold (decision 0039). Looked for at each ask. */
+  "phone:list": { request: void; response: MachinePhones[] };
+  /** Start or stop an emulator, or press one of a phone's own buttons. `machine` absent: this one. */
+  "phone:act": { request: { machine?: string; phone: string; act: PhoneButton | "start" | "stop" }; response: null };
+  /** Watch a phone: where its picture comes from and the touches go. `look`: the picture alone. */
+  "phone:watch": { request: { machine?: string; phone: string; look?: boolean }; response: PhoneStream };
   /**
    * A task's terminals (decision 0028): every command its agents ran through JaiRA's `shell`, and
    * every one the person ran in its workspace, that the engine still keeps — oldest first. This
@@ -3303,6 +3310,9 @@ export const IPC_CHANNELS = [
   "chat:queueAct",
   "task:interrupt",
   "chat:end",
+  "phone:list",
+  "phone:act",
+  "phone:watch",
   "terminal:list",
   "terminal:read",
   "terminal:input",

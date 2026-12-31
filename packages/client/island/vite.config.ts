@@ -42,7 +42,7 @@ function classicPage(): Plugin {
   };
 }
 
-/** Which island this build is: `ISLAND=markdown|diff|markdownEditor|code|schemaText|artifact|canvas` (`build.mjs` runs them all). */
+/** Which island this build is: `ISLAND=markdown|diff|markdownEditor|code|schemaText|artifact|canvas|phone` (`build.mjs` runs them all). */
 const ISLAND = process.env["ISLAND"] ?? "markdown";
 
 /**
@@ -53,11 +53,14 @@ const ISLAND = process.env["ISLAND"] ?? "markdown";
  */
 const FRAMING = new Set(["artifact", "canvas"]);
 
-/** The page's one script names this build's island (`%ISLAND%` in `index.html`), and what it may frame (`%FRAMES%`). */
+/** The island that plays a phone's stream (decision 0039) opens a socket to the engine, wherever that is reached. No other page may. */
+const LISTENING = new Set(["phone"]);
+
+/** The page's one script names this build's island (`%ISLAND%` in `index.html`), and what it may frame (`%FRAMES%`) and connect to (`%SOCKETS%`). */
 function whichIsland(): Plugin {
   return {
     name: "jaira-island-entry",
-    transformIndexHtml: { order: "pre", handler: (html) => html.replace("%ISLAND%", ISLAND).replace("%FRAMES%", FRAMING.has(ISLAND) ? "; frame-src http: https:" : "") },
+    transformIndexHtml: { order: "pre", handler: (html) => html.replace("%ISLAND%", ISLAND).replace("%FRAMES%", FRAMING.has(ISLAND) ? "; frame-src http: https:" : "").replace("%SOCKETS%", LISTENING.has(ISLAND) ? " ws: wss:" : "") },
   };
 }
 

@@ -324,6 +324,7 @@ import {
   registerSystemTools,
   closeAppHarness,
   configureAppHarness,
+  AndroidPhones,
   type DrivingEvent,
   workspaceGitHost,
   centralArtifactSink,
@@ -966,6 +967,7 @@ import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
 import { fanOutHostFor } from "./fanOut";
 import { Fleet, TAILNET_HEALTH } from "./fleet";
+import { PhoneHub } from "./phoneHub";
 import { ToolMachines } from "./toolMachines";
 import { designRuntimeSource, type ServedBody } from "./designRuntime";
 import { artifactUrl, filesAt } from "@jaira/runtime";
@@ -1028,6 +1030,8 @@ export interface AppServiceOptions {
   version?: string;
   /** Which Tailscale this machine signs in with (decision 0022). Default: the one it has (`tailnet.ts`). */
   tailnet?: TailnetPort;
+  /** The phones this machine holds (decision 0039). Default: what Android's tools here say. */
+  phones?: AndroidPhones;
   /** How a pairing machine is announced to phones on its local network; `false` announces nothing (tests). */
   announce?: AnnouncePort | false;
   /** Tests: where the pairing listener binds — loopback, so no firewall asks. */
@@ -1965,6 +1969,15 @@ export class AppService {
       log: (level, message) => this.log({ level, source: "machines", message }),
       hasReplica: (machineId, dir) => this.replicator.hasReplica(machineId, dir),
     });
+    const androids = options.phones ?? new AndroidPhones();
+    this.phones = new PhoneHub({
+      phones: androids,
+      self: () => this.fleet.identity(),
+      peers: () => this.fleet.peers(),
+      client: (machineId) => this.fleet.client(machineId),
+      addressOn: (machineId, path) => this.fleet.addressOn(machineId, path),
+      port: () => this.listeningOn,
+    });
     this.toolMachines = new ToolMachines({
       baseDir: this.baseDir,
       self: () => this.fleet.identity(),
@@ -1972,10 +1985,11 @@ export class AppService {
       client: (machineId) => this.fleet.client(machineId),
       onPeerState: (listener) => void this.fleet.onPeerState(listener),
       projectOn: (machineId, project) => this.projectOn(machineId, project),
+      phonesOn: (machineId) => this.phones.known(machineId),
       runWith: (from, carried) => {
         const config = this.effectiveConfig();
         const { onDriving, mayDrive } = this.drivingHooks(remoteProjectKey(from.id, carried.project), carried.taskId, `@${carried.turn}`);
-        return { sandbox: new ShellSandbox({ setting: () => sandboxOf(this.effectiveConfig()), baseDir: this.baseDir }), system: { onDriving, mayDrive, realInput: () => realInputOf(config.desktop) } };
+        return { sandbox: new ShellSandbox({ setting: () => sandboxOf(this.effectiveConfig()), baseDir: this.baseDir }), system: { onDriving, mayDrive, realInput: () => realInputOf(config.desktop) }, phone: (name) => androids.backend(name) };
       },
     });
     this.workspaces = new WorkspaceMaker({
@@ -3601,6 +3615,10 @@ export class AppService {
   readonly federation: Federation;
   /** The machines a tool call can name, and the calls carried between them (decision 0037). */
   private readonly toolMachines: ToolMachines;
+  /** The phones this machine and the paired ones hold, shown and controlled (decision 0039). */
+  readonly phones: PhoneHub;
+  /** The loopback port this engine listens on, once it does (`hostEngine`). */
+  listeningOn: number | undefined;
   /** Making a workspace on this machine: clone or copy, open, bring, set up (decision 0027). */
   readonly workspaces: WorkspaceMaker;
   /** This machine's copy of the fleet's tasks (decision 0013 §6). */
@@ -4806,6 +4824,8 @@ export class AppService {
       ...this.workspaces.peerHandlers(),
       // A tool a conversation there points at this machine (decision 0037).
       ...this.toolMachines.handlersFor(caller),
+      // A phone this machine holds, shown on that one (decision 0039).
+      ...this.phones.handlersFor(),
       // Its half of an environment (`environment:view` on the machine that asks): its room to run, and
       // what its workspaces' checkouts say of themselves.
       "fleet:environment": ((request: { dirs?: string[] }) => this.localEnvironment((request.dirs ?? []).filter((d): d is string => typeof d === "string").slice(0, 64))) as (request: never) => unknown,
@@ -5578,6 +5598,7 @@ export class AppService {
     this.loginWatch.dispose();
     for (const replica of this.replicaSessions.values()) replica.project.close();
     this.replicaSessions.clear();
+    this.phones.close();
     this.fleet.close();
     this.limits.close();
     this.waiting.close();

@@ -124,7 +124,7 @@ describe("files on another machine", () => {
 
   it("refuses an address nothing can reach, and asks nobody", async () => {
     const { call, asked, carried } = setUp({ read_file: "ask", write_file: "ask", shell: "ask", other: "ask" });
-    for (const path of [`${M}moon/x`, "file:///etc/passwd", `${M}iphone.mac/x`, `${M}box`]) expect(JSON.stringify(await call("read_file", { path })), path).toMatch(/moon|file:|devices|no path/);
+    for (const path of [`${M}moon/x`, "file:///etc/passwd", `${M}iphone.mac/x`, `${M}box`]) expect(JSON.stringify(await call("read_file", { path })), path).toMatch(/moon|file:|on a phone|no path/);
     expect(asked).toEqual([]);
     expect(carried).toEqual([]);
     const away = setUp({ read_file: "ask" }, { away: "Box is offline" });
