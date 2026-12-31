@@ -67,6 +67,14 @@ export const NAMED_PLACES = ["$PROJECT", "$WORKTREE", "$AGENT_WORKSPACE", "$TEMP
 export type NamedPlace = (typeof NAMED_PLACES)[number];
 
 /**
+ * The BRANCH place that is every branch nobody protects (amended 2026-12-30, the person: "there should
+ * also be a scope 'for any non-protected branch'"): which those are is the project's setting
+ * (`permissions.protectedBranches`), read as each push is judged — so a branch protected later asks
+ * again. Where what is protected is not known, it matches nothing.
+ */
+export const PLACE_UNPROTECTED = "$UNPROTECTED";
+
+/**
  * Programs whose command lines are about a SITE, not a path (§3.1: network programs in the shell). By
  * the command word a line names, lowercased; PowerShell's cmdlets by their own names and their aliases.
  */
@@ -120,6 +128,11 @@ export interface PlaceOptions {
    * 2026-11-23). The machine's answers, handed in; what it cannot answer is {@link unknownProgramPlace}.
    */
   facts?: MachineFacts | undefined;
+  /**
+   * The branches this project protects, as patterns (`main`, `release/**`) — what {@link PLACE_UNPROTECTED}
+   * leaves out. Asked as each branch is judged; `undefined` where it is not known (yet).
+   */
+  protectedBranches?: (() => readonly string[] | undefined) | undefined;
 }
 
 /** What a process, or the process a window belongs to, is: its program (`node`) and whose it is. */
@@ -209,7 +222,7 @@ export interface PlacesResolution<M extends PermissionSetMode = PermissionSetMod
 /** A rank to compare lexicographically, larger being more specific. */
 type Rank = readonly number[];
 
-function compareRank(a: Rank, b: Rank): number {
+export function compareRank(a: Rank, b: Rank): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0);
     if (d !== 0) return d;
@@ -379,9 +392,9 @@ function nameRank(place: string, name: string, caseSensitive: boolean): Rank | u
   return matcher.test(name) ? [0, literalPrefixLength(place)] : undefined;
 }
 
-/** `origin:claude/x` as its remote and its branch. A branch name cannot hold `:`, so the first one splits. */
+/** `origin:claude/x` as its remote and its branch. A branch name cannot hold `:`, and a remote written as a URL does, so the last one splits. */
 function splitRemote(text: string): { remote?: string; branch: string } {
-  const at = text.indexOf(":");
+  const at = text.lastIndexOf(":");
   return at === -1 ? { branch: text } : { remote: text.slice(0, at), branch: text.slice(at + 1) };
 }
 
@@ -390,14 +403,32 @@ function splitRemote(text: string): { remote?: string; branch: string } {
  * remote), or `undefined` when it does not match it. `[exact, literalPrefix, namesRemote]`. A place
  * naming a remote matches only a call to that remote; one naming none matches a call to any.
  */
-export function branchRank(place: string, branch: string, _options: PlaceOptions = {}): Rank | undefined {
+export function branchRank(place: string, branch: string, options: PlaceOptions = {}): Rank | undefined {
   const text = place.trim();
   if (text === PLACE_ANYWHERE) return [0, 0, 0];
   const want = splitRemote(text);
   const call = splitRemote(branch.trim());
   if (want.remote !== undefined && want.remote !== call.remote) return undefined;
+  // Every unprotected branch: wider than any prefix, narrower than any branch.
+  if (want.branch === PLACE_UNPROTECTED) return isUnprotectedBranch(call.branch, options) ? [0, 0.5, want.remote !== undefined ? 1 : 0] : undefined;
   const rank = nameRank(want.branch, call.branch, true);
   return rank === undefined ? undefined : [...rank, want.remote !== undefined ? 1 : 0];
+}
+
+/** The pattern that protects a branch (`release/**` for `release/2.0`), when one of these does. A `*` is anything, `/` too, as GitLab reads one; case is not looked at, which errs toward protected. */
+export function protectedByOf(branch: string, patterns: readonly string[]): string | undefined {
+  const name = splitRemote(branch.trim()).branch;
+  return patterns.find((pattern) => {
+    const text = splitRemote(pattern.trim()).branch;
+    return new RegExp(`^${text.split(/(\*+|\?)/).map((piece) => (piece.startsWith("*") ? ".*" : piece === "?" ? "." : piece.replace(/[.+^${}()|[\]\\]/g, "\\$&"))).join("")}$`, "i").test(name);
+  });
+}
+
+/** Whether a branch is known NOT to be protected: its name is one that can be read (no `$X`, no `*`), and what is protected is known. */
+function isUnprotectedBranch(branch: string, options: PlaceOptions): boolean {
+  if (branch === "" || /[\s$*?[\]~^:\\`(){}]/.test(branch) || branch === "HEAD" || branch === "@" || branch.startsWith("refs/")) return false;
+  const patterns = options.protectedBranches?.();
+  return patterns !== undefined && protectedByOf(branch, patterns) === undefined;
 }
 
 /** A place of one of the kinds named by a word (repository, workflow, program, host): exact over glob, longer prefix first. */
@@ -558,6 +589,7 @@ export function placesMostSpecificFirst(kind: PlaceKind, places: readonly string
       }
       case "branch": {
         const { remote, branch } = splitRemote(text);
+        if (branch === PLACE_UNPROTECTED) return [0, -0.5, remote !== undefined ? 1 : 0];
         return [isGlob(branch) ? 0 : 1, literalPrefixLength(branch), remote !== undefined ? 1 : 0];
       }
       case "area": {
@@ -719,12 +751,32 @@ export function areaPlacesOf(tool: string, input: unknown): string[] {
  * branch, the name), its `folder`, the `package` (where a `package.json` is above), this `project`,
  * the `host`, its `parent` domain (`*.github.com`), a branch's `prefix` (`claude/**`), or `anywhere`.
  */
-export type PlaceWidthName = "this" | "folder" | "package" | "project" | "host" | "parent" | "prefix" | "anywhere";
+export type PlaceWidthName =
+  | "this"
+  | "folder"
+  | "package"
+  | "project"
+  | "host"
+  | "parent"
+  | "prefix"
+  | "anywhere"
+  /** Every place a call about several names (`rm a b`). */
+  | "these"
+  /** Every file the rule that asked is about — in the call's folder, and anywhere (`permissionAnswers.ts`). */
+  | "rule-folder"
+  | "rule"
+  /** Any branch the settings do not protect (`$UNPROTECTED`). */
+  | "unprotected"
+  /** This exact line, and what one file prints: where code nobody can read comes from. */
+  | "line"
+  | "prints";
 
 /** One width a place can be remembered at, and the place it writes — as a line would write it. */
 export interface PlaceWidth {
   width: PlaceWidthName;
   place: string;
+  /** Places an answer at this width is written at as well — see `answerPlacesOf`. */
+  also?: string[];
 }
 
 /** What {@link placeWidthsOf} reads a path against beyond {@link PlaceOptions}. */
@@ -767,7 +819,9 @@ export function placeWidthsOf(kind: PlaceKind, at: string, options: PlaceWidthOp
       push("this", writtenPath(path, project, caseSensitive));
       const slash = path.lastIndexOf("/");
       const folder = slash > 0 ? path.slice(0, slash) : undefined;
-      if (folder !== undefined && !/^[a-zA-Z]:$/.test(folder)) push("folder", writtenPath(folder, project, caseSensitive));
+      // The project itself has no folder worth offering: the one above it holds everybody's other projects.
+      const isProject = project !== undefined && writtenPath(path, project, caseSensitive) === "$PROJECT";
+      if (folder !== undefined && !isProject && !/^[a-zA-Z]:$/.test(folder)) push("folder", writtenPath(folder, project, caseSensitive));
       const pkg = options.packageOf?.(path);
       if (pkg !== undefined) push("package", writtenPath(collapseDots(normalizePath(pkg)), project, caseSensitive));
       if (inProject) push("project", "$PROJECT");
@@ -788,6 +842,7 @@ export function placeWidthsOf(kind: PlaceKind, at: string, options: PlaceWidthOp
       push("this", at.trim());
       const slash = branch.lastIndexOf("/");
       if (slash > 0) push("prefix", `${branch.slice(0, slash)}/**`);
+      if (isUnprotectedBranch(branch, options)) push("unprotected", PLACE_UNPROTECTED);
       break;
     }
     case "area": {

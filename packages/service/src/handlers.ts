@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import { isProcessTaskId } from "@jaira/shared";
 import type { DetectSchemaRequest, InputSourcesRequest, IpcChannel, TaskAdoptRequest, TaskConnectRequest, TaskConnectUndoRequest, TaskMoveRequest, CopyChoice } from "@jaira/shared";
 import type { JsonValue } from "@declarative-ai/json";
-import type { AgentInstallRequest, GitCliName, HealthItem, LogLevel, MachineForm, SubmitApprovalRequest } from "@jaira/shared";
+import type { DescribeCommandRequest, AgentInstallRequest, GitCliName, HealthItem, LogLevel, MachineForm, SubmitApprovalRequest } from "@jaira/shared";
 import type { EngineHostInfo } from "./enginePipe";
 import type { EngineClientInfo } from "./engineHost";
 import type { AppService, CrashKind } from "./service";
@@ -428,6 +428,8 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "placement:setMachineOrder": ((request: { order?: unknown }) => service.setMachineOrder(Array.isArray(request?.order) ? request.order.filter((id): id is string => typeof id === "string") : [])) as Handler,
     "files:browse": ((request: { dir?: string } | undefined) => service.browseDirectory(request?.dir)) as Handler,
     "forge:repositories": ((request: { search?: string } | undefined) => service.workspaces.repositories(request ?? {})) as Handler,
+    "permissions:describeCommand": ((request: DescribeCommandRequest) => service.describeCommand(request)) as Handler,
+    "permissions:protectedBranches": ((request: { project?: string } | undefined) => service.protectedBranchesView(request ?? {})) as Handler,
     "forge:branches": ((request: { host: string; project: string }) => service.workspaces.branches(request)) as Handler,
     "workspace:inspect": ((request: { dir: string }) => service.workspaces.inspect(request)) as Handler,
     "task:relocate": ((request: Parameters<typeof service.relocateConversation>[0]) => service.relocateConversation(request)) as Handler,

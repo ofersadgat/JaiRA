@@ -59,7 +59,7 @@ A grid of place chips: a row per resource, access and tool, a column per answer,
 | a layer's name | its swap menu: every set, findable by name; an unsaved layer with lines asks Replace or Merge |
 | a layer's swatch, dragged onto another head (web) | moves the layer to just before it (onto This conversation: last) |
 | the + on a head's left edge (hover) | a new, empty unsaved layer just before it |
-| a layer's ⋯ | Add a layer before it, Move earlier/later, Save as a set…, Clear its lines, Forget this run's answers, Unpin, Remove |
+| a layer's ⋯ | Add a layer before it, Move earlier/later, Save as a set…, Clear its lines, Forget this conversation's answers, Unpin, Remove |
 
 ## Copy
 

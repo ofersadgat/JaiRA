@@ -33,6 +33,7 @@ export * from "./packageScripts";
 // A run's policy, one recipe for the app and the CLI alike.
 export * from "./runPolicy";
 export * from "./approval";
+export * from "./protectedBranches";
 export * from "./rejudge";
 export * from "./refusals";
 export * from "./permissionFunctions";
@@ -40,7 +41,7 @@ export * from "./questions";
 export * from "./agents";
 export * from "./agentTools";
 // What each part of a shell line is a request for — the Changes tab sorts a line's parts by it.
-export { classifyRequest, type ClassifiedPart } from "./commandParts";
+export { classifyRequest, type ClassifiedPart, type DescribedCommands } from "./commandParts";
 // What a claude or codex agent is handed under one effective environment, MEASURED through the real
 // chain — how a permission set's effect on an agent is tested (decision 0007).
 export * from "./agentHanded";

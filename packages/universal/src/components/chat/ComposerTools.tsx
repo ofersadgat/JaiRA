@@ -50,7 +50,7 @@ import { CardHint } from "./ComposerCards";
  * The map it draws is what the whole stack comes to (decision 0023 §2.6 step 5, ruling 8); what it
  * writes is the stack's tools layer, worked out by its caller. Read-only with `tagOf`, the same rows
  * are the stack's Everything (§7.4): each line tagged with the layer that decided it. With `runtime`,
- * what this run answered is marked on the line it is about, in --accent, each let go of with its ×
+ * what this conversation answered is marked on the line it is about, in --accent, each let go of with its ×
  * (2026-11-03: the runtime layer folded into tools); a program's group, or Execution, holding one opens.
  *
  *   the categories     column
@@ -90,11 +90,11 @@ export function ToolsBody({
   readOnly?: boolean;
   /** The layer that decided a line, drawn beside its mode. */
   tagOf?: ((subject: string) => string | undefined) | undefined;
-  /** What this run answered, by the line each is about (`runtimeRowsOf`) — and how one is let go of. */
+  /** What this conversation answered, by the line each is about (`runtimeRowsOf`) — and how one is let go of. */
   runtime?: { rows: RuntimeRows; onForget?: ((keys: string[]) => void) | undefined } | undefined;
 }): JSX.Element {
   const run = runtime?.rows;
-  // Where an answer of this run is, a fold starts open: what changed is what the person looks for.
+  // Where an answer of this conversation is, a fold starts open: what changed is what the person looks for.
   const marked = new Set<string>();
   if (run !== undefined) {
     for (const tool of Object.keys(run.byTool)) {
@@ -133,7 +133,7 @@ export function ToolsBody({
       {every.length > 0 ? (
         <View flexDirection="row" alignItems="center" gap={8} paddingHorizontal={4} paddingBottom={6}>
           <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "accent" }} numberOfLines={1} flexShrink={1}>
-            {every.length === 1 ? "One answer from this run is marked" : `${every.length} answers from this run are marked`}
+            {every.length === 1 ? "One answer from this conversation is marked" : `${every.length} answers from this conversation are marked`}
           </Txt>
           {forget !== undefined ? (
             <Press onPress={() => forget(every.map((answer) => answer.key))} marginLeft="auto" title="Let go of every answer given in this task">
@@ -256,7 +256,7 @@ export function ToolsBody({
   );
 }
 
-/** What this run answered about a line, in --accent — `this run · allow in packages` — and its × to let it go. */
+/** What this conversation answered about a line, in --accent — `this conversation · allow in packages` — and its × to let it go. */
 function RunMark({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() => void) | undefined }): JSX.Element {
   const t = useTokens();
   return (
@@ -269,7 +269,7 @@ function RunMark({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() =>
       paddingRight={onForget !== undefined ? 4 : 7}
       borderRadius={999}
       backgroundColor={t.mix(t.v("accent"), 13, "transparent") as never}
-      {...({ title: `${answer.width}: answered ${answer.decision} for this run${answer.place !== undefined ? `, in ${answer.place}` : ""}` } as object)}
+      {...({ title: `${answer.width}: answered ${answer.decision} for this conversation${answer.place !== undefined ? `, in ${answer.place}` : ""}` } as object)}
     >
       <Txt spec={{ voice: "app", scale: 10 / 12.5, weight: 600, lineHeight: 1.5, color: "accent" }} numberOfLines={1}>
         {runtimeWordsOf(answer)}
@@ -283,7 +283,7 @@ function RunMark({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() =>
   );
 }
 
-/** An answer of this run with no line to mark: a line of its own — the width, its mark, its decision. */
+/** An answer of this conversation with no line to mark: a line of its own — the width, its mark, its decision. */
 function RunLine({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() => void) | undefined }): JSX.Element {
   return (
     <View flexDirection="row" alignItems="center" gap={8} paddingVertical={5} paddingHorizontal={7} borderRadius={7}>
@@ -293,7 +293,7 @@ function RunLine({ answer, onForget }: { answer: RuntimeAnswer; onForget: (() =>
       </Txt>
       <View flexDirection="row" alignItems="center" gap={4} marginLeft="auto" flexShrink={0}>
         <RunMark answer={answer} onForget={onForget} />
-        <ModeChip mode={answer.decision} />
+        <ModeChip mode={answer.decision === "allow" || answer.decision === "ask" || answer.decision === "deny" ? answer.decision : { function: answer.decision }} />
       </View>
     </View>
   );

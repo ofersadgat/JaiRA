@@ -27,6 +27,9 @@ import {
   type PermissionFunctionDecision,
   type PermissionFunctionsOptions,
   type RunPolicyConfig,
+  Git,
+  NodeExec,
+  ProtectedBranches,
 } from "@jaira/runtime";
 import { askingParts, INLINE_PERMISSION_SET, type CommandApproval, type CommandPart, type PermissionFunctionRequest } from "@jaira/shared";
 
@@ -96,6 +99,7 @@ export function governRun(
       if (audit !== undefined) audit.project.commands.record(policyAuditRow(audit.taskId, entry));
     },
     grants: approvals.hub.grants(taskId),
+    ...(audit !== undefined ? { protectedBranches: protectedBranchesAt(audit.project) } : {}),
   });
   const functions = where.functions;
   if (functions === undefined) return { policy, approve: approvals.hub.approver({ taskId }) };
@@ -114,6 +118,21 @@ export function governRun(
     });
   };
   return { policy, approve: approvals.hub.approver({ taskId, functions: { ...functions, onDecided } }) };
+}
+
+/**
+ * What a project protects, for a run at the terminal. No forge is asked here, so where the setting reads
+ * one this machine is signed in to, what is protected is not known, and "any unprotected branch" asks.
+ */
+function protectedBranchesAt(project: Project): ProtectedBranches {
+  const { execEnvironment } = project.config;
+  return new ProtectedBranches({
+    config: () => project.config,
+    git: () => new Git({ exec: new NodeExec({ execEnv: execEnvironment }), repoDir: project.paths.projectDir, execEnv: execEnvironment }),
+    provider: (host) => {
+      throw new Error(`${host} is not asked from the terminal`);
+    },
+  });
 }
 
 /** The hub a CLI run's `approve` parks on, answered at the terminal or refused with a reason. */

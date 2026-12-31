@@ -2,7 +2,7 @@
 id: engineering/decisions/0034-the-permission-board
 type: decision
 status: built
-updated: 2026-11-23
+updated: 2026-12-30
 decides_for: [engineering/decisions/0023-overlays-and-scopes, ui/components/permission-board, ui/components/composer-setting-chip]
 ---
 
@@ -132,8 +132,9 @@ beside the answer itself.
 ## Consequences
 
 - The stack view (`permissionSets:stack`) carries each layer's own lines (`PermissionStackViewLayer.own`).
-- The board shows the run's answers ("for this run") as a read-only layer; there is still no "allow for
-  this session" in the request dialog — "this conversation" is what a Result move writes.
+- The board shows the answers given to approvals in this conversation as a read-only layer. Since
+  2026-12-30 the request dialog answers for a permission at a place, by the same mapping, and for the
+  conversation ([0007](0007-permissionSets.md), amended 2026-12-30).
 - The mapping is presentation: a wrong mapping misgroups the board but never changes a decision.
 
 ## Revisit when

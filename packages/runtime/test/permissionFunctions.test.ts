@@ -86,6 +86,58 @@ const allowIf =
   async (_reference, request) =>
     test(request) ? "allow" : "deny";
 
+describe("a row the person leaves to a function", () => {
+  const rows = (over: object): never => [{ part: 0, reach: "run", permission: "asked", place: "**", ...over }] as never;
+  const park = async (decl: PermissionSetDecl, tool: string, input: Record<string, unknown>, run: PermissionFunctionRunner) => {
+    const held = gated(decl, tool, { run });
+    const pending = held.call(input);
+    await eventually(() => held.asked.length > 0, "the gate to ask a person");
+    return { ...held, pending };
+  };
+
+  it("asks that function about THIS call, runs it on its yes, and asks it about the next one", async () => {
+    const { hub, asked, decided, ran, call, pending } = await park({ write_file: "ask", edit: "ask", other: "deny" }, "write_file", { path: "a.md", content: "x" }, allowIf(() => true));
+    expect(hub.decide(asked[0]!.requestId, "continue", "once", undefined, undefined, "person", undefined, rows({ decision: "continue", mode: "judge" }))).toBe(true);
+    expect(isPermissionDenied((await pending) as never)).toBe(false);
+    expect(decided).toMatchObject([{ tool: "write_file", function: "judge" }]);
+    expect(hub.grants("t1").list()).toEqual({ edit: "judge", write_file: "judge" });
+    await call({ path: "b.md", content: "x" });
+    expect(decided).toHaveLength(2);
+    expect(asked).toHaveLength(1);
+    expect(ran).toHaveLength(2);
+  });
+
+  it("is refused by that function's no, and asked again when it cannot decide", async () => {
+    const no = await park({ write_file: "ask", other: "deny" }, "write_file", { path: "a.md", content: "x" }, allowIf(() => false));
+    no.hub.decide(no.asked[0]!.requestId, "continue", "once", undefined, undefined, "person", undefined, rows({ decision: "continue", mode: "judge" }));
+    expect(isPermissionDenied((await no.pending) as never)).toBe(true);
+    const unsure = await park({ write_file: "ask", other: "deny" }, "write_file", { path: "a.md", content: "x" }, async () => { throw new Error("no idea"); });
+    unsure.hub.decide(unsure.asked[0]!.requestId, "continue", "once", undefined, undefined, "person", undefined, rows({ decision: "continue", mode: "judge" }));
+    await eventually(() => unsure.asked.length > 1, "the person to be asked again");
+    unsure.hub.decide(unsure.asked[1]!.requestId, "allow");
+    expect(isPermissionDenied((await unsure.pending) as never)).toBe(false);
+  });
+
+  it("decides one row of a line, the others as the person left them", async () => {
+    const { hub, asked, decided, ran, pending } = await park({ shell: "ask", other: "ask" }, "shell", { command: "terraform plan && kubectl get pods" }, allowIf(() => true));
+    const answers = [
+      { part: 0, decision: "allow", reach: "once" },
+      { part: 1, decision: "continue", mode: "judge", reach: "once" },
+    ] as never;
+    hub.decide(asked[0]!.requestId, "continue", "once", undefined, undefined, "person", undefined, answers);
+    await pending;
+    expect(decided.map((request) => request.part?.text)).toEqual(["kubectl get pods"]);
+    expect(ran).toHaveLength(1);
+    expect(hub.grants("t1").list()).toEqual({});
+  });
+
+  it("is not taken with no function named", async () => {
+    const { hub, asked } = await park({ write_file: "ask", other: "deny" }, "write_file", { path: "a.md", content: "x" }, allowIf(() => true));
+    expect(hub.decide(asked[0]!.requestId, "continue")).toBe(false);
+    hub.decide(asked[0]!.requestId, "deny");
+  });
+});
+
 describe("a function decides a tool call before anybody is asked", () => {
   it("ALLOWS: the call runs, and nobody is asked", async () => {
     const { call, asked, ran, decided } = gated({ write_file: "judge", other: "deny" }, "write_file", { run: allowIf(() => true) });

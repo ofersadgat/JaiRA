@@ -1,51 +1,26 @@
 /**
- * The command approval's model (decision 0007 §4): the line as tinted stretches, the row per part,
- * the reason line, and the split buttons' menu.
+ * The approval card's model (decision 0007 §4; the card of 2026-12-30): the line as tinted stretches, a
+ * row per permission with its size and place, the buttons at the foot, and the answers a press sends.
  *
- * The parts are the POLICY's, not hand-written: `decideCommand` takes each line apart, so a change
- * to what the engine reports (a span, a width, a `within`) shows up here as a change to what is
- * drawn. Hand-built parts are used only for the shapes no real line produces — overlapping spans,
- * spans off the end of the line.
+ * The parts are the POLICY's, not hand-written: `decideCommand` takes each line apart, so a change to
+ * what the engine reports (a span, a place, a `within`) shows up here as a change to what is drawn.
+ * Hand-built parts are used only for the shapes no real line produces.
  */
 import { describe, expect, it } from "vitest";
-import { parsePermissionSet, partAnswersDecision, partAnswersProblem, partApproval, type CommandApproval, type CommandPart, type PendingApproval } from "@jaira/shared";
-import { decideCommand, projectPolicy } from "@jaira/runtime";
+import { linesOfAnswer, parsePermissionSet, partAnswersProblem, type CommandApproval, type CommandPart, type PendingApproval } from "@jaira/shared";
+import { CommandGrants, commandDecisionOf, compilePolicy, decideCommand } from "@jaira/runtime";
 // Not part of the runtime's public surface: the policy is normally handed a lowered block, and this
 // is the one step that turns an authored map into what `decideCommand` takes.
 import { shellPermissionSetOf } from "../../runtime/src/commandParts";
-import {
-  additionOf,
-  answerMenu,
-  answerWordsOf,
-  approvalAnswerOf,
-  bottomOf,
-  choiceOfAnswer,
-  continueAnswerOf,
-  continueMenu,
-  hueOf,
-  JAIRA_APPROVAL_WORDS,
-  menuInWords,
-  reasonOf,
-  widthWords,
-  layerNameOf,
-  layerOptionsOf,
-  lineSegments,
-  partRows,
-  provenanceOf,
-  reasonLines,
-  rowAnswerOf,
-  rowPanel,
-  shortFile,
-  whatChoices,
-  widthsOf,
-  type LineSegment,
-} from "../src/renderer/approvalModel";
+import { approvalAnswerOf, approvalCard, freshChoices, hueOf, layerOptionsOf, lineSegments, reasonLines, reasonOf, setRow, shortFile, type CardChoices, type CardGroup, type CardRow, type LineSegment } from "../src/renderer/approvalModel";
 
 const PERMISSION_SET = { shell: "ask", read_file: "allow", glob: "allow", write_file: "allow", script: "ask", "git commit": "ask", "git log": "allow", other: "deny" } as const;
 
 function judge(line: string, permissionSet: Record<string, string> = PERMISSION_SET, source = "$/permission-sets/feature/implementation/writes-asking"): CommandApproval {
   return decideCommand({}, line, "posix", { permissionSet: shellPermissionSetOf(parsePermissionSet(permissionSet).permissionSet), permissionSetSource: source }).parts;
 }
+
+const groupsOf = (parts: CommandApproval): CardGroup[] => approvalCard(pendingOf(parts), freshChoices(pendingOf(parts))).groups;
 
 function pendingOf(parts: CommandApproval, permissionSet?: PendingApproval["permissionSet"]): PendingApproval {
   return { requestId: "a1", tool: "shell", command: parts.line, parts, ...(permissionSet !== undefined ? { permissionSet } : {}), input: { command: parts.line }, taskId: "t1", project: "p", at: 0 };
@@ -80,7 +55,8 @@ describe("the line in the colours of its parts", () => {
   it("underlines words that are not adjacent, and a script's whole invocation", () => {
     expect(sketch(lineSegments("git -C sub commit -m x", judge("git -C sub commit -m x").parts))).toBe("[0:_git_ -C sub _commit_ -m x]");
     const scripts = judge("npm run build && ./scripts/smoke.sh");
-    expect(sketch(lineSegments(scripts.line, scripts.parts))).toBe("[0:_npm run build_] && [1:_./scripts/smoke.sh_]");
+    // The file `./x.sh` is read as well as run: one command, so one colour.
+    expect(sketch(lineSegments(scripts.line, scripts.parts.filter((part) => part.needOf === undefined)))).toBe("[0:_npm run build_] && [1:_./scripts/smoke.sh_]");
   });
 
   it("gives a part written INSIDE another its own colour, and the host the rest — `rm` inside `-exec rm {}`, and the redirect's operator", () => {
@@ -102,18 +78,18 @@ describe("the line in the colours of its parts", () => {
       widths: [],
       ...extra,
     });
-    const rows = partRows({
+    const groups = groupsOf({
       line: "npm run build",
       dialect: "powershell",
       verdict: "asks",
       parts: [part("runner:npm", "npm run build", "allowed", { kind: "runner" }), part("script", "npm run build", "asks", { within: 0 }), part("git status", "git status", "allowed", { within: 1, via: ["npm run build"] })],
     });
-    expect(rows.map((r) => [r.depth, r.pieces.map((p) => p.text).join("")])).toEqual([
+    expect(groups.map((g) => [g.depth, g.pieces!.map((p) => p.text).join("")])).toEqual([
       [0, "npm run build"],
       [1, "what it runs"],
       [2, "git status"],
     ]);
-    expect(rows[2]!.note).toBeUndefined();
+    expect(groups[2]!.note).toBeUndefined();
   });
 
   it("dims an embedder that is no request itself, and tints what it embeds", () => {
@@ -124,50 +100,9 @@ describe("the line in the colours of its parts", () => {
   it("cycles the four hues past four parts, in source order", () => {
     const approval = judge("a && b && c && d && e && f");
     expect(approval.parts).toHaveLength(6);
-    expect(partRows(approval).map((row) => row.hue)).toEqual(["var(--p1)", "var(--p2)", "var(--p3)", "var(--p0)", "var(--p1)", "var(--p2)"]);
+    expect(groupsOf(approval).map((group) => group.hue)).toEqual(["var(--p1)", "var(--p2)", "var(--p3)", "var(--p0)", "var(--p1)", "var(--p2)"]);
     expect(hueOf(4)).toBe(hueOf(0));
     expect(sketch(lineSegments(approval.line, approval.parts))).toBe("[0:_a_] && [1:_b_] && [2:_c_] && [3:_d_] && [4:_e_] && [5:_f_]");
-  });
-});
-
-describe("one row per part", () => {
-  it("says what was typed, what it is a request FOR, where, and the verdict", () => {
-    const rows = partRows(judge("rm foo.txt && git commit -m wip"));
-    expect(rows).toMatchObject([
-      { pieces: [{ text: "rm", matched: true }, { text: " foo.txt", matched: false }], subject: "write_file", note: "foo.txt", verdict: "allowed", depth: 0 },
-      { pieces: [{ text: "git commit", matched: true }, { text: " -m wip", matched: false }], subject: "git commit", verdict: "asks", depth: 0 },
-    ]);
-    expect(rows[1]!.note).toBeUndefined();
-  });
-
-  it("names the FALLBACK entry for a program no line names, and says so", () => {
-    const [row] = partRows(judge("terraform plan -out tf.plan"));
-    expect(row).toMatchObject({ subject: "shell", verdict: "asks" });
-    // No built-in rule adds its own reason (2026-11-25: "all rules should go through permissions"): a
-    // set that stacks no security profile says nothing of terraform but its `shell` line.
-    expect(row!.note).toBe("no line names terraform plan — any other command");
-  });
-
-  it("names the security profile's line for a program the profile names, when no set judges the line", () => {
-    // What a line no set judges answers to — `base/allow-all` under `security/standard` — names terraform.
-    const [row] = partRows(decideCommand(projectPolicy(), "terraform plan -out tf.plan", "posix").parts);
-    expect(row).toMatchObject({ subject: "terraform", verdict: "asks" });
-  });
-
-  it("indents a part written inside another, and says in words what a part was opened out of when its host is no row", () => {
-    const rows = partRows(judge("find . -name '*.tmp' -exec rm {} \\;", { ...PERMISSION_SET, write_file: "ask" }));
-    expect(rows.map((r) => [r.subject, r.depth, r.verdict])).toEqual([
-      ["glob", 0, "allowed"],
-      ["write_file", 1, "asks"],
-    ]);
-    // `{}` is wherever the find walks, which a bare `.` would not say.
-    expect(rows[1]!.note).toBe("whatever find matches under .");
-    expect(partRows(judge("bash -c 'git commit -m x'"))[0]!.note).toBe("inside bash");
-  });
-
-  it("shows why for a part no permission set decided", () => {
-    const approval = judge("git commit -m 'unterminated");
-    expect(partRows(approval)).toMatchObject([{ subject: "shell", verdict: "asks", note: "command could not be parsed (unterminated quote)" }]);
   });
 });
 
@@ -190,363 +125,6 @@ describe("the reason line", () => {
   });
 });
 
-describe("the answer menu", () => {
-  it("asks WHAT first — this subcommand or every command of the program — then HOW FAR", () => {
-    const pending = pendingOf(judge("rm foo.txt && git commit -m wip"), WRITABLE);
-    const menu = answerMenu(pending, "allow");
-    expect(menu.whatLabel).toBe("Allow what");
-    expect(menu.what).toEqual([
-      { key: "git commit | git", part: 1, chosen: "git commit", options: [{ width: "git commit", program: false }, { width: "git", program: true }] },
-    ]);
-    expect(menu.reach.map((r) => [r.reach, r.name, r.isDefault])).toEqual([
-      ["once", "Allow once", true],
-      ["run", "Allow for this run", false],
-      ["add:project", "Add to writes-asking, in this project", false],
-      ["add:base", "Add to writes-asking, for all projects", false],
-    ]);
-    // Exactly what will be written, and where.
-    expect(menu.reach[2]!.hint).toEqual(["writes ", { code: '"git commit": "allow"' }, " to .jaira/permission-sets/…/writes-asking.json"]);
-    expect(menu.reach[3]!.hint).toEqual(["creates ~/.jaira/permission-sets/…/writes-asking.json with ", { code: '"git commit": "allow"' }, ", following the built-in permission set"]);
-  });
-
-  it("writes what the person CHOSE: the program's width, and deny as deny", () => {
-    const pending = pendingOf(judge("terraform plan -out tf.plan"), WRITABLE);
-    const chosen = { "terraform plan | terraform": "terraform" };
-    expect(answerMenu(pending, "deny", chosen).reach[2]!.hint).toContainEqual({ code: '"terraform": "deny"' });
-    expect(answerMenu(pending, "deny", chosen).reach.map((r) => r.name).slice(0, 2)).toEqual(["Deny once", "Deny for this run"]);
-    expect(approvalAnswerOf(pending, "add:base", chosen)).toEqual({ scope: "workflow-run", remember: ["terraform"], addTo: "base" });
-    expect(approvalAnswerOf(pending, "run")).toEqual({ scope: "workflow-run", remember: ["terraform plan"] });
-    expect(approvalAnswerOf(pending, "once", chosen)).toEqual({ scope: "once" });
-    // A width the part does not offer is not a choice.
-    expect(widthsOf(pending.parts!, { "terraform plan | terraform": "rm" })).toEqual(["terraform plan"]);
-  });
-
-  it("asks once per DISTINCT set of widths among the asking parts, and lists a single width with nothing to choose", () => {
-    const approval = judge("git commit -m a && terraform plan && npm run build && ./x.sh && git commit -m b && cat a.txt");
-    const what = whatChoices(approval, { "git commit | git": "git" });
-    expect(what.map((c) => [c.key, c.part, c.chosen, c.options.length])).toEqual([
-      ["git commit | git", 0, "git", 2],
-      ["terraform plan | terraform", 1, "terraform plan", 2],
-      ["script", 2, "script", 1],
-    ]);
-    // The allowed `cat` contributes nothing; two `git commit`s and two scripts are one line each.
-    expect(additionOf(approval, "allow", { "git commit | git": "git" })).toEqual({ git: "allow", "terraform plan": "allow", script: "allow" });
-    expect(widthsOf(approval, { "git commit | git": "git" })).toEqual(["git", "terraform plan", "script"]);
-  });
-
-  it("offers a line started to keep running at its background lines, none of them read as a bare program (decision 0032)", () => {
-    const approval = decideCommand({}, "npm run dev", "posix", {
-      permissionSet: shellPermissionSetOf(parsePermissionSet({ shell: "allow", "shell --run_in_background": "ask" }).permissionSet),
-      permissionSetSource: "$/permission-sets/ask-first",
-      background: true,
-    }).parts;
-    const what = whatChoices(approval);
-    expect(what.map((c) => c.options.map((o) => [o.width, o.program]))).toEqual([
-      [
-        ["shell --run_in_background npm run dev", false],
-        ["shell --run_in_background npm run", false],
-        ["shell --run_in_background npm", false],
-        ["shell --run_in_background", false],
-      ],
-    ]);
-    // "Add to the permission set" writes the flag line, narrowed to what the line runs.
-    expect(additionOf(approval, "allow")).toEqual({ "shell --run_in_background npm run dev": "allow" });
-  });
-
-  it("says so, and offers only once and this run, when the permission set has no file", () => {
-    const unwritable = "This permission set is written on the state itself, so there is no permission set file to add a line to.";
-    const menu = answerMenu(pendingOf(judge("git commit -m wip", PERMISSION_SET, "inline"), { targets: [], unwritable }), "allow");
-    expect(menu.reach.map((r) => r.reach)).toEqual(["once", "run"]);
-    expect(menu.notes).toEqual([unwritable]);
-  });
-
-  it("offers a line nobody could read as `unparsed`, for this run or added like any other line", () => {
-    const pending = pendingOf(judge("git commit -m 'unterminated"), WRITABLE);
-    const menu = answerMenu(pending, "allow");
-    expect(menu.what.map((w) => w.key)).toEqual(["unparsed"]);
-    expect(menu.reach.map((r) => r.reach)).toContain("run");
-    expect(menu.notes.some((note) => /could not be read/.test(note))).toBe(false);
-  });
-
-  it("keeps the same two buttons for a tool with no command line: once, or this run", () => {
-    const pending: PendingApproval = { requestId: "a", tool: "write_file", input: { path: "/etc/hosts" }, project: "p", at: 0 };
-    const menu = answerMenu(pending, "allow");
-    expect(menu.what).toEqual([]);
-    expect(menu.reach.map((r) => r.reach)).toEqual(["once", "run"]);
-    expect(approvalAnswerOf(pending, "run")).toEqual({ scope: "workflow-run" });
-  });
-
-  it("shortens a nested bucket's path to its ends", () => {
-    expect(shortFile(".jaira/permission-sets/project/build-safe.json")).toBe(".jaira/permission-sets/…/build-safe.json");
-    // A set at the top level has no bucket to cut.
-    expect(shortFile(".jaira/permission-sets/ask-first.json")).toBe(".jaira/permission-sets/ask-first.json");
-    expect(shortFile("elsewhere.json")).toBe("elsewhere.json");
-  });
-});
-
-/**
- * Design 4D (decision 0023 ruling 7, §4.4): the rows answered one by one, over a stack. The line is
- * the mockup's — `npm --workspace @jaira/client run build`, its script's `one build` and the inline
- * `node -e` it runs — hand-built, since what the policy reports about a stack is pinned where the stack
- * is judged (`approvalPermissionSet.test.ts`); here it is what is DRAWN and what is SENT.
- */
-describe("the rows, answered one by one", () => {
-  const where = (at: string): CommandPart["where"] => ({
-    kind: "path",
-    at,
-    widths: [
-      { width: "this", place: at },
-      { width: "folder", place: "packages" },
-      { width: "project", place: "$PROJECT" },
-      { width: "anywhere", place: "**" },
-    ],
-  });
-  const part = (text: string, subject: string, verdict: CommandPart["verdict"], decidedBy: CommandPart["decidedBy"], widths: string[], extra: Partial<CommandPart> = {}): CommandPart => ({
-    span: { start: 0, end: 0 },
-    matched: [],
-    text,
-    kind: "command",
-    subject,
-    verdict,
-    decidedBy,
-    widths,
-    ...extra,
-  });
-  const ASKS = (entry: string): CommandPart["decidedBy"] => ({ source: "permissionSet", entry, layer: "ask-first", reason: `the permission set's '${entry}' is ask` });
-  const LINE = "npm --workspace @jaira/client run build";
-  const APPROVAL: CommandApproval = {
-    line: LINE,
-    dialect: "powershell",
-    verdict: "asks",
-    permissionSet: "$/permission-sets/ask-first",
-    stack: ["runtime", "web/docs-sites", "project/build-safe", "ask-first"],
-    parts: [
-      part(LINE, "runner:npm", "asks", ASKS("runner:npm"), ["runner:npm"], { kind: "runner" }),
-      part("npm run build:client", "npm run build", "allowed", { source: "permissionSet", entry: "npm run build", place: "packages/client", layer: "project/build-safe", reason: "" }, ["npm run build", "npm"], { within: 0, where: where("packages/client") }),
-      part("one build", "one build", "asks", ASKS("shell"), ["one build", "one"], { within: 1, where: where("packages/client") }),
-      part(`node -e "…rmSync(\`dist/client\`)…"`, "script", "asks", ASKS("script"), ["script"], { kind: "script", within: 1 }),
-    ],
-  };
-  const LAYERS: NonNullable<PendingApproval["layers"]> = [
-    { id: "runtime", scope: "runtime", targets: [], unwritable: "This task's own answers — answer For this run to add to it." },
-    { id: "web/docs-sites", scope: "global", targets: [{ layer: "project", file: ".jaira/permission-sets/web/docs-sites.json", follows: "$/permission-sets/web/docs-sites" }] },
-    { id: "project/build-safe", scope: "project", targets: [{ layer: "project", file: ".jaira/permission-sets/project/build-safe.json" }] },
-    {
-      id: "ask-first",
-      scope: "built in",
-      everyone: true,
-      targets: [
-        { layer: "project", file: ".jaira/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-        { layer: "base", file: "~/.jaira/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-      ],
-    },
-  ];
-  const PENDING: PendingApproval = { ...pendingOf(APPROVAL), layers: LAYERS, defaultLayer: "project/build-safe" };
-
-  it("says on each row who decided, with its layer and place", () => {
-    const rows = partRows(APPROVAL);
-    expect(rows.map((r) => r.who)).toEqual([
-      "ask-first asks · no layer above names it",
-      "in packages/client · build-safe allows",
-      "in packages/client · ask-first asks · no layer names one build",
-      "ask-first asks · no layer above names it",
-    ]);
-    // The fallback's words give way to the layer's; what a runner runs stays indented under it.
-    expect(rows[2]!.note).toBe("in packages/client · ask-first asks · no layer names one build");
-    expect(rows.map((r) => r.depth)).toEqual([0, 1, 2, 2]);
-    // The runtime hands the place the part is about absolute; the row names it as a line would write it.
-    const absolute = { ...APPROVAL.parts[2]!, where: { ...where("packages/client")!, at: "C:/work/repo/packages/client" } };
-    expect(provenanceOf(APPROVAL, absolute)).toBe("in packages/client · ask-first asks · no layer names one build");
-    // A layer that is no file is named by what it is.
-    expect(provenanceOf(APPROVAL, { ...APPROVAL.parts[0]!, verdict: "allowed", decidedBy: { source: "remembered", layer: "runtime", reason: "" } })).toBe("this run allows");
-    expect(layerNameOf("inline")).toBe("this state");
-    expect(layerNameOf("tools")).toBe("the tools layer");
-    // No layer decided (a built-in): no layer words, and the row keeps its own reason.
-    expect(provenanceOf(APPROVAL, { ...APPROVAL.parts[0]!, decidedBy: { source: "builtin", reason: "pushes publish work" } })).toBeUndefined();
-  });
-
-  it("names the stack, oldest first, in place of the set and its entries", () => {
-    expect(reasonLines(PENDING)).toEqual([{ kind: "stack", layers: ["ask-first", "project/build-safe", "web/docs-sites"], thisRun: true }]);
-  });
-
-  it("opens a row's panel on What, Where and How far — narrowest first, once, the default layer — answering nothing", () => {
-    const panel = rowPanel(PENDING, 2);
-    expect(panel.what).toMatchObject({ chosen: "one build", options: [{ width: "one build", program: false }, { width: "one", program: true }] });
-    expect(panel.where!.options.map((o) => [o.label, o.place])).toEqual([
-      ["packages/client", "packages/client"],
-      ["packages", "packages"],
-      ["this project", "$PROJECT"],
-      ["anywhere", undefined],
-    ]);
-    expect(panel.where!.chosen).toBe("packages/client");
-    expect(panel.reach.map((r) => [r.reach, r.name, r.disabled])).toEqual([
-      ["once", "Once", undefined],
-      ["run", "For this run", undefined],
-      ["add", "Add to", undefined],
-    ]);
-    expect(panel.reach[1]!.hint).toEqual(['joins "this run", the top layer; nothing is written']);
-    expect(panel.chosenReach).toBe("once");
-    // Newest layer first, each file of it; the runtime layer is "For this run", not a file.
-    expect(panel.layers.map((o) => [o.name, o.layer, o.addTo, o.everyone])).toEqual([
-      ["docs-sites", "web/docs-sites", "project", false],
-      ["build-safe", "project/build-safe", "project", false],
-      ["ask-first, in this project", "ask-first", "project", true],
-      ["ask-first, for all projects", "ask-first", "base", true],
-    ]);
-    expect(panel.chosenLayer!.id).toBe("project/build-safe");
-    // The line it would write, shown before Deny or Allow is pressed.
-    expect(panel.line).toBe('"one build": { "packages/client": … }');
-  });
-
-  it("offers each of the settings' six layers' files, and still starts on the project's (decision 0023, amended 2026-11-18)", () => {
-    const six: PendingApproval = {
-      ...PENDING,
-      defaultLayer: "ask-first",
-      layers: [
-        LAYERS[0]!,
-        {
-          id: "ask-first",
-          scope: "built in",
-          everyone: true,
-          targets: [
-            { layer: "projectYou", file: "~/.jaira/projects/atlas-1a2b/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-            { layer: "you", file: "~/.jaira/personal/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-            { layer: "projectMachine", file: ".jaira/local/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-            { layer: "machine", file: "~/.jaira/machine/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-            { layer: "project", file: ".jaira/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-            { layer: "base", file: "~/.jaira/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" },
-          ],
-        },
-      ],
-    };
-    const panel = rowPanel(six, 2, { reach: "add" });
-    expect(panel.layers.map((o) => o.name)).toEqual([
-      "ask-first, for you in this project",
-      "ask-first, for just you",
-      "ask-first, in this project on this machine",
-      "ask-first, on this machine",
-      "ask-first, in this project",
-      "ask-first, for all projects",
-    ]);
-    expect(panel.chosenLayer!.addTo).toBe("project");
-    // Chosen, Just you's is written and said so.
-    const mine = rowPanel(six, 2, { reach: "add", layer: "ask-first|you" });
-    expect(rowAnswerOf(six, 2, { reach: "add", layer: "ask-first|you" }, "allow")).toMatchObject({ reach: "add", layer: "ask-first", addTo: "you" });
-    expect(mine.reach[2]!.hint[0]).toBe("creates ~/.jaira/personal/permission-sets/ask-first.json with ");
-    // With no project's file to start on, Shared's.
-    const shared: PendingApproval = { ...six, layers: [{ ...six.layers![1]!, targets: six.layers![1]!.targets.filter((t) => t.layer !== "project") }] };
-    expect(rowPanel(shared, 2, { reach: "add" }).chosenLayer!.addTo).toBe("base");
-  });
-
-  it("shows the line at the place and in the layer chosen, and says when the layer is a shipped preset", () => {
-    const panel = rowPanel(PENDING, 2, { place: "packages", reach: "add" });
-    expect(panel.chosenReach).toBe("add");
-    expect(panel.reach[2]!.hint).toEqual(["writes ", { code: '"one build": { "packages": … }' }, " to .jaira/permission-sets/…/build-safe.json when you continue"]);
-    const preset = rowPanel(PENDING, 2, { width: "one", place: "**", reach: "add", layer: "ask-first|base" });
-    expect(preset.line).toBe('"one": …');
-    expect(preset.reach[2]!.hint).toEqual([
-      "creates ~/.jaira/permission-sets/ask-first.json with ",
-      { code: '"one": …' },
-      ", following the built-in permission set, when you continue",
-      " — changes that set for everyone who uses it",
-    ]);
-  });
-
-  it("answers the row with the button pressed, at the reach chosen — a deny as well as an allow, written into a layer", () => {
-    expect(rowAnswerOf(PENDING, 2, { place: "packages", reach: "add" }, "deny")).toEqual({ decision: "deny", reach: "add", width: "one build", place: "packages", layer: "project/build-safe", addTo: "project" });
-    expect(rowAnswerOf(PENDING, 2, { width: "one", place: "**", reach: "run" }, "allow")).toEqual({ decision: "allow", reach: "run", width: "one" });
-    expect(rowAnswerOf(PENDING, 2, {}, "allow")).toEqual({ decision: "allow", reach: "once", width: "one build", place: "packages/client" });
-    // Reopened, the panel shows what was chosen.
-    const given = rowAnswerOf(PENDING, 2, { place: "packages", reach: "add", layer: "ask-first|project" }, "deny");
-    expect(rowAnswerOf(PENDING, 2, choiceOfAnswer(PENDING, given), "deny")).toEqual(given);
-    expect(answerWordsOf(PENDING, 2, given)).toBe("you deny one build · added to ask-first, in this project · in packages");
-    expect(answerWordsOf(PENDING, 2, { decision: "allow", reach: "run", width: "one" })).toBe("you allow every one command · for this run");
-  });
-
-  it("offers a part with no place no Where, and a part nobody could read only Once", () => {
-    expect(rowPanel(PENDING, 3).where).toBeUndefined();
-    const unread: PendingApproval = { ...PENDING, parts: { ...APPROVAL, parts: [part("$CMD x", "shell", "asks", { source: "parser", reason: "what runs is decided at run time" }, [])] } };
-    const panel = rowPanel(unread, 0, { reach: "run" });
-    expect(panel.what).toBeUndefined();
-    expect(panel.chosenReach).toBe("once");
-    expect(panel.reach.filter((r) => r.disabled !== undefined).map((r) => r.reach)).toEqual(["run", "add"]);
-    expect(panel.notes[0]).toMatch(/could not be read/);
-  });
-
-  it("says why nothing can be added when no layer can be written, and falls back to the set that asked when there is no stack", () => {
-    const unwritable = "These lines are written on the state itself, so there is no permission set file to add a line to.";
-    const inline: PendingApproval = { ...PENDING, parts: { ...APPROVAL, permissionSet: "inline", stack: ["inline"] }, layers: [{ id: "inline", scope: "this state", targets: [], unwritable }] };
-    const panel = rowPanel(inline, 2, { reach: "add" });
-    expect(panel.chosenReach).toBe("once");
-    expect(panel.reach[2]!.disabled).toBe(unwritable);
-    const flat: PendingApproval = pendingOf(judge("git commit -m wip"), WRITABLE);
-    expect(layerOptionsOf(flat).map((o) => [o.key, o.layer, o.addTo])).toEqual([
-      ["feature/implementation/writes-asking|project", undefined, "project"],
-      ["feature/implementation/writes-asking|base", undefined, "base"],
-    ]);
-    // With no stack the set that asked is written: no layer is named.
-    expect(rowAnswerOf(flat, 0, { reach: "add", layer: "feature/implementation/writes-asking|base" }, "allow")).toEqual({ decision: "allow", reach: "add", width: "git commit", addTo: "base" });
-  });
-
-  it("keeps the aggregate Allow / Deny until a row is answered by hand, then Continue / Cancel", () => {
-    expect(bottomOf(PENDING, {})).toEqual({ mode: "aggregate" });
-    expect(bottomOf(PENDING, { 2: { decision: "allow", reach: "once" } })).toEqual({ mode: "continue", rest: [0, 3], refuses: false });
-    expect(bottomOf(PENDING, { 2: { decision: "deny", reach: "once" } })).toEqual({ mode: "continue", rest: [0, 3], refuses: true });
-    // A tool with no command line has no rows to answer.
-    expect(bottomOf({ requestId: "a", tool: "write_file", input: {}, project: "p", at: 0 }, {})).toEqual({ mode: "aggregate" });
-  });
-
-  it("gives Continue a menu for the rows still asking, and none when every row was answered", () => {
-    const menu = continueMenu(PENDING, { 2: { decision: "deny", reach: "once" } })!;
-    expect(menu.heading).toBe("Continue answers the 2 rows still asking");
-    expect(menu.what.map((c) => c.part)).toEqual([0, 3]);
-    expect(menu.reach.map((r) => r.name)).toEqual(["Allow once", "Allow for this run"]);
-    expect(continueMenu(PENDING, { 0: { decision: "allow", reach: "once" }, 2: { decision: "allow", reach: "once" }, 3: { decision: "allow", reach: "once" } })).toBeUndefined();
-  });
-
-  it("sends every row: those answered by hand as they were, the rest at Continue's reach — and a denied row refuses the call", () => {
-    const denied = { decision: "deny" as const, reach: "add" as const, width: "one build", place: "packages", layer: "project/build-safe", addTo: "project" as const };
-    expect(continueAnswerOf(PENDING, { 2: denied })).toEqual({
-      decision: "deny",
-      scope: "workflow-run",
-      answers: [
-        { part: 0, decision: "allow", reach: "once" },
-        { part: 2, ...denied },
-        { part: 3, decision: "allow", reach: "once" },
-      ],
-    });
-    // Allowed by hand once, the rest for this run at the width Continue's menu chose: the call runs.
-    expect(continueAnswerOf(PENDING, { 2: { decision: "allow", reach: "once", width: "one build" } }, "run")).toEqual({
-      decision: "allow",
-      scope: "workflow-run",
-      answers: [
-        { part: 0, decision: "allow", reach: "run", width: "runner:npm" },
-        { part: 2, decision: "allow", reach: "once", width: "one build" },
-        { part: 3, decision: "allow", reach: "run", width: "script" },
-      ],
-    });
-    // Every row once: the answer reaches no further than the call.
-    expect(continueAnswerOf(PENDING, { 0: { decision: "allow", reach: "once" } })).toMatchObject({ decision: "allow", scope: "once" });
-    // Added to the set that asked, as the aggregate menu's "Add to" does.
-    expect(continueAnswerOf(PENDING, { 0: { decision: "allow", reach: "once" } }, "add:project").answers.slice(1)).toEqual([
-      { part: 2, decision: "allow", reach: "add", width: "one build", addTo: "project" },
-      { part: 3, decision: "allow", reach: "add", width: "script", addTo: "project" },
-    ]);
-  });
-
-  it("is what the service takes: every answer about a part that asks, at a width and place it offers", () => {
-    const { answers } = continueAnswerOf(PENDING, { 2: rowAnswerOf(PENDING, 2, { place: "packages", reach: "add" }, "deny") });
-    expect(partAnswersProblem(APPROVAL, answers)).toBeUndefined();
-    expect(partAnswersDecision(APPROVAL, answers)).toBe("deny");
-    expect(partAnswersProblem(APPROVAL, [{ part: 1, decision: "allow", reach: "once" }])).toMatch(/not a part of this line that asks/);
-    expect(partAnswersProblem(APPROVAL, [{ part: 2, decision: "allow", reach: "run", place: "elsewhere" }])).toMatch(/not a place/);
-    expect(partAnswersProblem(APPROVAL, [{ part: 2, decision: "allow", reach: "once" }, { part: 2, decision: "deny", reach: "once" }])).toMatch(/twice/);
-    // Alone, a part is judged under nothing.
-    const { within: _within, ...alone } = APPROVAL.parts[2]!;
-    expect(partApproval(APPROVAL, 2).parts).toEqual([alone]);
-  });
-});
-
 describe("a line read through its variables (decision 0007 §4, amended 2026-11-25)", () => {
   const EDGE = String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`;
   const line = String.raw`$d="$env:TEMP\tdshots"; $e="${EDGE}"; foreach($n in 1..6){ & $e --headless --screenshot="$d\d$n.png" "http://127.0.0.1:8142/?hero=$n" 2>$null | Out-Null }; dir $d`;
@@ -558,10 +136,9 @@ describe("a line read through its variables (decision 0007 §4, amended 2026-11-
     pieces.map((p) => (p.variable !== undefined ? `{${p.matched ? `_${p.text}_` : p.text}}` : p.matched ? `_${p.text}_` : p.text)).join("");
 
   it("judges the part on what runs, and says so in its row", () => {
-    const row = partRows(approval).find((r) => r.pieces.some((p) => p.text === EDGE))!;
-    expect(row.subject).toBe("shell"); // no line names msedge: the fallback answers for it
-    expect(drawn(row.pieces)).toBe(String.raw`{_${EDGE}_} --headless --screenshot="{C:\Temp\tdshots}\d$n.png" "http://127.0.0.1:8142/?hero=$n"`);
-    expect(partRows(approval).find((r) => r.subject === "glob")!.pieces.map((p) => p.text).join("")).toBe(String.raw`dir C:\Temp\tdshots`);
+    const row = groupsOf(approval).find((g) => g.pieces!.some((p) => p.text === EDGE))!;
+    expect(drawn(row.pieces!)).toBe(String.raw`{_${EDGE}_} --headless --screenshot="{C:\Temp\tdshots}\d$n.png" "http://127.0.0.1:8142/?hero=$n"`);
+    expect(groupsOf(approval).at(-1)!.pieces!.map((p) => p.text).join("")).toBe(String.raw`dir C:\Temp\tdshots`);
   });
 
   it("draws the line as written, each reference read through a piece of its own", () => {
@@ -577,40 +154,229 @@ describe("a line read through its variables (decision 0007 §4, amended 2026-11-
       permissionSet: shellPermissionSetOf(parsePermissionSet({ shell: "ask", glob: "allow" }).permissionSet),
       permissionSetSource: "inline",
     }).parts;
-    const rows = partRows(either).filter((r) => r.verdict === "asks");
-    expect(rows.map((r) => drawn(r.pieces))).toEqual(["{_C:\\a\\x.exe_} --go", "{_C:\\b\\y.exe_} --go"]);
+    const rows = groupsOf(either).filter((g) => g.rows[0]!.button !== undefined);
+    expect(rows.map((r) => drawn(r.pieces!))).toEqual(["{_C:\\a\\x.exe_} --go", "{_C:\\b\\y.exe_} --go"]);
     const said = lineSegments(either.line, either.parts, either.variables).flatMap((s) => (s.kind === "part" ? s.pieces : [])).find((p) => p.text === "$e");
     expect(said!.variable!.value).toBe("C:\\a\\x.exe or C:\\b\\y.exe");
   });
 });
 
-describe("what the framework's surface is handed (the line, the overlaps and the session scope are tested there)", () => {
-  it("says a program's width as every command of it, and an MCP server's as every tool of it", () => {
-    expect(widthWords({ width: "git commit", program: false })).toEqual(["git commit"]);
-    expect(widthWords({ width: "git", program: true })).toEqual(["every", "git", "command"]);
-    expect(widthWords({ width: "mcp__figma__*", program: false, server: "figma" })).toEqual(["every", "figma", "tool"]);
-    const menu = menuInWords(answerMenu(pendingOf(judge("rm foo.txt && git commit -m wip"), WRITABLE), "allow"));
-    expect(menu.what[0]!.options.map((o) => o.words)).toEqual([["git commit"], ["every", "git", "command"]]);
+const ROOT = "/work";
+const ASK_FIRST = { shell: "ask", read_file: { "**": "allow", "**/*.pem": "ask" }, glob: "allow", grep: "allow", edit: { "**": "ask", "**/*.pem": "ask" }, write_file: { "**": "ask", "**/*.pem": "ask" }, script: "ask", web_fetch: "ask", "git push": "ask", git_push: "ask", unparsed: "ask", other: "ask" };
+const options = (grants?: CommandGrants) => ({
+  permissionSet: shellPermissionSetOf(parsePermissionSet(ASK_FIRST).permissionSet)!,
+  permissionSetSource: "$/permission-sets/ask-first",
+  root: ROOT,
+  places: { root: ROOT, named: { $PROJECT: ROOT } },
+  ...(grants !== undefined ? { grants } : {}),
+});
+const LAYERS: NonNullable<PendingApproval["layers"]> = [
+  { id: "runtime", scope: "runtime", targets: [], unwritable: "This task's own answers." },
+  { id: "ask-first", scope: "built in", everyone: true, targets: [{ layer: "project", file: ".jaira/permission-sets/ask-first.json", follows: "$SYSTEM/permission-sets/ask-first" }, { layer: "you", file: "~/.jaira/personal/permission-sets/ask-first.json" }] },
+];
+const ask = (line: string, more: Partial<PendingApproval> = {}): PendingApproval => ({ ...pendingOf(decideCommand({}, line, "posix", options()).parts), layers: LAYERS, defaultLayer: "ask-first", ...more });
+const rowsOf = (pending: PendingApproval, choices: CardChoices = freshChoices(pending)): CardRow[] => approvalCard(pending, choices).groups.flatMap((group) => group.rows);
+const said = (row: CardRow): string => [row.what.label, ...(row.prep !== undefined ? [row.prep] : []), ...row.places.map((place) => place.label)].join(" ");
+/** What the answer keeps for the conversation, and whether the same line asks again under it. */
+function kept(pending: PendingApproval, choices: CardChoices, press: "allow" | "deny" = "allow"): { lines: string[]; again: string } {
+  const answer = approvalAnswerOf(pending, choices, press);
+  const answers = answer.extras!.answers!;
+  expect(partAnswersProblem(pending.parts!, answers)).toBeUndefined();
+  const grants = new CommandGrants();
+  for (const each of answers) {
+    const lines = each.reach === "run" ? linesOfAnswer(pending.parts!.parts[each.part]!, each) : undefined;
+    if (lines !== undefined) grants.rememberLines(lines);
+  }
+  return { lines: Object.entries(grants.list()).map(([at, mode]) => `${at}: ${mode}`).sort(), again: decideCommand({}, pending.command!, "posix", options(grants)).action };
+}
+
+describe("a row per permission, where it is needed", () => {
+  it("says a redirect as writing its file, and a program as itself", () => {
+    expect(rowsOf(ask("echo hi > build/a.txt")).filter((row) => row.button !== undefined).map(said)).toEqual(["Write files in build/a.txt"]);
+    expect(rowsOf(ask("terraform plan")).map((row) => row.button?.word)).toEqual(["asks"]);
   });
 
-  it("calls the session the run, and says each reason line in words", () => {
-    expect(JAIRA_APPROVAL_WORDS.forSession("Allow")).toBe("Allow for this run");
-    expect(reasonOf({ kind: "policy", text: "writes outside the worktree" })).toEqual({ pieces: ["Policy: writes outside the worktree"] });
+  it("puts every permission one command needs under it: sed -i reads and writes, python reads its script", () => {
+    const sed = approvalCard(ask("sed -i s/a/b/ src/a.ts"), freshChoices(ask("sed -i s/a/b/ src/a.ts")));
+    expect(sed.groups).toHaveLength(1);
+    expect(sed.groups[0]!.rows.map((row) => row.what.label).sort()).toEqual(["Read files", "Write files"]);
+    expect(rowsOf(ask("python gen.py")).some((row) => row.what.label === "Read files" && row.places[0]!.label === "gen.py")).toBe(true);
+  });
+
+  it("offers a narrower and a wider permission than the call asked for", () => {
+    const [row] = rowsOf(ask("rm build/a.txt")).filter((each) => each.button !== undefined);
+    expect(row!.what.options.map((option) => option.label)).toEqual(expect.arrayContaining(["Write files", "All file access"]));
+    expect(row!.what.options.find((option) => option.on)!.hint).toBe("what this call asked for");
+    expect(row!.what.options.some((option) => option.hint?.startsWith("narrower"))).toBe(true);
+  });
+
+  it("offers the rule that asked, and the places wider than it", () => {
+    const [row] = rowsOf(ask("rm certs/dev.pem")).filter((each) => each.button !== undefined);
+    const groups = new Map<string | undefined, string[]>();
+    for (const option of row!.places[0]!.options) groups.set(option.group, [...(groups.get(option.group) ?? []), option.label]);
+    expect([...groups.keys()]).toEqual(["The .pem rule that asked", "Wider than that rule"]);
+    expect(groups.get("The .pem rule that asked")).toContain("any .pem");
+    expect(groups.get("Wider than that rule")).toEqual(expect.arrayContaining(["certs", "anywhere"]));
+  });
+
+  it("says who decided each row, and what no line names", () => {
+    expect(rowsOf(ask("terraform plan"))[0]!.notes[0]!.text).toMatch(/no line names terraform plan/);
+    expect(groupsOf(judge("bash -c 'git commit -m x'"))[0]!.rows[0]!.notes.map((note) => note.text).join()).toMatch(/inside bash/);
+    const find = groupsOf(judge("find . -name '*.tmp' -exec rm {} \\;", { ...PERMISSION_SET, write_file: "ask" }));
+    expect(find.map((group) => group.depth)).toEqual([0, 1]);
+    expect(find[1]!.note).toBe("whatever find matches under .");
+  });
+
+  it("offers a push the branch, any unprotected one, and any at all", () => {
+    const pending = { ...pendingOf(decideCommand({}, "git push origin feature/x", "posix", { ...options(), places: { ...options().places, protectedBranches: () => ["main"] } }).parts), layers: LAYERS };
+    const branch = rowsOf(pending).flatMap((row) => row.places).find((place) => place.id === "branch");
+    expect(branch!.options.map((option) => option.label)).toEqual(expect.arrayContaining(["origin:feature/x", "any unprotected branch", "any branch, protected too"]));
+  });
+});
+
+describe("what the buttons keep", () => {
+  it("keeps an answer for this conversation unless told otherwise, and never in a permission set by itself", () => {
+    const pending = ask("rm build/a.txt");
+    const card = approvalCard(pending, freshChoices(pending));
+    expect([card.main.verb, card.main.keep, card.other.verb, card.other.keep]).toEqual(["Allow", "this conversation", "Deny", "this conversation"]);
+    expect(card.changes).toEqual([]);
+    expect(card.rules.map((rule) => rule.title)).toEqual(["This conversation"]);
+    const { lines, again } = kept(pending, freshChoices(pending));
+    expect(lines).toEqual(["edit @ build/a.txt: allow", "write_file @ build/a.txt: allow"]);
+    expect(again).toBe("allow");
+    expect(kept(pending, freshChoices(pending), "deny").again).toBe("deny");
+  });
+
+  it("has no conversation to keep it for when the call names no task", () => {
+    const { taskId: _task, ...pending } = ask("rm build/a.txt");
+    expect(approvalCard(pending, freshChoices(pending)).main.keep).toBe("once");
+    expect(approvalAnswerOf(pending, freshChoices(pending), "allow").extras!.answers!.every((answer) => answer.reach === "once")).toBe(true);
+  });
+
+  it("changes a permission set only when one is picked, and says which file and for whom", () => {
+    const pending = ask("rm build/a.txt");
+    const set = layerOptionsOf(pending)[0]!;
+    const choices: CardChoices = { ...freshChoices(pending), allow: `add:${set.key}` };
+    const card = approvalCard(pending, choices);
+    expect(card.main.keep).toBe("ask-first, this project");
+    expect(card.changes[0]).toMatch(/^Allow changes ask-first, this project \(everyone in this project\): /);
+    expect(approvalAnswerOf(pending, choices, "allow").extras!.answers).toMatchObject([{ reach: "add", layer: "ask-first", addTo: "project", permission: "asked" }]);
+    // Deny keeps its own length.
+    expect(approvalAnswerOf(pending, choices, "deny").extras!.answers).toMatchObject([{ decision: "deny", reach: "run" }]);
+  });
+
+  it("does not ask the same call again, whichever place is chosen", () => {
+    for (const line of ["rm certs/dev.pem", "cp certs/dev.pem build/dev.pem", "rm build/a.txt", "echo x > build/a.txt"]) {
+      const pending = ask(line);
+      for (const row of rowsOf(pending).filter((each) => each.button !== undefined)) {
+        for (const option of row.places[0]?.options ?? []) {
+          let choices = freshChoices(pending);
+          for (const each of rowsOf(pending).filter((other) => other.button !== undefined)) if (each.places[0]?.options.some((o) => o.key === option.key)) choices = setRow(choices, each.part, { places: { path: option.key } });
+          expect(kept(pending, choices).again, `${line} @ ${option.key}`).toBe("allow");
+        }
+      }
+    }
+  });
+});
+
+describe("a row set on its own", () => {
+  const LINE = "rm build/a.txt && terraform plan";
+  const pending = ask(LINE);
+  const [write, plan] = rowsOf(pending).filter((row) => row.button !== undefined) as [CardRow, CardRow];
+  const fresh = freshChoices(pending);
+
+  it("can be allowed, asked, denied or handed to a function, each kept as long as it says", () => {
+    expect(write.button!.modes.map((mode) => mode.label)).toEqual(["allow", "ask", "deny", "auto"]);
+    expect(rowsOf({ ...pending, functions: ["budget"] })[0]!.button!.modes.map((mode) => mode.label)).toContain("budget");
+    expect(write.button!.lengths.map((length) => length.label)).toEqual(["Same as the rest", "Once", "This conversation"]);
+    expect(write.button!.sets.map((set) => set.label)).toEqual(["This project", "Just you"]);
+    expect(new Set(write.button!.sets.map((set) => set.group))).toEqual(new Set(["Change ask-first"]));
+    const once = setRow(fresh, write.part, { mode: "allow", keep: "once" });
+    expect(rowsOf(pending, once)[0]!.button).toMatchObject({ word: "allow", keep: "once" });
+    expect(approvalAnswerOf(pending, once, "allow").extras!.answers!.map((answer) => [answer.part, answer.reach])).toEqual([[write.part, "once"], [plan.part, "run"]]);
+    expect(approvalCard(pending, once).note!.text).toBe("Allow and Deny answer the rows you have not set.");
+  });
+
+  it("refuses the whole call when one is denied, and grants nothing it was not told to", () => {
+    const denied = setRow(fresh, plan.part, { mode: "deny" });
+    const card = approvalCard(pending, denied);
+    expect([card.main.verb, card.other.verb]).toEqual(["Refuse", "Cancel"]);
+    const answer = approvalAnswerOf(pending, denied, "allow");
+    expect(answer.decision).toBe("deny");
+    expect(answer.extras!.answers).toMatchObject([{ part: write.part, decision: "deny", reach: "once" }, { part: plan.part, decision: "deny", reach: "run" }]);
+    expect(approvalAnswerOf(pending, denied, "cancel")).toEqual({ decision: "deny", scope: "once" });
+  });
+
+  it("runs when each is allowed, and continues when a function is to decide", () => {
+    const all = setRow(setRow(fresh, write.part, { mode: "allow" }), plan.part, { mode: "allow" });
+    expect(approvalCard(pending, all).main.verb).toBe("Run");
+    const auto = setRow(all, plan.part, { mode: "smart" });
+    expect(approvalCard(pending, auto).main.verb).toBe("Continue");
+    expect(approvalAnswerOf(pending, auto, "allow")).toMatchObject({ decision: "continue", extras: { answers: [{ decision: "allow" }, { decision: "continue", mode: "smart" }] } });
+  });
+
+  it("answers this call itself when the function that asked is left to decide the next", () => {
+    const asked = { ...pending, asker: "smart" };
+    const auto = setRow(setRow(fresh, write.part, { mode: "smart" }), plan.part, { mode: "allow" });
+    const card = approvalCard(asked, auto);
+    expect([card.asker, card.main.verb, card.other.verb]).toEqual(["auto", "Allow", "Deny"]);
+    expect(card.note!.text).toMatch(/^auto was unsure about this call/);
+    expect(approvalAnswerOf(asked, auto, "allow")).toMatchObject({ decision: "allow", extras: { answers: [{ decision: "allow", mode: "smart" }, { decision: "allow" }] } });
+  });
+
+  it("is covered by a wider row that settles it too", () => {
+    const two = ask("rm build/a.txt && rm build/b.txt");
+    const [first, second] = rowsOf(two) as [CardRow, CardRow];
+    const wide = setRow(freshChoices(two), first.part, { permission: "all", places: { path: "$PROJECT" } });
+    const covered = rowsOf(two, wide)[1]!;
+    expect([covered.button!.word, covered.notes[0]!.text]).toEqual(["covered", "Covered by \u201cAll file access\u201d"]);
+    expect(approvalAnswerOf(two, wide, "allow").extras!.answers).toMatchObject([{ part: first.part, reach: "run" }, { part: second.part, decision: "allow", reach: "once" }]);
+    expect(kept(two, wide).again).toBe("allow");
+  });
+
+  it("never hands code nobody can read to a function, but lets its row be set", () => {
+    const [row] = rowsOf(ask("git commit -m 'unterminated"));
+    expect(row!.button!.modes.map((mode) => mode.label)).toEqual(["allow", "ask", "deny"]);
+    expect(row!.places[0]!.options.map((option) => option.label)).toContain("this exact line");
+  });
+});
+
+describe("a call with no command line", () => {
+  const block = (): PendingApproval => {
+    const input = { path: "src/a.ts", old_string: "one", new_string: "two" };
+    const policy = compilePolicy({}, { workspaceRoot: ROOT });
+    policy.scopeOf!({ name: "edit" }, input as never, { shellPermissionSet: shellPermissionSetOf(parsePermissionSet(ASK_FIRST).permissionSet) } as never);
+    const parts = commandDecisionOf(input)?.parts;
+    return { requestId: "a", tool: "edit", ...(parts !== undefined ? { parts } : {}), input, project: "p", at: 0, taskId: "t1" };
+  };
+
+  it("shows what it would change, and its whole input when asked", () => {
+    const card = approvalCard(block(), freshChoices(block()));
+    expect(card.heading).toBe("Approve this?");
+    expect(card.input).toEqual([{ kind: "field", name: "path", value: "src/a.ts" }, { kind: "removed", text: "one" }, { kind: "added", text: "two" }]);
+    expect(JSON.parse(card.full!)).toMatchObject({ path: "src/a.ts" });
+  });
+
+  it("is answered whole when no part could be made of it", () => {
+    const { parts: _parts, ...bare } = block();
+    expect(approvalCard(bare, freshChoices(bare)).main).toMatchObject({ verb: "Allow", keep: "once" });
+    expect(approvalAnswerOf(bare, freshChoices(bare), "deny")).toEqual({ decision: "deny", scope: "once" });
+    expect(approvalAnswerOf(bare, { ...freshChoices(bare), allow: "run" }, "allow")).toEqual({ decision: "allow", scope: "workflow-run" });
+  });
+});
+
+describe("the reasons, in words", () => {
+  it("names the stack a line was judged by, and shortens a nested bucket's path", () => {
     expect(reasonOf({ kind: "stack", layers: ["ask-first", "project/build-safe"], thisRun: true })).toEqual({
-      pieces: [{ code: "ask-first" }, " + ", { code: "project/build-safe" }, ", then this run"],
+      pieces: ["Judged by ", { code: "ask-first" }, " + ", { code: "project/build-safe" }, ", then this conversation"],
       testID: "approval-stack",
     });
-    expect(reasonOf({ kind: "permissionSet", permissionSet: "x", entries: ["git commit", "script", "rm"] }).pieces).toEqual([
-      "Permission set ",
-      { code: "x" },
-      ": ",
-      { strong: "git commit" },
-      ", ",
-      { strong: "script" },
-      " and ",
-      { strong: "rm" },
-      " ask",
-    ]);
-    expect(reasonOf({ kind: "unheld", subjects: ["terraform"] }).pieces).toEqual(["This state’s permission set", " holds no line for ", { strong: "terraform" }, ", so it asks"]);
+    expect(shortFile(".jaira/permission-sets/feature/implementation/writes-asking.json")).toBe(".jaira/permission-sets/…/writes-asking.json");
+  });
+
+  it("says a secret variable is not shown, by its name alone", () => {
+    const pending = ask('curl -H "auth: $API_TOKEN" https://example.com');
+    const values = approvalCard(pending, freshChoices(pending)).values.map((line) => line.pieces.map((piece) => (typeof piece === "string" ? piece : "code" in piece ? piece.code : piece.strong)).join(""));
+    expect(values).toEqual(["$API_TOKEN is not shown: its name looks like a secret\u2019s"]);
   });
 });

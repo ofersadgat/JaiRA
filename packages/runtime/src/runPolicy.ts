@@ -68,6 +68,10 @@ export interface RunPolicyOptions {
   agentEnv?: CompilePolicyOptions["agentEnv"];
   /** What the machine knows about the task's processes and windows — see `CompilePolicyOptions.machine`. */
   machine?: CompilePolicyOptions["machine"];
+  /** The branches the project protects now — see `CompilePolicyOptions.protectedBranches`. */
+  protectedBranches?: CompilePolicyOptions["protectedBranches"];
+  /** What somebody described a command as doing with its files — see `CompilePolicyOptions.described`. */
+  described?: CompilePolicyOptions["described"];
 }
 
 /**
@@ -93,6 +97,8 @@ export function compileRunPolicy(config: RunPolicyConfig, options: RunPolicyOpti
     ...(options.shellAt !== undefined ? { shellAt: options.shellAt } : {}),
     ...(options.agentEnv !== undefined ? { agentEnv: options.agentEnv } : {}),
     ...(options.machine !== undefined ? { machine: options.machine } : {}),
+    ...(options.protectedBranches !== undefined ? { protectedBranches: options.protectedBranches } : {}),
+    ...(options.described !== undefined ? { described: options.described } : {}),
     // What the configured servers' tools count as (decision 0019, ruling 5).
     ...(config.mcp !== undefined ? { mcp: config.mcp } : {}),
   });

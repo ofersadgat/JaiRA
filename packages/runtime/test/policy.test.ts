@@ -315,15 +315,19 @@ describe("a line is judged part by part, against the permission set", () => {
     [
       "npm run build && ./scripts/smoke.sh --fast",
       "require_approval",
-      ["«npm run build» script asks by permissionSet:script ~npm run build~", "«./scripts/smoke.sh --fast» script asks by permissionSet:script ~./scripts/smoke.sh --fast~"],
+      ["«npm run build» script asks by permissionSet:script ~npm run build~", "«./scripts/smoke.sh --fast» script asks by permissionSet:script ~./scripts/smoke.sh --fast~", "«./scripts/smoke.sh --fast» read_file allowed by permissionSet:read_file ~./scripts/smoke.sh~"],
     ],
     [
       "bash x.sh; python x.py; node x.js; make all; python -m pytest",
       "require_approval",
       [
+        // …and reading the file is a permission of its own.
         "«bash x.sh» script asks by permissionSet:script ~bash x.sh~",
+        "«bash x.sh» read_file allowed by permissionSet:read_file ~bash~",
         "«python x.py» script asks by permissionSet:script ~python x.py~",
+        "«python x.py» read_file allowed by permissionSet:read_file ~python~",
         "«node x.js» script asks by permissionSet:script ~node x.js~",
+        "«node x.js» read_file allowed by permissionSet:read_file ~node~",
         "«make all» script asks by permissionSet:script ~make all~",
         "«python -m pytest» python pytest asks by permissionSet:shell ~python~",
       ],
@@ -372,7 +376,7 @@ describe("a line is judged part by part, against the permission set", () => {
         "«jq .x a.json» read_file allowed by permissionSet:read_file ~jq~",
       ],
     ],
-    ["sort -o out.txt in.txt", "require_approval", ["«sort -o out.txt in.txt» write_file asks by permissionSet:write_file ~sort~"]],
+    ["sort -o out.txt in.txt", "require_approval", ["«sort -o out.txt in.txt» read_file allowed by permissionSet:read_file ~sort~", "«sort -o out.txt in.txt» write_file asks by permissionSet:write_file ~sort~"]],
     // `du` lists sizes, as `ls` lists names: the listing tool, not a shell command.
     ["du -sh research; du -d 1 src", "allow", ["«du -sh research» glob allowed by permissionSet:glob ~du~", "«du -d 1 src» glob allowed by permissionSet:glob ~du~"]],
   ])("%s ⇒ %s", (line, action, parts) => {
@@ -389,9 +393,9 @@ describe("a line is judged part by part, against the permission set", () => {
     ["cd foo; Get-ChildItem -Path src -Filter *.ts", "allow", ["«Get-ChildItem -Path src -Filter *.ts» glob allowed by permissionSet:glob ~Get-ChildItem~"]],
     ["echo hi > out.txt 2> $null", "require_approval", ["«> out.txt» write_file asks by permissionSet:write_file ~>~"]],
     ["Set-Content -Path out.txt -Value hi", "require_approval", ["«Set-Content -Path out.txt -Value hi» write_file asks by permissionSet:write_file ~Set-Content~"]],
-    ["Invoke-WebRequest -Uri https://example.com -OutFile x.zip", "require_approval", ["«Invoke-WebRequest -Uri https://example.com -OutFile x.zip» web_fetch asks by permissionSet:web_fetch ~Invoke-WebRequest~"]],
+    ["Invoke-WebRequest -Uri https://example.com -OutFile x.zip", "require_approval", ["«Invoke-WebRequest -Uri https://example.com -OutFile x.zip» web_fetch asks by permissionSet:web_fetch ~Invoke-WebRequest~", "«Invoke-WebRequest -Uri https://example.com -OutFile x.zip» write_file asks by permissionSet:write_file ~Invoke-WebRequest~"]],
     [`powershell -Command "Remove-Item x; git rm y"`, "deny", ["«Remove-Item x» write_file asks by permissionSet:write_file ~Remove-Item~", "«git rm y» git rm denied by permissionSet:git rm ~git rm~"]],
-    [".\\build.ps1 -Release; npm run build", "require_approval", ["«.\\build.ps1 -Release» script asks by permissionSet:script ~.\\build.ps1 -Release~", "«npm run build» script asks by permissionSet:script ~npm run build~"]],
+    [".\\build.ps1 -Release; npm run build", "require_approval", ["«.\\build.ps1 -Release» script asks by permissionSet:script ~.\\build.ps1 -Release~", "«.\\build.ps1 -Release» read_file allowed by permissionSet:read_file ~.\\build.ps1~", "«npm run build» script asks by permissionSet:script ~npm run build~"]],
     ["terraform plan -out tf.plan", "require_approval", ["«terraform plan -out tf.plan» terraform plan asks by permissionSet:shell ~terraform~"]],
     // An alias is the cmdlet it runs; what is underlined is the word the line wrote.
     ["rm -Recurse build", "require_approval", ["«rm -Recurse build» write_file asks by permissionSet:write_file ~rm~"]],
@@ -411,7 +415,7 @@ describe("a line is judged part by part, against the permission set", () => {
     // A cmdlet is its whole verb: `Install-Module` is `install_program` (decision 0019 §3), which this set
     // does not hold, so its `other` answers — stricter than standard's install ask.
     ["Install-Module Pester", "deny", ["«Install-Module Pester» install_program denied by permissionSet:other ~Install-Module~"]],
-    ["iwr https://example.com -OutFile x.zip", "require_approval", ["«iwr https://example.com -OutFile x.zip» web_fetch asks by permissionSet:web_fetch ~iwr~"]],
+    ["iwr https://example.com -OutFile x.zip", "require_approval", ["«iwr https://example.com -OutFile x.zip» web_fetch asks by permissionSet:web_fetch ~iwr~", "«iwr https://example.com -OutFile x.zip» write_file asks by permissionSet:write_file ~iwr~"]],
     // A line that is read and runs nothing outside the shell is no request at all.
     ["$PSVersionTable.PSVersion; [IO.Path]::Combine('a', 'b'); 'x'.ToUpper()", "allow", []],
     // cmd's own language inside, its switches no places.
@@ -422,7 +426,8 @@ describe("a line is judged part by part, against the permission set", () => {
 
   it("carries the path or url of a part, and what remembering it may store", () => {
     const parts = (line: string) => decideCommand(OPEN, line, "posix", { permissionSet: PERMISSION_SET }).parts.parts;
-    expect(parts("cp a.txt dist/b.txt")[0]).toMatchObject({ kind: "tool", subject: "write_file", paths: ["a.txt", "dist/b.txt"], widths: ["cp"] });
+    expect(parts("cp a.txt dist/b.txt")[0]).toMatchObject({ kind: "tool", subject: "write_file", paths: ["dist/b.txt"], widths: ["cp"] });
+    expect(parts("cp a.txt dist/b.txt")[1]).toMatchObject({ kind: "tool", subject: "read_file", paths: ["a.txt"], widths: ["cp"], needOf: 0 });
     expect(parts("grep -rn TODO src lib")[0]).toMatchObject({ subject: "grep", paths: ["src", "lib"] });
     expect(parts("curl -o x.bin https://example.com/x")[0]).toMatchObject({ subject: "web_fetch", url: "https://example.com/x" });
     expect(parts("git commit -m x")[0]).toMatchObject({ kind: "command", widths: ["git commit", "git"] });
@@ -605,12 +610,13 @@ describe("a line is judged part by part, against the permission set", () => {
     expect(entriesToRemember(first.parts, "allow")).toEqual({ rm: "allow", "git commit": "allow" });
     // `git` rather than `git commit`; `rm` has one width. The allowed `git log` part is not remembered.
     expect(grants.rememberParts(first.parts, "allow", ["git"])).toEqual(["rm", "git"]);
-    expect(grants.list()).toEqual({ rm: "allow", git: "allow" });
+    // The set's own `git commit` line is what asked, so it is answered with `git`.
+    expect(grants.list()).toEqual({ rm: "allow", git: "allow", "git commit": "allow" });
 
     // A DIFFERENT line holding the same requests no longer asks…
     const second = decideCommand(OPEN, "git commit --amend; rm other.txt", "posix", { permissionSet: PERMISSION_SET, grants });
     expect(second.action).toBe("allow");
-    expect(second.parts.parts.map((p) => `${p.decidedBy.source}:${p.decidedBy.entry}`)).toEqual(["remembered:git", "remembered:rm"]);
+    expect(second.parts.parts.map((p) => `${p.decidedBy.source}:${p.decidedBy.entry}`)).toEqual(["remembered:git commit", "remembered:rm"]);
     // …a part that still asks still asks…
     expect(decideCommand(OPEN, "git commit -m x && terraform apply", "posix", { permissionSet: PERMISSION_SET, grants }).action).toBe("require_approval");
     // …and a remembered width never lifts a deny: the permission set's own, or a profile's it stacks.

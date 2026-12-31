@@ -3871,10 +3871,10 @@ export function useApp() {
        */
       decideApproval: async (
         requestId: string,
-        decision: "allow" | "deny",
+        decision: "allow" | "deny" | "continue",
         scope: ApprovalScope = "once",
-        /** The part widths to remember, and the layer to write them into (decision 0007 §4) — or each row's own answer (decision 0023 ruling 7). */
-        extras: { remember?: string[]; addTo?: WritableSetLayer; answers?: PartAnswer[] } = {},
+        /** Each asking row's own answer (decision 0023 ruling 7). */
+        extras: { answers?: PartAnswer[] } = {},
       ) => {
         try {
           waited(
@@ -3882,8 +3882,6 @@ export function useApp() {
               requestId,
               decision,
               scope,
-              ...(extras.remember !== undefined ? { remember: extras.remember } : {}),
-              ...(extras.addTo !== undefined ? { addTo: extras.addTo } : {}),
               ...(extras.answers !== undefined ? { answers: extras.answers } : {}),
             }),
           );

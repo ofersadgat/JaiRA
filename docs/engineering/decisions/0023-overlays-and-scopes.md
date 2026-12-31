@@ -2,7 +2,7 @@
 id: engineering/decisions/0023-overlays-and-scopes
 type: decision
 status: built
-updated: 2026-11-24
+updated: 2026-12-30
 decides_for: [engineering/units/tool-policy, ui/components/permissionSet-card, ui/components/composer-setting-chip, ui/components/command-approval, ui/surfaces/settings-tools]
 ---
 
@@ -152,7 +152,7 @@ files in this checkout became `chat/full`, and seven chat records' settings beca
   place-first tables (`scopes.ts`), which only the feature workflow writes and nothing on screen shows.
   No set says anything about where, so `read_file: "allow"` reads anywhere on the disk except
   `.jaira/`.
-- "For this run" answers live in `CommandGrants`: in memory, per task, by width, and never shown.
+- (Until 2026-12-30.) "For this run" answers live in `CommandGrants`: in memory, per task, by width, and never shown.
 
 ## 1. A line's value
 
@@ -461,6 +461,9 @@ kind and `another…`. The mode menu gains `unavailable`: "not offered — the a
 **4.3 Settings → Tools shows what a stack comes to.** A set's detail gains `Show it in a stack`, a base
 picker that draws what each call comes to: the base's answer, the layer's, the result, and who said
 it. The bucket heading in the rail lists its standing layers.
+
+> §4.4 and the widths of §3.8 are replaced on the card by [0007](0007-permissionSets.md), amended
+> 2026-12-30: an answer is about a permission at a place, and is kept for the conversation.
 
 **4.4 The approval panel (ruling 7, design 4D).** A line's `asks ⌄` opens a panel of choices that
 answer nothing until a button is pressed:

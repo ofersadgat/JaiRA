@@ -1,122 +1,73 @@
 /**
- * The command approval's MODEL (decision 0007 §4): everything the surface draws, worked out as plain
- * data so it can be tested without a DOM — the renderer has no DOM test infrastructure, so what is
- * not here is not tested. What is no app's — the line in its parts' colours, the menu's and the
- * panel's shapes, the words, the session scope — is the framework's (`@mist-weaver-framework/ui`'s
- * `approval/model.ts`, drawn by its `ApprovalSurface`); this is JaiRA's: a shell line's parts judged
- * against a stack of permission sets, and what an answer about them becomes on the wire.
+ * The approval card's MODEL (decision 0007 §4; the card of 2026-12-30): everything the card draws, worked
+ * out as plain data so it can be tested without a DOM — the renderer has no DOM test infrastructure, so
+ * what is not here is not tested.
  *
- *  - {@link lineSegments}: the line in the colours of its parts. Each character belongs to the
- *    INNERMOST part whose span covers it, so `rm {}` inside its `find` is the find's colour either
- *    side and its own in the middle; what no part covers is glue (`&&`, `|`, a space) and is dim. A
- *    character is underlined when its owner's `matched` spans cover it — the underline is narrower
- *    than the tint.
- *  - {@link partRows}: one row per part — what was typed, what it is a request FOR, the verdict.
- *  - {@link reasonLines}: the permission set and the subject that asks, from `decidedBy`.
- *  - {@link answerMenu} / {@link approvalAnswerOf}: the split buttons' menu — WHAT the answer covers, then
- *    HOW FAR it reaches — and the request a choice becomes.
+ * A call is drawn as the PERMISSIONS it needs and where — "Write files in build/a.txt" — because that is
+ * what an answer is about (`permissionAnswers.ts`): the tool or the command is only how it was asked.
  *
- * ## Past four parts
+ *  - {@link approvalCard}: the whole card for a pending request and what was chosen on it so far — the
+ *    line in its parts' colours, a group per command with a row per permission, the buttons at the foot
+ *    and the rules an answer would keep.
+ *  - {@link approvalAnswerOf}: what pressing Allow, Deny or Cancel sends.
  *
- * The app has four hue tokens (`--p1 --p2 --p3 --p0`). A fifth part takes the first hue again: the
- * rows are in source order, so the nth row of a colour is the nth tint of that colour on the line,
- * and pointing at a row lights its words on the line (the surface's `hot` state) for the case where
- * counting is not good enough.
+ * ## What is chosen on it
  *
- * ## Several asking parts
+ * {@link CardChoices}: how long Allow and Deny each keep their answer — this conversation until somebody
+ * says otherwise, never a permission set by itself — and, per row, its permission, its size and place and
+ * its own length. Nothing is sent, and nothing written, until a button at the foot is pressed; Allow and
+ * Deny answer the rows nobody set.
  *
- * The menu's first question is asked once per DISTINCT set of widths among the asking parts, not
- * once per part and not once for the line: two `git commit`s on a line are one choice, a
- * `git commit` beside a `terraform plan` are two, and a part with a single width (`script`, `rm`)
- * is listed with nothing to choose so the menu always shows everything the answer will cover. The
- * reach chosen after it applies to all of them — one answer, one reach.
+ * ## Colours
+ *
+ * The app has four hue tokens (`--p1 --p2 --p3 --p0`). A fifth command takes the first hue again: groups
+ * are in source order, and pointing at one lights its words on the line.
  */
 import {
   INLINE_PERMISSION_SET,
+  PLACE_ANYWHERE,
+  PLACE_UNPROTECTED,
+  SMART_FUNCTION,
+  UNPARSED_SUBJECT,
   askingParts,
-  chosenWidths,
-  describeAddition,
-  entriesToRemember,
+  coversPart,
+  permissionFunctionLabel,
+  isExactLinePlace,
+  linesOfAnswer,
+  looksSecret,
   parseMcpSubject,
   partAnswersDecision,
-  type ApprovalScope,
+  permissionChoicesOf,
+  placeKindOf,
+  toolDisplayOf,
+  toolResourcesOf,
+  wheresOf,
+  type AnswerLines,
   type ApprovalPermissionSetTarget,
+  type ApprovalScope,
   type CommandApproval,
   type CommandPart,
   type CommandPartVerdict,
   type PartAnswer,
+  type PartWhere,
   type PendingApproval,
+  type PermissionChoice,
+  type PlaceKind,
+  type PlaceWidth,
   type TextSpan,
-  type PermissionSetAddition,
-  type ResolvedVariable,
   type WritableSetLayer,
 } from "@jaira/shared/browser";
-import {
-  approvalWords,
-  hueOf,
-  onceReach,
-  partPieces,
-  sessionReach,
-  type AnswerMenu as FrameworkAnswerMenu,
-  type ApprovalReason,
-  type BottomAnswers,
-  type ChosenWidths,
-  type HintPiece,
-  type Piece,
-  type ReasonPiece,
-  type RowReachItem as FrameworkRowReachItem,
-  type WhereOption,
-} from "@mist-weaver-framework/ui/approvalModel";
+import { hueOf, lineSegments, partPieces, type ApprovalReason, type LineSegment, type Piece, type ReasonPiece } from "@mist-weaver-framework/ui/approvalModel";
+import type { PATHS } from "./iconPaths";
+import type { ApprovalAnswerExtras } from "./approvalSurfaceTypes";
+import { aboutCommandOf, type AboutCommand } from "./describeModel";
+import { FUNCTION_ICON, MODE_META, NAMED_PLACE_WORDS, UNPROTECTED_WORDS } from "./permissionSetWords";
 
-export {
-  PART_HUES,
-  hueOf,
-  lineSegments,
-  middleOut,
-  partPieces,
-  type BottomAnswers,
-  type ChosenWidths,
-  type HintPiece,
-  type LineSegment,
-  type Piece,
-  type WhereOption,
-} from "@mist-weaver-framework/ui/approvalModel";
+export { hueOf, lineSegments, middleOut, partPieces, type LineSegment, type Piece } from "@mist-weaver-framework/ui/approvalModel";
 
-/**
- * JaiRA's words for the approval surface: its session is the RUN ("Allow for this run"), and a
- * permission set's file is shown by its ends.
- */
-export const JAIRA_APPROVAL_WORDS = approvalWords({
-  session: "this run",
-  sessionHint: "until this task ends; nothing is written",
-  file: (file) => shortFile(file),
-});
+type IconName = keyof typeof PATHS;
 
-export interface PartRow {
-  index: number;
-  hue: string;
-  pieces: Piece[];
-  /** What the part is a request FOR — or the entry that stood in for it (`shell`, `other`). */
-  subject: string;
-  /** The place, where it was opened out of, and what else a person should know. */
-  note?: string;
-  verdict: CommandPartVerdict;
-  /** How many parts this one is written inside (`rm {}` inside its `find` is 1). */
-  depth: number;
-  /**
-   * The FUNCTION that decided this part, when one did (decision 0007, amended 2026-09-22) — drawn as
-   * the function's name beside what it answered, so a line whose other parts ask says which of its
-   * parts a function already allowed and will not be asked about.
-   */
-  by?: string;
-  /** Who decided it, with its layer and place (decision 0023 §2.7) — also the start of {@link note}'s layer words. */
-  who?: string;
-}
-
-// `function` is a part not yet put to the function its line names — never on screen: the approver asks
-// every function before any person is asked, so a drawn part is allowed, denied or asking by then.
-const VERDICT_LABEL: Record<CommandPartVerdict, string> = { allowed: "allowed", function: "to a function", asks: "asks", denied: "denied" };
-export const verdictLabel = (verdict: CommandPartVerdict): string => VERDICT_LABEL[verdict];
+// --- the rows -----------------------------------------------------------------------
 
 const FALLBACK_ENTRIES: Record<string, string> = { shell: "any other command", other: "everything no line names" };
 
@@ -126,46 +77,703 @@ function fellThrough(part: CommandPart): boolean {
   return part.kind === "command" && part.decidedBy.source === "permissionSet" && entry !== undefined && Object.hasOwn(FALLBACK_ENTRIES, entry);
 }
 
-export function partRows(approval: CommandApproval): PartRow[] {
-  return approval.parts.map((part, index) => {
-    let depth = 0;
-    const seen = new Set<number>([index]);
-    for (let at = part.within; at !== undefined && !seen.has(at) && approval.parts[at] !== undefined; at = approval.parts[at]!.within) {
-      seen.add(at);
-      depth++;
+
+// --- who decided a row (decision 0023 §2.7) ------------------------------------------
+
+/** A layer's id as a row names it: a set by its own name (`build-safe`), the three that are no file by what they are. */
+export function layerNameOf(id: string): string {
+  if (id === INLINE_PERMISSION_SET) return "this state";
+  if (id === "tools") return "the tools layer";
+  if (id === "runtime") return "this conversation";
+  return id.split("/").at(-1) ?? id;
+}
+
+const DECIDES: Record<CommandPartVerdict, string> = { allowed: "allows", function: "asks", asks: "asks", denied: "denies" };
+
+/**
+ * Who decided a part (decision 0023 §2.7, design 4D): `build-safe allows, by its rule for packages`,
+ * `ask-first asks · no layer above names it`, `ask-first asks · no layer names one build`. The rule is
+ * the place the deciding line answered at; where the part itself acts, its row says. Absent when no layer decided — a built-in, `.jaira/`, the parser — whose own reason
+ * the row keeps.
+ */
+export function provenanceOf(approval: CommandApproval, part: CommandPart): string | undefined {
+  const layer = part.decidedBy.layer;
+  if (layer === undefined) return undefined;
+  const bits: string[] = [];
+  const { place } = part.decidedBy;
+  bits.push(`${layerNameOf(layer)} ${DECIDES[part.verdict]}${place !== undefined && place !== "" && place !== PLACE_ANYWHERE ? `, by its rule for ${place === PLACE_UNPROTECTED ? UNPROTECTED_WORDS : (NAMED_PLACE_WORDS[place] ?? place)}` : ""}`);
+  if (fellThrough(part)) bits.push(`no layer names ${part.subject}`);
+  else if (part.verdict === "asks" || part.verdict === "denied") {
+    // A newer layer that wrote nothing for it: the merge is newest-wins per line, so none named it.
+    const stack = approval.stack ?? [];
+    const at = stack.indexOf(layer);
+    if (at > 0 && stack.slice(0, at).some((id) => id !== "runtime")) bits.push("no layer above names it");
+  }
+  return bits.join(" · ");
+}
+
+
+// --- what is chosen on the card -----------------------------------------------------
+
+/** How long an answer is kept: this call, this conversation, or a line in a permission set's file ({@link LayerOption.key}). */
+export type Keep = "once" | "run" | `add:${string}`;
+
+/** What one row was set to. Nothing in it is an answer until a button at the foot is pressed. */
+export interface RowSetting {
+  /** `allow`, `ask`, `deny`, or a permission function's name. Absent: Allow and Deny answer it. */
+  mode?: string;
+  /** A {@link PermissionChoice.id}. Absent: what was asked for. */
+  permission?: string;
+  /** The place chosen, by kind. Absent: the narrowest. */
+  places?: Partial<Record<PlaceKind, string>>;
+  /** Its own length. Absent: the pressed button's. */
+  keep?: Keep;
+}
+
+export interface CardChoices {
+  rows: Readonly<Record<number, RowSetting>>;
+  allow: Keep;
+  deny: Keep;
+}
+
+/** A conversation's answers are kept for it; a request that names no task has none to keep them for. */
+export function freshChoices(pending: PendingApproval): CardChoices {
+  const keep: Keep = pending.taskId !== undefined && keepable(pending) ? "run" : "once";
+  return { rows: {}, allow: keep, deny: keep };
+}
+
+/** `choices` with a row's setting changed; `undefined` takes a field back. A new permission starts at its own places. */
+export function setRow(choices: CardChoices, part: number, change: { [K in keyof RowSetting]?: RowSetting[K] | undefined }): CardChoices {
+  const next = Object.fromEntries(Object.entries({ ...choices.rows[part], ...change }).filter(([, value]) => value !== undefined)) as RowSetting;
+  return { ...choices, rows: { ...choices.rows, [part]: next } };
+}
+
+const keepable = (pending: PendingApproval): boolean => pending.parts !== undefined && askingParts(pending.parts).some((part) => part.widths.length > 0);
+
+// --- where an answer is kept -----------------------------------------------------------
+
+/** `.jaira/permission-sets/feature/implementation/x.json` → `.jaira/permission-sets/…/x.json`: the ends are what identify it. */
+export function shortFile(file: string): string {
+  const match = /^(.*?\/permission-sets)\/(?:.+)\/([^/]+)$/.exec(file);
+  return match === null ? file : `${match[1]}/…/${match[2]}`;
+}
+
+
+/** Each of the settings' layers as the card says it: whose copy it is, and whom changing it reaches. */
+const LAYER_WORDS: Record<WritableSetLayer, { who: string; reaches: string }> = {
+  project: { who: "this project", reaches: "everyone in this project" },
+  projectYou: { who: "just you in this project", reaches: "nobody else in this project" },
+  base: { who: "all projects", reaches: "every project" },
+  you: { who: "just you", reaches: "only you, in every project" },
+  projectMachine: { who: "this project on this machine", reaches: "nowhere else this project is open" },
+  machine: { who: "this machine", reaches: "every project on this machine" },
+};
+
+/** One file of one layer of the stack "Add to" can write: `build-safe`, this project's copy. */
+export interface LayerOption {
+  key: string;
+  /** The layer's id, as `approval:submit` names it; absent for the set that asked when the call came with no stack. */
+  layer?: string;
+  addTo: WritableSetLayer;
+  /** `build-safe, this project`. */
+  name: string;
+  /** The layer's full id: `project/build-safe`. */
+  id: string;
+  file: string;
+  /** A shipped preset: writing it changes that set for everyone who uses it (§2.8). */
+  everyone: boolean;
+  target: ApprovalPermissionSetTarget;
+}
+
+
+/** What "Add to" can write: each writable layer's files, newest layer first — or, with no stack, the set that asked. */
+export function layerOptionsOf(pending: PendingApproval): LayerOption[] {
+  const out: LayerOption[] = [];
+  const push = (id: string, layer: string | undefined, targets: readonly ApprovalPermissionSetTarget[], everyone: boolean): void => {
+    targets.forEach((target) => {
+      out.push({
+        key: `${id}|${target.layer}`,
+        ...(layer !== undefined ? { layer } : {}),
+        addTo: target.layer,
+        name: `${layerNameOf(id)}, ${LAYER_WORDS[target.layer].who}`,
+        id,
+        file: target.file,
+        everyone,
+        target,
+      });
+    });
+  };
+  if (pending.layers !== undefined) {
+    for (const layer of pending.layers) push(layer.id, layer.id, layer.targets, layer.everyone === true);
+  } else if (pending.permissionSet !== undefined) {
+    push(pending.permissionSet.id ?? "the permission set", undefined, pending.permissionSet.targets, pending.permissionSet.targets.some((t) => t.follows?.startsWith("$SYSTEM/") === true));
+  }
+  return out;
+}
+
+
+const setOf = (pending: PendingApproval, keep: Keep): LayerOption | undefined => (keep.startsWith("add:") ? layerOptionsOf(pending).find((option) => `add:${option.key}` === keep) : undefined);
+
+/** What a length is called on a button: `once`, `this conversation`, `ask-first, this project`. */
+export function keepName(pending: PendingApproval, keep: Keep): string {
+  if (keep === "once") return "once";
+  // A call no part could be made of is remembered by its tool, for as long as the agent runs.
+  return keep === "run" ? (pending.parts === undefined ? "this run" : "this conversation") : (setOf(pending, keep)?.name ?? "a permission set");
+}
+
+/** One thing a menu offers. */
+export interface CardOption {
+  key: string;
+  label: string;
+  hint?: string;
+  /** A heading over it and the ones after it with the same. */
+  group?: string;
+  on: boolean;
+  icon?: IconName;
+  tone?: CardTone;
+  /** In the data face: a function, a place. */
+  mono?: boolean;
+}
+
+/** Every copy of every set a line could be written into, under its set's name. */
+function setOptions(pending: PendingApproval, chosen: Keep | undefined): CardOption[] {
+  return layerOptionsOf(pending).map((option) => {
+    const { who, reaches } = LAYER_WORDS[option.addTo];
+    return { key: `add:${option.key}`, label: who[0]!.toUpperCase() + who.slice(1), hint: reaches, on: chosen === `add:${option.key}`, group: `Change ${option.id}` };
+  });
+}
+
+function keepOptions(pending: PendingApproval, chosen: Keep): CardOption[] {
+  const once: CardOption = { key: "once", label: "Once", hint: "this call only; nothing is kept", on: chosen === "once" };
+  if (pending.asker !== undefined && !keepable(pending)) return [once];
+  if (pending.parts === undefined) return [once, { key: "run", label: "This run", hint: `every ${toolDisplayOf(pending.tool).title} call, until this run ends`, on: chosen === "run" }];
+  if (!keepable(pending)) return [once];
+  return [once, ...(pending.taskId !== undefined ? [{ key: "run", label: "This conversation", hint: "until it ends", on: chosen === "run" }] : []), ...setOptions(pending, chosen)];
+}
+
+// --- a row ---------------------------------------------------------------------------
+
+/** `open`: asks, and nobody set it. */
+export type CardTone = "open" | "ask" | "allow" | "deny" | "function" | "none";
+
+export interface CardSlot {
+  id: string;
+  label: string;
+  mono?: boolean;
+  /** Fewer than two: nothing to choose, so it is words and no button. */
+  options: CardOption[];
+}
+
+export interface CardNote {
+  text: string;
+  tone: "text" | "dim" | "warn";
+}
+
+export interface CardRow {
+  part: number;
+  icon: IconName;
+  tone: CardTone;
+  what: CardSlot;
+  /** `in`, `from`, `to`: before its place. */
+  prep?: string;
+  places: CardSlot[];
+  /** What it is set to: the button of a row that asks. */
+  button?: { icon: IconName; word: string; mono: boolean; keep?: string; modes: CardOption[]; lengths: CardOption[]; sets: CardOption[] };
+  /** What a row nobody is asked about came to. */
+  verdict?: { word: string; by?: string; denied: boolean };
+  notes: CardNote[];
+}
+
+const ICON_OF_ACCESS: ReadonlyArray<[RegExp, IconName]> = [
+  [/^files\.search/, "search"],
+  [/^files\.write/, "write"],
+  [/^files\./, "read"],
+  [/^sites\./, "web"],
+  [/^repositories\./, "git"],
+  [/^programs\.install/, "package"],
+  [/^(programs|machine)\./, "system"],
+  [/^workflows\./, "workflow"],
+];
+
+function iconOf(part: CommandPart): IconName {
+  if (part.kind === "mcp") return "tool";
+  if (part.subject.startsWith("git push")) return "git";
+  const access = part.kind === "tool" || part.kind === "redirect" ? toolResourcesOf(part.subject)[0] : undefined;
+  return (access !== undefined ? ICON_OF_ACCESS.find(([pattern]) => pattern.test(access))?.[1] : undefined) ?? "terminal";
+}
+
+const unread = (part: CommandPart): boolean => part.kind === "unparsed" || part.widths[0] === UNPARSED_SUBJECT;
+
+const ANY_WORDS: Record<PlaceKind, string> = {
+  path: "anywhere",
+  site: "any site",
+  branch: "any branch",
+  repository: "any repository",
+  workflow: "any workflow",
+  program: "any program",
+  host: "any host",
+  area: "any part of this machine",
+  package: "any package",
+  service: "any service",
+  owner: "started by anyone",
+  machine: "on any machine",
+  action: "whatever is done",
+  manager: "any package manager",
+};
+const OWNER_WORDS: Record<string, string> = { session: "started by this conversation", jaira: "started by JaiRA", user: "started by you", system: "started by the system" };
+
+/** `*.pem` as people say it: `.pem`. */
+const fileKind = (pattern: string): string => {
+  const name = pattern.slice(pattern.lastIndexOf("/") + 1);
+  return name.startsWith("*.") ? name.slice(1) : name;
+};
+
+function placeLabel(where: PartWhere, width: PlaceWidth): string {
+  const { place } = width;
+  if (place === PLACE_ANYWHERE) return where.kind === "branch" && where.protected?.by === undefined ? "any branch, protected too" : ANY_WORDS[where.kind];
+  switch (width.width) {
+    case "line":
+      return "this exact line";
+    case "prints":
+      return `what ${place} prints`;
+    case "rule":
+      return `any ${fileKind(place)}`;
+    case "rule-folder":
+      return `any ${fileKind(place)} in ${place.slice(0, place.indexOf("/**/"))}`;
+    case "these": {
+      const more = width.also ?? [];
+      return more.length === 1 ? `${place} and ${more[0]}` : `${place} and ${more.length} more`;
     }
-    const notes: string[] = [];
-    const place = part.url ?? (part.paths !== undefined && part.paths.length > 0 ? part.paths.join(", ") : undefined);
-    // `-exec rm {}`: the policy puts the find's roots where `{}` stood, and a bare `.` reads as nothing.
-    if (place !== undefined) notes.push(part.via?.at(-1) === "find" ? `whatever find matches under ${place}` : place);
-    // Opened out of something that is not itself a row (`bash -c '…'`, `$( … )`): say so in words.
-    if (part.within === undefined && part.via !== undefined && part.via.length > 0) notes.push(`inside ${part.via.join(" › ")}`);
-    const { source, reason, entry } = part.decidedBy;
-    // Who decided, with its layer and place, where a layer of the stack did (decision 0023 §2.7).
-    const who = provenanceOf(approval, part);
-    if (who !== undefined) notes.push(who);
-    // The SUBJECT, not the program: a permission set that holds `git commit` does have lines that name git.
-    else if (fellThrough(part)) notes.push(`no line names ${part.subject} — ${FALLBACK_ENTRIES[entry!]}`);
-    // Beside a permission set's entry the policy keeps the built-in's reason after a dash; it is why the ask matters.
-    if (source === "permissionSet" && reason.includes(" — ")) notes.push(reason.slice(reason.indexOf(" — ") + 3));
-    // A function's answer is drawn as its name beside the verdict; one that could NOT answer says why
-    // once, on the reason line under the rows (`reasonLines`).
-    else if (source !== "permissionSet" && source !== "default" && source !== "function") notes.push(reason);
-    const by = source === "function" ? part.decidedBy.function : undefined;
-    // Under a runner, the same words again would read as the line listed twice: it is what the runner runs.
-    const repeats = part.within !== undefined && approval.parts[part.within]?.text === part.text;
+    default:
+  }
+  if (place === PLACE_UNPROTECTED) return UNPROTECTED_WORDS;
+  if (where.kind === "owner") return OWNER_WORDS[place] ?? `started by ${place.replace(/^account:/, "")}`;
+  if (where.kind === "machine") return `on ${place}`;
+  if (where.kind === "action") return `${place} only`;
+  return where.kind === "path" ? (NAMED_PLACE_WORDS[place] ?? place) : place;
+}
+
+/** Said in words, not as the place itself. */
+const inWords = (where: PartWhere, width: PlaceWidth): boolean => placeLabel(where, width) !== width.place;
+
+/** What a chosen place takes with it, or leaves out, that its name does not say. */
+function placeNote(part: CommandPart, where: PartWhere, width: PlaceWidth): CardNote | undefined {
+  if (where.kind === "branch") {
+    if (width.place === PLACE_UNPROTECTED) return { text: "Follows the setting: a branch protected later asks again", tone: "text" };
+    return width.place === PLACE_ANYWHERE ? { text: "Protected branches included", tone: "warn" } : undefined;
+  }
+  if (where.kind !== "path" || unread(part) || !["folder", "package", "project", "anywhere"].includes(width.width)) return undefined;
+  const kinds = [...new Set((width.also ?? []).filter((place) => /[*?{]/.test(place)).map(fileKind))];
+  return { text: kinds.length > 0 ? `Every file there, ${kinds.join(" and ")} files included. Files with another rule of their own still ask` : "Files with a rule of their own still ask", tone: "text" };
+}
+
+interface RowState {
+  part: CommandPart;
+  index: number;
+  setting: RowSetting;
+  choices: PermissionChoice[];
+  choice: PermissionChoice | undefined;
+  widths: Array<{ where: PartWhere; width: PlaceWidth }>;
+  /** The row whose answer settles this one too. */
+  coveredBy?: RowState;
+}
+
+function rowStates(approval: CommandApproval, choices: CardChoices): RowState[] {
+  const rows = approval.parts.map((part, index): RowState => {
+    const setting = part.verdict === "asks" ? (choices.rows[index] ?? {}) : {};
+    const offered = permissionChoicesOf(part);
     return {
+      part,
       index,
-      hue: hueOf(index),
-      pieces: repeats ? [{ text: "what it runs", matched: false }] : partPieces(approval.line, part, part.variables ?? approval.variables),
-      subject: fellThrough(part) ? entry! : part.subject,
-      ...(notes.length > 0 ? { note: notes.join(" · ") } : {}),
-      verdict: part.verdict,
-      depth,
-      ...(by !== undefined ? { by } : {}),
-      ...(who !== undefined ? { who } : {}),
+      setting,
+      choices: offered,
+      choice: offered.find((each) => each.id === setting.permission) ?? offered[0],
+      widths: wheresOf(part).flatMap((where) => {
+        const width = where.widths.find((each) => each.place === setting.places?.[where.kind]) ?? where.widths[0];
+        return width !== undefined ? [{ where, width }] : [];
+      }),
     };
   });
+  const asking = rows.filter((row) => row.part.verdict === "asks");
+  const lines = new Map(asking.map((row) => [row, linesOfAnswer(row.part, { decision: "allow", reach: "run", ...aboutOf(row) }) ?? {}]));
+  const covers = (by: RowState, row: RowState): boolean => by !== row && by.setting.mode !== "deny" && by.setting.mode !== "ask" && coversPart(lines.get(by)!, row.part);
+  for (const row of asking) {
+    if (row.setting.mode !== undefined || row.setting.keep !== undefined || row.choice?.id !== row.choices[0]?.id) continue;
+    // Two that settle each other are asked about once, at the first; one already settled settles nothing.
+    const by = asking.find((each) => each.coveredBy === undefined && covers(each, row) && (each.index < row.index || !covers(row, each)));
+    if (by !== undefined) row.coveredBy = by;
+  }
+  return rows;
+}
+
+/** A row's permission and places, as an answer names them. */
+function aboutOf(row: RowState): Pick<PartAnswer, "permission" | "place" | "at"> {
+  if (row.choice === undefined) return {};
+  const own = row.widths.find(({ where }) => where === row.part.where);
+  const at = Object.fromEntries(row.widths.filter(({ where }) => where !== row.part.where).map(({ where, width }) => [where.kind, width.place]));
+  return { permission: row.choice.id, ...(own !== undefined ? { place: own.width.place } : {}), ...(Object.keys(at).length > 0 ? { at } : {}) };
+}
+
+const isFunctionName = (mode: string | undefined): boolean => mode !== undefined && mode !== "allow" && mode !== "ask" && mode !== "deny";
+const toneOf = (mode: string | undefined): CardTone => (mode === undefined ? "open" : isFunctionName(mode) ? "function" : (mode as "allow" | "ask" | "deny"));
+
+/** A mode in words: its glyph, its name, and what it does. */
+function modeWords(mode: string): { icon: IconName; label: string; hint: string; does: string } {
+  if (mode === "allow" || mode === "ask" || mode === "deny") {
+    const does = { allow: "Goes ahead", ask: "You answer this call, and are asked again next time", deny: "Refused, and the whole call with it" }[mode];
+    return { ...MODE_META[mode], does };
+  }
+  const label = permissionFunctionLabel(mode);
+  return { icon: FUNCTION_ICON, label, hint: mode === SMART_FUNCTION ? "decides each call, and may ask you" : "a function of this project", does: `${label} decides` };
+}
+
+/** How long a row is really kept: what nothing can be kept about is answered once, and one exact line is no permission set's to hold. */
+function keepOf(pending: PendingApproval, row: RowState, keep: Keep): Keep {
+  if (row.choice === undefined) return "once";
+  if (keep.startsWith("add:") && row.widths.some(({ width }) => isExactLinePlace(width.place))) return pending.taskId !== undefined ? "run" : "once";
+  return keep;
+}
+
+function cardRow(pending: PendingApproval, approval: CommandApproval, row: RowState, functions: readonly string[]): CardRow {
+  const { part, index, setting, choice } = row;
+  const words = choice?.label ?? part.subject;
+  const first = row.choices[0];
+  const asks = part.verdict === "asks";
+  // Its place as the call has it — what could only be kept anywhere has none worth a word.
+  const placed = asks ? row.widths.filter(({ where }) => where.widths.length > 1) : [];
+  // What a settled row acted at is all there is to say of it: there are no places to choose between.
+  const settled = asks ? undefined : (part.where?.at ?? part.paths?.join(", "));
+  const slot = ({ where, width }: RowState["widths"][number]): CardSlot => {
+    const ruled = where.widths.find((each) => each.width === "rule");
+    const inRule = (each: PlaceWidth): boolean => ["this", "these", "rule", "rule-folder"].includes(each.width);
+    return {
+      id: where.kind,
+      label: placeLabel(where, width),
+      mono: !inWords(where, width),
+      options: where.widths.map((each) => ({
+        key: each.place,
+        label: placeLabel(where, each),
+        on: each === width,
+        mono: !inWords(where, each),
+        ...(ruled !== undefined ? { group: inRule(each) ? `The ${fileKind(ruled.place)} rule that asked` : "Wider than that rule" } : {}),
+      })),
+    };
+  };
+  const base = {
+    part: index,
+    icon: iconOf(part),
+    what: {
+      id: "what",
+      label: words,
+      options: asks
+        ? (["narrower", "asked", "wider"] as const).flatMap((reach) =>
+            row.choices
+              .filter((each) => each.reach === reach)
+              .map((each) => ({ key: each.id, label: each.label, on: each === choice, hint: reach === "asked" ? "what this call asked for" : reach === "narrower" ? "narrower: other tools still ask" : (each.hint ?? "wider than this call asked for") })),
+          )
+        : [],
+    },
+    ...((placed.length > 0 && !["owner", "machine", "action", "program", "package"].includes(placed[0]!.where.kind)) || settled !== undefined ? { prep: choice?.prep ?? first?.prep ?? "in" } : {}),
+    places: settled !== undefined ? [{ id: "at", label: settled, mono: true, options: [] }] : placed.map(slot),
+  };
+  const why = whyOf(approval, part);
+  if (!asks) {
+    const by = part.decidedBy.source === "function" ? part.decidedBy.function : undefined;
+    return { ...base, tone: "none", verdict: { word: part.verdict === "denied" ? "denied" : "allowed", denied: part.verdict === "denied", ...(by !== undefined ? { by: permissionFunctionLabel(by) } : {}) }, notes: why !== undefined ? [{ text: why, tone: "dim" }] : [] };
+  }
+  const notes: CardNote[] = [];
+  const keep = setting.keep !== undefined ? keepOf(pending, row, setting.keep) : undefined;
+  if (row.coveredBy !== undefined) notes.push({ text: `Covered by \u201c${row.coveredBy.choice?.label ?? row.coveredBy.part.subject}\u201d`, tone: "dim" });
+  else {
+    if (choice?.reach === "wider" && choice.hint !== undefined) notes.push({ text: choice.hint, tone: choice.warn === true ? "warn" : "text" });
+    for (const { where, width } of row.widths) {
+      const note = placeNote(part, where, width);
+      if (note !== undefined && where.widths.length > 1) notes.push(note);
+    }
+    const said = setting.mode !== undefined ? modeWords(setting.mode).does : why;
+    const kept = keep === undefined || setting.mode === "ask" ? "" : keep === "once" ? "kept for this call only" : keep === "run" ? "kept for this conversation" : `changes ${keepName(pending, keep)}`;
+    const line = [said, kept].filter((each) => each !== undefined && each !== "").join(" \u00b7 ");
+    if (line !== "") notes.push({ text: line, tone: "dim" });
+    if (choice === undefined) notes.push({ text: "This could not be read well enough to keep an answer about it, so it is asked about every time.", tone: "dim" });
+    const protection = part.where?.protected;
+    if (protection !== undefined) notes.push({ text: `Protected: ${protection.patterns.join(", ") || "none"}`, tone: "dim" });
+  }
+  const mode = setting.mode !== undefined ? modeWords(setting.mode) : undefined;
+  const lengths = keepable(pending) && choice !== undefined ? keepOptions(pending, keep ?? "once").filter((each) => !each.key.startsWith("add:")) : [];
+  return {
+    ...base,
+    tone: row.coveredBy !== undefined ? "function" : toneOf(setting.mode),
+    button: {
+      icon: row.coveredBy !== undefined ? "check" : (mode?.icon ?? MODE_META.ask.icon),
+      word: row.coveredBy !== undefined ? "covered" : (mode?.label ?? "asks"),
+      mono: isFunctionName(setting.mode) && setting.mode !== SMART_FUNCTION,
+      ...(keep !== undefined ? { keep: keep.startsWith("add:") ? layerNameOf(setOf(pending, keep)?.id ?? "") : keepName(pending, keep) } : {}),
+      modes: ["allow", "ask", "deny", ...(unread(part) || choice === undefined ? [] : [SMART_FUNCTION, ...functions.filter((name) => name !== SMART_FUNCTION)])].map((each) => {
+        const { icon, label, hint } = modeWords(each);
+        const own = isFunctionName(each);
+        return { key: each, label, hint, icon, tone: toneOf(each), on: setting.mode === each, ...(own ? { group: "A function decides", mono: each !== SMART_FUNCTION } : {}) };
+      }),
+      lengths: lengths.length > 1 ? [{ key: "", label: "Same as the rest", on: keep === undefined }, ...lengths.map(({ hint: _hint, ...each }) => ({ ...each, on: keep === each.key }))] : [],
+      sets: lengths.length > 1 && !row.widths.some(({ width }) => isExactLinePlace(width.place)) ? setOptions(pending, keep) : [],
+    },
+    notes,
+  };
+}
+
+/** Who decided a row and what else matters about it: `ask-first asks · no layer above names it`, `inside bash`. */
+function whyOf(approval: CommandApproval, part: CommandPart): string | undefined {
+  const notes: string[] = [];
+  // Opened out of something that is not itself a row (`bash -c '…'`, `$( … )`): say so in words.
+  if (part.within === undefined && part.via !== undefined && part.via.length > 0 && part.needOf === undefined) notes.push(`inside ${part.via.join(" \u203a ")}`);
+  const { source, reason, entry } = part.decidedBy;
+  const who = provenanceOf(approval, part);
+  if (who !== undefined) notes.push(who);
+  // The SUBJECT, not the program: a permission set that holds `git commit` does have lines that name git.
+  else if (fellThrough(part)) notes.push(`no line names ${part.subject} \u2014 ${FALLBACK_ENTRIES[entry!]}`);
+  // Beside a permission set's entry the policy keeps the built-in's reason after a dash; it is why the ask matters.
+  if (source === "permissionSet" && reason.includes(" \u2014 ")) notes.push(reason.slice(reason.indexOf(" \u2014 ") + 3));
+  // A function that could NOT answer says why once, under the rows (`reasonLines`).
+  else if (source !== "permissionSet" && source !== "default" && source !== "function") notes.push(reason);
+  const by = part.where?.protected?.by;
+  if (by !== undefined) notes.push(by === part.where!.at ? `${by} is protected` : `${part.where!.at} is protected by ${by}`);
+  return notes.length > 0 ? notes.join(" \u00b7 ") : undefined;
+}
+
+// --- the card ------------------------------------------------------------------------
+
+export interface CardGroup {
+  key: number;
+  /** The CSS value of its hue. */
+  hue: string;
+  depth: number;
+  /** Its words as they run. Absent for a tool with no line: its input is over the rows already. */
+  pieces?: Piece[];
+  note?: string;
+  rows: CardRow[];
+  /** What is known of its command's files, and the window that says more. */
+  about?: AboutCommand;
+}
+
+/** A line of a tool's input: a field, or a stretch taken out or put in. */
+export type InputLine = { kind: "field"; name: string; value: string } | { kind: "removed" | "added"; text: string };
+
+export interface CardPress {
+  verb: string;
+  /** `stop`: it refuses. */
+  tone: "go" | "stop" | "deny" | "plain";
+  /** How long it keeps its answer, on the button; absent where every row says its own, or nothing is kept. */
+  keep?: string;
+  options: CardOption[];
+}
+
+export interface ApprovalCard {
+  heading: string;
+  title: string;
+  asker?: string;
+  segments?: LineSegment[];
+  /** What is asked about, where there is no line. */
+  input?: InputLine[];
+  /** The whole input, as JSON. */
+  full?: string;
+  /** What its variables stand for. */
+  values: ApprovalReason[];
+  groups: CardGroup[];
+  reasons: Array<ApprovalReason & { warn: boolean }>;
+  main: CardPress;
+  /** Deny — or Cancel, once the main button is not a yes to answer with a no. */
+  other: CardPress;
+  note?: { text: string; bad: boolean };
+  /** What a press would change for more than this conversation. */
+  changes: string[];
+  /** The lines Allow would keep, by where they go. */
+  rules: Array<{ title: string; lines: string[] }>;
+}
+
+interface Outcome {
+  verb: string;
+  stop: boolean;
+  /** Whether Deny stands beside it. */
+  asks: boolean;
+  /** Whether a row takes the button's own length. */
+  shared: boolean;
+  note?: string;
+}
+
+function outcomeOf(pending: PendingApproval, rows: readonly RowState[]): Outcome {
+  const unset = rows.length === 0 || rows.some((row) => row.setting.mode === undefined);
+  const shared = rows.length === 0 || rows.some((row) => row.setting.keep === undefined);
+  const fn = rows.find((row) => isFunctionName(row.setting.mode));
+  if (rows.some((row) => row.setting.mode === "deny")) return { verb: "Refuse", stop: true, asks: false, shared: rows.some((row) => row.setting.mode !== undefined && row.setting.keep === undefined), note: "One part is denied, so the whole call is refused." };
+  // The function that asked is not asked again about this call: it was unsure of it.
+  if (pending.asker !== undefined && fn !== undefined) return { verb: "Allow", stop: false, asks: true, shared, note: `${permissionFunctionLabel(pending.asker)} was unsure about this call, so you still answer it. ${permissionFunctionLabel(fn.setting.mode!)} decides the next one.` };
+  if (unset || rows.some((row) => row.setting.mode === "ask")) return { verb: "Allow", stop: false, asks: true, shared, ...(unset && rows.some((row) => row.setting.mode !== undefined) ? { note: "Allow and Deny answer the rows you have not set." } : {}) };
+  return fn !== undefined ? { verb: "Continue", stop: false, asks: false, shared, note: "A function decides before this runs." } : { verb: "Run", stop: false, asks: false, shared };
+}
+
+/** The rows an answer has to speak for: every one that asks and no other settles. */
+const answering = (rows: readonly RowState[]): RowState[] => rows.filter((row) => row.part.verdict === "asks" && row.coveredBy === undefined);
+
+/** One row's answer when a button is pressed. */
+function rowAnswer(pending: PendingApproval, row: RowState, press: "allow" | "deny", choices: CardChoices, stop: boolean): PartAnswer {
+  const { mode } = row.setting;
+  // Refusing never grants: a row nobody set keeps nothing.
+  if (mode === undefined && press === "allow" && stop) return { part: row.index, decision: "deny", reach: "once" };
+  const keep = keepOf(pending, row, row.setting.keep ?? choices[press]);
+  const set = setOf(pending, keep);
+  const asked = pending.asker !== undefined;
+  const decision = mode === undefined || mode === "ask" || (asked && isFunctionName(mode)) ? press : isFunctionName(mode) ? "continue" : (mode as "allow" | "deny");
+  return {
+    part: row.index,
+    decision,
+    ...(mode !== undefined && mode !== decision ? { mode } : {}),
+    reach: keep === "once" ? "once" : set !== undefined ? "add" : "run",
+    ...aboutOf(row),
+    ...(set !== undefined ? { ...(set.layer !== undefined ? { layer: set.layer } : {}), addTo: set.addTo } : {}),
+  };
+}
+
+export interface ApprovalAnswer {
+  decision: "allow" | "deny" | "continue";
+  scope: ApprovalScope;
+  extras?: ApprovalAnswerExtras;
+}
+
+/** What a press sends. Cancel refuses the call and keeps nothing anybody chose. */
+export function approvalAnswerOf(pending: PendingApproval, choices: CardChoices, press: "allow" | "deny" | "cancel"): ApprovalAnswer {
+  if (press === "cancel") return { decision: "deny", scope: "once" };
+  const approval = pending.parts;
+  // A call no part could be made of is answered whole.
+  if (approval === undefined) return { decision: press, scope: choices[press] === "run" ? "workflow-run" : "once" };
+  const rows = rowStates(approval, choices);
+  const own = answering(rows);
+  if (own.length === 0) return { decision: press, scope: "once" };
+  const { stop } = outcomeOf(pending, own);
+  const answers = own.map((row) => rowAnswer(pending, row, press, choices, stop));
+  for (const row of rows) {
+    if (row.coveredBy === undefined) continue;
+    // Settled by another's lines: the same answer for this call, and nothing of its own to keep.
+    const { decision, mode } = answers.find((answer) => answer.part === row.coveredBy!.index)!;
+    answers.push({ part: row.index, decision, ...(mode !== undefined && decision === "continue" ? { mode } : {}), reach: "once" });
+  }
+  answers.sort((a, b) => a.part - b.part);
+  return { decision: partAnswersDecision(approval, answers), scope: answers.some((answer) => answer.reach !== "once") ? "workflow-run" : "once", extras: { answers } };
+}
+
+/** An answer's lines as a permission set's file has them: `"write_file": { "build": "allow" }`. */
+export function ruleLines(lines: AnswerLines): string[] {
+  return Object.entries(lines).map(([line, places]) => {
+    const at = Object.entries(places);
+    const plain = at.length === 1 && at[0]![0] === PLACE_ANYWHERE;
+    return `${JSON.stringify(line)}: ${plain ? JSON.stringify(at[0]![1]) : `{ ${at.map(([place, mode]) => `${JSON.stringify(place)}: ${JSON.stringify(mode)}`).join(", ")} }`}`;
+  });
+}
+
+function rulesOf(pending: PendingApproval, choices: CardChoices): ApprovalCard["rules"] {
+  const approval = pending.parts;
+  if (approval === undefined) return [];
+  const out = new Map<string, Set<string>>();
+  for (const answer of approvalAnswerOf(pending, choices, "allow").extras?.answers ?? []) {
+    const lines = linesOfAnswer(approval.parts[answer.part]!, answer);
+    if (lines === undefined) continue;
+    const set = answer.reach === "add" ? layerOptionsOf(pending).find((option) => option.addTo === answer.addTo && option.layer === answer.layer) : undefined;
+    const title = set !== undefined ? `${set.name}: ${shortFile(set.file)}` : "This conversation";
+    const held = out.get(title) ?? new Set<string>();
+    for (const line of ruleLines(lines)) held.add(line);
+    out.set(title, held);
+  }
+  return [...out].map(([title, lines]) => ({ title, lines: [...lines] }));
+}
+
+/** The references of a line whose value is never shown, by their names. */
+function secretsOf(line: string): string[] {
+  const names = [...line.matchAll(/\$(?:env:)?\{?([A-Za-z_]\w*)\}?|%([A-Za-z_]\w*)%/gi)].filter((match) => looksSecret(match[1] ?? match[2]!)).map((match) => match[0]);
+  return [...new Set(names)];
+}
+
+/** What a line's variables stand for: `$dir is dist or build`. */
+function valuesOf(approval: CommandApproval): ApprovalReason[] {
+  const values = new Map<string, Set<string>>();
+  for (const { name, value } of [...(approval.variables ?? []), ...approval.parts.flatMap((part) => part.variables ?? [])]) values.set(name, (values.get(name) ?? new Set<string>()).add(value));
+  return [
+    ...[...values].map(([name, each]): ApprovalReason => ({ pieces: [{ code: name }, " is ", ...[...each].flatMap((value, at): ReasonPiece[] => [...(at > 0 ? [" or "] : []), { code: value }])] })),
+    ...secretsOf(approval.line).filter((name) => !values.has(name)).map((name): ApprovalReason => ({ pieces: [{ code: name }, " is not shown: its name looks like a secret\u2019s"] })),
+  ];
+}
+
+const REMOVED = new Set(["old_string", "old_text", "old_str"]);
+const ADDED = new Set(["new_string", "new_text", "new_str", "content"]);
+const FIELD_ROOM = 400;
+
+/** A tool's input as lines a person reads: what an edit takes out and puts in, and every other field by name. */
+export function inputLines(input: PendingApproval["input"]): InputLine[] {
+  return Object.entries(input).flatMap(([name, value]): InputLine[] => {
+    if (typeof value === "string" && (REMOVED.has(name) || ADDED.has(name))) return [{ kind: REMOVED.has(name) ? "removed" : "added", text: value }];
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    return [{ kind: "field", name, value: text.length > FIELD_ROOM ? `${text.slice(0, FIELD_ROOM)}\u2026` : text }];
+  });
+}
+
+/** The whole card, for a pending request and what was chosen on it. `functions`: the project's own, offered beside auto. */
+export function approvalCard(pending: PendingApproval, choices: CardChoices, functions: readonly string[] = pending.functions ?? []): ApprovalCard {
+  const approval = pending.parts;
+  const rows = approval !== undefined ? rowStates(approval, choices) : [];
+  const own = answering(rows);
+  const outcome = outcomeOf(pending, own);
+  const mcp = approval?.parts[0]?.kind === "mcp";
+  const drawn = approval !== undefined && approval.parts.length > 0 && pending.command !== undefined && !mcp;
+  // One group per command: a part that is another permission of the same words stands under the first.
+  const heads = approval?.parts.flatMap((part, index) => (part.needOf === undefined ? [index] : [])) ?? [];
+  const groups = heads.map((head, at): CardGroup => {
+    const part = approval!.parts[head]!;
+    let depth = 0;
+    const seen = new Set<number>([head]);
+    for (let up = part.within; up !== undefined && !seen.has(up) && approval!.parts[up] !== undefined; up = approval!.parts[up]!.within) {
+      seen.add(up);
+      depth++;
+    }
+    const parent = part.within !== undefined ? approval!.parts[part.within] : undefined;
+    // Under a runner, the same words again would read as the line listed twice: it is what the runner runs.
+    const repeats = parent?.text === part.text;
+    const found = part.via?.at(-1) === "find" && part.paths !== undefined ? `whatever find matches under ${part.paths.join(", ")}` : undefined;
+    // Written inside another command, it stands indented under it, which says so.
+    const note = repeats ? undefined : found;
+    const about = drawn ? aboutCommandOf(pending, part) : undefined;
+    return {
+      key: head,
+      hue: hueOf(at),
+      depth,
+      ...(drawn ? { pieces: repeats ? [{ text: "what it runs", matched: false }] : partPieces(approval!.line, part, part.variables ?? approval!.variables) } : {}),
+      ...(note !== undefined && drawn ? { note } : {}),
+      rows: rows.filter((row) => row.index === head || row.part.needOf === head).map((row) => cardRow(pending, approval!, row, functions)),
+      ...(about !== undefined ? { about } : {}),
+    };
+  });
+  const canKeep = keepOptions(pending, "once").length > 1;
+  const press = (which: "allow" | "deny", verb: string, tone: CardPress["tone"], split: boolean): CardPress => ({
+    verb,
+    tone,
+    ...(split && canKeep ? { keep: keepName(pending, choices[which]), options: keepOptions(pending, choices[which]) } : { options: [] }),
+  });
+  const changes = outcome.shared
+    ? ([["allow", outcome.verb], ...(outcome.asks ? [["deny", "Deny"]] : [])] as Array<["allow" | "deny", string]>).flatMap(([which, verb]) => {
+        const set = setOf(pending, choices[which]);
+        return set === undefined ? [] : [`${verb} changes ${set.name} (${LAYER_WORDS[set.addTo].reaches}): ${shortFile(set.file)}${set.target.shadowed === true ? ". A nearer copy of it still wins here" : ""}`];
+      })
+    : [];
+  return {
+    heading: drawn ? "Approve this command?" : "Approve this?",
+    title: toolDisplayOf(pending.tool).title,
+    ...(pending.asker !== undefined ? { asker: permissionFunctionLabel(pending.asker) } : {}),
+    ...(drawn ? { segments: lineSegments(approval!.line, heads.map((head) => approval!.parts[head]!), approval!.variables) } : pending.command !== undefined && !mcp ? { segments: [{ kind: "glue", text: pending.command }] } : { input: inputLines(pending.input), full: JSON.stringify(pending.input, null, 2) }),
+    values: drawn ? valuesOf(approval!) : [],
+    groups,
+    reasons: reasonLines(pending).map((line) => ({ ...reasonOf(line), warn: line.kind !== "stack" })),
+    main: press("allow", outcome.verb, outcome.stop ? "stop" : "go", outcome.shared),
+    other: outcome.asks ? press("deny", "Deny", "deny", outcome.shared) : { verb: "Cancel", tone: "plain", options: [] },
+    ...(outcome.note !== undefined ? { note: { text: outcome.note, bad: outcome.stop } } : {}),
+    changes,
+    rules: rulesOf(pending, choices),
+  };
 }
 
 // --- the reason line ------------------------------------------------------------
@@ -177,7 +785,7 @@ export type ReasonLine =
   | { kind: "unheld"; permissionSet?: string; subjects: string[] }
   /**
    * The STACK the line was judged under (decision 0023 §2.6), oldest first — `ask-first +
-   * project/build-safe, then this run` — in place of naming the set and its entries: each row says which
+   * project/build-safe, then this conversation` — in place of naming the set and its entries: each row says which
    * layer decided it.
    */
   | { kind: "stack"; layers: string[]; thisRun: boolean }
@@ -271,476 +879,8 @@ export function pendingOfPrompt(requestId: string, prompt: string | undefined, r
 
 const stringOf = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
 
-// --- the answer menu --------------------------------------------------------------
 
-/** One thing the menu's first question is asked about: a distinct set of widths among the asking parts. */
-export interface WhatChoice {
-  /** Stable for the life of the request — the widths themselves. */
-  key: string;
-  /** The first asking part that offers these widths, for its colour. */
-  part: number;
-  options: Array<{
-    width: string;
-    /** The program alone: "every `git` command". */
-    program: boolean;
-    /** An MCP tool's server, for its wider width: "every `figma` tool". */
-    server?: string;
-  }>;
-  chosen: string;
-}
-
-
-export type Reach = "once" | "run" | `add:${WritableSetLayer}`;
-
-export interface ReachItem {
-  reach: Reach;
-  name: string;
-  hint: HintPiece[];
-  /** The button itself does this one, so the menu ticks it. */
-  isDefault: boolean;
-}
-
-export interface AnswerMenu {
-  /** A line over the menu saying what it answers — Continue's: `Continue answers the 2 rows still asking`. */
-  heading?: string;
-  what: WhatChoice[];
-  /** `Allow what` / `Deny what`. */
-  whatLabel: string;
-  reach: ReachItem[];
-  /** Why something a person might look for is not offered. */
-  notes: string[];
-}
-
-const keyOf = (part: CommandPart): string => part.widths.join(" | ");
-
-export function whatChoices(approval: CommandApproval, chosen: ChosenWidths = {}): WhatChoice[] {
-  const out: WhatChoice[] = [];
-  approval.parts.forEach((part, index) => {
-    if (part.verdict !== "asks" || part.widths.length === 0) return;
-    const key = keyOf(part);
-    if (out.some((choice) => choice.key === key)) return;
-    const picked = chosen[key];
-    out.push({
-      key,
-      part: index,
-      options: part.widths.map((width, at) => {
-        // A call to an MCP tool is one part whose widths are the tool and its server — the server is no
-        // program, and reads as every tool of it.
-        const server = part.kind === "mcp" && at > 0 ? parseMcpSubject(width)?.server : undefined;
-        if (server !== undefined) return { width, program: false, server };
-        return { width, program: part.kind !== "mcp" && part.widths.length > 1 && at === part.widths.length - 1 && !/\s/.test(width) };
-      }),
-      chosen: picked !== undefined && part.widths.includes(picked) ? picked : part.widths[0]!,
-    });
-  });
-  return out;
-}
-
-/** The widths the answer covers, as `remember` takes them. */
-export function widthsOf(approval: CommandApproval, chosen: ChosenWidths = {}): string[] {
-  return chosenWidths(approval, whatChoices(approval, chosen).map((choice) => choice.chosen));
-}
-
-/** What "add to the permission set" would write for this answer. */
-export function additionOf(approval: CommandApproval, decision: "allow" | "deny", chosen: ChosenWidths = {}): PermissionSetAddition {
-  const widths = widthsOf(approval, chosen);
-  return entriesToRemember(approval, decision, (part) => part.widths.find((w) => widths.includes(w))) as PermissionSetAddition;
-}
-
-/** `.jaira/permission-sets/feature/implementation/x.json` → `.jaira/permission-sets/…/x.json`: the ends are what identify it. */
-export function shortFile(file: string): string {
-  const match = /^(.*?\/permission-sets)\/(?:.+)\/([^/]+)$/.exec(file);
-  return match === null ? file : `${match[1]}/…/${match[2]}`;
-}
-
-/** Where an "Add to" writes, as its menu says it — the settings' six layers (decision 0023, amended 2026-11-18). */
-const LAYER_WORDS: Record<WritableSetLayer, string> = {
-  project: "in this project",
-  base: "for all projects",
-  machine: "on this machine",
-  projectMachine: "in this project on this machine",
-  you: "for just you",
-  projectYou: "for you in this project",
-};
-
-/** The file an override follows, in words: `the built-in permission set`, `this machine's`. */
-function followedWords(follows: string): string {
-  const root = follows.slice(0, follows.indexOf("/"));
-  const words: Record<string, string> = {
-    $SYSTEM: "the built-in permission set",
-    $BASE: "the shared permission set",
-    $JAIRA: "this project's",
-    $MACHINE: "this machine's",
-    $PROJECTMACHINE: "this project on this machine's",
-    $YOU: "yours",
-  };
-  return words[root] ?? follows;
-}
-
-/**
- * The file "Add to" starts on among one layer's files: the project's, else Shared's — what it was before
- * the other four could be written — else the nearest.
- */
-function preferredOf<T extends { addTo: WritableSetLayer }>(options: readonly T[]): T | undefined {
-  return options.find((o) => o.addTo === "project") ?? options.find((o) => o.addTo === "base") ?? options[0];
-}
-
-function addHint(target: ApprovalPermissionSetTarget, written: string): HintPiece[] {
-  const hint: HintPiece[] =
-    target.follows !== undefined
-      ? [`creates ${shortFile(target.file)} with `, { code: written }, `, following ${followedWords(target.follows)}`]
-      : ["writes ", { code: written }, ` to ${shortFile(target.file)}`];
-  if (target.shadowed === true) hint.push(" — a nearer copy of it still wins here");
-  return hint;
-}
-
-export function answerMenu(pending: PendingApproval, decision: "allow" | "deny", chosen: ChosenWidths = {}): AnswerMenu {
-  const verb = decision === "allow" ? "Allow" : "Deny";
-  const once: ReachItem = onceReach(verb, JAIRA_APPROVAL_WORDS);
-  const run: ReachItem = sessionReach(verb, JAIRA_APPROVAL_WORDS, "run");
-  const approval = pending.parts;
-  // A tool with no command line: the answer is about the tool, and the ledger upstream keeps it.
-  if (approval === undefined) return { what: [], whatLabel: `${verb} what`, reach: [once, run], notes: [] };
-
-  const what = whatChoices(approval, chosen);
-  const unreadable = askingParts(approval).some((part) => part.widths.length === 0);
-  const notes: string[] = [];
-  if (what.length === 0) {
-    notes.push("This line could not be read well enough to remember an answer about it, so it is asked about every time.");
-    return { what, whatLabel: `${verb} what`, reach: [once], notes };
-  }
-  if (unreadable) notes.push("Part of this line could not be read; that part is asked about every time.");
-
-  const reach: ReachItem[] = [once, run];
-  const written = describeAddition(additionOf(approval, decision, chosen));
-  const name = pending.permissionSet?.id?.split("/").at(-1);
-  for (const target of pending.permissionSet?.targets ?? []) {
-    reach.push({ reach: `add:${target.layer}`, name: `Add to ${name ?? "the permission set"}, ${LAYER_WORDS[target.layer]}`, hint: addHint(target, written), isDefault: false });
-  }
-  if ((pending.permissionSet?.targets.length ?? 0) === 0 && pending.permissionSet?.unwritable !== undefined) notes.push(pending.permissionSet.unwritable);
-  return { what, whatLabel: `${verb} what`, reach, notes };
-}
-
-/** What a choice becomes on the wire. */
-export interface ApprovalAnswer {
-  scope: ApprovalScope;
-  remember?: string[];
-  addTo?: WritableSetLayer;
-}
-
-export function approvalAnswerOf(pending: PendingApproval, reach: Reach, chosen: ChosenWidths = {}): ApprovalAnswer {
-  if (reach === "once") return { scope: "once" };
-  const widths = pending.parts !== undefined ? widthsOf(pending.parts, chosen) : [];
-  // `workflow-run` rides along for the request the hub cannot remember by part (no parts, or no
-  // task): it is what "for this run" meant before parts, and the hub drops it when it remembers.
-  if (reach === "run" || widths.length === 0) return { scope: "workflow-run", ...(widths.length > 0 ? { remember: widths } : {}) };
-  return { scope: "workflow-run", remember: widths, addTo: reach.slice("add:".length) as WritableSetLayer };
-}
-
-// --- who decided a row (decision 0023 §2.7) ------------------------------------------
-
-/** A layer's id as a row names it: a set by its own name (`build-safe`), the three that are no file by what they are. */
-export function layerNameOf(id: string): string {
-  if (id === INLINE_PERMISSION_SET) return "this state";
-  if (id === "tools") return "the tools layer";
-  if (id === "runtime") return "this run";
-  return id.split("/").at(-1) ?? id;
-}
-
-const DECIDES: Record<CommandPartVerdict, string> = { allowed: "allows", function: "asks", asks: "asks", denied: "denies" };
-
-/**
- * Who decided a part, with its layer and place (decision 0023 §2.7, design 4D): `in packages/client ·
- * build-safe allows`, `ask-first asks · no layer above names it`, `ask-first asks · no layer names one
- * build`. The place is the one the deciding line answered at, else where the part runs when it names no
- * path of its own. Absent when no layer decided — a built-in, `.jaira/`, the parser — whose own reason
- * the row keeps.
- */
-export function provenanceOf(approval: CommandApproval, part: CommandPart): string | undefined {
-  const layer = part.decidedBy.layer;
-  if (layer === undefined) return undefined;
-  const bits: string[] = [];
-  const named = part.url !== undefined || (part.paths !== undefined && part.paths.length > 0);
-  // Where it runs as a line would write it — its narrowest width (`packages/app`), not the absolute path it is `at`.
-  const place = part.decidedBy.place ?? (named ? undefined : (part.where?.widths[0]?.place ?? part.where?.at));
-  if (place !== undefined && place !== "") bits.push(`in ${place}`);
-  bits.push(`${layerNameOf(layer)} ${DECIDES[part.verdict]}`);
-  if (fellThrough(part)) bits.push(`no layer names ${part.subject}`);
-  else if (part.verdict === "asks" || part.verdict === "denied") {
-    // A newer layer that wrote nothing for it: the merge is newest-wins per line, so none named it.
-    const stack = approval.stack ?? [];
-    const at = stack.indexOf(layer);
-    if (at > 0 && stack.slice(0, at).some((id) => id !== "runtime")) bits.push("no layer above names it");
-  }
-  return bits.join(" · ");
-}
-
-// --- the rows, answered one by one (decision 0023 ruling 7, §4.4, design 4D) ----------
-
-/** How far one row's answer reaches: this call, this run, or a line written into a layer. */
-export type RowReach = PartAnswer["reach"];
-
-/** A row the person answered by hand — what Continue sends for it. */
-export type RowAnswer = Omit<PartAnswer, "part">;
-
-/** The rows answered by hand, by part index. */
-export type RowAnswers = Readonly<Record<number, RowAnswer>>;
-
-/** The panel's choices, which answer nothing until Deny or Allow is pressed. Absent: the default. */
-export interface RowChoice {
-  width?: string;
-  /** One of the part's place widths' places. */
-  place?: string;
-  reach?: RowReach;
-  /** A {@link LayerOption.key}. */
-  layer?: string;
-}
-
-/** One file of one layer of the stack "Add to" can write: `build-safe`, this project's copy. */
-export interface LayerOption {
-  key: string;
-  /** The layer's id, as `approval:submit` names it; absent for the set that asked when the call came with no stack. */
-  layer?: string;
-  addTo: WritableSetLayer;
-  /** `build-safe`, then `, for all projects` where the layer has two files and this is the farther. */
-  name: string;
-  /** The layer's full id: `project/build-safe`. */
-  id: string;
-  file: string;
-  /** A shipped preset: writing it changes that set for everyone who uses it (§2.8). */
-  everyone: boolean;
-  target: ApprovalPermissionSetTarget;
-}
-
-export type RowReachItem = FrameworkRowReachItem<RowReach>;
-
-export interface RowPanel {
-  part: number;
-  /** `Answer what`: the part's widths — one segment when it has one; absent when it has none. */
-  what?: WhatChoice;
-  /** `Where`: the part's place widths, narrowest first; absent when it names no place. */
-  where?: { options: WhereOption[]; chosen: string };
-  reach: RowReachItem[];
-  chosenReach: RowReach;
-  /** What "Add to" can write into, newest layer first. */
-  layers: LayerOption[];
-  chosenLayer?: LayerOption;
-  /** The line "Add to" would write, before an answer is chosen: `"one build": { "packages": … }`. */
-  line?: string;
-  notes: string[];
-}
-
-const ANYWHERE = "**";
-const PLACE_WORDS: Record<string, string> = { this: "this place", folder: "its folder", package: "the package", project: "this project", host: "the host", parent: "its domain", prefix: "the prefix", anywhere: "anywhere" };
-
-function whereOptionsOf(part: CommandPart): WhereOption[] {
-  return (part.where?.widths ?? []).map(({ width, place }) => {
-    const anywhere = width === "anywhere" || place === ANYWHERE;
-    const label = anywhere ? (part.where?.kind === "branch" ? "any branch" : "anywhere") : width === "project" ? "this project" : place;
-    return { place: anywhere ? undefined : place, label, title: PLACE_WORDS[width] ?? width, key: place };
-  });
-}
-
-/** What "Add to" can write: each writable layer's files, newest layer first — or, with no stack, the set that asked. */
-export function layerOptionsOf(pending: PendingApproval): LayerOption[] {
-  const out: LayerOption[] = [];
-  const push = (id: string, layer: string | undefined, targets: readonly ApprovalPermissionSetTarget[], everyone: boolean): void => {
-    targets.forEach((target) => {
-      out.push({
-        key: `${id}|${target.layer}`,
-        ...(layer !== undefined ? { layer } : {}),
-        addTo: target.layer,
-        name: `${layerNameOf(id)}${targets.length > 1 ? `, ${LAYER_WORDS[target.layer]}` : ""}`,
-        id,
-        file: target.file,
-        everyone,
-        target,
-      });
-    });
-  };
-  if (pending.layers !== undefined) {
-    for (const layer of pending.layers) push(layer.id, layer.id, layer.targets, layer.everyone === true);
-  } else if (pending.permissionSet !== undefined) {
-    push(pending.permissionSet.id ?? "the permission set", undefined, pending.permissionSet.targets, pending.permissionSet.targets.some((t) => t.follows?.startsWith("$SYSTEM/") === true));
-  }
-  return out;
-}
-
-/** Why nothing can be added to a layer, when nothing can. */
-function unwritableOf(pending: PendingApproval): string {
-  const asked = pending.parts?.permissionSet !== undefined ? permissionSetNameOf(pending) : undefined;
-  const layers = pending.layers ?? [];
-  // The set that asked says why first; else the oldest layer that is not this run's or the conversation's own.
-  const why =
-    layers.find((layer) => layer.id === asked)?.unwritable ??
-    [...layers].reverse().find((layer) => layer.id !== "runtime" && layer.id !== "tools" && layer.unwritable !== undefined)?.unwritable ??
-    pending.permissionSet?.unwritable;
-  return why ?? "No layer of this stack can be written.";
-}
-
-/** The width segments for one part: its widths, narrowest first, the chosen one on. */
-function whatOfPart(part: CommandPart, index: number, chosen: string | undefined): WhatChoice | undefined {
-  if (part.widths.length === 0) return undefined;
-  const [choice] = whatChoices({ line: "", dialect: "posix", verdict: "asks", parts: [{ ...part, verdict: "asks" }] }, chosen !== undefined ? { [keyOf(part)]: chosen } : {});
-  return choice === undefined ? undefined : { ...choice, part: index };
-}
-
-/** `"one build"`, `"one build": { "packages": … }` — the line a row's answer would write, its decision not yet chosen. */
-function lineOf(width: string, place: string | undefined, decision: string): string {
-  return place === undefined ? `${JSON.stringify(width)}: ${decision}` : `${JSON.stringify(width)}: { ${JSON.stringify(place)}: ${decision} }`;
-}
-
-/** The panel a row's `asks ⌄` opens: What, Where, How far — and nothing answered until a button is pressed. */
-export function rowPanel(pending: PendingApproval, index: number, choice: RowChoice = {}): RowPanel {
-  const part = pending.parts?.parts[index];
-  if (part === undefined) return { part: index, reach: [], chosenReach: "once", layers: [], notes: [] };
-  const what = whatOfPart(part, index, choice.width);
-  const options = whereOptionsOf(part);
-  const where = options.length > 0 ? { options, chosen: options.find((o) => o.key === choice.place)?.key ?? options[0]!.key } : undefined;
-  const width = what?.chosen;
-  const place = where !== undefined ? options.find((o) => o.key === where.chosen)!.place : undefined;
-  const layers = layerOptionsOf(pending);
-  // The layer it starts on, and of that layer's files the project's or Shared's — as before the settings' six.
-  const fallback = preferredOf(layers.filter((o) => o.id === pending.defaultLayer)) ?? preferredOf(layers.filter((o) => o.id === layers[0]?.id));
-  const chosenLayer = layers.find((o) => o.key === choice.layer) ?? fallback;
-  const notes: string[] = [];
-  const unreadable = width === undefined;
-  if (unreadable) notes.push("This part could not be read well enough to remember an answer about it, so it is asked about every time.");
-  const line = width !== undefined ? lineOf(width, place, "…") : undefined;
-  const addHint: HintPiece[] = [];
-  if (chosenLayer !== undefined && line !== undefined) {
-    const { target } = chosenLayer;
-    if (target.follows !== undefined) addHint.push(`creates ${shortFile(target.file)} with `, { code: line }, `, following ${followedWords(target.follows)}, when you continue`);
-    else addHint.push("writes ", { code: line }, ` to ${shortFile(target.file)} when you continue`);
-    if (target.shadowed === true) addHint.push(" — a nearer copy of it still wins here");
-    if (chosenLayer.everyone) addHint.push(" — changes that set for everyone who uses it");
-  }
-  const reach: RowReachItem[] = [
-    { reach: "once", name: "Once", hint: ["this call only"] },
-    { reach: "run", name: "For this run", hint: ['joins "this run", the top layer; nothing is written'], ...(unreadable ? { disabled: notes[0]! } : {}) },
-    {
-      reach: "add",
-      name: "Add to",
-      hint: addHint,
-      ...(unreadable ? { disabled: notes[0]! } : chosenLayer === undefined ? { disabled: unwritableOf(pending) } : {}),
-    },
-  ];
-  if (!unreadable && chosenLayer === undefined) notes.push(unwritableOf(pending));
-  const wanted = choice.reach ?? "once";
-  const chosenReach = reach.find((r) => r.reach === wanted && r.disabled === undefined)?.reach ?? "once";
-  return {
-    part: index,
-    ...(what !== undefined ? { what } : {}),
-    ...(where !== undefined ? { where } : {}),
-    reach,
-    chosenReach,
-    layers,
-    ...(chosenLayer !== undefined ? { chosenLayer } : {}),
-    ...(line !== undefined ? { line } : {}),
-    notes,
-  };
-}
-
-/** The answer pressing Deny or Allow in a row's panel gives that row, at the reach chosen. */
-export function rowAnswerOf(pending: PendingApproval, index: number, choice: RowChoice, decision: "allow" | "deny"): RowAnswer {
-  const panel = rowPanel(pending, index, choice);
-  const width = panel.what?.chosen;
-  const place = panel.where !== undefined ? panel.where.options.find((o) => o.key === panel.where!.chosen)?.place : undefined;
-  const base: RowAnswer = { decision, reach: panel.chosenReach, ...(width !== undefined ? { width } : {}), ...(place !== undefined ? { place } : {}) };
-  if (panel.chosenReach !== "add" || panel.chosenLayer === undefined) return base;
-  return { ...base, ...(panel.chosenLayer.layer !== undefined ? { layer: panel.chosenLayer.layer } : {}), addTo: panel.chosenLayer.addTo };
-}
-
-/** The panel's choices again, from an answer the row holds — so reopening it shows what was chosen. */
-export function choiceOfAnswer(pending: PendingApproval, answer: RowAnswer): RowChoice {
-  const layer = answer.reach === "add" ? layerOptionsOf(pending).find((o) => o.addTo === answer.addTo && (o.layer ?? undefined) === answer.layer) : undefined;
-  return {
-    ...(answer.width !== undefined ? { width: answer.width } : {}),
-    place: answer.place ?? ANYWHERE,
-    reach: answer.reach,
-    ...(layer !== undefined ? { layer: layer.key } : {}),
-  };
-}
-
-/** What a row answered by hand says in place of who decided it: `you allow every npm command · for this run · in packages`. */
-export function answerWordsOf(pending: PendingApproval, index: number, answer: RowAnswer): string {
-  const part = pending.parts?.parts[index];
-  const choice = part !== undefined && answer.width !== undefined ? whatOfPart(part, index, answer.width)?.options.find((o) => o.width === answer.width) : undefined;
-  const what = choice === undefined ? "" : choice.program ? ` every ${choice.width} command` : choice.server !== undefined ? ` every ${choice.server} tool` : ` ${choice.width}`;
-  const layer = answer.reach === "add" ? layerOptionsOf(pending).find((o) => o.addTo === answer.addTo && o.layer === answer.layer) : undefined;
-  const reach = answer.reach === "once" ? "once" : answer.reach === "run" ? "for this run" : `added to ${layer?.name ?? "the permission set"}`;
-  return [`you ${answer.decision}${what}`, reach, ...(answer.place !== undefined ? [`in ${answer.place}`] : [])].join(" · ");
-}
-
-export function bottomOf(pending: PendingApproval, answers: RowAnswers): BottomAnswers {
-  const approval = pending.parts;
-  if (approval === undefined || Object.keys(answers).length === 0) return { mode: "aggregate" };
-  const rest = approval.parts.flatMap((part, index) => (part.verdict === "asks" && answers[index] === undefined ? [index] : []));
-  return { mode: "continue", rest, refuses: Object.values(answers).some((a) => a.decision === "deny") };
-}
-
-/** The pending approval as Continue's menu sees it: only the rows still asking ask. */
-function restOf(pending: PendingApproval, answers: RowAnswers): PendingApproval {
-  const approval = pending.parts!;
-  return { ...pending, parts: { ...approval, parts: approval.parts.map((part, index) => (answers[index] !== undefined ? { ...part, verdict: answers[index]!.decision === "allow" ? "allowed" : "denied" } : part)) } };
-}
-
-/**
- * Continue's own menu: how the rows still asking are allowed — once, for this run, or added to the set
- * that asked — the aggregate menu over just those rows. Absent when every row was answered by hand.
- */
-export function continueMenu(pending: PendingApproval, answers: RowAnswers, chosen: ChosenWidths = {}): AnswerMenu | undefined {
-  const bottom = bottomOf(pending, answers);
-  if (bottom.mode !== "continue" || bottom.rest.length === 0) return undefined;
-  const menu = answerMenu(restOf(pending, answers), "allow", chosen);
-  const n = bottom.rest.length;
-  return { ...menu, heading: `Continue answers the ${n === 1 ? "row" : `${n} rows`} still asking`, whatLabel: "Allow what" };
-}
-
-/** What Continue sends: every row answered by hand as it was, and the rest at Continue's own reach (once by default). */
-export function continueAnswerOf(pending: PendingApproval, answers: RowAnswers, reach: Reach = "once", chosen: ChosenWidths = {}): { decision: "allow" | "deny"; scope: ApprovalScope; answers: PartAnswer[] } {
-  const approval = pending.parts;
-  if (approval === undefined) return { decision: "deny", scope: "once", answers: [] };
-  const rest = restOf(pending, answers).parts!;
-  const widths = whatChoices(rest, chosen).map((c) => c.chosen);
-  const out: PartAnswer[] = [];
-  approval.parts.forEach((part, index) => {
-    if (part.verdict !== "asks") return;
-    const mine = answers[index];
-    if (mine !== undefined) {
-      out.push({ part: index, ...mine });
-      return;
-    }
-    // A part nobody could read is answered for this call alone, whatever Continue reaches.
-    const width = part.widths.find((w) => widths.includes(w)) ?? part.widths[0];
-    if (reach === "once" || width === undefined) out.push({ part: index, decision: "allow", reach: "once" });
-    else if (reach === "run") out.push({ part: index, decision: "allow", reach: "run", width });
-    else out.push({ part: index, decision: "allow", reach: "add", width, addTo: reach.slice("add:".length) as WritableSetLayer });
-  });
-  return { decision: partAnswersDecision(approval, out), scope: out.some((a) => a.reach !== "once") ? "workflow-run" : "once", answers: out };
-}
-
-// --- what the framework's surface is handed ------------------------------------------
-
-/** A width as the menu says it: `git commit`, `every git command`, `every figma tool`. */
-export function widthWords(option: WhatChoice["options"][number]): string[] {
-  return option.program ? ["every", option.width, "command"] : option.server !== undefined ? ["every", option.server, "tool"] : [option.width];
-}
-
-/** A width choice with each width in its words, as the framework's segments draw it. */
-export function whatInWords(choice: WhatChoice): WhatChoice & { options: Array<WhatChoice["options"][number] & { words: string[] }> } {
-  return { ...choice, options: choice.options.map((option) => ({ ...option, words: widthWords(option) })) };
-}
-
-/** A menu with its widths in words. */
-export function menuInWords(menu: AnswerMenu): FrameworkAnswerMenu<Reach> {
-  return { ...menu, what: menu.what.map(whatInWords) };
-}
-
-/** A row's panel with its widths in words. */
-export function panelInWords(panel: RowPanel): RowPanel {
-  return panel.what !== undefined ? { ...panel, what: whatInWords(panel.what) } : panel;
-}
+// --- the reasons, in words -------------------------------------------------------------
 
 /** A list in words: `a`, `a and b`, `a, b and c` — each name set in bold. */
 function namesOf(names: readonly string[]): ReasonPiece[] {
@@ -749,15 +889,15 @@ function namesOf(names: readonly string[]): ReasonPiece[] {
 
 /**
  * A reason line as the surface says it: `Policy: …`; the stack, oldest first — `ask-first +
- * project/build-safe, then this run`; `Permission set feature/x: git commit asks`; `This state's
+ * project/build-safe, then this conversation`; `Permission set feature/x: git commit asks`; `This state's
  * permission set holds no line for terraform, so it asks`.
  */
 export function reasonOf(line: ReasonLine): ApprovalReason {
   if (line.kind === "policy") return { pieces: [`Policy: ${line.text}`] };
   if (line.kind === "function") return { pieces: [line.text] };
   if (line.kind === "stack") {
-    const pieces: ReasonPiece[] = line.layers.flatMap((id, at) => [...(at > 0 ? [" + "] : []), { code: id }]);
-    return { pieces: line.thisRun ? [...pieces, ", then this run"] : pieces, testID: "approval-stack" };
+    const pieces: ReasonPiece[] = ["Judged by ", ...line.layers.flatMap((id, at): ReasonPiece[] => [...(at > 0 ? [" + "] : []), { code: id }])];
+    return { pieces: line.thisRun ? [...pieces, ", then this conversation"] : pieces, testID: "approval-stack" };
   }
   const names = line.kind === "permissionSet" ? line.entries : line.subjects;
   const set: ReasonPiece[] = line.permissionSet !== undefined ? ["Permission set ", { code: line.permissionSet }] : ["This state\u2019s permission set"];

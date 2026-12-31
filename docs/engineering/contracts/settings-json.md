@@ -218,6 +218,8 @@ A command rule has no place here. What a command may run is a line under the `sh
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `permissions.layers.<bucket>` | `string[]` | no | references, oldest first: `["$/permission-sets/project/build-safe"]` |
+| `permissions.protectedBranches` | `{defaultBranch?: boolean, forge?: boolean, also?: string[]}` | no | what `$UNPROTECTED` leaves out: the default branch and those GitLab or GitHub protects, both on unless `false`, and `also`, names and prefixes: `["develop", "release/**"]` |
+| `permissions.commands.<command>` | `{first?, last?, words?, flags?}` | no | what a command does with its files, each `none`, `read`, `write`, `read-write` or `run`, and a flag also `switch`: `{"pandoc": {"words": "read", "flags": {"-o": "write"}}}`. It allows nothing |
 
 ### The integrations block names forges, never holds a token, and refuses what it does not know
 

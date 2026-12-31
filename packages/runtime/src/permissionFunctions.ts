@@ -58,9 +58,11 @@ import {
   type JairaSmartConfig,
   type PermissionAnswer,
   type PermissionFunctionRequest,
+  type PartAnswer,
   type PermissionRequestPart,
 } from "@jaira/shared";
-import { commandDecisionOf, functionCallOf, noteApprovalReason, refusedByOfDecision, setCommandDecision, type CommandDecision } from "./policy";
+import { takeLeftToFunction } from "./approval";
+import { commandDecisionOf, forgetFunctionCall, functionCallOf, noteApprovalReason, noteFunctionCall, refusedByOfDecision, setCommandDecision, type CommandDecision } from "./policy";
 import { noteRefusal } from "./refusals";
 import { INTERACTIVE } from "./scriptedFunctions";
 import { executeWorkflow } from "./wiring";
@@ -228,7 +230,7 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
     return { ...(state !== undefined ? { state } : {}), ...(options.task !== undefined ? { task: options.task } : {}) };
   };
   /** Ask one function; a failure is the reason, never an answer. */
-  const ask = async (reference: string, request: PermissionFunctionRequest): Promise<{ answer?: PermissionAnswer; failure?: string }> => {
+  const ask = async (reference: string, request: PermissionFunctionRequest): Promise<{ answer?: PermissionAnswer; failure?: string; left?: readonly PartAnswer[] }> => {
     if (options.run === undefined) {
       const failure = `nothing here can run the function '${reference}'`;
       options.onDecided?.({ request, failure });
@@ -237,6 +239,12 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
     options.onAsking?.(request);
     try {
       const answer = await options.run(reference, request);
+      // It asked the person, who handed the call to a function instead of answering: no answer of its own.
+      const left = takeLeftToFunction(request.input);
+      if (left !== undefined) {
+        options.onDecided?.({ request, failure: "you left it to another function" });
+        return { left };
+      }
       options.onDecided?.({ request, answer });
       return { answer };
     } catch (e) {
@@ -246,7 +254,12 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
     }
   };
 
-  return async (req) => {
+  const once = async (req: PermissionRequest): Promise<PermissionDecision | readonly PartAnswer[]> => {
+    /** The person, asked — unless what they said is "let this function decide". */
+    const person = async (): Promise<PermissionDecision | readonly PartAnswer[]> => {
+      const decision = await approve(req);
+      return takeLeftToFunction(req.input) ?? decision;
+    };
     const input = (req.input ?? {}) as Record<string, JsonValue>;
     const cwd = typeof input["cwd"] === "string" && input["cwd"] !== "" ? input["cwd"] : undefined;
 
@@ -262,17 +275,18 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
         ...where(req),
         ...(call.permissionSet !== undefined ? { permissionSet: call.permissionSet } : {}),
       };
-      const { answer, failure } = await ask(call.function, request);
+      const { answer, failure, left } = await ask(call.function, request);
+      if (left !== undefined) return left;
       // A function's no is the function's — unless it asked the person, whose answer it handed on.
       if (answer === "deny") noteRefusal(req.input, { kind: "function", function: call.function }, true);
       if (answer !== undefined) return ONCE(answer);
       noteApprovalReason(req.input, `the function '${call.function}' could not decide: ${failure}`);
-      return approve(req);
+      return person();
     }
 
     // A shell line, taken apart by the narrowing a moment ago.
     const decided = commandDecisionOf(req.input);
-    if (decided === undefined) return approve(req);
+    if (decided === undefined) return person();
     // The gate asks the host about EVERY line a permission set judges — `ask` is what the shell lowers to, so
     // that no line runs unread. What the parts came to is the answer, and a person is asked only when
     // one of them asks.
@@ -299,7 +313,8 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
         ...where(req),
         ...(decided.parts.permissionSet !== undefined ? { permissionSet: decided.parts.permissionSet } : {}),
       };
-      const { answer, failure } = await ask(reference, request);
+      const { answer, failure, left } = await ask(reference, request);
+      if (left !== undefined) return left;
       changed = true;
       parts[index] = {
         ...part,
@@ -330,8 +345,41 @@ export function withPermissionFunctions(approve: Approver, options: PermissionFu
       return ONCE("deny");
     }
     if (verdict === "allowed") return ONCE("allow");
-    return approve(req);
+    return person();
   };
+
+  return async (req) => {
+    for (;;) {
+      const decision = await once(req);
+      if (!isLeft(decision)) return decision;
+      // The rows as they were answered: what was allowed is, and the function named is asked next.
+      if (!leaveToFunction(req.input, decision)) return ONCE("deny");
+    }
+  };
+}
+
+const isLeft = (decision: PermissionDecision | readonly PartAnswer[]): decision is readonly PartAnswer[] => Array.isArray(decision);
+
+/** Write the person's rows onto the call's decision, the ones they left to a function waiting for it. */
+function leaveToFunction(input: unknown, answers: readonly PartAnswer[]): boolean {
+  const decided = commandDecisionOf(input);
+  if (decided === undefined) return false;
+  const parts = decided.parts.parts.map((part, index): CommandPart => {
+    const answer = answers.find((each) => each.part === index);
+    if (answer === undefined) return part;
+    const entry = part.decidedBy.entry !== undefined ? { entry: part.decidedBy.entry } : {};
+    const place = part.decidedBy.place !== undefined ? { place: part.decidedBy.place } : {};
+    if (answer.decision === "continue") return { ...part, verdict: "function", decidedBy: { source: "remembered", ...entry, ...place, function: answer.mode!, reason: `you left it to '${answer.mode}'` } };
+    return { ...part, verdict: answer.decision === "allow" ? "allowed" : "denied", decidedBy: { source: "remembered", ...entry, ...place, reason: answer.decision === "allow" ? "you allowed it" : "you denied it" } };
+  });
+  const verdict = lineVerdict(parts, decided.parts.verdict);
+  setCommandDecision(input, { ...decided, action: verdict === "denied" ? "deny" : verdict === "allowed" ? "allow" : "require_approval", reason: parts.find((part) => part.verdict === verdict)?.decidedBy.reason ?? decided.reason, parts: { ...decided.parts, parts, verdict } });
+  // A direct call is one part, put to its function as the call it is.
+  const only = parts.length === 1 && parts[0]!.kind === "tool" && decided.parts.line === parts[0]!.subject ? parts[0]! : undefined;
+  if (only?.decidedBy.function !== undefined) {
+    noteFunctionCall(input, { tool: only.subject, subject: only.decidedBy.entry ?? only.subject, function: only.decidedBy.function, ...(only.decidedBy.place !== undefined ? { place: only.decidedBy.place } : {}), ...(decided.parts.permissionSet !== undefined ? { permissionSet: decided.parts.permissionSet } : {}) });
+  } else forgetFunctionCall(input);
+  return parts.some((part) => part.verdict === "function");
 }
 
 // --- the approval prompt, as a function ------------------------------------------

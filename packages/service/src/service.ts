@@ -14,7 +14,7 @@ import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarg
  * "task status is derived from the instance tree" is enforced: every view goes
  * through the projection, never through a UI-side copy of engine semantics.
  */
-import { uiComponentNameOf, isMissingChannel, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
+import { SMART_FUNCTION, uiComponentNameOf, isMissingChannel, describedCommandProblem, parseCommandDescription, type DescribeCommandRequest, type ProtectedBranchesView, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
 import {
   copyFileSync,
   existsSync,
@@ -330,6 +330,8 @@ import {
   RepositoryWatcher,
   FAST_MS as REPO_WATCH_CADENCE_MS,
   projectRemotes,
+  ProtectedBranches,
+  type DescribedCommands,
   type EventWaitRequest,
   type EventWaits,
   type RepoWatchTarget,
@@ -542,7 +544,7 @@ import {
   entriesToRemember,
   partAnswersDecision,
   partAnswersProblem,
-  partApproval,
+  linesOfAnswer,
   type PartAnswer,
   type ApprovalPermissionSet,
   type ApprovalLayer,
@@ -1558,7 +1560,7 @@ function approvalPermissionSetOf(paths: JairaPaths, reference: string): Approval
 function approvalLayersOf(paths: JairaPaths, parts: CommandApproval, standing: Readonly<Record<string, readonly string[]>>): { layers: ApprovalLayer[]; defaultLayer?: string } {
   const info = stackLayerInfo(paths);
   const layers: ApprovalLayer[] = (parts.stack ?? []).map((id): ApprovalLayer => {
-    if (id === RUNTIME_LAYER) return { id, scope: "runtime", targets: [], unwritable: "This task's own answers — answer For this run to add to it." };
+    if (id === RUNTIME_LAYER) return { id, scope: "runtime", targets: [], unwritable: "This task's own answers — answer for This conversation to add to it." };
     if (id === TOOLS_LAYER) return { id, scope: "this conversation", targets: [], unwritable: "This conversation's own lines — change them in the composer's Tools card." };
     const setId = isPermissionSetId(id) ? id : undefined;
     if (setId === undefined || setId !== id) return { id, scope: "this state", targets: [], unwritable: "These lines are written on the state itself, so there is no permission set file to add a line to." };
@@ -1584,9 +1586,25 @@ function listPermissionSetIds(root: string): Set<string> {
   return new Set(listPermissionSets([root]).map((file) => file.id));
 }
 
+/** The permission functions this project's sets hand calls to — what a row of the card can be left to, beside auto. */
+function permissionFunctionsOf(paths: JairaPaths): string[] {
+  const names = new Set<string>();
+  for (const { file } of listPermissionSets(paths.roots)) {
+    try {
+      for (const match of readFileSync(file, "utf8").matchAll(/["']?function["']?\s*:\s*["']?([\w$./-]+)/g)) names.add(match[1]!);
+    } catch {
+      // A set that cannot be read says so where it is used; it only has no name to offer here.
+    }
+  }
+  names.delete(SMART_FUNCTION);
+  return [...names].sort();
+}
+
 function pendingApprovalOf(request: ApprovalRequest, project: string, paths?: JairaPaths, standing: Readonly<Record<string, readonly string[]>> = {}): PendingApproval {
   const stacked = request.parts?.stack !== undefined && paths !== undefined ? approvalLayersOf(paths, request.parts, standing) : undefined;
+  const functions = request.parts !== undefined && paths !== undefined ? permissionFunctionsOf(paths) : [];
   return {
+    ...(functions.length > 0 ? { functions } : {}),
     requestId: request.requestId,
     tool: request.tool,
     ...(request.command !== undefined ? { command: request.command } : {}),
@@ -2331,8 +2349,9 @@ export class AppService {
         if (by === "person" && session !== undefined && asker !== undefined) session.answeredAt.set(asker, Date.now());
         session?.approvalRun.delete(requestId);
         this.requestOwner.delete(requestId);
-        // An ask whose call ended without it was refused by nobody, and is no line in the audit.
-        if (run && session && by !== "abandoned") {
+        // An ask whose call ended without it was refused by nobody, and is no line in the audit; one
+        // left to a function is that function's line, when it answers.
+        if (run && session && by !== "abandoned" && reach.continued !== true) {
           const request = session.approvalsSeen.get(requestId);
           session.project.commands.record({
             taskId: run.taskId,
@@ -3204,6 +3223,74 @@ export class AppService {
    * built from may have changed: a settings write, a stored secret.
    */
   private readonly forges = new Map<string, ForgeProvider>();
+
+  /** Each open project's protected branches, read once and held (`ProtectedBranches`) — by its session, which a reopened project replaces. */
+  private readonly protections = new WeakMap<ProjectSession, ProtectedBranches>();
+  private protectionOf(session: ProjectSession): ProtectedBranches {
+    let held = this.protections.get(session);
+    if (held === undefined) {
+      held = new ProtectedBranches({
+        config: () => session.project.config,
+        git: () => {
+          const { execEnvironment } = session.project.config;
+          return new Git({ exec: new NodeExec({ execEnv: execEnvironment }), repoDir: session.project.paths.projectDir, execEnv: execEnvironment });
+        },
+        provider: (host) => this.forgeFor(session, host),
+      });
+      this.protections.set(session, held);
+    }
+    return held;
+  }
+
+  /**
+   * What somebody said a command does with its files, nearest first: this conversation's word, then the
+   * settings' — a project's over the person's own for every project, as the layers merge.
+   */
+  private describedFor(open: ProjectSession, taskId: string): DescribedCommands {
+    return (command) => {
+      const own = open.commandUses(taskId)[command];
+      if (own !== undefined) return { description: own, by: "conversation" };
+      const config = open.project.config;
+      const said = config.permissions.commands?.[command];
+      if (said === undefined) return undefined;
+      let project = this.describedInProject.get(config);
+      if (project === undefined) this.describedInProject.set(config, (project = new Set((["project", "projectMachine", "projectYou"] as const).flatMap((layer) => Object.keys((this.readConfig(open.key)[layer] as { permissions?: { commands?: object } } | null)?.permissions?.commands ?? {})))));
+      return { description: said, by: project.has(command) ? "project" : "everywhere" };
+    };
+  }
+  private readonly describedInProject = new WeakMap<object, Set<string>>();
+
+  /**
+   * Keep what a person said a command does with its files — for the conversation beside its task, else in
+   * the settings: the project's, or the person's own for every project — and judge what waits on them
+   * again, so the card asks about the files instead. Nothing is allowed by it.
+   */
+  async describeCommand(request: DescribeCommandRequest): Promise<void> {
+    const open = this.session(request.project);
+    const problem = describedCommandProblem(request.command);
+    if (problem !== undefined) throw this.refusal("config", problem);
+    const description = request.description === null ? undefined : parseCommandDescription(request.description, `what ${request.command} does`);
+    if (request.reach === "conversation") {
+      open.describe(request.taskId, request.command, description);
+      return open.approvals.rejudge(request.taskId);
+    }
+    const layer = request.reach === "project" ? "project" : "you";
+    const document = structuredClone((this.readConfig(open.key)[layer] ?? {}) as Record<string, unknown>);
+    const permissions = (document["permissions"] ??= {}) as Record<string, unknown>;
+    const commands = (permissions["commands"] ??= {}) as Record<string, unknown>;
+    if (description === undefined) delete commands[request.command];
+    else commands[request.command] = description;
+    this.writeConfig({ layer, project: open.key, config: document as JsonValue });
+    // What this conversation said before is not to stand over what is now said for more than it.
+    open.describe(request.taskId, request.command, undefined);
+    await Promise.all([...new Set(open.approvals.list().flatMap((asked) => (asked.taskId !== undefined ? [asked.taskId] : [])))].map((taskId) => open.approvals.rejudge(taskId)));
+  }
+
+  /** What a project protects, for Settings — read again when a source failed or the last read is old. */
+  protectedBranchesView(request: { project?: string }): Promise<ProtectedBranchesView> {
+    return this.protectionOf(this.session(request.project)).view();
+  }
+
   private forgeFor(session: ProjectSession, host: string): ForgeProvider {
     const key = JSON.stringify([session.key, host]);
     let provider = this.forges.get(key);
@@ -8351,6 +8438,9 @@ export class AppService {
         agentEnv: () => this.agentEnvAt(config.execEnvironment),
         // What the machine knows about this task's processes and windows, and its name (decision 0023 §3.1).
         machine: new MachineFactsCache({ processes: this.processesOf(taskId, open, config), name: this.fleet.identity().label }),
+        // What "any unprotected branch" leaves out, as the setting is when each push is judged.
+        protectedBranches: this.protectionOf(open),
+        described: this.describedFor(open, taskId),
       }),
       permissionsOf: (call, stated) => {
         const governed = live.permissionSet !== undefined && composerGoverns(call.instanceId);
@@ -8371,14 +8461,11 @@ export class AppService {
     // stop that outlived the run it stopped would refuse the first tool of the next one — a resumed
     // task that can never touch a file, failing for a reason nothing on screen would explain.
     open.approvals.allow(taskId);
-    // A RESUME is the same run: what the person answered "for this run" is read back from the record,
-    // where it outlived the process that heard it. And whatever a cut conversation of this task was
+    // What the person answered is the CONVERSATION's (amended 2026-12-30), a new run's as much as a
+    // resumed one's: read back from the record, where it outlived the process that heard it. And whatever a cut conversation of this task was
     // waiting on is the run's to ask again, live.
     this.dropRecoveredAsks(open, (r) => r.taskId === taskId);
-    if (opts.loaded !== undefined) {
-      open.grantsRestored.delete(taskId);
-      this.restoreGrants(open, taskId);
-    }
+    this.restoreGrants(open, taskId);
     // Which state each instance is, so a permission function is told the state its call belongs to —
     // seeded from what the journal holds (a loaded run re-enters nothing it already entered), and kept
     // current as this run enters more (`persistence.record` below).
@@ -11156,6 +11243,8 @@ export class AppService {
       askAboveBytes: config.artifacts.askAboveBytes,
       permissionSet: state.permissionSet,
       grants: open.approvals.grants(state.taskId),
+      protectedBranches: this.protectionOf(open),
+      described: this.describedFor(open, state.taskId),
       mcp: config.mcp,
     });
     const approve = this.approverWithFunctions(open, state.taskId, this.permissionFunctionsFor(open, state.taskId, newRegistry(), prompt), { state: state.workflow });
@@ -12859,7 +12948,7 @@ export class AppService {
    */
   submitApproval(
     requestId: string,
-    decision: "allow" | "deny",
+    decision: "allow" | "deny" | "continue",
     scope: ApprovalScope = "once",
     remember?: readonly string[],
     addTo?: SetLayer,
@@ -12878,6 +12967,7 @@ export class AppService {
     // is actually parked waits forever.
     const owner = this.sessions.get(this.requestOwner.get(requestId) ?? "");
     if (answers !== undefined) return this.submitPartAnswers(owner, requestId, decision, scope, answers);
+    if (decision === "continue") throw this.refusal("run", "nothing says which function decides it: choose one on the row it should decide");
     const recovered = owner?.recoveredAsks.get(requestId);
     if (owner !== undefined && recovered !== undefined && recovered.ask.kind === "approval") {
       const parts = recovered.ask.request.parts as unknown as CommandApproval | undefined;
@@ -12904,7 +12994,7 @@ export class AppService {
    * that fails refuses the submit and leaves the question parked (a write made before it stays made).
    * Then the call is answered: what reaches past it remembered part by part for the run.
    */
-  private submitPartAnswers(owner: ProjectSession | undefined, requestId: string, decision: "allow" | "deny", scope: ApprovalScope, answers: readonly PartAnswer[]): { requestId: string } {
+  private submitPartAnswers(owner: ProjectSession | undefined, requestId: string, decision: "allow" | "deny" | "continue", scope: ApprovalScope, answers: readonly PartAnswer[]): { requestId: string } {
     const recovered = owner?.recoveredAsks.get(requestId);
     const asked = recovered !== undefined && recovered.ask.kind === "approval" ? recovered : undefined;
     const live = owner?.approvals.list().find((r) => r.requestId === requestId);
@@ -12914,10 +13004,13 @@ export class AppService {
     const problem = partAnswersProblem(parts, answers);
     if (problem !== undefined) throw this.refusal("run", problem);
     // Never wider than the rows say: a call runs only when every part that asks was allowed.
-    if (decision === "allow" && partAnswersDecision(parts, answers) === "deny") throw this.refusal("run", "not every part that asks was allowed, so the call cannot be allowed");
+    if (decision !== "deny" && partAnswersDecision(parts, answers) !== decision) throw this.refusal("run", "not every part that asks was allowed, so the call cannot be allowed");
     for (const answer of answers) {
       if (answer.reach !== "add") continue;
-      this.addToPermissionSet(owner, partApproval(parts, answer.part), answer.decision, answer.width !== undefined ? [answer.width] : [], answer.addTo!, answer.place, answer.layer);
+      // The same lines the conversation keeps, and the card showed (`linesOfAnswer`).
+      const lines = linesOfAnswer(parts.parts[answer.part]!, answer);
+      if (lines === undefined) throw this.refusal("run", `part ${answer.part} offers nothing to add to a permission set`);
+      this.writeToPermissionSet(owner, parts, lines, answer.addTo!, answer.layer);
     }
     const kept = answers.map((a) => ({ ...a }));
     if (asked !== undefined) {
@@ -12942,24 +13035,29 @@ export class AppService {
     place?: string,
     layer?: string,
   ): string[] {
-    if (!isWritableSetLayer(addTo)) this.writable(addTo);
     if (parts === undefined) throw this.refusal("file", "this request names no part a line could be written for, so there is nothing to add to a permission set");
-    // Any layer of the stack the call was judged under (decision 0023 §2.8) — never one it was not.
-    if (layer !== undefined && !(parts.stack ?? []).includes(layer)) throw this.refusal("file", `'${layer}' is not a layer of the stack this call was judged under`);
-    if (layer === RUNTIME_LAYER) throw this.refusal("file", "the runtime layer is this task's answers — answer For this run to add to it");
-    if (layer === TOOLS_LAYER) throw this.refusal("file", "the tools layer is this conversation's own lines — change them in the composer's Tools card");
-    const reference = layer !== undefined ? (isPermissionSetId(layer) ? `$/permission-sets/${layer}` : layer) : parts.permissionSet;
     const widths = chosenWidths(parts, remember ?? []);
     const plain = entriesToRemember(parts, decision, (part) => part.widths.find((w) => widths.includes(w)));
     // At a PLACE the answer joins the line as that place (`"npm run build": { "packages": "deny" }`);
     // without one it is the plain line it always was.
     const entries: PermissionSetAddition = Object.fromEntries(Object.entries(plain).map(([subject, mode]) => [subject, place !== undefined ? { [place]: mode as "allow" | "deny" } : (mode as "allow" | "deny")]));
+    this.writeToPermissionSet(owner, parts, entries, addTo, layer);
+    return widths;
+  }
+
+  /** Lines written into one file of one layer of the stack a call was judged under, or the submit refused. */
+  private writeToPermissionSet(owner: ProjectSession, parts: CommandApproval, entries: PermissionSetAddition, addTo: SetLayer, layer?: string): void {
+    if (!isWritableSetLayer(addTo)) this.writable(addTo);
+    // Any layer of the stack the call was judged under (decision 0023 §2.8) — never one it was not.
+    if (layer !== undefined && !(parts.stack ?? []).includes(layer)) throw this.refusal("file", `'${layer}' is not a layer of the stack this call was judged under`);
+    if (layer === RUNTIME_LAYER) throw this.refusal("file", "the runtime layer is this task's answers — answer for This conversation to add to it");
+    if (layer === TOOLS_LAYER) throw this.refusal("file", "the tools layer is this conversation's own lines — change them in the composer's Tools card");
+    const reference = layer !== undefined ? (isPermissionSetId(layer) ? `$/permission-sets/${layer}` : layer) : parts.permissionSet;
     try {
       addToPermissionSet(owner.project.paths, reference, addTo, entries);
     } catch (e) {
       throw this.refusal("file", (e as Error).message);
     }
-    return widths;
   }
 
   /** Mid-run questions awaiting the person — `AskUserQuestion`, parked by a running agent. */
@@ -13851,7 +13949,7 @@ export class AppService {
     session: ProjectSession,
     recovered: RecoveredAsk,
     answer:
-      | { kind: "approval"; decision: "allow" | "deny"; scope: ApprovalScope; remember?: readonly string[]; place?: string; answers?: readonly PartAnswer[] }
+      | { kind: "approval"; decision: "allow" | "deny" | "continue"; scope: ApprovalScope; remember?: readonly string[]; place?: string; answers?: readonly PartAnswer[] }
       | { kind: "question"; answers?: Record<string, string | string[]> },
   ): void {
     const { taskId, recordId, ask } = recovered;
@@ -13861,7 +13959,7 @@ export class AppService {
     if (ask.kind === "approval" && answer.kind === "approval") {
       const reach: ApprovalReach =
         answer.answers !== undefined
-          ? { scope: answer.scope, answers: answer.answers.map((a) => ({ ...a })) }
+          ? { scope: answer.scope, ...(answer.decision === "continue" ? { continued: true as const } : {}), answers: answer.answers.map((a) => ({ ...a })) }
           : { scope: answer.scope, ...(answer.remember !== undefined ? { remember: [...answer.remember], ...(answer.place !== undefined ? { place: answer.place } : {}) } : {}) };
       const { record } = approvalResultEntries(
         ask.callId,
@@ -13961,7 +14059,8 @@ export class AppService {
     const answers = [...store.entriesMentioning("\"remember\""), ...store.entriesMentioning("\"answers\"")].flatMap((entries) => rememberedAnswersOf(entries));
     session.approvals.rememberAgain(
       taskId,
-      answers.map((a) => ({ parts: a.parts as unknown as CommandApproval, decision: a.decision, remember: a.remember, ...(a.place !== undefined ? { place: a.place } : {}) })),
+      answers,
+      session.project.tasks.tryRead(taskId)?.answersForgotten,
     );
   }
 
@@ -17648,7 +17747,7 @@ export class AppService {
     paths: JairaPaths;
     standing: Readonly<Record<string, readonly string[]>>;
     decl?: unknown;
-    runtime?: Record<string, "allow" | "deny">;
+    runtime?: Record<string, string>;
   } {
     const paths = this.permissionSetPaths(request.project);
     const session = request.project !== SHARED_SESSION ? (request.project !== undefined ? this.sessionOf(request.project) : this.hasProject ? this.session() : undefined) : undefined;
@@ -17680,7 +17779,7 @@ export class AppService {
       name: RUNTIME_LAYER,
       bucket: "",
       scope: "runtime",
-      file: "this task's answers, for this run",
+      file: "your answers for this conversation",
       lines: Object.keys(runtime).length,
       icon: "history",
       inStack: true,
@@ -17768,9 +17867,15 @@ export class AppService {
    * names, or all of them. What the record says is read back first, as a turn would, so an answer from
    * before this process is one that can be let go of — and is not restored after.
    */
-  forgetRuntimeAnswers(request: { project?: string; taskId: string; keys?: string[] }): Record<string, "allow" | "deny"> {
+  forgetRuntimeAnswers(request: { project?: string; taskId: string; keys?: string[] }): Record<string, string> {
     const open = this.session(request.project);
-    if (open.project.tasks.tryRead(request.taskId) !== undefined) this.restoreGrants(open, request.taskId);
+    const meta = open.project.tasks.tryRead(request.taskId);
+    if (meta !== undefined) {
+      this.restoreGrants(open, request.taskId);
+      // The record still says they were given: what was let go of, and when, is kept beside the task.
+      const now = Date.now();
+      open.project.tasks.write({ ...meta, answersForgotten: request.keys === undefined ? { all: now } : { ...meta.answersForgotten, keys: { ...meta.answersForgotten?.keys, ...Object.fromEntries(request.keys.map((key) => [key, now])) } } });
+    }
     const grants = open.approvals.grants(request.taskId);
     if (request.keys === undefined) grants.clear();
     else grants.forget(request.keys);

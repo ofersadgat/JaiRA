@@ -110,7 +110,8 @@ describe("a shell approval, answered through the service", () => {
     service.submitApproval(pending!.requestId, "allow", "workflow-run", ["git"]);
     // The parts are remembered, never the shell: upstream is answered `once`.
     await expect(parked).resolves.toEqual({ decision: "allow", scope: "once" });
-    expect(hub().grants("t-1").list()).toEqual({ git: "allow" });
+    // The set's own `git commit` line is what asked, so it is answered with `git`.
+    expect(hub().grants("t-1").list()).toEqual({ git: "allow", "git commit": "allow" });
     expect(existsSync(projectFile())).toBe(false);
     expect(existsSync(sharedFile())).toBe(false);
     expect(service.pendingApprovals()).toEqual([]);
@@ -204,7 +205,7 @@ describe("an approval over a stack of sets", () => {
       lines: { terraform: { everywhere: "project/build-safe", places: {} }, git: { everywhere: "project/build-safe", places: {} }, shell: { everywhere: "ask-first", places: {} } },
     };
     const block = lowerPermissionSet(set, REF, stack).permissions!;
-    const policy = compilePolicy({}, { execEnv: { wsl: "test" }, grants: hub().grants("t-1") });
+    const policy = compilePolicy({}, { execEnv: { wsl: "test" }, workspaceRoot: dir, grants: hub().grants("t-1") });
     const input = { command };
     expect(policy.scopeOf!({ name: "shell" } as never, input as never, block as never)).toBe("ask");
     return Promise.resolve(hub().approver({ taskId: "t-1" })({ tool: "shell", input: input as never, sessionId: "agent-1" }));
@@ -243,13 +244,26 @@ describe("an approval over a stack of sets", () => {
     const [terraform, push] = asking.map(([i]) => i);
     service.submitApproval(pending!.requestId, "deny", "workflow-run", undefined, undefined, undefined, undefined, [
       { part: terraform!, decision: "deny", reach: "add", width: "terraform", layer: "project/build-safe", addTo: "project" },
-      { part: push!, decision: "allow", reach: "run" },
+      { part: push!, decision: "allow", reach: "run", width: "git commit" },
     ]);
     // Each row its own line, in its own layer; nothing in the preset's file.
     expect(JSON.parse(readFileSync(buildFile(), "utf8"))).toEqual({ git: "allow", terraform: "deny" });
     expect(existsSync(projectFile())).toBe(false);
     await expect(parked).resolves.toEqual({ decision: "deny", scope: "once" });
     expect(hub().grants("t-1").list()).toEqual({ terraform: "deny", "git commit": "allow" });
+  });
+
+  it("writes the PERMISSION at the place chosen, as the card showed it — a rule of its own still standing", async () => {
+    const parked = parkStacked("terraform plan");
+    const [pending] = service.pendingApprovals();
+    const at = pending!.parts!.parts.findIndex((p) => p.verdict === "asks");
+    expect(pending!.parts!.parts[at]!.where!.widths.map((width) => width.place)).toEqual(["$PROJECT", "**"]);
+    service.submitApproval(pending!.requestId, "allow", "workflow-run", undefined, undefined, undefined, undefined, [
+      { part: at, decision: "allow", reach: "add", permission: "more:terraform", place: "$PROJECT", layer: "project/build-safe", addTo: "project" },
+    ]);
+    expect(JSON.parse(readFileSync(buildFile(), "utf8"))).toEqual({ git: "allow", terraform: { "**": "ask", $PROJECT: "allow" } });
+    await expect(parked).resolves.toEqual({ decision: "allow", scope: "once" });
+    expect(hub().grants("t-1").list()).toEqual({ "terraform @ $PROJECT": "allow" });
   });
 
   it("refuses rows that would allow a call one of whose parts is not allowed, or that name a part that does not ask — and leaves it parked", async () => {
@@ -273,7 +287,7 @@ describe("an approval over a stack of sets", () => {
     void parkStacked("terraform plan");
     const [pending] = service.pendingApprovals();
     expect(() => service.submitApproval(pending!.requestId, "allow", "workflow-run", ["terraform"], "project", undefined, "web/docs")).toThrow(/not a layer of the stack/);
-    expect(() => service.submitApproval(pending!.requestId, "allow", "workflow-run", ["terraform"], "project", undefined, "runtime")).toThrow(/For this run/);
+    expect(() => service.submitApproval(pending!.requestId, "allow", "workflow-run", ["terraform"], "project", undefined, "runtime")).toThrow(/This conversation/);
     expect(service.pendingApprovals().map((p) => p.requestId)).toEqual([pending!.requestId]);
   });
 });

@@ -173,7 +173,7 @@ describe("\"for this run\" remembers a place (§3.8)", () => {
     const again = decide(decl, "npm run build", { cwd: "packages/app", grants });
     expect(again.action).toBe("allow");
     expect(again.parts.parts[0]!.decidedBy).toMatchObject({ source: "remembered", entry: "script", place: "packages" });
-    expect(again.parts.parts[0]!.decidedBy.reason).toBe("'script' in packages was allowed for this run");
+    expect(again.parts.parts[0]!.decidedBy.reason).toBe("'script' in packages was allowed for this conversation");
     // Elsewhere it asks again: the answer was given about `packages`.
     expect(decide(decl, "npm run build", { grants }).action).toBe("require_approval");
     expect(decide(decl, "npm run build", { cwd: "scripts", grants }).action).toBe("require_approval");
@@ -224,11 +224,13 @@ describe("a direct call is brought down from the gate's loosest mode to its own 
     expect(call(decl, "Read", { path: "/work/.env", file_path: "/work/.env" })).toBe("ask");
   });
 
-  it("falls to `other` where no place matches and the line has no `**`, and leaves a line with no places alone", () => {
+  it("falls to `other` where no place matches and the line has no `**`, and leaves a line with no places to its own mode", () => {
     expect(call({ write_file: { src: "allow" }, other: "deny" }, "write_file", { path: "infra/x" })).toBe("deny");
     expect(call({ write_file: { src: "allow" } }, "write_file", { path: "infra/x" })).toBe("ask");
     expect(call({ write_file: "allow" }, "write_file", { path: "infra/x" })).toBeUndefined();
-    expect(call({ web_search: "ask" }, "web_search", { query: "x" })).toBeUndefined();
+    // A tool that acts nowhere is a part of its own when it asks, so its answer can be kept (amended 2026-12-30).
+    expect(call({ web_search: "ask" }, "web_search", { query: "x" })).toBe("ask");
+    expect(call({ web_search: "allow" }, "web_search", { query: "x" })).toBeUndefined();
   });
 
   it("reads a site, a branch and a workflow off the call", () => {

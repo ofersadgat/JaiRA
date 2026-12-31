@@ -58,7 +58,9 @@ import {
   isLoweredPermissionSet,
   isPermissionSetMarkKey,
   layerOfLine,
-  placeWidthsOf,
+  answerPlacesOf,
+  otherWheresOf,
+  placeOfKey,
   type AgentToolDeclaration,
   type CommandPart,
   type PermissionsDecl,
@@ -87,10 +89,14 @@ import {
   approvalStackOf,
   commandDecisionOf,
   commandNarrowingOf,
+  protectionOf,
   commandWords,
+  decidedByKept,
+  keptOf,
   noteFunctionCall,
   notePlaceAnswer,
   packageFolderOf,
+  rulesOn,
   setCommandDecision,
   type CommandDecision,
   type CommandGrants,
@@ -1428,14 +1434,23 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
         judged = { tool: reading.tool, input: reading.input };
       }
     }
+    const kept = options.grants !== undefined && !options.grants.empty;
+    // A line a function decides everywhere is the gate's to put to it — unless an answer was kept.
+    if (answered === undefined && kept) answered = functionAnswerOf(name, block ?? options.fallback);
     if (answered === undefined) return undefined;
     const { answer, block: from } = answered;
-    // A call that ASKS at a place is put to the person as one part, with WHERE it acts and the place
-    // widths an answer may be kept at (§3.8) — and is settled first by an answer this task already kept.
-    if (answer.mode === "ask") {
+    // A call that ASKS at a place is put to the person as one part, with WHERE it acts and the places
+    // an answer may be kept at (§3.8) — and is settled first by an answer this conversation already
+    // kept, which also stands for a function's and tightens what the line allows.
+    if (answer.mode === "ask" || (kept && answer.mode !== "deny")) {
       const decided = directCallDecision(judged.tool, judged.input, answer, from, { ...here, ...(packageOf !== undefined ? { packageOf } : {}) });
       if (decided !== undefined) {
         setCommandDecision(input, decided);
+        const by = decided.parts.parts[0]!.decidedBy;
+        if (by.function !== undefined) {
+          noteFunctionCall(input, { tool: judged.tool, subject: by.entry ?? judged.tool, function: by.function, ...(by.place !== undefined ? { place: by.place } : {}), ...(from.source !== undefined ? { permissionSet: from.source } : {}) });
+          return "ask";
+        }
         // Settled "for this run": a refusal tightens; an allowance leaves the gate its own mode, and the
         // approver, should the gate still ask, reads the allowed decision and lets the call through.
         if (decided.action === "deny") return "deny";
@@ -1464,6 +1479,8 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
     narrows: (tool: { name: string }, authored?: Parameters<ScopeNarrowing>[2]) => {
       const name = logicalToolName(tool.name);
       if (name === "shell" || !TOOL_SPEC_BY_NAME.has(name)) return false;
+      // An answer kept may be stricter than the line, so a call is brought here before it is let through.
+      if (options.grants !== undefined && !options.grants.empty) return true;
       if (name === SHOW_ARTIFACT) return (authored as PermissionsDecl | undefined) !== undefined || options.fallback !== undefined;
       const block = (authored as PermissionsDecl | undefined)?.places !== undefined ? (authored as PermissionsDecl) : options.fallback;
       return block?.places !== undefined && Object.hasOwn(block.places, name);
@@ -1508,7 +1525,7 @@ const WEB_FETCH_TOOL = "web_fetch";
  * to put an `ask` to the person with where the call acts.
  */
 function ownAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer: ToolPlaceAnswer; block: PermissionsDecl; own: true } | undefined {
-  if (block === undefined || !isLoweredPermissionSet(block) || placeKindOf(tool) === undefined) return undefined;
+  if (block === undefined || !isLoweredPermissionSet(block)) return undefined;
   const reference = block.functions !== undefined && Object.hasOwn(block.functions, tool) ? block.functions[tool] : undefined;
   if (reference !== undefined) return undefined;
   const held = block.tools !== undefined && Object.hasOwn(block.tools, tool) && !isPermissionSetMarkKey(tool) ? block.tools[tool] : undefined;
@@ -1519,13 +1536,21 @@ function ownAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer
   return { answer: { mode, subject: held !== undefined ? tool : OTHER_SUBJECT }, block, own: true };
 }
 
+/** The function a tool's line, or `other`, names for every call of it — what the gate puts the call to by itself. */
+function functionAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer: ToolPlaceAnswer; block: PermissionsDecl; own: true } | undefined {
+  if (block === undefined || !isLoweredPermissionSet(block) || block.functions === undefined) return undefined;
+  const subject = Object.hasOwn(block.functions, tool) ? tool : block.tools !== undefined && Object.hasOwn(block.tools, tool) ? undefined : Object.hasOwn(block.functions, OTHER_SUBJECT) ? OTHER_SUBJECT : undefined;
+  return subject === undefined ? undefined : { answer: { mode: { function: block.functions[subject]! }, subject }, block, own: true };
+}
+
 /**
  * One direct call that asks, as the one-part decision a shell line's parts are (decision 0023 §3.8,
  * §4.4): its subject is the tool and its only width the tool's line, `where` the place it acts and the
  * place widths an answer may be kept at (`placeWidthsOf`), `decidedBy` the line — and the place and
  * the LAYER (§2.7) — that asked. An answer this task kept for it (`CommandGrants`, at its place where it
- * was kept at one) settles it first, as it settles a shell part. `undefined` for a call that names no
- * place that can be read, which is asked about as before.
+ * was kept at one) settles it first, as it settles a shell part. A tool that acts at no place
+ * (`web_search`) is a part with no `where` (amended 2026-12-30): answered everywhere or once.
+ * `undefined` for a call whose place cannot be read, which is asked about by its input alone.
  */
 function directCallDecision(
   tool: string,
@@ -1536,35 +1561,45 @@ function directCallDecision(
 ): CommandDecision | undefined {
   const spec = TOOL_SPEC_BY_NAME.get(tool);
   const kind = spec?.scope ?? placeKindOf(tool);
-  if (kind === undefined) return undefined;
   // A path as a shell part's is: resolved against the project, so the dialog and the record name one place.
-  const places = callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) ? absolutize(place, options.root) : place));
+  const places = kind === undefined ? [] : callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) ? absolutize(place, options.root) : place));
   const at = places[0];
-  if (at === undefined) return undefined;
+  if (at === undefined && kind !== undefined) return undefined;
   const layer = layerOfLine(block.stack, answer.subject, answer.place);
   const widths = [tool];
-  const remembered = options.grants?.answerFor(widths, () => places, options);
+  // The tool's line as the set holds it: what a kept answer is laid over, and has to outrank.
+  const read = permissionSetOfEnvironment(undefined, {
+    ...(block.places !== undefined && Object.hasOwn(block.places, tool) ? { places: { [tool]: block.places[tool]! } } : {}),
+    ...(block.functions !== undefined ? { functions: block.functions } : {}),
+    ...(block.other !== undefined ? { other: block.other } : {}),
+  });
+  const line = read.entries[tool];
+  const held = { entries: line?.mode !== undefined ? { [tool]: line.mode } : {}, ...(line?.places !== undefined ? { places: { [tool]: { ...line.places } } } : {}) };
+  const over = options.grants !== undefined && !options.grants.empty ? options.grants.over(held) : undefined;
+  const next = over !== undefined ? directAnswerOf(tool, { mode: over.entries[tool], places: over.places?.[tool] }, input, options) : undefined;
+  const found = next !== undefined ? options.grants!.at(next.subject, next.place) : undefined;
+  const kept = found !== undefined ? keptOf(found) : next?.mode === "allow" ? { verdict: "allowed" as const, source: "remembered" as const, entry: tool, layer: "runtime", reason: `'${tool}' is allowed at every place it is about, by the permission set and by what was answered for this conversation` } : undefined;
+  // Asked for what the line itself does not ask about: only a kept answer has a say here, and over what
+  // the line allows only a stricter one.
+  if (answer.mode !== "ask" && (kept === undefined || found === undefined || (answer.mode === "allow" && kept.verdict === "allowed"))) return undefined;
   const text = tool;
   const span = { start: 0, end: text.length };
-  const verdict = remembered === undefined ? "asks" : remembered.decision === "allow" ? "allowed" : "denied";
+  const verdict = kept?.verdict ?? "asks";
   const where = answer.place !== undefined ? ` in ${answer.place}` : "";
+  const resource = spec !== undefined && (spec.dimensions ?? []).length > 0 ? resourceOfCall(spec, input, options.root, options) : undefined;
+  const decided = answer.place !== undefined ? placeOfKey(answer.place, spec) : undefined;
+  const more = resource === undefined ? [] : otherWheresOf(spec!, resource, (each) => rulesOn(held, [tool], each), options);
   const part: CommandPart = {
     span,
     matched: [span],
     text,
     kind: "tool",
     subject: tool,
-    ...(kind === "path" ? { paths: places } : kind === "site" ? { url: at } : {}),
+    ...(kind === "path" ? { paths: places } : kind === "site" && at !== undefined ? { url: at } : {}),
     verdict,
     decidedBy:
-      remembered !== undefined
-        ? {
-            source: "remembered",
-            entry: remembered.width,
-            layer: "runtime",
-            ...(remembered.place !== undefined ? { place: remembered.place } : {}),
-            reason: `'${remembered.width}'${remembered.place !== undefined ? ` in ${remembered.place}` : ""} was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run`,
-          }
+      kept !== undefined
+        ? decidedByKept(kept)
         : {
             source: "permissionSet",
             entry: answer.subject,
@@ -1573,7 +1608,22 @@ function directCallDecision(
             reason: `the permission set's '${answer.subject}'${where} asks`,
           },
     widths,
-    where: { kind, at, widths: placeWidthsOf(kind, at, { ...options, ...(options.packageOf !== undefined ? { packageOf: options.packageOf } : {}) }) },
+    ...(kind !== undefined && at !== undefined
+      ? {
+          where: {
+            kind,
+            at,
+            widths: answerPlacesOf(kind, places, {
+              ...options,
+              rules: rulesOn(held, [tool], kind),
+              asked: decided !== undefined && (decided.kind ?? kind) === kind ? decided.place : undefined,
+              ...(options.packageOf !== undefined ? { packageOf: options.packageOf } : {}),
+            }),
+            ...protectionOf(kind, places, options),
+            ...(more.length > 0 ? { more } : {}),
+          },
+        }
+      : {}),
   };
   return {
     action: verdict === "denied" ? "deny" : verdict === "allowed" ? "allow" : "require_approval",
@@ -1587,6 +1637,11 @@ function directCallDecision(
       ...(block.stack !== undefined ? { stack: approvalStackOf(block.stack, options.grants !== undefined) } : {}),
     },
   };
+}
+
+/** What a line answers for a direct call, places or none: {@link toolPlaceAnswer}, or the line's own mode. */
+function directAnswerOf(tool: string, line: PlacedLine, input: unknown, options: PlaceOptions): ToolPlaceAnswer | undefined {
+  return toolPlaceAnswer(tool, line, undefined, input, options) ?? (line.mode !== undefined ? { mode: line.mode, subject: tool } : undefined);
 }
 
 /** The place answer for one direct call off a lowered block — the call's own, else the fallback — and the block it came from. */

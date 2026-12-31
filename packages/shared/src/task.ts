@@ -6,6 +6,7 @@
 import type { JsonValue } from "@declarative-ai/json";
 import type { InputProvenance } from "./adopt";
 import type { StoredConnectUndo } from "./connect";
+import type { CommandDescription } from "./commandUses";
 import type { ChatSettings } from "./operationVocabulary";
 
 export type TaskStatus =
@@ -106,6 +107,14 @@ export interface TaskMeta {
    * Written by `chat:settings` and when a conversation starts with settings; absent ⇒ nothing picked.
    */
   chatSettings?: ChatSettings;
+  /** What this conversation's person said a command does with its files (`commandUses.ts`), by command — before the project's word and their own for every project. */
+  commandUses?: Record<string, CommandDescription>;
+  /**
+   * Answers "for this conversation" the person let go of, and when: every one (`all`), or by key
+   * (`write_file @ build`). The answers themselves are read back from the conversation's record, which
+   * still says they were given; one given before it was let go of is not kept again.
+   */
+  answersForgotten?: { all?: number; keys?: Record<string, number> };
   /**
    * The scripted answers (`fake` rules) a run of this task was started with — a test's, a demo's — kept
    * so every later start of it, a resume after a restart included, is answered the same way and never

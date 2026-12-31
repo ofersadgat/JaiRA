@@ -366,7 +366,7 @@ describe("in the transcript", () => {
       expect(toolLineOf(approve(allowed) as ToolEntry, false, false)).toMatchObject({ name: "Approved", preview: "by you · once · after 1 min 2 s", prose: true, mark: "ok" });
       expect(approvalWordsOf(approve(allowed) as never)).toMatchObject({ name: "Approved", preview: "by you · once · after 1 min 2 s", mark: "ok" });
       // A no is in the plain ink, with the lock: the denial worked — the call it refused is what failed (D+E).
-      expect(approvalWordsOf(approve({ decision: "deny", scope: "run", by: "person", waitedMs: 3_000 }) as never)).toMatchObject({ name: "Denied", preview: "by you · for this run · after 3 s", tone: "plain", mark: "denied" });
+      expect(approvalWordsOf(approve({ decision: "deny", scope: "run", by: "person", waitedMs: 3_000 }) as never)).toMatchObject({ name: "Denied", preview: "by you · for this conversation · after 3 s", tone: "plain", mark: "denied" });
       expect(approvalWordsOf(approve({ decision: "deny", scope: "once", by: "closed", waitedMs: 5_460_000 }) as never)).toMatchObject({ name: "Not answered", preview: "the app closed while it waited · after 1 h 31 min", tone: "warn", mark: "cut" });
       // The call that asked ended without it — the agent gave up on the call (the claude CLI's five minutes).
       expect(approvalWordsOf(approve({ decision: "deny", scope: "once", by: "abandoned", waitedMs: 288_000 }) as never)).toMatchObject({ name: "Not answered", preview: "the agent gave up on the call while it waited · after 4 min 48 s", tone: "warn", mark: "cut" });

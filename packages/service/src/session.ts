@@ -22,7 +22,7 @@ import type { Project, TaskWorkspace } from "@jaira/persistence";
 import { LiveCalls } from "@jaira/runtime";
 import type { ApprovalHub, ApprovalJudge, ApprovalRequest, EventHub, InteractionHub, QuestionHub, RemoteEventHub, UnansweredAsk, UserEventHub } from "@jaira/runtime";
 import type { InlineFamily, PromptOp } from "@declarative-ai/exec";
-import type { ChatSettings, PermissionSet, PermissionStackDecl, SyncDirection, WorkflowLayer } from "@jaira/shared";
+import type { ChatSettings, CommandDescription, PermissionSet, PermissionStackDecl, SyncDirection, WorkflowLayer } from "@jaira/shared";
 import { LiveTurnLog } from "./liveTurns";
 import { UnstreamedChains } from "./unstreamedChains";
 import type { FastForwardRun } from "./fastForward";
@@ -223,6 +223,21 @@ export class ProjectSession {
    * while it is taking its turn. See `withLiveCalls`.
    */
   readonly liveCalls = new LiveCalls();
+  /** What each conversation's person said a command does with its files, by task — as its task file has it. */
+  private readonly described = new Map<string, Record<string, CommandDescription>>();
+  commandUses(taskId: string): Readonly<Record<string, CommandDescription>> {
+    let held = this.described.get(taskId);
+    if (held === undefined) this.described.set(taskId, (held = this.project.tasks.tryRead(taskId)?.commandUses ?? {}));
+    return held;
+  }
+  /** Keep one, or take it back. In the task's file, so it is there when the conversation goes on another day. */
+  describe(taskId: string, command: string, description: CommandDescription | undefined): void {
+    const { [command]: _before, ...others } = this.commandUses(taskId);
+    const next = description !== undefined ? { ...others, [command]: description } : others;
+    this.described.set(taskId, next);
+    const meta = this.project.tasks.tryRead(taskId);
+    if (meta !== undefined) this.project.tasks.write({ ...meta, commandUses: next });
+  }
   /**
    * What each turn and run in flight decides its calls under, by task — see {@link LivePermissions}.
    *

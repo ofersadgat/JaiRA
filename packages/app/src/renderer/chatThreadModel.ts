@@ -886,7 +886,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       surface.approval !== undefined && surface.onApproval !== undefined
         ? {
             pending: surface.approval,
-            onDecide: (decision: "allow" | "deny", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras),
+            onDecide: (decision: "allow" | "deny" | "continue", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => surface.onApproval!(surface.approval!.requestId, decision, scope, extras),
           }
         : undefined,
     [surface.approval, surface.onApproval],

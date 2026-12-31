@@ -179,7 +179,7 @@ export interface ChatSurface {
    * to answer (the person, 2026-09-26: "i restarted the app and dont see any permission ui").
    */
   approval?: PendingApproval | undefined;
-  onApproval?: (requestId: string, decision: "allow" | "deny", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void;
+  onApproval?: (requestId: string, decision: "allow" | "deny" | "continue", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void;
   question?: PendingQuestion | undefined;
   onQuestion?: (requestId: string, answers: Record<string, string | string[]> | undefined) => void;
   /**

@@ -295,6 +295,8 @@
     "workspace:sync",
     "workspace:syncRun",
     "ui:functions",
-    "ui:module"
+    "ui:module",
+    "permissions:describeCommand",
+    "permissions:protectedBranches"
   ]
 }

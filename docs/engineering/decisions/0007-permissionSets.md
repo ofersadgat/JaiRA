@@ -2,7 +2,7 @@
 id: engineering/decisions/0007-permissionSets
 type: decision
 status: built
-updated: 2026-11-17
+updated: 2026-12-30
 decides_for: [engineering/units/tool-policy, engineering/units/host-tools, engineering/units/agent-executors, engineering/units/executor-tree, engineering/units/chat-turns, engineering/contracts/host-tool-vocabulary, engineering/contracts/settings-json]
 ---
 
@@ -1068,3 +1068,20 @@ The person, 2026-12-29, of a line that asked with "command could not be parsed (
 Replayed over 6,779 logged commands: of the 94 that define a function, 47 no longer ask under `full` (the other 47 set `PATH` or call `r`), `read-only` lets through 5 that only read, and no other line changed.
 
 Tests: `shellVariables` (the calls, the binding, what stays unknown, both shells), `powershellCommand`, `policy` (the strictest call decides, the directories).
+
+### Amended 2026-12-30: an answer is about the permission and the place, not the tool
+
+The person, 2026-12-30: "we are currently designing the permission system around resource + access which then maps to tool calls, but when the LLM makes a tool call which maps back to a permission which asks, the user only answers for the tool, not for the resource+permission". A person who allowed `sed` in `src` was asked again for `tee` in `src`.
+
+**The permission model is unchanged.** An answer is a few of the set's own lines at a place, which is what the board writes already.
+
+- **A part says what it needs** (`commandParts.ts`). A command that reads and writes files is a part for each permission it needs, at the files it needs it for: `sed -i` reads and writes; `python gen.py` reads `gen.py` besides running it. `needOf` ties them to the command. A line that names the program still answers for all of it.
+- **`permissionAnswers.ts` is the one expansion.** `permissionChoicesOf(part)` offers what was asked for, narrower (only this program) and wider (all file access); `wheresOf(part)` its places; `linesOfAnswer(part, answer)` the lines. What a conversation keeps, what a permission set is given and what `Show rules` prints are all that one result, worked out by the host from the part it recorded, so a screen cannot write a line the part did not offer.
+- **An answer is kept for the conversation**, meaning the task: a new turn no longer empties it, and it is read back from the record in a new process. The person lets go of it in the composer. A permission set is changed only when one is picked.
+- **A row can be left to a function** (`continue`): the function then decides this call and the ones after it. Code nobody could read is never handed to one.
+- **`$UNPROTECTED` is a branch place** (the person: "there should also be a scope "for any non-protected branch" and also a way to manually define … what a protected branch is"). It covers every branch the project does not protect: the default branch, those GitLab or GitHub protects where this machine is signed in, and `permissions.protectedBranches.also`. It is read as each push is judged. While a source that is on has not answered, it matches nothing and the push asks (`protectedBranches.ts`).
+- **A command JaiRA does not know can be described** (`permissions.commands`, `commandUses.ts`): which of its words are files it reads, writes or runs. A description allows nothing; it only lets the call be asked about by the permissions its files need. A call it does not cover is a program again.
+
+- **Their screens.** A command is described in a window opened from its approval, for the conversation unless a person picks the project or every project; Settings → Tools lists what was described, and has the protected branches. Both sections write the page's own layer and never clear a stronger one, as other settings do: a change on Shared must not drop what a project protects.
+
+Tests: `permissionAnswers`, `commandNeeds`, `describedCommands`, `protectedBranches` (runtime), `commandUses`, `protectedBranches` (shared), `approvalModel` (the card), `describeModel`, `protectedBranchesModel` (the screens). Seen in Electron and the Windows app with `packages/app/shots/approval-card.mts` and `describe-command.mts`.

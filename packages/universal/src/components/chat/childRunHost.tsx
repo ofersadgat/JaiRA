@@ -27,7 +27,7 @@ import { panelTop } from "../panel/panelBridge";
 /** A subagent of the conversation walked into, and what is asked that is its own. */
 export interface WalkedSubagent {
   sub: Subagent;
-  approval?: { pending: PendingApproval; onDecide: (decision: "allow" | "deny", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void };
+  approval?: { pending: PendingApproval; onDecide: (decision: "allow" | "deny" | "continue", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void };
   gate?: { pending: PendingInteraction; onGate: (value: unknown) => void };
 }
 

@@ -41,7 +41,7 @@ describe("the board", () => {
     expect(board.layers.map((layer) => [layer.label, layer.writes])).toEqual([
       ["Root · auto", "none"],
       ["app/build", "set"],
-      ["This run", "none"],
+      ["Answered here", "none"],
       ["This conversation", "conversation"],
     ]);
     expect(board.layers[1]!.setLayer).toBe("project");

@@ -1,0 +1,96 @@
+# The half of `nativeDriver.mts` that is Win32's: a window of JaiRA for Windows found by its process,
+# sized, pressed, typed into and photographed, all by messages to that window and its own pixels
+# (`PrintWindow`). The person's screen, pointer and keyboard are never touched. One command a line on
+# stdin, one answer a line on stdout.
+#   window <pid>            its handle, scale and content size, once it is up
+#   size <w> <h>            in the content's own points
+#   mouse <x> <y> <msg> <w> a mouse message at a point (`JairaTestInput`, development builds only)
+#   char <code>             a character to what has the keyboard's focus in it
+#   key <vk>                a key pressed and let go
+#   tooltip <pid>           the size of the tooltip showing, or none
+#   shot <file>
+$ErrorActionPreference = "Stop"
+Add-Type -ReferencedAssemblies System.Drawing @"
+using System; using System.Runtime.InteropServices; using System.Drawing; using System.Drawing.Imaging; using System.Text;
+public class W {
+  public struct RECT { public int L, T, R, B; }
+  public struct POINT { public int X, Y; }
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+  static IntPtr win;
+  public static void Aware() { SetProcessDpiAwarenessContext((IntPtr)(-4)); }
+  public static string Window(uint pid) {
+    long best = 0; win = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
+      var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString() != "Microsoft.UI.Windowing.Window") return true;
+      RECT r; GetWindowRect(h, out r); long a = (long)(r.R - r.L) * (r.B - r.T); if (a > best) { best = a; win = h; } return true; }, IntPtr.Zero);
+    if (win == IntPtr.Zero) return "none";
+    RECT c; GetClientRect(win, out c); double k = GetDpiForWindow(win) / 96.0;
+    return win.ToInt64() + " " + k.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + c.R + " " + c.B;
+  }
+  public static string Size(int w, int h) {
+    double k = GetDpiForWindow(win) / 96.0; RECT o, c; GetWindowRect(win, out o); GetClientRect(win, out c);
+    // Behind everything, and never made the active window.
+    SetWindowPos(win, (IntPtr)1, 0, 0, (int)(w * k) + (o.R - o.L - c.R), (int)(h * k) + (o.B - o.T - c.B), 0x0010 | 0x0002);
+    return "ok";
+  }
+  public static string Mouse(int x, int y, long m, long w) {
+    // A wheel's point is the screen's, as Windows sends it.
+    if (m == 0x020a) { var p = new POINT { X = x, Y = y }; ClientToScreen(win, ref p); x = p.X; y = p.Y; }
+    PostMessage(win, RegisterWindowMessage("JairaTestInput"), (IntPtr)((m << 32) | w), (IntPtr)(((long)(y & 0xffff) << 16) | (uint)(x & 0xffff))); return "ok";
+  }
+  // The content's own window, which is given keys whether or not JaiRA is the window in front.
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
+  static IntPtr Focus() {
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(win, (h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString() == "InputSiteWindowClass") found = h; return true; }, IntPtr.Zero);
+    return found;
+  }
+  public static string Char(int c) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0102, (IntPtr)c, (IntPtr)1); return "ok"; }
+  public static string Key(int vk) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0100, (IntPtr)vk, (IntPtr)1); PostMessage(f, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); return "ok"; }
+  public static string Tooltip(uint pid) {
+    string said = "none";
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
+      var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString() != "RN_TOOLTIP") return true;
+      RECT r; GetWindowRect(h, out r); said = (r.R - r.L) + "x" + (r.B - r.T); return false; }, IntPtr.Zero);
+    return said;
+  }
+  public static string Shot(string file) {
+    RECT o, c; GetWindowRect(win, out o); GetClientRect(win, out c); var p = new POINT(); ClientToScreen(win, ref p);
+    using (var b = new Bitmap(o.R - o.L, o.B - o.T, PixelFormat.Format32bppArgb)) {
+      using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(win, dc, 2); g.ReleaseHdc(dc); }
+      using (var cut = b.Clone(new Rectangle(p.X - o.L, p.Y - o.T, c.R, c.B), PixelFormat.Format24bppRgb)) cut.Save(file, ImageFormat.Png);
+    }
+    return "ok";
+  }
+}
+"@
+[W]::Aware()
+[Console]::Out.WriteLine("ready")
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $p = $line.Split(" ")
+  try {
+    $said = switch ($p[0]) {
+      "window" { [W]::Window([uint32]$p[1]) }
+      "size" { [W]::Size([int]$p[1], [int]$p[2]) }
+      "mouse" { [W]::Mouse([int]$p[1], [int]$p[2], [long]$p[3], [long]$p[4]) }
+      "char" { [W]::Char([int]$p[1]) }
+      "key" { [W]::Key([int]$p[1]) }
+      "tooltip" { [W]::Tooltip([uint32]$p[1]) }
+      "shot" { [W]::Shot($line.Substring(5)) }
+    }
+  } catch { $said = "error " + $_.Exception.Message.Replace("`n", " ") }
+  [Console]::Out.WriteLine($said)
+}

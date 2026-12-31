@@ -170,7 +170,7 @@ describe("a direct call naming a pid answers at what that process is", () => {
     const policy = compilePolicy({}, { machine: source(), workspaceRoot: ROOT });
     const ended = { pid: 9999 };
     expect(policy.scopeOf!({ name: "stop_process" }, ended as FunctionInputs, block({ stop_process: { node: "allow", "**": "ask" } }) as never)).toBe("ask");
-    expect(commandDecisionOf(ended)?.parts.parts[0]?.where).toEqual({ kind: "program", at: unknownProgramPlace(9999), widths: [{ width: "anywhere", place: "**" }] });
+    expect(commandDecisionOf(ended)?.parts.parts[0]?.where).toMatchObject({ kind: "program", at: unknownProgramPlace(9999), widths: [{ width: "anywhere", place: "**" }] });
   });
 
   it("with `machine: null`, a pid names no program and no owner", () => {

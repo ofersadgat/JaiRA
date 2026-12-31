@@ -33,6 +33,8 @@ import type {
   InstallCommandShown,
   GitCliName,
 } from "./executors";
+import type { ProtectedBranchesView } from "./config";
+import type { CommandDescription, DescriptionReach } from "./commandUses";
 import type { ForgeBranch, ForgeSignInOutcome, ForgeSignInPending, ForgeSignInStart, ForgeSignOutOutcome, RemoteStatusView } from "./forge";
 import type { ForgeRepositoriesView, WorkspaceCheckout, WorkspaceCreateRequest, WorkspaceFinished, WorkspacePlan, WorkspacePlanRequest, WorkspaceProgress } from "./workspaces";
 import type { JairaSettings } from "./settings";
@@ -224,6 +226,8 @@ export interface PendingApproval {
    * Absent when the call was judged by no stack (a state lowered before stacks, the built-ins alone).
    */
   layers?: ApprovalLayer[];
+  /** The project's own permission functions — what a row of the card can be handed to, beside auto. */
+  functions?: string[];
   /**
    * The layer "Add to" starts on (§2.8): this project's newest standing layer for the bucket, else the
    * set that asked, else the newest layer that can be written. Absent when none can.
@@ -300,9 +304,20 @@ export interface ApprovalLayer {
 /** How long an approval answer applies (upstream's PermissionScope). */
 export type ApprovalScope = "once" | "session" | "workflow-run" | "always";
 
+/** What a person said a command does with its files, and where to keep it. */
+export interface DescribeCommandRequest {
+  project?: ProjectRef;
+  /** The conversation: whose word it is for `conversation`, and whose waiting calls are judged again. */
+  taskId: string;
+  command: string;
+  description: CommandDescription | null;
+  reach: DescriptionReach;
+}
+
 export interface SubmitApprovalRequest {
   requestId: string;
-  decision: "allow" | "deny";
+  /** `continue`: a row was handed to a permission function, which is asked now (see {@link answers}). */
+  decision: "allow" | "deny" | "continue";
   /** Defaults to `once` — the narrowest answer. */
   scope?: ApprovalScope;
   /**
@@ -2888,7 +2903,7 @@ export interface IpcContract {
    * those `keys` name (`width`, or `width @ place`, as {@link PermissionStackView.runtime} lists them),
    * or every one when `keys` is absent (`clear`). Answers what is kept after.
    */
-  "permissionSets:forgetRuntime": { request: { project?: ProjectRef; taskId: string; keys?: string[] }; response: Record<string, "allow" | "deny"> };
+  "permissionSets:forgetRuntime": { request: { project?: ProjectRef; taskId: string; keys?: string[] }; response: Record<string, string> };
   /**
    * What Settings → Tools → Events shows (decision 0010 §2): the project's git remotes from its own
    * `.git/config` — or the shared root's, with no project named — each with its connection and how
@@ -3135,6 +3150,13 @@ export interface IpcContract {
   /** The repositories every signed-in forge connection can reach, for Open's project list. */
   "forge:repositories": { request: { search?: string; machine?: string }; response: ForgeRepositoriesView };
   /** A forge repository's branches. */
+  /**
+   * Say what a command does with its files (`commandUses.ts`) — `null` takes back what was said there.
+   * It allows nothing: calls waiting on the person are judged again by it, and redrawn.
+   */
+  "permissions:describeCommand": { request: DescribeCommandRequest; response: void };
+  /** What the project protects now, and what each source said — Settings' protected branches. */
+  "permissions:protectedBranches": { request: { project?: ProjectRef }; response: ProtectedBranchesView };
   "forge:branches": { request: { host: string; project: string; machine?: string }; response: ForgeBranch[] };
   /** A workspace's branches, what is uncommitted in it, and who else is at work there (the composer's branch menu). */
   "workspace:branches": { request: { project: string; asking?: string }; response: WorkspaceBranches };
@@ -3481,6 +3503,8 @@ export const IPC_CHANNELS = [
   "placement:view",
   "files:browse",
   "forge:repositories",
+  "permissions:describeCommand",
+  "permissions:protectedBranches",
   "forge:branches",
   "workspace:branches",
   "workspace:switchBranch",

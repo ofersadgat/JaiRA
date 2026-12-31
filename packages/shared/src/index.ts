@@ -61,6 +61,8 @@ export * from "./commandRunners";
 export * from "./mcp";
 export * from "./permissionSetBuckets";
 export * from "./commandParts";
+export * from "./commandUses";
+export * from "./permissionAnswers";
 export * from "./shellCommand";
 export * from "./shellVariables";
 export * from "./terminals";

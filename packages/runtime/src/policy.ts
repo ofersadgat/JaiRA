@@ -62,6 +62,7 @@ import {
   shellPermissionSetOfBlock,
   subjectWordSpans,
   type ClassifiedPart,
+  type DescribedCommands,
   type PartPlaces,
   type PermissionSetAnswer,
   type ShellPermissionSet,
@@ -111,6 +112,8 @@ import {
   placeKindOf,
   programPlacesOfPids,
   OWNER_ALIAS,
+  guessedUse,
+  protectedByOf,
   unknownProgramPlace,
   type ResourcePlaces,
   idsOf,
@@ -119,6 +122,17 @@ import {
   toolModes,
   placeWidthsOf,
   resolvePlaces,
+  callPlacesOf,
+  PLACE_ANYWHERE,
+  answerPlacesOf,
+  askingParts,
+  decidingLineOf,
+  exactLinePlace,
+  otherWheresOf,
+  placeOfKey,
+  unreadWhereOf,
+  type AnswerLines,
+  type PlaceWidthOptions,
   SCRIPT_SUBJECT,
   UNPARSED_SUBJECT,
   RESERVED_MCP_SERVERS,
@@ -149,6 +163,7 @@ import {
 import { declaredNative, standardOfAnyNative } from "./agentTools";
 import { lineResourceAnswer, mayNarrow, partScopeFor, placeNarrowingFor, scopeNarrowingFor, toolPlaceAnswer } from "./tools";
 import { namedPlacesOf, placesForCall } from "./linePlaces";
+import { existsSync } from "node:fs";
 import { mcpCallOf } from "./mcpServers";
 import { deniedEarlier, refusalWords, takeRefusal, type RefusedBy, type RefusingLine } from "./refusals";
 
@@ -287,34 +302,46 @@ export interface CommandDecision {
   parts: CommandApproval;
 }
 
+/** One answer that is kept, as it was found for a part. */
+export interface KeptAnswer {
+  /** The line it was kept on — `write_file`, `rm`, `script`. */
+  width: string;
+  /** `allow`, `ask`, `deny`, or a permission function by name. */
+  decision: string;
+  place?: string;
+}
+
 /**
- * Answers a person gave about PARTS, remembered for as long as this object lives — a run.
+ * Answers a person gave about PARTS, remembered for a conversation (decision 0023 §2.6, the runtime
+ * layer; amended 2026-12-30): LINES of a permission set, at PLACES of theirs — `write_file` at `build`,
+ * `git push` at `claude/**` — never a command line or a tool call, so the next request that needs the
+ * same permission at the same place is settled whatever makes it.
  *
- * Keyed by a WIDTH (`git commit`, or `git`; `rm`; `script`; `write_file`), never by a line: the same
- * answer then covers the next line that holds the same request, whatever else shares it. An `allow`
- * lifts a part that would have ASKED and nothing else — a denied part stays denied, so a remembered
- * answer never reaches over the destructive floor, a rule's or a permission set's `deny` (the shipped
- * sets' `.jaira/` lines among them), or a line the parser could not read. Writing the entry into a
- * permission set FILE is the other reach ("add to the permission set"), and is not done here.
- *
- * An answer may also be kept at a PLACE (decision 0023 §3.8): `npm run build` allowed "in packages"
- * is (`npm run build`, `packages`), and covers the next `npm run build` only where every place it is
- * about lies in `packages` — judged as a line's place map is (`resolvePlaces`), so `packages` is the
- * folder and all under it and `claude/**` a branch glob. An answer kept at no place covers the width
- * everywhere, as before places. Where both are kept for one width, the placed one that covers the part
- * speaks, and a placeless one answers the rest.
+ * They are laid OVER the set as one more layer ({@link over}) and looked up with the set's own ranking:
+ * the more specific line, then the more specific place. So an answer about `$PROJECT` leaves a rule for
+ * `.env` files asking, exactly as it would written into the set's file. Two things a layer of a set may
+ * do, these may not: lift a REFUSAL — a denied part stays denied — and speak over the conversation's
+ * own lines, which are newer. An answer may be any mode a line may: `ask` keeps a permission asking where
+ * a function decided it, and a function's name lets it decide the next one.
  */
 export class CommandGrants {
-  /** By width (normalized as subjects are), then by place (`""` for none). */
-  private readonly answers = new Map<string, Map<string, "allow" | "deny">>();
+  /** By line (normalized as subjects are), then by place (`""` for everywhere). */
+  private readonly answers = new Map<string, Map<string, string>>();
 
-  /** Remember one answer at one width, and optionally at one place. Widths are normalized the way permission set subjects are. */
-  remember(width: string, decision: "allow" | "deny", place?: string): void {
-    const key = width.trim().replace(/\s+/g, " ").toLowerCase();
+  /** Remember one answer on one line, and optionally at one place. Lines are normalized the way permission set subjects are. */
+  remember(width: string, decision: string, place?: string): void {
+    const key = lineKey(width);
     if (key.length === 0) return;
-    const at = this.answers.get(key) ?? new Map<string, "allow" | "deny">();
-    at.set(place?.trim() ?? "", decision);
+    const at = this.answers.get(key) ?? new Map<string, string>();
+    const where = place?.trim() ?? "";
+    at.set(where === PLACE_ANYWHERE ? "" : where, decision);
     this.answers.set(key, at);
+  }
+
+  /** Remember an answer as the lines it is (`linesOfAnswer`). Returns the lines. */
+  rememberLines(lines: AnswerLines): string[] {
+    for (const [line, places] of Object.entries(lines)) for (const [place, mode] of Object.entries(places)) this.remember(line, mode, place);
+    return Object.keys(lines);
   }
 
   /**
@@ -329,32 +356,47 @@ export class CommandGrants {
   rememberParts(approval: CommandApproval, decision: "allow" | "deny", widths?: readonly string[], place?: string): string[] {
     const chosen = Object.keys(entriesToRemember(approval, decision, (part) => part.widths.find((w) => widths?.includes(w) === true) ?? part.widths[0]));
     for (const width of chosen) this.remember(width, decision, place);
+    // Where a line of its own asked (`git commit`, answered at `git`), that line too, or it would ask again.
+    for (const part of askingParts(approval)) {
+      const width = part.widths.find((each) => chosen.includes(each));
+      const deciding = width !== undefined ? decidingLineOf(part, [width]) : undefined;
+      if (deciding !== undefined) this.remember(deciding, decision, place);
+      const word = wordRuleOf(part);
+      if (width !== undefined && word !== undefined) this.remember(width, decision, word);
+    }
     return chosen;
   }
 
+  /** Whether nothing is kept. */
+  get empty(): boolean {
+    return this.answers.size === 0;
+  }
+
   /**
-   * The narrowest remembered answer among a part's widths — at a width kept at a place only where
-   * `placesOf` says the part is about places all of which lie there. `placesOf(kind, width)` is what
-   * the part is about for a line of that width (`PartPlaces.of`); absent, a placed answer covers nothing.
+   * The answer kept at the narrowest of `widths` — one kept at a place only where `placesOf` says the
+   * part is about places all of which lie there. `placesOf(kind, width)` is what the part is about for
+   * that line (`PartPlaces.of`); absent, a placed answer covers nothing. For what is judged by a chain of
+   * lines of its own — a runner's gate, a background start, a server's tool, unreadable code; every other
+   * part is looked up in the set with these {@link over} it.
    */
   answerFor(
     widths: readonly string[],
     placesOf?: ((kind: PlaceKind, width: string) => readonly string[]) | undefined,
     options: PlaceOptions = {},
-  ): { width: string; decision: "allow" | "deny"; place?: string } | undefined {
+  ): KeptAnswer | undefined {
     for (const width of widths) {
-      const kept = this.answers.get(width.trim().replace(/\s+/g, " ").toLowerCase());
+      const kept = this.answers.get(lineKey(width));
       if (kept === undefined) continue;
-      const placed = Object.fromEntries([...kept].filter(([place]) => place !== ""));
+      const placed = Object.fromEntries([...kept].filter(([place]) => place !== "").map(([place, decision]) => [place, modeFromWord(decision)]));
       const kind = placeKindOf(width);
       const about = kind !== undefined && placesOf !== undefined ? placesOf(kind, width) : [];
       if (kind !== undefined && about.length > 0 && Object.keys(placed).length > 0) {
         const resolved = resolvePlaces(placed, kind, about, options);
-        // A refusal kept at one of its places refuses the part, whatever its other places are; an
-        // allowance holds only where it covers all of them.
+        // A refusal kept at one of its places refuses the part, whatever its other places are; anything
+        // else holds only where it covers all of them.
         if (resolved.decision !== undefined && (resolved.unmatched.length === 0 || resolved.decision === "deny")) {
           const deciding = resolved.matches.find((match) => match.decision === resolved.decision) ?? resolved.matches[0]!;
-          return { width, decision: resolved.decision, place: deciding.place };
+          return { width, decision: wordOfMode(resolved.decision), place: deciding.place };
         }
       }
       const anywhere = kept.get("");
@@ -363,15 +405,43 @@ export class CommandGrants {
     return undefined;
   }
 
-  /** What is kept, by width — and `width @ place` for an answer kept at a place. */
-  list(): Record<string, "allow" | "deny"> {
-    const out: Record<string, "allow" | "deny"> = {};
+  /** The answer kept on exactly this line at exactly this place (everywhere, when none is given). */
+  at(line: string | undefined, place?: string): KeptAnswer | undefined {
+    if (line === undefined) return undefined;
+    const decision = this.answers.get(lineKey(line))?.get(place === undefined || place === PLACE_ANYWHERE ? "" : place);
+    return decision === undefined ? undefined : { width: line, decision, ...(place !== undefined && place !== PLACE_ANYWHERE ? { place } : {}) };
+  }
+
+  /** `set` with these answers over it: a line's own mode replaced where one is kept everywhere, its places joined. */
+  over(set: ShellPermissionSet): ShellPermissionSet {
+    if (this.answers.size === 0) return set;
+    const entries: Record<string, PermissionSetMode> = { ...set.entries };
+    const places: Record<string, Record<string, PermissionSetMode>> = { ...(set.places ?? {}) };
+    for (const [key, kept] of this.answers) {
+      // As the set spells the line: `mcp__Notes__x` is kept in lower case, and is that line.
+      const line = Object.keys(entries).find((each) => lineKey(each) === key) ?? Object.keys(places).find((each) => lineKey(each) === key) ?? key;
+      for (const [place, decision] of kept) {
+        if (place === "") entries[line] = modeFromWord(decision);
+        else places[line] = { ...(places[line] ?? {}), [place]: modeFromWord(decision) };
+      }
+    }
+    return { entries, ...(Object.keys(places).length > 0 ? { places } : {}), ...(set.other !== undefined ? { other: set.other } : {}) };
+  }
+
+  /** What is kept, by line — and `line @ place` for an answer kept at a place. */
+  list(): Record<string, string> {
+    const out: Record<string, string> = {};
     for (const [width, kept] of this.answers) for (const [place, decision] of kept) out[place === "" ? width : `${width} @ ${place}`] = decision;
     return out;
   }
 
   clear(): void {
     this.answers.clear();
+  }
+
+  /** Take over what `other` keeps, its answer standing where both have one. */
+  absorb(other: CommandGrants): void {
+    for (const [line, kept] of other.answers) for (const [place, mode] of kept) this.remember(line, mode, place);
   }
 
   /**
@@ -382,7 +452,7 @@ export class CommandGrants {
   forget(keys: readonly string[]): void {
     for (const key of keys) {
       const at = key.indexOf(" @ ");
-      const width = (at < 0 ? key : key.slice(0, at)).trim().replace(/\s+/g, " ").toLowerCase();
+      const width = lineKey(at < 0 ? key : key.slice(0, at));
       const place = at < 0 ? "" : key.slice(at + 3).trim();
       const kept = this.answers.get(width);
       if (kept === undefined) continue;
@@ -391,6 +461,11 @@ export class CommandGrants {
     }
   }
 }
+
+const lineKey = (line: string): string => line.trim().replace(/\s+/g, " ").toLowerCase();
+/** A kept answer's word as a line's mode: a name that is no fixed word is a function's. */
+const modeFromWord = (word: string): PermissionSetMode => (word === "allow" || word === "ask" || word === "deny" ? word : { function: word });
+const wordOfMode = (mode: PermissionSetMode): string => (typeof mode === "string" ? mode : mode.function);
 
 export interface DecideCommandOptions {
   /**
@@ -405,6 +480,10 @@ export interface DecideCommandOptions {
   permissionSetSource?: string | undefined;
   /** Answers remembered for this run, by part width — and by place, where one was chosen. */
   grants?: CommandGrants | undefined;
+  /** What somebody described a command as doing with its files (`commandUses.ts`). Absent: only what ships. */
+  described?: DescribedCommands | undefined;
+  /** Whether a file is there, for the describe window's guesses. Never decides anything. */
+  exists?: ((path: string) => boolean) | undefined;
   /**
    * The stack {@link permissionSet} was composed from (decision 0023 §2.6) and who set each line —
    * what a part's row names as its layer (`decidedBy.layer`, §2.7), and what the approval lists for
@@ -511,7 +590,9 @@ function sshHostOf(command: ParsedCommand): string | undefined {
  * The branches a `git push` line pushes to, as a branch place reads them (`origin:main`, or `main`
  * where no remote is named): each refspec's destination, `refs/heads/` taken off. Empty when the line
  * names no refspec — the current branch, which is git's to know — so its places say nothing and the
- * line below answers (decision 0023 §3.4).
+ * line below answers (decision 0023 §3.4). A refspec beside others that names no branch by itself
+ * (`git push origin HEAD claude/x`) is a place nothing could read, which only `**` answers: judged by
+ * `claude/x` alone, the push of whatever HEAD is would go through on its word.
  */
 export function pushedBranchesOf(command: ParsedCommand): string[] {
   if (command.program !== "git" || command.subcommand !== "push") return [];
@@ -530,14 +611,20 @@ export function pushedBranchesOf(command: ParsedCommand): string[] {
   }
   const [remote, ...refspecs] = operands;
   const out: string[] = [];
+  let unread = false;
   for (const refspec of refspecs) {
     const bare = refspec.replace(/^\+/, "");
     const colon = bare.indexOf(":");
-    const destination = (colon === -1 ? bare : bare.slice(colon + 1) || bare.slice(0, colon)).replace(/^refs\/heads\//, "");
-    if (destination === "" || destination === "HEAD" || destination.startsWith("refs/")) continue;
+    // git reads `heads/main` as `refs/heads/main`, and `@` as HEAD.
+    const destination = (colon === -1 ? bare : bare.slice(colon + 1) || bare.slice(0, colon)).replace(/^(refs\/)?heads\//, "");
+    if (/^refs\/tags\//.test(destination)) continue;
+    if (destination === "" || destination === "HEAD" || destination === "@" || destination.startsWith("refs/") || /[*$`]/.test(destination)) {
+      unread = true;
+      continue;
+    }
     out.push(remote !== undefined ? `${remote}:${destination}` : destination);
   }
-  return out;
+  return unread && out.length > 0 ? [...out, unknownProgramPlace("whatever HEAD is")] : out;
 }
 
 /**
@@ -697,11 +784,11 @@ function runnerPart(part: ClassifiedPart, gate: { mode: PermissionSetMode; line:
     ...(layer !== undefined ? { layer } : {}),
     reason: reference !== undefined ? `the permission set's '${gate.line}'${at} is decided by the function '${reference}'` : `the permission set's '${gate.line}'${at} is ${modeWord(gate.mode)}`,
   };
-  if (verdict === "asks") {
-    const remembered = options.grants?.answerFor(widths, where.of, where.options);
-    if (remembered !== undefined) {
-      verdict = remembered.decision === "allow" ? "allowed" : "denied";
-      decidedBy = { source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, ...(remembered.place !== undefined ? { place: remembered.place } : {}), reason: rememberedReason(remembered) };
+  if (verdict === "asks" || verdict === "function") {
+    const kept = keptOver(options.grants?.answerFor(widths, where.of, where.options), gate.line, widths);
+    if (kept !== undefined) {
+      verdict = kept.verdict;
+      decidedBy = decidedByKept(kept);
     }
   }
   const program = command.words?.[command.programIndex ?? 0];
@@ -722,25 +809,133 @@ function runnerPart(part: ClassifiedPart, gate: { mode: PermissionSetMode; line:
 }
 
 /**
- * Does a refusal kept "for this run" at `width` stand over what a part's set allowed (decision 0023
- * §2.6: runtime is newer than every layer but the tools layer)? Over nothing decided — no built-in, no
- * set — yes. Over a set's line: not one the TOOLS layer set, which is newer still; and, line against
- * line, the more specific wins (§2.2) — a part's widths are its lines narrowest first, so the kept
- * width stands where it is at least as narrow as the deciding line, and over any line that is no width
- * of the part (`shell`, `other`, the standard tool a utility is), which is less specific than all.
+ * What a part is about, for an ANSWER kept about it: the files it names, and nothing else, where it
+ * names some — "Only cp, in build" is about where `cp` writes, not about the folder the line stands in,
+ * which a command's line of a set is also about.
  */
-function runtimeOutranks(composed: Composed, width: string, widths: readonly string[]): boolean {
-  if (composed.source === "default") return true;
-  if (composed.source !== "permissionSet" || composed.layer === TOOLS_LAYER) return false;
-  const norm = (subject: string): string => normalizeSubject(subject).toLowerCase();
-  const all = widths.map(norm);
-  const line = composed.entry !== undefined ? all.indexOf(norm(composed.entry)) : -1;
-  return line < 0 || all.indexOf(norm(width)) <= line;
+function answeredPlacesOf(part: ClassifiedPart, where: PartPlaces): PartPlaces {
+  if (part.paths.length === 0 || (part.kind !== "tool" && part.kind !== "redirect" && part.kind !== "script")) return where;
+  return { ...where, of: (kind, line) => (kind === "path" ? where.of(kind, SCRIPT_SUBJECT) : where.of(kind, line)) };
+}
+
+/** Where unreadable code is known to come from: the files that print it — never the folder, which says nothing of it. */
+function unreadPlacesOf(part: ClassifiedPart, where: PartPlaces): PartPlaces {
+  return { of: (kind) => (kind === "path" && part.paths.length > 0 ? where.of(kind, SCRIPT_SUBJECT) : []), ...(where.options !== undefined ? { options: where.options } : {}) };
+}
+
+/**
+ * `set` without the places of `shell` that were answered for this very program: `shell: { ".env": ask }`
+ * asked about `node .env`, and the answer kept on `node` at that place is about the same files, nearer.
+ */
+function withoutAnswered(set: ShellPermissionSet, grants: CommandGrants, part: ClassifiedPart): ShellPermissionSet {
+  const held = set.places?.[SHELL_SUBJECT];
+  if (part.kind !== "command" || held === undefined) return set;
+  const left = Object.fromEntries(Object.entries(held).filter(([place]) => !part.widths.some((width) => width !== SHELL_SUBJECT && grants.at(width, place) !== undefined)));
+  return Object.keys(left).length === Object.keys(held).length ? set : { ...set, places: { ...set.places, [SHELL_SUBJECT]: left } };
+}
+
+/** The place on `shell`'s line that asked about a word of another program's command, when one did. */
+const wordRuleOf = (part: Pick<CommandPart, "kind" | "widths" | "decidedBy">): string | undefined =>
+  part.kind === "command" && part.decidedBy.entry === SHELL_SUBJECT && part.widths[0] !== SHELL_SUBJECT ? part.decidedBy.place : undefined;
+
+/** The line an answer about a part keeps its places on: the permission's own — its tool, `script`, or the command. */
+const answerLineOf = (part: ClassifiedPart): string => (part.kind === "tool" || part.kind === "redirect" ? part.tool! : part.kind === "script" ? SCRIPT_SUBJECT : (part.widths[0] ?? part.subject));
+
+/** The places of `lines` that would still ask, refuse or be a function's, of one kind — what a kept answer has to outrank. */
+export function rulesOn(set: Pick<ShellPermissionSet, "places"> | undefined, lines: ReadonlyArray<string | undefined>, kind: PlaceKind): string[] {
+  const out: string[] = [];
+  for (const line of new Set(lines)) {
+    const places = line !== undefined && set?.places !== undefined && Object.hasOwn(set.places, line) ? set.places[line] : undefined;
+    if (places === undefined || line === undefined) continue;
+    const spec = TOOL_SPEC_BY_NAME.get(line);
+    for (const [key, mode] of Object.entries(places)) {
+      if (mode === "allow") continue;
+      const at = placeOfKey(key, spec);
+      if ((at.kind ?? placeKindOf(line)) === kind) out.push(at.place);
+    }
+  }
+  return out;
+}
+
+/** Where a part that asks acts, and the places an answer about it may be kept at (decision 0023 §3.8, amended 2026-12-30). */
+function whereOf(part: ClassifiedPart, judged: Composed, where: PartPlaces, set: ShellPermissionSet | undefined, options: PlaceWidthOptions): CommandPart["where"] {
+  if (part.kind === "env" || part.noRequest === true) return undefined;
+  if (part.unmodelled !== undefined) return unreadWhereOf(part.unread, unreadPlacesOf(part, where).of("path", UNPARSED_SUBJECT), options);
+  const line = answerLineOf(part);
+  const kind = placeKindOf(line);
+  if (kind === undefined) return undefined;
+  const at = answeredPlacesOf(part, where);
+  const spec = TOOL_SPEC_BY_NAME.get(line);
+  const resource = (spec?.dimensions ?? []).length > 0 ? where.resource?.(line) : undefined;
+  const calls = resource?.[kind] ?? at.of(kind, line);
+  if (calls.length === 0) return undefined;
+  const lines = [judged.entry, line];
+  const decided = judged.source === "permissionSet" && judged.place !== undefined ? placeOfKey(judged.place, spec) : undefined;
+  const own = answerPlacesOf(kind, calls, { ...options, rules: rulesOn(set, lines, kind), asked: decided !== undefined && (decided.kind ?? kind) === kind ? decided.place : undefined });
+  const more = resource === undefined ? [] : otherWheresOf(spec!, resource, (each) => rulesOn(set, lines, each), options);
+  // A word of the command matched a place of `shell`'s: the answer speaks for that rule too, wherever it is kept.
+  const word = part.kind === "command" && judged.entry === SHELL_SUBJECT && line !== SHELL_SUBJECT ? judged.place : undefined;
+  if (word !== undefined) for (const width of own) if (width.place !== word && !(width.also ?? []).includes(word)) width.also = [...(width.also ?? []), word];
+  return { kind, at: calls[0]!, widths: own, ...protectionOf(kind, calls, options), ...(more.length > 0 ? { more } : {}) };
+}
+
+/** What this project protects, for a branch the card draws — and the pattern that protects one of these. */
+export function protectionOf(kind: PlaceKind, calls: readonly string[], options: PlaceOptions): { protected?: { patterns: string[]; by?: string } } {
+  const patterns = kind === "branch" ? options.protectedBranches?.() : undefined;
+  if (patterns === undefined) return {};
+  const by = calls.map((call) => protectedByOf(call, patterns)).find((each) => each !== undefined);
+  return { protected: { patterns: [...patterns], ...(by !== undefined ? { by } : {}) } };
 }
 
 /** What a person reads for an answer remembered for this run — at its place, where it was kept at one. */
-function rememberedReason(remembered: { width: string; decision: "allow" | "deny"; place?: string }): string {
-  return `'${remembered.width}'${remembered.place !== undefined ? ` in ${remembered.place}` : ""} was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run`;
+function rememberedReason(remembered: KeptAnswer): string {
+  const at = remembered.place !== undefined ? ` in ${remembered.place}` : "";
+  switch (remembered.decision) {
+    case "allow":
+    case "deny":
+      return `'${remembered.width}'${at} was ${remembered.decision === "allow" ? "allowed" : "denied"} for this conversation`;
+    case "ask":
+      return `'${remembered.width}'${at} was set to ask for this conversation`;
+    default:
+      return `'${remembered.width}'${at} was left to the function '${remembered.decision}' for this conversation`;
+  }
+}
+
+/**
+ * The kept answer that speaks for a part judged by a chain of lines of its own, narrowest first: not one
+ * on a line less specific than the line that decided (`mcp__figma` under `mcp__figma__delete`).
+ */
+function keptOver(kept: KeptAnswer | undefined, entry: string | undefined, widths: readonly string[]): Composed | undefined {
+  if (kept === undefined) return undefined;
+  const at = entry !== undefined ? widths.findIndex((width) => lineKey(width) === lineKey(entry)) : -1;
+  return at >= 0 && widths.findIndex((width) => lineKey(width) === lineKey(kept.width)) > at ? undefined : keptOf(kept);
+}
+
+/** A kept answer as what a part says decided it. */
+export function decidedByKept(kept: Composed): CommandPart["decidedBy"] {
+  return {
+    source: kept.source,
+    ...(kept.entry !== undefined ? { entry: kept.entry } : {}),
+    ...(kept.verdict === "function" && kept.function !== undefined ? { function: kept.function } : {}),
+    ...(kept.place !== undefined ? { place: kept.place } : {}),
+    ...(kept.layer !== undefined ? { layer: kept.layer } : {}),
+    reason: kept.reason,
+  };
+}
+
+/** A kept answer as a part's answer. */
+export function keptOf(remembered: KeptAnswer): Composed {
+  const mode = modeFromWord(remembered.decision);
+  const reference = modeFunction(mode);
+  return {
+    verdict: verdictOfMode(mode),
+    source: "remembered",
+    entry: remembered.width,
+    layer: RUNTIME_LAYER,
+    ...(reference !== undefined ? { function: reference } : {}),
+    ...(remembered.place !== undefined ? { place: remembered.place } : {}),
+    reason: rememberedReason(remembered),
+  };
 }
 
 /**
@@ -749,8 +944,9 @@ function rememberedReason(remembered: { width: string; decision: "allow" | "deny
  * piece acts, and never a function — else an answer remembered for this run at that width, else the
  * line's `ask`. `undefined` when nothing speaks: the piece asks as the parser says.
  */
-function unreadableAnswerOf(judging: ShellPermissionSet | undefined, options: DecideCommandOptions, why: string): Composed | undefined {
-  const line = judging !== undefined ? answerOfLines(judging, [UNPARSED_SUBJECT]) : undefined;
+function unreadableAnswerOf(judging: ShellPermissionSet | undefined, options: DecideCommandOptions, why: string, part?: { text?: string | undefined; where?: PartPlaces }): Composed | undefined {
+  // Where it is known what prints the code (`eval "$(./setup.sh)"`), a place may name that file.
+  const line = judging !== undefined ? answerOfLines(judging, [UNPARSED_SUBJECT], part?.where) : undefined;
   const mode = line?.mode !== undefined && modeFunction(line.mode) === undefined ? line.mode : undefined;
   const verdict = mode !== undefined ? verdictOfMode(mode) : undefined;
   const fromLine = (): Composed => {
@@ -758,15 +954,19 @@ function unreadableAnswerOf(judging: ShellPermissionSet | undefined, options: De
     return { verdict: verdict!, source: "permissionSet", entry: UNPARSED_SUBJECT, ...(layer !== undefined ? { layer } : {}), reason: `${why} — the permission set's '${UNPARSED_SUBJECT}' is ${modeWord(mode!)}` };
   };
   if (verdict === "allowed" || verdict === "denied") return fromLine();
-  const remembered = options.grants?.answerFor([UNPARSED_SUBJECT]);
-  if (remembered !== undefined) {
-    return { verdict: remembered.decision === "allow" ? "allowed" : "denied", source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, reason: `${why} — ${rememberedReason(remembered)}` };
+  // This exact line, then where its code comes from, then any.
+  const exact = part?.text !== undefined ? options.grants?.at(UNPARSED_SUBJECT, exactLinePlace(part.text)) : undefined;
+  const remembered = exact ?? options.grants?.answerFor([UNPARSED_SUBJECT], part?.where?.of, part?.where?.options);
+  // Never a function: nobody can tell it what the code is.
+  if (remembered !== undefined && modeFunction(modeFromWord(remembered.decision)) === undefined) {
+    const kept = keptOf(exact !== undefined ? { width: remembered.width, decision: remembered.decision } : remembered);
+    return { ...kept, reason: `${why} — ${exact !== undefined ? `this line was ${remembered.decision === "allow" ? "allowed" : remembered.decision === "deny" ? "denied" : "set to ask"} for this conversation` : rememberedReason(remembered)}` };
   }
   return verdict === "asks" ? fromLine() : undefined;
 }
 
 /** A part's answer while it is being composed: the layer that gave it is kept beside it. */
-interface Composed {
+export interface Composed {
   verdict: CommandPartVerdict;
   source: CommandPartDecider;
   reason: string;
@@ -854,27 +1054,30 @@ function judgePart(policy: JairaPolicy, part: ClassifiedPart, options: DecideCom
   if (part.noRequest === true) return undefined;
   const judging = options.permissionSet;
 
+  /** (1) a start JaiRA could not follow, then (2) the part's own lines and the shell's places at its words. */
+  const answerIn = (set: ShellPermissionSet, at: PartPlaces): Composed | undefined => {
+    let out: Composed | undefined;
+    const escape = part.command !== undefined && startsUntracked(part.command) ? untrackedAnswerOf(set, part.command, at) : undefined;
+    const answer = escape?.mode !== undefined ? escape : lookUp(set, part, at);
+    if (answer.mode !== undefined) {
+      out = composedOf({ ...answer, mode: answer.mode }, part, options.stack);
+      // What a refused escape can do instead, said to the agent.
+      if (escape?.mode !== undefined && out.verdict === "denied") out = { ...out, reason: `${out.reason} — ${ESCAPE_REASON}` };
+    }
+    const touched = argumentAnswerOf(set, part, at);
+    if (touched?.mode !== undefined) {
+      const fromPlaces = composedOf({ ...touched, mode: touched.mode }, part, options.stack);
+      if (out === undefined || isStricter(fromPlaces.verdict, out.verdict)) out = fromPlaces;
+    }
+    return out;
+  };
+
   // With no set at all, a variable still asks (decision 0007 §4) and anything else is allowed.
   let composed: Composed =
     part.kind === "env"
       ? { verdict: "asks", source: "default", reason: `it sets ${part.subject.slice(part.subject.indexOf(" ") + 1)}, which can change what runs after it` }
       : { verdict: "allowed", source: "default", reason: "no permission set judges it" };
-
-  if (judging !== undefined) {
-    // (1) a start JaiRA could not follow, then (2) the part's own lines.
-    const escape = part.command !== undefined && startsUntracked(part.command) ? untrackedAnswerOf(judging, part.command, where) : undefined;
-    const answer = escape?.mode !== undefined ? escape : lookUp(judging, part, where);
-    if (answer.mode !== undefined) {
-      composed = composedOf({ ...answer, mode: answer.mode }, part, options.stack);
-      // What a refused escape can do instead, said to the agent.
-      if (escape?.mode !== undefined && composed.verdict === "denied") composed = { ...composed, reason: `${composed.reason} — ${ESCAPE_REASON}` };
-    }
-    const touched = argumentAnswerOf(judging, part, where);
-    if (touched?.mode !== undefined) {
-      const fromPlaces = composedOf({ ...touched, mode: touched.mode }, part, options.stack);
-      if (isStricter(fromPlaces.verdict, composed.verdict)) composed = fromPlaces;
-    }
-  }
+  if (judging !== undefined) composed = answerIn(judging, where) ?? composed;
 
   // (3) what the parser cannot vouch for asks — unless a line it does match refuses it: `git -c x reset
   // --hard` is still `git reset --hard`, and a flag the parser cannot model must not soften a refusal to a question.
@@ -884,35 +1087,28 @@ function judgePart(policy: JairaPolicy, part: ClassifiedPart, options: DecideCom
   }
   if (part.unmodelled !== undefined && composed.verdict !== "denied") {
     const why = part.kind === "unparsed" ? `command could not be parsed (${part.unmodelled})` : part.unmodelled;
-    composed = unreadableAnswerOf(judging, options, why) ?? { verdict: "asks", source: "parser", reason: why };
+    composed = unreadableAnswerOf(judging, options, why, { ...(part.unread !== undefined ? { text: part.unread } : {}), where: unreadPlacesOf(part, where) }) ?? { verdict: "asks", source: "parser", reason: why };
   }
 
-  // (4) remembered for this run — at the part's place, where the answer was kept at one. The runtime
-  // layer stands over every set below it (decision 0023 §2.6 step 4), so a refusal kept "for this
-  // run" also refuses what a layer below ALLOWS at a line no more specific than the width it was kept
-  // at; an allowance only settles what asks — it never lifts a refusal (invariant 28).
-  if (part.unmodelled === undefined && composed.verdict !== "denied") {
-    const remembered = options.grants?.answerFor(part.widths, where.of, where.options);
-    if (remembered !== undefined && (composed.verdict === "asks" || (remembered.decision === "deny" && runtimeOutranks(composed, remembered.width, part.widths)))) {
-      composed = {
-        verdict: remembered.decision === "allow" ? "allowed" : "denied",
-        source: "remembered",
-        entry: remembered.width,
-        layer: RUNTIME_LAYER,
-        ...(remembered.place !== undefined ? { place: remembered.place } : {}),
-        reason: rememberedReason(remembered),
-      };
-    }
-  }
-
-  // A refusal kept "for this run" at a width an unknown word could make this is a line like the set's.
-  if (part.unmodelled === undefined && part.command !== undefined && composed.verdict !== "denied" && composed.layer !== TOOLS_LAYER && options.grants !== undefined) {
-    const kept = [...new Set(Object.keys(options.grants.list()).map((key) => key.split(" @ ")[0]!))];
-    for (const { entry, word } of possibleCommandEntries({ entries: Object.fromEntries(kept.map((width) => [width, "deny" as const])) }, part.command)) {
-      const remembered = options.grants.answerFor([entry.key], where.of, where.options);
-      if (remembered?.decision !== "deny") continue;
-      composed = { verdict: "denied", source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, ...(remembered.place !== undefined ? { place: remembered.place } : {}), reason: `${rememberedReason(remembered)}${possiblyBecause(word.value)}`, possibly: word.value };
-      break;
+  // (4) kept for this conversation: the same lookup, with the kept answers laid over the set
+  // ({@link CommandGrants.over}). One decides here when it is what that lookup answers with — so a rule
+  // for a narrower place, or a line naming the command, still speaks for itself. It settles what asks or
+  // what a function would decide; over what the set ALLOWS it only tightens, and never over the
+  // conversation's own lines, which are newer (decision 0023 §2.6 step 4). A refusal stands (invariant 28).
+  const grants = options.grants;
+  if (grants !== undefined && !grants.empty && part.unmodelled === undefined && composed.verdict !== "denied") {
+    const next = answerIn(withoutAnswered(grants.over(judging ?? { entries: {} }), grants, part), answeredPlacesOf(part, where));
+    const kept = next !== undefined ? grants.at(next.entry, next.place) : undefined;
+    const open = composed.verdict === "asks" || composed.verdict === "function";
+    if (next !== undefined && kept !== undefined && (open || (isStricter(next.verdict, composed.verdict) && composed.layer !== TOOLS_LAYER))) {
+      composed = { ...keptOf(kept), ...(next.matched !== undefined ? { matched: next.matched } : {}), ...(next.possibly !== undefined ? { possibly: next.possibly, reason: `${rememberedReason(kept)}${possiblyBecause(next.possibly)}` } : {}) };
+    } else if (open && next?.verdict === "allowed") {
+      // Its places are allowed between them: some by a kept answer, the rest by the set.
+      composed = { ...next, source: "remembered", layer: RUNTIME_LAYER, reason: "allowed at every place it is about, by the permission set and by what was answered for this conversation" };
+    } else if (open && composed.possibly !== undefined) {
+      // A line its unknown word only MIGHT match asked: an answer about the command as it is written settles it.
+      const written = grants.answerFor(part.widths, where.of, where.options);
+      if (written !== undefined) composed = keptOf(written);
     }
   }
 
@@ -978,11 +1174,8 @@ function backgroundPart(started: ReadonlyArray<{ command?: ParsedCommand; where:
         reason: options.permissionSet === undefined ? "no permission set judges a start that keeps running, so it asks" : `the permission set has no '${BACKGROUND_LINE}' line, and a start that keeps running asks`,
       };
     }
-    if (composed.verdict === "asks") {
-      const remembered = options.grants?.answerFor(widths);
-      if (remembered !== undefined) {
-        composed = { verdict: remembered.decision === "allow" ? "allowed" : "denied", source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, reason: rememberedReason(remembered) };
-      }
+    if (composed.verdict === "asks" || composed.verdict === "function") {
+      composed = keptOver(options.grants?.answerFor(widths), composed.entry, widths) ?? composed;
     }
     if (worst === undefined || VERDICT_RANK[composed.verdict] > VERDICT_RANK[worst.composed.verdict]) worst = { composed, widths, ...(start.command !== undefined ? { command: start.command } : {}) };
   }
@@ -1125,8 +1318,15 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
   const elsewhere = here !== undefined && taken.functions !== undefined ? directoriesOf(taken, dialect, here, options) : undefined;
   for (const request of taken.requests) {
     if (unlooked.some((span) => inside(request.span, span))) continue;
-    const classified = classifyRequest(request, dialect);
+    const classified = classifyRequest(request, dialect, options.described);
     if (classified === undefined) continue;
+    if (classified.unmodelled !== undefined) {
+      // The whole line, not the piece: `rm $(./setup.sh)` is not what was answered about `eval "$(./setup.sh)"`.
+      classified.unread = line;
+      // `eval "$(./setup.sh)"`: what runs is what that file prints, so it is where the code comes from.
+      const from = taken.requests.flatMap((each) => (each !== request && inside(each.span, request.span) && !inside(request.span, each.span) ? (classifyRequest(each, dialect) ?? { kind: "command", paths: [] }) : []));
+      classified.paths = from.flatMap((each) => (each.kind === "script" ? each.paths : []));
+    }
     const opened = request.kind === "command" ? request.opened : undefined;
     // `npm run lint` is what its script runs: read where — and, unless a command line naming it
     // decides it here, what — before it is judged.
@@ -1134,8 +1334,10 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
     const runs = !named || namedWithPlaces(options.permissionSet, classified.command!) ? scriptRunsFor(classified, here, options) : undefined;
     // `find docs -exec rm {} +` removes under `docs`: `{}` stands for the places the find walks.
     if (classified.command?.program === "find" && classified.via?.at(-1) !== "find") findRoots = classified.paths.length > 0 ? classified.paths : ["."];
-    else if (classified.via?.at(-1) === "find" && classified.paths.includes("{}")) classified.paths = classified.paths.flatMap((p) => (p === "{}" ? findRoots : [p]));
-    let where = partPlacesOf(classified, here, runs?.map((run) => run.dir), placeOptions, options.expand);
+    else if (classified.via?.at(-1) === "find") {
+      for (const each of [classified, ...(classified.needs ?? [])]) if (each.paths.includes("{}")) each.paths = each.paths.flatMap((p) => (p === "{}" ? findRoots : [p]));
+    }
+    const where = partPlacesOf(classified, here, runs?.map((run) => run.dir), placeOptions, options.expand);
     // What a backgrounded line starts, for its `shell --run_in_background` part below: every request but a
     // runner that opens what it runs (that comes next, as requests of its own) and what is no request.
     if (options.background === true && opened === undefined && classified.noRequest !== true && classified.kind !== "env") {
@@ -1169,30 +1371,53 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
         const inner = decideCommand(policy, scriptLine, "posix", { ...options, cwd: run.dir, root: run.dir, places: placeOptions, scriptDepth: (options.scriptDepth ?? 0) + 1, background: false });
         const base = parts.length;
         for (const part of inner.parts.parts) {
-          const { within, ...rest } = part;
+          const { within, needOf, ...rest } = part;
           const under = within !== undefined ? within + base : runner;
-          parts.push({ ...rest, span: classified.span, matched: classified.matched, via: [...(classified.via ?? []), through, ...(part.via ?? [])], ...(under !== undefined ? { within: under } : {}) });
+          parts.push({ ...rest, span: classified.span, matched: classified.matched, via: [...(classified.via ?? []), through, ...(part.via ?? [])], ...(under !== undefined ? { within: under } : {}), ...(needOf !== undefined ? { needOf: needOf + base } : {}) });
           commands.push(classified.command);
         }
       }
       continue;
     }
-    let judged = judgePart(policy, classified, options, here, where);
-    for (const dir of elsewhere?.(request.span) ?? []) {
-      if (judged === undefined || judged.verdict === "denied") break;
-      if (dir === here) continue;
-      const there = partPlacesOf(classified, dir, runs?.map((run) => run.dir), placeOptions, options.expand);
-      const answer = judgePart(policy, classified, options, dir, there);
-      if (answer === undefined || !isStricter(answer.verdict, judged.verdict)) continue;
-      judged = answer;
-      where = there;
-    }
+    const runDirs = runs?.map((run) => run.dir);
+    const stand = here;
+    /** One part judged where the line stands — and everywhere else its function is called from, the strictest kept. */
+    const judgedAt = (each: ClassifiedPart, at: ReturnType<typeof partPlacesOf>): { judged: Composed | undefined; where: ReturnType<typeof partPlacesOf> } => {
+      let judged = judgePart(policy, each, options, stand, at);
+      let where = at;
+      for (const dir of elsewhere?.(request.span) ?? []) {
+        if (judged === undefined || judged.verdict === "denied") break;
+        if (dir === stand) continue;
+        const there = partPlacesOf(each, dir, runDirs, placeOptions, options.expand);
+        const answer = judgePart(policy, each, options, dir, there);
+        if (answer === undefined || !isStricter(answer.verdict, judged.verdict)) continue;
+        judged = answer;
+        where = there;
+      }
+      return { judged, where };
+    };
+    const own = judgedAt(classified, where);
     // `cd infra && rm x` is about `infra/x`: the directory moves for what follows it on the line.
     if (classified.noRequest === true && DIRECTORY_CHANGERS.includes(classified.command?.program ?? "") && classified.paths[0] !== undefined && here !== undefined) {
       const target = options.expand?.(classified.paths[0]) ?? classified.paths[0];
       here = isAbsolutePath(target) ? target : absolutize(target, here);
     }
-    if (judged === undefined) continue;
+    if (own.judged === undefined) continue;
+    const primary = parts.length;
+    push(classified, own.judged, own.where, runner);
+    // What else the same words need, each at its own places (`sed -i`: write, then read).
+    for (const need of classified.needs ?? []) {
+      const answered = judgedAt(need, partPlacesOf(need, stand, runDirs, placeOptions, options.expand));
+      if (answered.judged !== undefined) push(need, answered.judged, answered.where, runner, primary);
+    }
+    // What the command does with its files is offered to be described where it is asked about.
+    if (classified.uses !== undefined && parts.slice(primary).some((part) => part.verdict === "asks" || part.verdict === "function")) {
+      const exists = (path: string): boolean => options.exists?.(isAbsolutePath(path) || stand === undefined ? path : absolutize(path, stand)) === true;
+      parts[primary]!.uses = { ...classified.uses, arguments: classified.uses.arguments.map((each) => (each.use === undefined ? { ...each, guess: guessedUse(each, exists) } : each)) };
+    }
+  }
+  /** One judged request as a part of the approval. */
+  function push(classified: ClassifiedPart, judged: Composed, where: ReturnType<typeof partPlacesOf>, runner: number | undefined, needOf?: number): void {
     // A command is named by the entry that decided it (`git commit`, or `git`), unless that entry is a fallback.
     const byEntry = judged.source === "permissionSet" && judged.possibly === undefined && judged.matched !== undefined && judged.entry !== undefined;
     // What is underlined: the words of the entry that decided; for the floor, a built-in ask or a
@@ -1206,10 +1431,8 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
         : byName && judged.source === "builtin"
           ? subjectWordSpans(classified.command!, classified.subject)
           : classified.matched);
-    // Where an asking part acts, and the widths "for this run" may keep its answer at (§3.8).
-    const placeLine = classified.widths[0] ?? classified.subject;
-    const placeKind = placeKindOf(placeLine);
-    const at = judged.verdict === "asks" && placeKind !== undefined ? where.primary(placeKind, placeLine) : undefined;
+    // Where a part somebody may be asked about acts, and the places its answer may be kept at (§3.8).
+    const acts = judged.verdict === "asks" || judged.verdict === "function" ? whereOf(classified, judged, where, options.permissionSet, { ...placeOptions, ...(packageOf !== undefined ? { packageOf } : {}) }) : undefined;
     parts.push({
       span: classified.span,
       matched: underlined,
@@ -1240,9 +1463,11 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
       },
       // What could not be read is remembered as such: its own widths were never what judged it (step 3).
       widths: classified.unmodelled !== undefined ? [UNPARSED_SUBJECT] : classified.widths,
-      ...(at !== undefined && placeKind !== undefined ? { where: { kind: placeKind, at, widths: placeWidthsOf(placeKind, at, { ...placeOptions, ...(packageOf !== undefined ? { packageOf } : {}) }) } } : {}),
+      ...(acts !== undefined ? { where: acts } : {}),
+      ...(classified.names !== undefined && classified.unmodelled === undefined ? { names: classified.names } : {}),
       ...(classified.via !== undefined ? { via: classified.via } : {}),
       ...(runner !== undefined ? { within: runner } : {}),
+      ...(needOf !== undefined ? { needOf } : {}),
     });
     commands.push(classified.command);
   }
@@ -1285,7 +1510,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
   // A piece of the line nobody could read, with no part of its own: the whole line stands for it, and
   // is answered as any unreadable piece is — by the `unparsed` line, or for this run, or by a person.
   if (taken.unparsed && line.trim().length > 0 && !parts.some((part) => part.kind === "unparsed")) {
-    const answer = unreadableAnswerOf(options.permissionSet, options, unreadReason);
+    const answer = unreadableAnswerOf(options.permissionSet, options, unreadReason, { text: line });
     parts.push({
       span: { start: 0, end: line.length },
       matched: [{ start: 0, end: line.length }],
@@ -1298,6 +1523,7 @@ function decideReading(policy: JairaPolicy, line: string, dialect: CommandDialec
           ? { source: answer.source, ...(answer.entry !== undefined ? { entry: answer.entry } : {}), ...(answer.layer !== undefined ? { layer: answer.layer } : {}), reason: answer.reason }
           : { source: "parser", reason: unreadReason },
       widths: [UNPARSED_SUBJECT],
+      where: unreadWhereOf(line, [], placeOptions),
     });
     commands.push(undefined);
   }
@@ -1426,6 +1652,14 @@ export interface CompilePolicyOptions {
    */
   worktree?: string;
   /**
+   * The branches the project protects — what `$UNPROTECTED` on a line leaves out: `now` as a push is
+   * judged (`undefined` where it is not known), `ready` waited for before one is, so the first push of a
+   * conversation is not asked about only because nothing had been read yet. Absent: not known.
+   */
+  protectedBranches?: { now(): readonly string[] | undefined; ready(): Promise<void> };
+  /** What a command does with its files, as this conversation, the project or the person described it — read as each line is judged. */
+  described?: DescribedCommands;
+  /**
    * Above this many bytes, a tool that produces content asks instead of just keeping it.
    *
    * `config.artifacts.askAboveBytes`, threaded here because the decision belongs to the policy even
@@ -1509,6 +1743,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
     ...(options.workspaceRoot !== undefined ? { root: options.workspaceRoot } : {}),
     named: namedPlacesOf(options.workspaceRoot, options.worktree),
     ...(machine !== undefined ? { facts: machine.facts } : {}),
+    ...(options.protectedBranches !== undefined ? { protectedBranches: () => options.protectedBranches!.now() } : {}),
   };
   // A shell line's pids are those of where it runs: this machine's natively, and nothing this engine can
   // read inside WSL or a container — there, a pid is about no one program.
@@ -1604,6 +1839,8 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
         scopeOf: partScopeFor(options.scopes, options.workspaceRoot),
         // `$AGENT_WORKSPACE` is the calling agent's folder.
         places: placesForCall(linePlaceOptions, input),
+        ...(options.described !== undefined ? { described: options.described } : {}),
+        ...(native ? { exists: existsSync } : {}),
         ...(options.workspaceRoot !== undefined ? { root: options.workspaceRoot } : {}),
         ...(cwd !== undefined ? { cwd } : {}),
         // Started to keep running: our `shell`, or Claude's own `Bash`, whose raw input reaches here as
@@ -1734,6 +1971,7 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
   const judgeCall: ScopeNarrowing = (tool, input, authored) => {
     // What a refusal by the tool's mode reads its line from — the gate decides the mode after this.
     noteJudgedUnder(input, authored as PermissionsDecl | undefined);
+    if (input !== null && typeof input === "object") JUDGED_BY.set(input, compiled);
     // A list's rows the set asks about, put to the person once (`askToShow`).
     const reveal = input !== null && typeof input === "object" ? REVEALS.get(input) : undefined;
     if (reveal !== undefined) {
@@ -1797,6 +2035,9 @@ export function compilePolicy(policy: JairaPolicy, options: CompilePolicyOptions
    * every other call, and every other set, pays nothing.
    */
   const preparePrograms = async (tool: { name: string; readOnly?: boolean }, input: FunctionInputs, authored: Parameters<ScopeNarrowing>[2]): Promise<void> => {
+    // What a push is about is a branch, and whether it is protected is git's and the forge's to say.
+    const line = commandOf((input ?? {}) as Record<string, unknown>);
+    if (options.protectedBranches !== undefined && (line !== undefined ? /\bpush\b/.test(line) : TOOL_SPEC_BY_NAME.get(standardOfAnyNative(tool.name) ?? tool.name)?.scope === "branch")) await options.protectedBranches.ready();
     if (machine === undefined || !machinePlacesIn(authored as PermissionsDecl | undefined, options.permissionSet)) return;
     const reading = readingOf(tool.name, input, dialect, native);
     if (reading !== undefined) await machine.read(reading);
@@ -2044,8 +2285,8 @@ export function flagCallDecision(tool: string, input: unknown, answer: FlagLineA
   const widths = callFlagWidthsOf(tool, input);
   const text = widths[0]!;
   const span: TextSpan = { start: 0, end: text.length };
-  const remembered = grants?.answerFor(widths);
-  const verdict: CommandPartVerdict = remembered === undefined ? "asks" : remembered.decision === "allow" ? "allowed" : "denied";
+  const kept = keptOver(grants?.answerFor(widths), answer.subject, widths);
+  const verdict: CommandPartVerdict = kept?.verdict ?? "asks";
   const layer = layerOfLine(stack, answer.subject, answer.place);
   const at = answer.place !== undefined ? ` in ${answer.place}` : "";
   const part: CommandPart = {
@@ -2056,8 +2297,8 @@ export function flagCallDecision(tool: string, input: unknown, answer: FlagLineA
     subject: text,
     verdict,
     decidedBy:
-      remembered !== undefined
-        ? { source: "remembered", entry: remembered.width, layer: RUNTIME_LAYER, reason: rememberedReason(remembered) }
+      kept !== undefined
+        ? decidedByKept(kept)
         : { source: "permissionSet", entry: answer.subject, ...(answer.place !== undefined ? { place: answer.place } : {}), ...(layer !== undefined ? { layer } : {}), reason: `the permission set's '${answer.subject}'${at} asks` },
     widths,
   };
@@ -2117,7 +2358,7 @@ export function leftRunningVerdict(
       verdict = isFunctionMode(named.mode) ? "ask" : VERDICT_WORD[verdictOfMode(named.mode)];
       if (verdict === "ask") {
         const remembered = options.grants?.answerFor(backgroundWidthsOf(command?.kind === "command" ? command.command : undefined));
-        if (remembered !== undefined) verdict = remembered.decision;
+        if (remembered !== undefined) verdict = VERDICT_WORD[keptOf(remembered).verdict];
       }
     }
     if (rank[verdict] > rank[worst]) worst = verdict;
@@ -2251,6 +2492,16 @@ export interface CompiledSet {
 /** The block each call was judged under, by its input — what a `mode` refusal reads its line from. */
 const JUDGED_UNDER = new WeakMap<object, PermissionsDecl>();
 
+/** The policy each call was judged by, by its input — see {@link judgedByOf}. */
+const JUDGED_BY = new WeakMap<object, ExecPolicy>();
+
+/** What a call was judged by and under: what a parked one is judged by again where nobody holds a newer block for it (`ApprovalHub.rejudge`). */
+export function judgedByOf(input: unknown): { policy: ExecPolicy; block: PermissionsDecl | undefined } | undefined {
+  if (input === null || typeof input !== "object") return undefined;
+  const policy = JUDGED_BY.get(input);
+  return policy !== undefined ? { policy, block: JUDGED_UNDER.get(input) } : undefined;
+}
+
 /** Keep the block a call is being judged under, for {@link modeLineOf}. */
 function noteJudgedUnder(input: unknown, block: PermissionsDecl | undefined): void {
   if (block !== undefined && input !== null && typeof input === "object") JUDGED_UNDER.set(input, block);
@@ -2369,6 +2620,12 @@ export function forgetCallDecisions(input: unknown): void {
   FUNCTION_CALLS.delete(input);
   APPROVAL_REASONS.delete(input);
   JUDGED_UNDER.delete(input);
+  JUDGED_BY.delete(input);
+}
+
+/** Forget only which function a call was put to: another now decides it. */
+export function forgetFunctionCall(input: unknown): void {
+  if (input !== null && typeof input === "object") FUNCTION_CALLS.delete(input);
 }
 
 /** The function a call is decided by, kept by the narrowing against the call's own input. */
@@ -2416,19 +2673,10 @@ export function decideMcpCall(tool: string, permissionSet: PermissionSet, source
           ? `the permission set's '${answer.line}' is decided by the function '${reference}'`
           : `the permission set's '${answer.line}' is ${modeWord(answer.mode)}`,
   };
-  // Remembered for this run: settles a call that asks, as it settles a shell part — never a denied one,
-  // never one a function decides.
-  if (composed.verdict === "asks") {
-    const remembered = grants?.answerFor(widths);
-    if (remembered !== undefined) {
-      composed = {
-        verdict: remembered.decision === "allow" ? "allowed" : "denied",
-        source: "remembered",
-        entry: remembered.width,
-        layer: RUNTIME_LAYER,
-        reason: `'${remembered.width}' was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run`,
-      };
-    }
+  // Kept for this conversation: settles a call that asks, or that a function would decide, as it settles
+  // a shell part — never a denied one.
+  if (composed.verdict === "asks" || composed.verdict === "function") {
+    composed = keptOver(grants?.answerFor(widths), composed.entry, widths) ?? composed;
   }
   const span: TextSpan = { start: 0, end: tool.length };
   // The words that matched: the whole name for its own line, the server's part of it for the server's.
@@ -2528,9 +2776,8 @@ export function decideMappedMcpCall(tool: string, input: unknown, mapping: McpTo
       ...(reference !== undefined ? { function: reference } : {}),
       reason: reference !== undefined ? `the permission set's '${own.line}' is decided by the function '${reference}'` : `the permission set's '${own.line}' is ${modeWord(own.mode)}`,
     };
-    if (composed.verdict === "asks") {
-      const remembered = judges.grants?.answerFor([tool, server]);
-      if (remembered !== undefined) composed = { verdict: remembered.decision === "allow" ? "allowed" : "denied", source: "remembered", entry: remembered.width, reason: `'${remembered.width}' was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run` };
+    if (composed.verdict === "asks" || composed.verdict === "function") {
+      composed = keptOver(judges.grants?.answerFor([tool, server]), composed.entry, [tool, server]) ?? composed;
     }
     parts.push(
       part(composed.verdict, tool, "mcp", { source: composed.source, ...(composed.entry !== undefined ? { entry: composed.entry } : {}), ...(composed.function !== undefined ? { function: composed.function } : {}), reason: composed.reason }, [tool, server], {
@@ -2565,11 +2812,13 @@ export function decideMappedMcpCall(tool: string, input: unknown, mapping: McpTo
   const where = judges.scope?.(call.tool, call.input);
   if (where === "deny" && composed.verdict !== "denied") composed = { verdict: "denied", source: "scope", reason: `'${tool}' counts as ${call.tool}, and the scope tables refuse where it would act` };
   else if (where === "ask" && VERDICT_RANK[composed.verdict] < VERDICT_RANK.asks) composed = { verdict: "asks", source: "scope", reason: `'${tool}' counts as ${call.tool}, and the scope tables ask where it would act` };
-  if (composed.verdict === "asks") {
-    const remembered = judges.grants?.answerFor([call.tool]);
-    if (remembered !== undefined) composed = { verdict: remembered.decision === "allow" ? "allowed" : "denied", source: "remembered", entry: remembered.width, reason: `'${remembered.width}' was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run` };
-  }
   const spec = TOOL_SPEC_BY_NAME.get(call.tool);
+  // What it would act on, as the standard tool: the same places, so an answer about files covers it.
+  const acts = placeKindOf(call.tool) !== undefined ? callPlacesOf(spec, call.input) : [];
+  if (composed.verdict === "asks" || composed.verdict === "function") {
+    const remembered = judges.grants?.answerFor([call.tool], () => acts);
+    if (remembered !== undefined) composed = keptOf(remembered);
+  }
   const paths = (spec?.pathArgs ?? []).flatMap((arg) => (typeof call.input[arg] === "string" ? [call.input[arg] as string] : []));
   const url = (spec?.urlArgs ?? []).map((arg) => call.input[arg]).find((value): value is string => typeof value === "string");
   parts.push(

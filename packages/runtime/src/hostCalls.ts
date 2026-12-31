@@ -19,7 +19,7 @@
  */
 import type { JsonValue, RecordStore } from "@declarative-ai/exec";
 import { ASK_USER_TOOL } from "@declarative-ai/agents-api";
-import { APPROVAL_PROMPT_FUNCTION, PERMISSION_CHECK, partApproval, type CommandApproval, type PartAnswer } from "@jaira/shared";
+import { APPROVAL_PROMPT_FUNCTION, PERMISSION_CHECK, linesOfAnswer, partApproval, type AnswerLines, type CommandApproval, type PartAnswer } from "@jaira/shared";
 
 /**
  * What `approve_tool_call` was called with, as the record keeps it — the WHOLE request, because the
@@ -46,7 +46,8 @@ export interface ApprovalCallInput {
 
 /** How it was answered — the `data` on its result. */
 export interface ApprovalCallAnswer {
-  decision: "allow" | "deny";
+  /** `continue`: they left it to a permission function, which was asked next. */
+  decision: "allow" | "deny" | "continue";
   /** How far the answer reached, as the person chose it (`once`, `workflow-run`, …). */
   scope: string;
   /** "For this run", for a shell line: the widths of its asking parts the answer covers. */
@@ -152,6 +153,8 @@ export function approvalResultEntries(callId: string, calledBy: string | undefin
   const words =
     answer.decision === "allow"
       ? "allowed"
+      : answer.decision === "continue"
+      ? "left to a permission function"
       : answer.by === "permissions"
         ? "denied: the permissions changed while it waited"
         : answer.by === "person"
@@ -344,15 +347,28 @@ export function unansweredAsksOf(entries: readonly JsonValue[]): UnansweredAsk[]
   return out;
 }
 
+/** One answer to keep again: the lines it keeps, or — given before answers were lines — its widths. */
+export interface RememberedAnswer {
+  parts: JsonValue;
+  decision: "allow" | "deny";
+  remember: string[];
+  place?: string;
+  lines?: AnswerLines;
+  /** When it was given. */
+  at?: number;
+}
+
 /**
- * What the person answered "for this run" about the parts of shell lines, as the record keeps it: each
+ * What the person answered "for this conversation" about the parts of calls, as the record keeps it: each
  * `approve_tool_call` whose result the PERSON gave with widths to remember, paired with the parts its
  * call carried. What a run resumed in a new process remembers again (`ApprovalHub.rememberAgain`).
  */
-export function rememberedAnswersOf(entries: readonly JsonValue[]): Array<{ parts: JsonValue; decision: "allow" | "deny"; remember: string[]; place?: string }> {
+export function rememberedAnswersOf(entries: readonly JsonValue[]): RememberedAnswer[] {
   const parts = new Map<string, JsonValue>();
-  const out: Array<{ parts: JsonValue; decision: "allow" | "deny"; remember: string[]; place?: string }> = [];
+  const out: RememberedAnswer[] = [];
   for (const entry of entries) {
+    const at = atOf(entry);
+    const when = at !== undefined ? { at } : {};
     for (const part of partsOf(entry)) {
       if (part["type"] === "tool_use" && part["name"] === APPROVAL_PROMPT_FUNCTION && typeof part["id"] === "string") {
         const asked = (part["input"] as { parts?: JsonValue } | undefined)?.parts;
@@ -368,19 +384,16 @@ export function rememberedAnswersOf(entries: readonly JsonValue[]): Array<{ part
           const approval = asked as unknown as CommandApproval;
           if (!Array.isArray(approval.parts)) continue;
           for (const row of answer.answers) {
-            if (typeof row.part !== "number" || row.reach === "once" || (row.decision !== "allow" && row.decision !== "deny")) continue;
-            out.push({
-              parts: partApproval(approval, row.part) as unknown as JsonValue,
-              decision: row.decision,
-              remember: typeof row.width === "string" ? [row.width] : [],
-              ...(typeof row.place === "string" && row.place !== "" ? { place: row.place } : {}),
-            });
+            const part = typeof row.part === "number" ? approval.parts[row.part] : undefined;
+            const lines = part !== undefined && Array.isArray(part.widths) ? linesOfAnswer(part, row) : undefined;
+            if (lines === undefined) continue;
+            out.push({ parts: partApproval(approval, row.part) as unknown as JsonValue, decision: row.decision === "allow" ? "allow" : "deny", remember: [], lines, ...when });
           }
           continue;
         }
         if (!Array.isArray(answer.remember)) continue;
         if (answer.decision !== "allow" && answer.decision !== "deny") continue;
-        out.push({ parts: asked, decision: answer.decision, remember: answer.remember, ...(typeof answer.place === "string" && answer.place !== "" ? { place: answer.place } : {}) });
+        out.push({ parts: asked, decision: answer.decision, remember: answer.remember, ...when, ...(typeof answer.place === "string" && answer.place !== "" ? { place: answer.place } : {}) });
       }
     }
   }

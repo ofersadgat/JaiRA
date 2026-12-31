@@ -308,10 +308,10 @@ function heldWordsOf(kind: WorkKind, entry: WorkEntry, shell: Said): Said[] {
 }
 
 /** How it was answered — its result's `data` — or `undefined` while it waits. */
-export function approvalAnswerOf(entry: ToolEntry): { decision: "allow" | "deny"; scope: string; by: "person" | "stopped" | "closed" | "abandoned" | "permissions"; waitedMs: number } | undefined {
+export function approvalAnswerOf(entry: ToolEntry): { decision: "allow" | "deny" | "continue"; scope: string; by: "person" | "stopped" | "closed" | "abandoned" | "permissions"; waitedMs: number } | undefined {
   const data = entry.detail as { decision?: unknown; scope?: unknown; by?: unknown; waitedMs?: unknown } | undefined;
   if (data === undefined || data === null || typeof data !== "object") return undefined;
-  if (data.decision !== "allow" && data.decision !== "deny") return undefined;
+  if (data.decision !== "allow" && data.decision !== "deny" && data.decision !== "continue") return undefined;
   return {
     decision: data.decision,
     scope: typeof data.scope === "string" ? data.scope : "once",
@@ -331,7 +331,7 @@ export function approvalAboutOf(entry: ToolEntry): { command?: string; tool?: st
 }
 
 /** How far an answer reached, in a person's words. */
-const REACH: Record<string, string> = { once: "once", run: "for this run", session: "for this session", always: "always" };
+const REACH: Record<string, string> = { once: "once", run: "for this conversation", session: "for this session", always: "always" };
 
 /**
  * An approval as a row reads it (the person, 2026-09-26, round 1's option A): its verdict as the name —
@@ -359,6 +359,8 @@ export function approvalWordsOf(entry: ToolEntry, waiting = true): { name: strin
     return { name: "Not answered", preview: `${why} while it waited${after}`, tone: "warn", mark: "cut" };
   }
   const who = about.asker !== undefined ? `by you, for ${about.asker}` : "by you";
+  // The person did not judge it: the function they left it to is asked next, and says what it decided.
+  if (answer.decision === "continue") return { name: "Left to a function", preview: `${who}${after}`, tone: "plain", mark: "ok" };
   const reach = REACH[answer.scope] ?? answer.scope;
   return answer.decision === "allow"
     ? { name: "Approved", preview: `${who} · ${reach}${after}`, tone: "plain", mark: "ok" }
