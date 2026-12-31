@@ -780,7 +780,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 <StopButton t={t} title="End this conversation" onPress={onEnd!} />
               ) : null}
               {(busy === true && onStop !== undefined && !canSend) || ending ? null : (
-                <SendButton t={t} spent={spent} title={sendTitleOf(spent, busy, down)} disabled={(draft.trim() === "" && files.length === 0) || !canSend} onPress={send} />
+                <SendButton t={t} spent={spent} title={sendTitleOf(spent, busy, down)} disabled={(draft.trim() === "" && files.length === 0) || !canSend} onPress={() => send()} />
               )}
             </View>
           </View>
