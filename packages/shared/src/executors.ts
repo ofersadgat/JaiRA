@@ -438,6 +438,8 @@ export interface ModelParametersView {
   budget?: { minimum?: number; maximum?: number } | false;
   /** The `reasoning` part of its parameters schema, for SchemaForm to draw — absent when unknown. */
   reasoningSchema?: JsonValue;
+  /** What it takes when it is asked for a picture: a JSON Schema over those settings. Absent: it makes none. */
+  pictures?: JsonValue;
   /** Where the levels come from, for a person: `claude 2.1.142`, `codex 0.147.0`, `Anthropic's model list`… */
   from?: string;
 }
@@ -477,6 +479,14 @@ export interface CatalogModelView {
   hidden?: boolean;
 }
 
+/** A model that makes pictures: its whole id (`openai/gpt-image-2`), and everything it does. */
+export interface PictureModelView {
+  id: string;
+  types: Array<"text" | "image" | "image_edit">;
+  /** `$0.04 a picture`. */
+  price?: string;
+}
+
 /** One catalog source's row. */
 export interface CatalogSourceView {
   name: string;
@@ -507,7 +517,9 @@ export interface CatalogStatusView {
   /**
    * The bare ids of the models the catalog knows on the native routes (`claude-opus-5-5`,
    * `gpt-5.6-terra`), newest first — what a model field's box suggests. Read from the table, so
-   * the snapshot's models are here before any refresh has run.
+   * the snapshot's models are here before any refresh has run. Those that only make pictures are not.
    */
   modelIds: string[];
+  /** The models that make pictures, of every route, from the table as `modelIds` is. */
+  pictureModels?: PictureModelView[];
 }

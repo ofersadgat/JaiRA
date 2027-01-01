@@ -14,6 +14,7 @@
  * provider                                  enabled
  * ├── API provider                          credential
  * │   ├── Anthropic
+ * │   ├── OpenAI
  * │   ├── OpenRouter
  * │   └── Local server                      baseURL, structured output, launch command
  * ├── Embedded weights                      weights
@@ -139,6 +140,16 @@ export const MODEL_PROVIDERS: ProviderSpec[] = [
     credential: "required",
     suggestedCredential: "ANTHROPIC_API_KEY",
     levels: [apiProviderLevel("ANTHROPIC_API_KEY")],
+  },
+  {
+    id: "openai",
+    title: "OpenAI",
+    hint: "OpenAI's models, those that make pictures among them, billed to an API key. Serves every model id starting openai/.",
+    family: "model",
+    location: { kind: "route", key: "openai" },
+    credential: "required",
+    suggestedCredential: "OPENAI_API_KEY",
+    levels: [apiProviderLevel("OPENAI_API_KEY")],
   },
   {
     id: "openrouter",

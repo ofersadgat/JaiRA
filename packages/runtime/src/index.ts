@@ -86,6 +86,7 @@ export * from "./machineTools";
 export { AndroidPhones, NO_SDK, scrcpyServer, type AndroidPhone, type AndroidPhonesOptions } from "./phone/phones";
 export { SCRCPY_FILE, type PhoneFrame, type PhoneSession } from "./phone/scrcpy";
 export * from "./ciArtifacts";
+export * from "./keptPictures";
 export * from "./ciLog";
 export * from "./artifactSink";
 export * from "./secrets";

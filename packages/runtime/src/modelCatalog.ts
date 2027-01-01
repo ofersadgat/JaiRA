@@ -18,6 +18,7 @@ import {
   catalogRowForGguf,
   deriveIdentity,
   makeAnthropicModelsSource,
+  makeOpenRouterPictureSource,
   makeOpenRouterSources,
   ModelInfo,
   REASONING_EFFORTS,
@@ -25,8 +26,10 @@ import {
   type CatalogSource,
   type FetchText,
   type ModelInfoInterface,
+  type PicturePrice,
   type RefreshReport,
 } from "@declarative-ai/llm";
+import { typesOf } from "@declarative-ai/llm/names";
 import type { JsonValue } from "@declarative-ai/json";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
@@ -37,6 +40,7 @@ import type {
   JairaAgentConfig,
   JairaModelConfig,
   ModelParametersView,
+  PictureModelView,
   ProbeResult,
 } from "@jaira/shared";
 import type { SecretResolver } from "./secrets";
@@ -91,7 +95,8 @@ export const fetchCatalogText: FetchText = async (url, init) => {
  * Every route this configuration can reach, as sources in the order they MERGE — a later source's
  * fields win where two state one (decision 0009 §3):
  *
- *  1. OpenRouter, and its mirrors of the native routes (which only fill, never overwrite);
+ *  1. OpenRouter, its mirrors of the native routes (which only fill, never overwrite), and what makes
+ *     pictures there, with OpenAI's own among them;
  *  2. Anthropic's `/v1/models`, when the anthropic route has a key;
  *  3. each agent a check found working that lists its models (agents-cli's `agentCliModelSources`, the
  *     same every app over declarative-ai lists: claude, codex, opencode), by the configured binary — and
@@ -101,7 +106,7 @@ export const fetchCatalogText: FetchText = async (url, init) => {
 export function catalogSources(inputs: CatalogInputs, deps: CatalogSourceDeps = {}): PlannedSource[] {
   const fetchText = deps.fetchText ?? fetchCatalogText;
   const routes = inputs.models?.routes ?? {};
-  const out: PlannedSource[] = makeOpenRouterSources(fetchText).map((source) => ({ source, fingerprint: "openrouter" }));
+  const out: PlannedSource[] = [...makeOpenRouterSources(fetchText), makeOpenRouterPictureSource(fetchText)].map((source) => ({ source, fingerprint: "openrouter" }));
 
   const anthropicKey = modelRouterOptions(inputs.models, inputs.secrets).anthropicApiKey;
   if (anthropicKey !== undefined) out.push({ source: makeAnthropicModelsSource(fetchText, anthropicKey), fingerprint: digest(anthropicKey) });
@@ -408,10 +413,21 @@ function budgetRange(reasoning: JsonValue | undefined): { minimum?: number; maxi
 const dollars = (amount: number): string => `$${Number(amount.toFixed(amount < 1 ? 3 : 2))}`;
 const priceOf = (input: number, output: number): string => (input === 0 && output === 0 ? "free" : `${dollars(input)} in, ${dollars(output)} out`);
 
+/** What one picture costs, from a model's list of prices. Nothing when none is listed for the picture itself. */
+export function picturePriceOf(prices: readonly PicturePrice[] = []): string | undefined {
+  const made = prices.filter((price) => price.of === "output_image");
+  for (const [per, words, times] of [["image", "a picture", 1], ["megapixel", "a megapixel", 1], ["token", "a million picture tokens", 1e6]] as const) {
+    const of = made.filter((price) => price.per === per).map((price) => price.usd);
+    if (of.length > 0) return `${new Set(of).size > 1 ? "from " : ""}${dollars(Math.min(...of) * times)} ${words}`;
+  }
+  return undefined;
+}
+
 /** Every source this machine could ask, in the order they merge — the Catalog section's rows. */
 export const CATALOG_SOURCE_NAMES = [
   "openrouter-models",
   "openrouter-native-mirrors",
+  "openrouter-pictures",
   "anthropic-models",
   "claude-cli-models",
   "claude-code-models",
@@ -428,6 +444,7 @@ const SOURCE_TEXT: Record<(typeof CATALOG_SOURCE_NAMES)[number], { asks: string;
     missing: "",
     fix: "check this machine can reach openrouter.ai, then Refresh",
   },
+  "openrouter-pictures": { asks: "OpenRouter's models that make pictures, and their prices", missing: "", fix: "check this machine can reach openrouter.ai, then Refresh" },
   "anthropic-models": {
     asks: "Anthropic's /v1/models with the anthropic route's key",
     changesWith: "the key changes",
@@ -532,8 +549,24 @@ export function catalogStatusView(opts: {
     ...(last !== undefined ? { lastAt: last.at, tookMs: last.tookMs } : {}),
     sources,
     modelIds: nativeModelIds(table),
+    pictureModels: pictureModelsIn(table),
   };
 }
+
+/** The models that make pictures, newest first within each route. */
+export function pictureModelsIn(table: ModelInfo = ModelInfo.instance): PictureModelView[] {
+  return table
+    .list()
+    .filter((row) => row.pictures !== undefined && row.available !== false)
+    .sort((a, b) => a.route.localeCompare(b.route) || (b.releasedAt ?? 0) - (a.releasedAt ?? 0) || a.model.localeCompare(b.model))
+    .map((row) => {
+      const price = picturePriceOf(row.pictures!.prices);
+      return { id: `${row.route}/${row.model}`, types: typesOf(row) as PictureModelView["types"], ...(price !== undefined ? { price } : {}) };
+    });
+}
+
+/** It makes pictures and writes nothing: no chat can be held with it. */
+export const onlyPictures = (row: ModelInfoInterface): boolean => row.pictures !== undefined && !typesOf(row).includes("text");
 
 /**
  * The bare ids the catalog knows on the native routes, newest first — what a preset candidate's box
@@ -541,7 +574,7 @@ export function catalogStatusView(opts: {
  * when its alias is listed too: the alias is what a person writes.
  */
 export function nativeModelIds(table: ModelInfo = ModelInfo.instance): string[] {
-  const rows = table.list().filter((row) => (row.route === "anthropic" || row.route === "openai") && row.available !== false);
+  const rows = table.list().filter((row) => (row.route === "anthropic" || row.route === "openai") && row.available !== false && !onlyPictures(row));
   const ids = new Set(rows.map((row) => row.model));
   return rows
     .filter((row) => !(/-\d{8}$/.test(row.model) && ids.has(row.model.replace(/-\d{8}$/, ""))))

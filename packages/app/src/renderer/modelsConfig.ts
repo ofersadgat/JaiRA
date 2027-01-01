@@ -46,6 +46,13 @@ export const MODEL_ROUTES: RouteSpec[] = [
     credential: "ANTHROPIC_API_KEY",
   },
   {
+    key: "openai",
+    label: "OpenAI",
+    hint: "OpenAI's models, billed to an API key. Serves every model id starting openai/.",
+    fields: ["credential"],
+    credential: "OPENAI_API_KEY",
+  },
+  {
     key: "openrouter",
     label: "OpenRouter",
     hint: "One key for many providers. Serves every model id starting openrouter/.",

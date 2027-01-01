@@ -21,6 +21,7 @@ export function modelFactsOf(view: ModelParametersView | undefined): CallModelFa
     ...(view?.levels !== undefined ? { levels: view.levels } : {}),
     noReasoning,
     noBudget,
+    ...(view?.pictures !== undefined ? { pictures: view.pictures as Record<string, unknown> } : {}),
     notes: [
       ...(view?.via !== undefined ? [view.via] : []),
       ...(noReasoning ? [`${view!.resolved} takes no reasoning request, so nothing set here is sent.`] : noBudget ? [`No thinking budget: ${view!.resolved} takes a level only.`] : []),

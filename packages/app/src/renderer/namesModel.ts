@@ -5,7 +5,7 @@
  */
 import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { withSpeech, type Names, type NamesConfig } from "@declarative-ai/llm/names";
-import { speechStanding, type ModelOption, type NameChanges, type Standing } from "@mist-weaver-framework/settings-ui/names/model";
+import { speechStanding, typeOfIn, type ModelOption, type NameChanges, type Standing } from "@mist-weaver-framework/settings-ui/names/model";
 import {
   CONFIG_LAYERS,
   EXECUTOR_TITLES,
@@ -77,7 +77,12 @@ export function modelOptionsOf(snapshot: AvailabilitySnapshot, catalog: CatalogS
     if (route !== "local" && route !== "embedded") return [];
     return source.models.filter((model) => model.hidden !== true).map((model): ModelOption => ({ id: model.id.startsWith(`${route}/`) ? model.id : `${route}/${model.id}`, group: routeTitle(route) }));
   });
-  return [...new Map([...native, ...own].map((one) => [one.id, one])).values()];
+  const pictures = (catalog?.pictureModels ?? []).flatMap((model): ModelOption[] => {
+    const at = standing(model.id);
+    const option = (group: string): ModelOption => ({ id: model.id, group, types: model.types, ...(model.price !== undefined ? { note: model.price } : {}) });
+    return unchecked ? [option("Pictures")] : at !== undefined && "through" in at ? [option(at.through)] : [];
+  });
+  return [...new Map([...native, ...pictures, ...own].map((one) => [one.id, one])).values()];
 }
 
 /** The speech models served here, by name. */
@@ -92,7 +97,7 @@ export function standingHere(snapshot: AvailabilitySnapshot, speech: SpeechConfi
 /** Every name in effect, with the routes and models they may ask. */
 export function namesHere(config: ConfigView, snapshot: AvailabilitySnapshot, models: readonly ModelOption[]): Names {
   const routes = [...new Set([...MODEL_ROUTES.map((one) => one.key), ...Object.keys(routesOf(snapshot)), ...snapshot.executors.map((one) => one.name)])];
-  return withSpeech({ ...namesBlockOf(config.effective), routes, models: models.map((one) => one.id) }, speechHere(config));
+  return withSpeech({ ...namesBlockOf(config.effective), routes, models: models.map((one) => one.id), typeOf: typeOfIn(models) }, speechHere(config));
 }
 
 /** What the layers other than `layer` state, whoever wrote them: whether a name is still there without it. */
@@ -100,6 +105,12 @@ export function othersOf(config: ConfigView, layer: ConfigLayer): NamesConfig {
   const docs = CONFIG_LAYERS.filter((one) => one !== layer).map((one) => namesBlockOf(config[one]));
   return { aliases: Object.assign({}, ...docs.map((doc) => doc.aliases)) as never, families: Object.assign({}, ...docs.map((doc) => doc.families)) as never };
 }
+
+/** What to say where a name asks for a picture and nothing here makes one. */
+export const NO_PICTURES = {
+  image: "Nothing here makes pictures yet: that needs an OpenRouter or OpenAI key, under Sources.",
+  image_edit: "Nothing here edits pictures yet: that needs an OpenRouter or OpenAI key, under Sources.",
+};
 
 /** A change as paths under `models`, for `saveModels`. */
 export function namesPatch(changes: NameChanges): ModelPatch {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ModelInfo, parametersFromNames } from "@declarative-ai/llm";
 import type { ProbeResult } from "@jaira/shared";
-import { catalogStatusView, describedFrom, levelsSummary, nativeModelIds, reasoningViewOf, versionOf, type CatalogSourceStatus } from "../src";
+import { catalogStatusView, describedFrom, levelsSummary, nativeModelIds, pictureModelsIn, reasoningViewOf, versionOf, type CatalogSourceStatus } from "../src";
 
 const probe = (name: string, version: string): ProbeResult => ({ name, status: "ok", detail: "", version });
 
@@ -104,6 +104,7 @@ describe("catalogStatusView — the Catalog section", () => {
     expect(view.sources.map((s) => [s.name, s.state])).toEqual([
       ["openrouter-models", "not asked yet"],
       ["openrouter-native-mirrors", "not configured"],
+      ["openrouter-pictures", "not configured"],
       ["anthropic-models", "failed"],
       ["claude-cli-models", "not configured"],
       ["claude-code-models", "not configured"],
@@ -122,6 +123,23 @@ describe("catalogStatusView — the Catalog section", () => {
     const anthropic = view.sources.find((s) => s.name === "anthropic-models")!;
     expect(anthropic).toMatchObject({ error: "HTTP 401", fix: "replace its key here, then Refresh", nextAt: 1000 + 60 * 60 * 1000 });
     expect(view.sources.find((s) => s.name === "local-models")?.error).toBe("no local server URL is set");
+  });
+});
+
+describe("the models that make pictures", () => {
+  const pictures = (prices: object[]) => ({ parameters: { type: "object", properties: {} }, from: { min: 0, max: 4 }, prices }) as never;
+  const t = new ModelInfo([
+    { route: "openai", model: "gpt-image-9", modalities: { input: ["text", "image"], output: ["image"] }, pictures: pictures([{ of: "output_image", per: "token", usd: 0.00003 }]) },
+    { route: "openrouter", model: "a/both", modalities: { input: ["text"], output: ["text", "image"] }, pictures: pictures([{ of: "output_image", per: "image", usd: 0.04, variant: "1K" }, { of: "output_image", per: "image", usd: 0.08, variant: "4K" }]) },
+    { route: "openai", model: "gpt-9", modalities: { input: ["text"], output: ["text"] } },
+  ]);
+
+  it("are listed with what each does and what a picture costs, and never offered to hold a chat", () => {
+    expect(pictureModelsIn(t)).toEqual([
+      { id: "openai/gpt-image-9", types: ["image", "image_edit"], price: "$30 a million picture tokens" },
+      { id: "openrouter/a/both", types: ["text", "image", "image_edit"], price: "from $0.04 a picture" },
+    ]);
+    expect(nativeModelIds(t)).toEqual(["gpt-9"]);
   });
 });
 

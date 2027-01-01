@@ -56,6 +56,8 @@ export const REPLICA_READS = new Set([
   "chat:plan",
   "chat:names",
   "chat:asked",
+  // A picture is a file of the machine the conversation is on: a copy of the conversation says so.
+  "picture:read",
 ]);
 
 /** Pushes that are about one machine and mean nothing on another. */

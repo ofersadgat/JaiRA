@@ -11,6 +11,7 @@ import { useView } from "./useView";
 export const SOURCE_BRAND: Record<string, string> = {
   "openrouter-models": "openrouter",
   "openrouter-native-mirrors": "openrouter",
+  "openrouter-pictures": "openrouter",
   "anthropic-models": "anthropic",
   "claude-cli-models": "claude-cli",
   "claude-code-models": "claude-code",

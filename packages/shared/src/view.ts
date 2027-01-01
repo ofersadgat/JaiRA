@@ -1888,6 +1888,8 @@ export interface ChatThreadView {
   origin?: TaskOrigin;
   /** What this conversation has cost so far (USD), summed from its journal; absent when nothing was priced. */
   costUsd?: number;
+  /** Each picture a message was answered with: its turn, what made it, and what that cost (absent: nobody said). */
+  made?: Array<{ turn: number; model?: string; costUsd?: number }>;
   /**
    * Messages the conversation did not take, oldest first — drawn under the thread as not sent, each
    * with "Send again", as a queued message is drawn with "Send now":

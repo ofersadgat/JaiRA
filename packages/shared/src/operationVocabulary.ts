@@ -17,6 +17,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import type { PermissionSetChoice } from "./permissionSetBuckets";
+import type { SaidPicture } from "./attachedFiles";
 import type { AliasDoc, FamilyDoc, WorkflowSignature } from "@declarative-ai/llm/names";
 import type { ChatPermissionSetDecl } from "./permissionSets";
 import {
@@ -525,6 +526,11 @@ export interface ChatAskedView {
   warns?: string;
   /** The workflow it starts, with what each of its inputs gets. */
   run?: ChatRunView;
+  /**
+   * It is answered with a picture, or starts a workflow that takes one. `from`: the pictures of this
+   * conversation it starts from when none is attached. `needed`: it can't go without one.
+   */
+  picture?: { from: SaidPicture[]; needed: boolean };
 }
 
 /** A workflow a message would start, as the composer asks for what it still needs. */
@@ -538,8 +544,8 @@ export interface ChatRunInput {
   schema: JsonValue;
   description?: string;
   required: boolean;
-  /** What it gets, and from where: the message's words, what went with it, the alias, or the person asked. */
-  from?: "text" | "files" | "alias" | "given";
+  /** What it gets, and from where: the message's words, what went with it, what it is when nothing did, the alias, or the person asked. */
+  from?: "text" | "files" | "default" | "alias" | "given";
   value?: JsonValue;
 }
 
@@ -556,7 +562,7 @@ export interface ChatNamesView {
   loose: string[];
   routes: string[];
   models: string[];
-  /** The aliases and families that don't answer in text, so no chat asks them: a voice, a picture's model. */
+  /** The aliases and families no chat asks: a voice, a dictation model. */
   other?: string[];
   /** What each alias and family comes to now, by name. */
   now: Record<string, NamedModelView>;

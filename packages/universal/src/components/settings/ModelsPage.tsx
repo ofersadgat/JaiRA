@@ -7,7 +7,7 @@ import { catalogLastLine, useCatalogStatus, type CatalogState } from "@jaira/ui/
 import { modelFactsOf } from "@jaira/ui/llmConfigModel";
 import { useModelParameters } from "@jaira/ui/modelParameters";
 import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
-import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, speechHere, standingHere } from "@jaira/ui/namesModel";
+import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, NO_PICTURES, othersOf, routesForOf, speechHere, standingHere } from "@jaira/ui/namesModel";
 import { routesServed } from "@jaira/ui/sourcesModel";
 import { useMachines } from "@jaira/ui/machinesModel";
 import { useShell } from "../../app/shell";
@@ -141,7 +141,7 @@ function useNamesPort({ config, layer, catalog, engines: { speech: spoken } }: N
       routesFor: routesForOf(availability),
       useModelFacts: useFactsOf,
       aboutModel: aboutModelOf(names, standing),
-      cannot: cannotHere(models),
+      cannot: cannotHere(models, NO_PICTURES),
       voices: speechVoicesOf(spoken),
       startsWith: "message",
       layerWord: layerWordOf(layer),

@@ -129,7 +129,8 @@ of JaiRA and mist-weaver-framework hold someone's unfinished work, and JaiRA's t
 | 9 | Comments | framework, Inklings | 3 | the same names in Inklings |
 | 10 | Engines, sources, folders, library | declarative-ai, framework, JaiRA, Inklings | – | Connections and Models in their final places |
 | 11 | Speech by name | declarative-ai, JaiRA, Inklings | 5, 10 | `transcribe` and `speak` as families |
-| 12 | Pictures | declarative-ai, JaiRA | 5 | image families that answer |
+| 12 | Pictures | declarative-ai, framework, JaiRA | 5 | image families that answer |
+| 13 | Pictures made on this machine | declarative-ai, framework, JaiRA | 12 | `image` with nothing sent out |
 
 Steps 1, 4 and 10 depend on nothing and can go at the same time.
 
@@ -401,12 +402,43 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - **Found on the way.** JaiRA's tests could start the Agent SDK's Claude on the person's own sign-in, and one run
   signed it out. `test/setup.ts` now gives every test a Claude folder of its own.
 
-### 12. Pictures (declarative-ai, JaiRA)
+### 12. Pictures (declarative-ai, framework, JaiRA)
 
-- An image call beside the text one, over the providers the AI SDK's `generateImage` reaches, with its record,
-  its cost and a place for the file. Then `image` and `image_edit` have something to choose from.
-- ComfyUI is designed for, not built: it is an engine and a route when it comes. Upscaling, video, music and 3D
-  wait for it.
+Walked through with the person on 2027-01-01, then asked for: "Do step 12, then stop".
+
+- **Where it can be asked.** `@image a red fox` in a chat is answered by a picture in the conversation, and the
+  next message goes back to the chat's own model. A step or a script whose output is declared a picture (a blob whose
+  `contentMediaType` is `image/*`) asks `image`; one that is also given a picture asks `image_edit`.
+- **Who makes it.** OpenRouter and OpenAI: "lets start with existing providers". A model whose catalog row says it
+  gives pictures answers `image`; one that also writes is `text` where text is asked for.
+- **The call** has a prompt, the pictures it starts from, and the settings its model takes: shape or size,
+  resolution, quality, background, format, seed. A setting a model does not take is refused before anything is sent.
+  Nothing is tried a second time by itself once a provider may have charged for it. It can take minutes and be stopped.
+- **Its cost** is what the provider says it charged, else what the catalog's prices come to, else "unknown": never 0.
+- **Its place.** A picture is kept as a file, and the record holds its path, type and hash, never its bytes. A run
+  that was stopped picks up with the picture it has, without paying for it again.
+- **One or many is the signature's.** `image` is one picture. `image[]` is a signature of its own, for an alias or a
+  workflow that gives a list; where one is wanted, its output is written `…[0]`.
+- **An input's default may be an expression**: `"picture": { "default": { "$expr": ".session.images[-1]" } }`. It works on
+  any alias. What is sent with the message wins over it; the composer shows what it picked, and it can be taken
+  off; with nothing found the message fails and says what is missing. A step has no chat, so there it finds nothing.
+- **A picture and a text model.** One attached to this message is sent. One already in the chat, made or attached, is
+  sent only when it is named with an @; otherwise the model is told that it is there. A model that can't see pictures
+  fails the message and says so.
+- **An agent asks for one with `start_task`**, under that tool's own permission: JaiRA ships a one-step workflow
+  that asks `image`. There is no new tool.
+- Inklings and topodiff say, as they do now, that they can't answer with a picture.
+- **Done when** the same `image` family gives a picture from a chat, a step and a script, with its cost.
+
+### 13. Pictures made on this machine
+
+Not built, and step 12 must not stand in its way.
+
+- What is missing: an image engine among the builds, models made of several files, sharing the graphics card with a
+  text model, and the settings such a model has (steps, guidance, LoRAs).
+- What step 12 leaves ready: a source of pictures may take minutes, say how far it is and be stopped, and each model
+  says which settings it takes. The `local` route can already ask any server that speaks OpenAI's image format.
+- A ComfyUI graph is a workflow with inputs and outputs, not a model. Upscaling, video, music and 3D wait for it.
 
 ## What the person decided about it
 
@@ -422,3 +454,14 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 5. **Where an @ counts is a setting**: "I think there should be an option to set the behavior". At the start of a
    message only, or anywhere in it. It is one of the framework's comment settings, so every app has it. It starts
    as "start" in JaiRA and Inklings and as "anywhere" in topodiff, which is what each was going to do.
+
+2027-01-01, about pictures:
+
+6. **Providers first, local later.** "lets start with existing providers"; "i want local pictures and we should make
+   sure the design supports them".
+7. **One or many is not a rule of its own**: "an alias has a signature as does a workflow, so the signature can be one
+   image or many. If you're asking specifically about the image alias, one makes sense."
+8. **A default may be an expression**, "something like `session.images[-1]`".
+9. **A picture reaches a text model when it is asked for**: "Perhaps the user should have to send it to the text model
+   via an @ reference?"
+10. **No new tool for agents**: "there is already a start_task/start_workflow tool which should be able to be used".

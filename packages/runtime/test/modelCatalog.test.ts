@@ -14,7 +14,7 @@ const names = (planned: PlannedSource[]): string[] => planned.map((p) => p.sourc
 
 describe("catalogSources — what this machine asks, in merge order", () => {
   it("asks OpenRouter always, and nothing that needs a key or a binary it has not got", () => {
-    expect(names(catalogSources({ executors: [] }, { sdkClaude: () => undefined }))).toEqual(["openrouter-models", "openrouter-native-mirrors"]);
+    expect(names(catalogSources({ executors: [] }, { sdkClaude: () => undefined }))).toEqual(["openrouter-models", "openrouter-native-mirrors", "openrouter-pictures"]);
   });
 
   it("adds Anthropic's list with a key, each WORKING agent, a local server and embedded weights", () => {
@@ -29,6 +29,7 @@ describe("catalogSources — what this machine asks, in merge order", () => {
     expect(names(planned)).toEqual([
       "openrouter-models",
       "openrouter-native-mirrors",
+      "openrouter-pictures",
       "anthropic-models",
       "claude-cli-models",
       "claude-code-models",
@@ -44,7 +45,7 @@ describe("catalogSources — what this machine asks, in merge order", () => {
 
   it("leaves out an agent whose check failed, and claude-code when the SDK's binary cannot be found", () => {
     const planned = catalogSources({ executors: [ok("claude-code"), { ...ok("codex-cli"), status: "failed" }] }, { sdkClaude: () => undefined });
-    expect(names(planned)).toEqual(["openrouter-models", "openrouter-native-mirrors"]);
+    expect(names(planned)).toEqual(["openrouter-models", "openrouter-native-mirrors", "openrouter-pictures"]);
   });
 
   it("the embedded source's fingerprint moves when a weights file arrives or changes at its path", () => {

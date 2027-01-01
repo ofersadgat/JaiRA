@@ -7,7 +7,7 @@
  * as it is sent. The call itself takes the @s off the message and puts a template round it (`withNames`).
  */
 import { MAX_ASKED_MODELS, PERMISSION_SET_LAYERS_KEY, PERMISSION_SET_REF_KEY, splitAttached, type AlsoModel, type ChatSettings } from "@jaira/shared";
-import { countedMentions, movedBy, readMentions, resolveNames, type AliasDoc, type CallSet, type Facts, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
+import { countedMentions, LAST_PICTURE, movedBy, readMentions, resolveNames, type AliasDoc, type CallSet, type Facts, type InputDefault, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
 
 /** One model an @ asks. */
 export interface ChatAsk {
@@ -30,11 +30,21 @@ export interface AskedRun {
   chosen: boolean;
 }
 
+/** A message answered with a picture (§9). */
+export interface AskedPicture {
+  /** What makes it, where that can be told now. */
+  model?: string;
+  /** What is changed when no picture goes with the message. Absent: nothing is needed. */
+  starts?: InputDefault;
+  /** Whether it can't be made without one to start from. */
+  needed: boolean;
+}
+
 export type AskedByNames =
-  /** The conversation's settings from here; with `run`, this message starts that workflow. */
-  | { settings: ChatSettings; asks: ChatAsk[]; run?: AskedRun; goesOn?: never }
+  /** The conversation's settings from here; with `run`, this message starts that workflow, and with `picture` it is answered with one. */
+  | { settings: ChatSettings; asks: ChatAsk[]; run?: AskedRun; picture?: AskedPicture; goesOn?: never }
   /** One of the models being asked already, by its id (`own`: the conversation's own): it goes on alone. */
-  | { goesOn: string; asks: ChatAsk[]; settings?: never; run?: never }
+  | { goesOn: string; asks: ChatAsk[]; settings?: never; run?: never; picture?: never }
   | { refused: string };
 
 /** The conversation's own model among those asked. */
@@ -73,6 +83,15 @@ export function askedRun(written: string | readonly Piece[] | undefined, names: 
   return { workflow: out.workflow.name, ...(out.workflow.doc !== undefined ? { doc: out.workflow.doc } : {}), steps, chosen: out.picks.length > 0 };
 }
 
+/** What `pieces` make a picture with; nothing where they answer in anything else. */
+export function askedPicture(pieces: string | readonly Piece[], names: Names, facts: Facts = {}): AskedPicture | undefined {
+  const out = resolveNames(pieces, names, { facts, check: "none", bare: true });
+  if ("refused" in out || out.workflow !== undefined || (out.type !== "image" && out.type !== "image_edit")) return undefined;
+  const needed = out.type === "image_edit";
+  const starts = out.picture?.default ?? (needed ? { $expr: LAST_PICTURE } : undefined);
+  return { ...(out.model !== undefined ? { model: out.model } : {}), ...(starts !== undefined ? { starts } : {}), needed };
+}
+
 const naming = (pieces: readonly Piece[]): string[] => pieces.filter((piece) => piece.kind !== "permissions").map((piece) => piece.name);
 
 /** Which of the models asked now an @ names: the one, and only one, whose names hold all of it. */
@@ -105,6 +124,12 @@ export function askedByNames(message: string, settings: ChatSettings, options: {
       const moved = movedBy(settings.model ?? options.declared, mention.pieces, names, facts);
       if ("refused" in moved) return moved;
       return { settings: under(settings, moved), asks: [{ written: mention.written, says: moved.says }], run };
+    }
+    const picture = askedPicture(mention.pieces, names, facts);
+    if (picture !== undefined) {
+      if (mentions.length > 1) return { refused: `'${mention.written}' makes a picture, and is asked by itself: take the other names out` };
+      // A picture answers this message and no other, as a workflow does.
+      return { settings, asks: [{ written: mention.written, says: [] }], picture };
     }
     const moved = movedBy(settings.model ?? options.declared, mention.pieces, names, facts);
     if ("refused" in moved) return moved;

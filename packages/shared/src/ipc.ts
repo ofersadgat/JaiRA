@@ -46,6 +46,7 @@ import type { TaskFastForwardRequest, TaskFastForwardResult, TaskMoveRequest, Ta
 import type { TaskConnectRequest, TaskConnectResult, TaskConnectUndoRequest, TaskConnectUndoResult } from "./connect";
 import type { InputProvenance, InputSourcesRequest, InputSourcesResponse, TaskAdoptRequest, TaskAdoptResult, TaskOutputRef } from "./adopt";
 import type { ModuleApproval } from "./refusal";
+import type { SaidPicture } from "./attachedFiles";
 import type { ChatAskedView, ChatNamesView, ChatPlanView, ChatSettings } from "./operationVocabulary";
 import type { LimitsView, WaitingItem } from "./usage";
 import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, MachineOrderView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, StartedTask, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
@@ -2229,6 +2230,13 @@ export interface IpcContract {
     response: ChatAskedView | null;
   };
   /**
+   * Keep a picture a person attaches (its bytes, base64): the message names the file, and never holds it.
+   * Refused when it is no picture, or too large.
+   */
+  "picture:keep": { request: { name: string; data: string; project?: string }; response: SaidPicture };
+  /** A picture a conversation names, for a window to draw: one this project keeps, and no other file. */
+  "picture:read": { request: { path: string; project?: string }; response: { data: string; mediaType: string } };
+  /**
    * Send one message into a conversation: the answer to its program's `input()` (decision 0029 §2) —
    * delivered there, steered into the reply in flight, or held for the next `input()`, in the order
    * messages were sent. Resolves once the message is DELIVERED, not once it is answered: the reply is a
@@ -3331,6 +3339,8 @@ export const IPC_CHANNELS = [
   "chat:startPlan",
   "chat:names",
   "chat:asked",
+  "picture:keep",
+  "picture:read",
   "chat:send",
   "chat:cancel",
   "chat:continueWith",

@@ -124,6 +124,7 @@ import {
   registerGitTools,
   workspaceGitHost,
   centralArtifactSink,
+  pictureKeeper,
   registerMachines,
   registerSystemTools,
   onlyThisMachine,
@@ -1520,6 +1521,7 @@ async function runTaskNow(
     const result = await executeWorkflow({
       // An adopted child is read through a stand-in state — see `withAdoptedStandIns`.
       bundle: withAdoptedStandIns(started.bundle, resume?.loaded),
+      files: pictureKeeper({ sink: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }), taken: (logical) => project.artifacts.get(taskId, logical) !== undefined }),
       // A workflow script's imports — resolved along the project's path, run only when approved.
       ...(scripts !== undefined ? { scripts } : {}),
       inputs: started.meta.inputs ?? {},

@@ -36,8 +36,8 @@ const pathsOf = (spec: { levels: Array<{ fields: FieldSpec[] }> }): string[] =>
   allFields(spec as never).map((f) => f.path);
 
 describe("the provider hierarchy", () => {
-  it("lists the four model providers, each ending in its own level", () => {
-    expect(MODEL_PROVIDERS.map((p) => p.id)).toEqual(["anthropic", "openrouter", "local", "embedded"]);
+  it("lists the five model providers, each ending in its own level", () => {
+    expect(MODEL_PROVIDERS.map((p) => p.id)).toEqual(["anthropic", "openai", "openrouter", "local", "embedded"]);
     // The local server is an API provider AND a local server — two levels, because the settings come
     // from two different places in the hierarchy and flattening them loses which is which.
     const local = MODEL_PROVIDERS.find((p) => p.id === "local")!;

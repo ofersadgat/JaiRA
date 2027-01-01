@@ -7,7 +7,8 @@
  * turn stays on it, and the settings a name brings are still held to the project's security floor.
  */
 import type { NamesOptions } from "@declarative-ai/promptop";
-import { everyModel, withSpeech, type Names } from "@declarative-ai/llm/names";
+import { ModelInfo } from "@declarative-ai/llm";
+import { everyModel, typeFor, withSpeech, type Names } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
 import { agentPromptRouteNames, knownModels } from "./modelRoutes";
 
@@ -21,6 +22,8 @@ export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executo
     ...(aliases !== undefined ? { aliases } : {}),
     ...(families !== undefined ? { families } : {}),
     routes: [...new Set([...MODEL_ROUTE_KEYS, ...Object.keys(agentPromptRouteNames(config.agents)), ...Object.keys(config.executors)])],
+    // What a model does, as the catalog has it: one that only makes pictures is asked for a picture.
+    typeOf: (model, wanted) => typeFor(ModelInfo.instance.lookup(model) ?? ["openai", "anthropic"].map((route) => ModelInfo.instance.lookup(`${route}/${model}`)).find((row) => row !== undefined), wanted),
   };
   return withSpeech(names, speech);
 }

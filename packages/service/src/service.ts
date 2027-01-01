@@ -66,7 +66,7 @@ import { failureOf, hostFunction, promptOp, type ExecServices, type FunctionInpu
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { fillInputs, movedBy, readAnswer, readMentions, readOutput, resolveNames, speechAnswers, speechCall, speechUsed, splitField, stackText, tryNames, typeOfStack, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
+import { fillInputs, itemsOf, movedBy, readAnswer, readDefault, readMentions, readOutput, resolveNames, speechAnswers, speechCall, speechUsed, splitField, stackText, tryNames, typeOfStack, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -980,7 +980,7 @@ import type {
 import { changeLogOf, EMPTY_CHANGE_LOG, toolDisplayOf, type TaskChangeLog } from "@jaira/shared";
 import { ensureLocalSettingsIgnored, forgetRepositoryIdentity, personalProjectSettingsFileOf, readRepositoryIdentities, readRepositoryIdentity } from "@jaira/persistence";
 import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
-import { splitAttached, toldOf, withNamedRuns, type ChatAskedView, type NamedRun, type NamedRunNote, type ChatNamesView, type NamedModelView } from "@jaira/shared";
+import { pictureLine, picturesNamed, splitAttached, splitPictures, withoutNamedRuns, type SaidPicture, toldOf, withNamedRuns, type ChatAskedView, type NamedRun, type NamedRunNote, type ChatNamesView, type NamedModelView } from "@jaira/shared";
 import { askedNow, MAX_ASKED_MODELS, settingsForAlso, settingsForProgram, type AlsoModel, type AskedModel } from "@jaira/shared";
 import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
@@ -1002,7 +1002,8 @@ import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./se
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
 import { EngineStore, freePort, SpeechEngineStore, createSpeechRouter, speechMissing, type ServeProfile, type SpeechConfig, type SpeechEngineKind, type SpeechRoute, type SpeechRouter, type SpeechTask } from "@declarative-ai/llm/engines";
-import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
+import { ModelInfo, ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
+import { askedPicture, isPicture, keepAttachedPicture, keptUnder, pictureKeeper, pictureValue, readKeptPicture } from "@jaira/runtime";
 import { isRouteEnabled } from "@declarative-ai/llm/models-config";
 import {
   answerHub,
@@ -2234,7 +2235,9 @@ export class AppService {
     const config = this.sessionOf(request.project)?.project.config ?? this.effectiveConfig();
     const secrets = this.secretResolver();
     const names = namesIn(config);
-    const resolution = resolveNames(request.model, names, { type: "text", facts: this.factsFor(config, secrets), check: "chosen" });
+    // A name that makes pictures is asked for one: it has no answer to a question.
+    const asks = typeOfStack(request.model, names);
+    const resolution = resolveNames(request.model, names, { type: asks === "image" || asks === "image_edit" ? asks : "text", facts: this.factsFor(config, secrets), check: "chosen" });
     if ("refused" in resolution) return { requested: request.model, refused: resolution.refused };
     const available = this.modelAvailabilityFor(config, secrets);
     const chosen = resolution.model ?? request.model;
@@ -2246,6 +2249,8 @@ export class AppService {
       // Unresolvable here still says what the model takes, by its id on any route.
       ...reasoningViewOf(key ?? `unrouted/${chosen}`, this.availability.executors),
     };
+    const pictures = ModelInfo.instance.pictures(key ?? chosen);
+    if (pictures !== undefined) view.pictures = pictures.parameters as JsonValue;
     const pick = resolution.picks[resolution.picks.length - 1];
     if (key !== undefined && chosen !== request.model) {
       view.via = `${request.model} is ${key} on this machine` + (pick === undefined ? "" : `: line ${pick.line.join(".")} of '${pick.family}'${pick.passed.length > 0 ? `, since ${pick.passed.map((line) => line.why).join("; ")}` : ""}`);
@@ -7899,7 +7904,8 @@ export class AppService {
     const asked = opening.includes("@") ? this.askedBy(open, opening, own, declared) : undefined;
     if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
     const overrides = asked?.settings ?? own;
-    const run = this.runNamed(open, opening, asked?.run, overrides.model ?? declared, given?.inputs);
+    this.refuseLostPictures(open, opening);
+    const run = asked?.picture !== undefined ? undefined : this.runNamed(open, opening, asked?.run, overrides.model ?? declared, given?.inputs);
     if (asked === undefined && run === undefined) return given === undefined ? request : { ...request, overrides };
     return { ...request, named: true, overrides: { ...overrides, ...(run !== undefined ? { run } : {}) } };
   }
@@ -8811,6 +8817,7 @@ export class AppService {
         const pinned = project.runtime.get(taskId)?.snapshotHash;
         const scripts = await withFrozenApprovals(scriptModuleOptions(project.paths, project.config.workflows.path), pinned !== undefined ? snapshotModules(project.paths.snapshotsDir, pinned) : new Map());
         const result = await executeWorkflow({
+          files: pictureKeeper({ sink: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }), taken: (logical) => project.artifacts.get(taskId, logical) !== undefined }),
           // A loaded machine that ADOPTED a task (decision 0005 §2) reads that child through a
           // stand-in state — see `withAdoptedStandIns`. Every other run gets its bundle as pinned.
           // A resumed run lays back in the versions it took of the states its scripts call (decision
@@ -9205,7 +9212,7 @@ export class AppService {
         ...new Set([...Object.keys(router.routes ?? {}), ...Object.keys(agentPromptRouteNames(open.project.config.agents))]),
       ].sort(),
       tools: [...tools],
-      models: knownModels(),
+      models: knownModels().filter((model) => model.output.includes("text")),
     };
   }
 
@@ -9548,7 +9555,8 @@ export class AppService {
         this.changeChatSettings({ taskId: request.taskId, overrides: asked.settings!, ...(request.project !== undefined ? { project: request.project } : {}) });
       }
       // A workflow answers it (§7): started by the conversation's own program, in place of a reply.
-      const run = this.runNamed(open, request.message, asked?.run, request.overrides?.model ?? declared, given);
+      this.refuseLostPictures(open, request.message);
+      const run = asked?.picture !== undefined ? undefined : this.runNamed(open, request.message, asked?.run, request.overrides?.model ?? declared, given, request.taskId);
       if (run !== undefined) request = { ...request, overrides: { ...(request.overrides ?? {}), run } };
     }
     // The person writing again is what lets a task they stopped use the mouse and keyboard again.
@@ -9561,7 +9569,7 @@ export class AppService {
     // here). Known to be SPENT ⇒ the message waits for the reset instead of being refused —
     // deterministic, from the reading, never a guess. "Send now anyway" and the reset itself send with
     // `now`, which skips this; so does an edit, which is a rewind the person asked for.
-    if (origin.now !== true && request.branchAt === undefined && request.overrides?.run === undefined && this.isProgramConversation(open, request.taskId)) {
+    if (origin.now !== true && request.branchAt === undefined && request.overrides?.run === undefined && this.isProgramConversation(open, request.taskId) && !this.asksPicture(open, request.message)) {
       const account = this.messageAccountOf(open, request);
       const reading = account !== undefined ? this.limits.board.state(account).reading : undefined;
       if (account !== undefined && isSpent(reading)) {
@@ -9652,7 +9660,7 @@ export class AppService {
    * The workflow `message` starts, with its inputs filled: the one its @ names, or the one that what the
    * conversation asks comes to now. Refused while it still needs something: nobody is there to ask later.
    */
-  private runNamed(open: ProjectSession, message: string, named: AskedRun | undefined, model: string | undefined, given?: Record<string, unknown>): NamedRun | undefined {
+  private runNamed(open: ProjectSession, message: string, named: AskedRun | undefined, model: string | undefined, given?: Record<string, unknown>, taskId?: string): NamedRun | undefined {
     const names = this.chatNamesOf(open);
     const run = named ?? askedRun(model, names, this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }));
     if (run === undefined) return undefined;
@@ -9660,7 +9668,7 @@ export class AppService {
     const read = this.signatureOf(open, run.workflow);
     if (read === undefined) throw this.refusal("run", `there is no workflow '${run.workflow}' here that can be started`);
     const { text, files } = splitAttached(message);
-    const sent = { text: readMentions(text, names).rest.trim(), files: files === "" ? [] : files.split(/\n\n(?=Attached: )/) };
+    const sent = { text: readMentions(text, names).rest.trim(), files: files === "" ? [] : files.split(/\n\n(?=Attached: )/), pictures: splitPictures(files).pictures.map(pictureValue), evaluate: this.inConversation(open, taskId) };
     const filled = fillInputs(run.doc, read.signature, sent, Object.fromEntries(Object.entries(given ?? {}).filter(([name]) => Object.hasOwn(read.signature.inputs, name))));
     if (filled.missing.length > 0) throw this.refusal("run", `${run.workflow} also needs ${filled.missing.join(" and ")}`);
     const output = run.doc?.output ?? readOutput(read.signature);
@@ -9673,6 +9681,8 @@ export class AppService {
    * conversation already holds, so a message taken back takes back what it told.
    */
   private withNamedRunsOf(open: ProjectSession, taskId: string, message: string): string {
+    // What makes a picture is told its own words alone.
+    if (this.asksPicture(open, message)) return message;
     const runs = open.project.tasks.list().filter((meta) => meta.named !== undefined && meta.named.call === undefined && meta.origin?.kind === "started" && meta.origin.taskId === taskId);
     if (runs.length === 0) return message;
     const told = (this.wholeThread({ taskId, project: this.refOfSession(open) })?.session.turns ?? []).flatMap((turn) => (turn.role === "user" && typeof turn.text === "string" ? [turn.text] : [])).join("\n");
@@ -9688,10 +9698,73 @@ export class AppService {
     if (row?.status !== "completed") return { ...at, standing: "running" };
     try {
       const answer = readAnswer(meta.named!.output, JSON.parse(row.outputsJson ?? "{}") as Record<string, unknown>, (expression, scope) => evaluateExpression(expression, scope));
-      return { ...at, standing: "done", said: typeof answer === "string" ? answer : (JSON.stringify(answer, null, 2) ?? "") };
+      const pictures = picturesIn(answer);
+      return { ...at, standing: "done", said: pictures !== undefined ? pictures.map(pictureLine).join(", ") : typeof answer === "string" ? answer : (JSON.stringify(answer, null, 2) ?? ""), ...(pictures !== undefined ? { pictures } : {}) };
     } catch (e) {
       return { ...at, standing: "done", said: `its answer could not be read: ${(e as Error).message}` };
     }
+  }
+
+  /** Whether a message is answered with a picture, by an @ of its own. */
+  private asksPicture(open: ProjectSession, message: string): boolean {
+    if (!message.includes("@")) return false;
+    const names = this.chatNamesOf(open);
+    const facts = this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" });
+    return readMentions(message, names).mentions.some((mention) => "pieces" in mention && askedPicture(mention.pieces, names, facts) !== undefined);
+  }
+
+  /** Where this project's artifacts are, each task's and what people attached. */
+  private artifactsDirOf(open: ProjectSession): string {
+    return join(open.project.paths.systemDir, open.project.config.artifacts.dir);
+  }
+
+  /** The pictures a message says, less any that is no file of this project's: a path written by hand sends nothing. */
+  private picturesSaidIn(open: ProjectSession, text: string): SaidPicture[] {
+    return splitPictures(text).pictures.filter(({ path }) => keptUnder(this.artifactsDirOf(open), path));
+  }
+
+  private refuseLostPictures(open: ProjectSession, message: string): void {
+    const said = splitPictures(splitAttached(message).files).pictures;
+    const lost = said.filter(({ path }) => !keptUnder(this.artifactsDirOf(open), path));
+    if (lost.length > 0) throw this.refusal("run", `${lost.map((one) => one.name).join(" and ")} can't be sent: the file is not kept here. Attach it again`);
+  }
+
+  /** The pictures of a conversation, oldest first: those sent, those a message was answered with, and those its workflows came to. */
+  private picturesOfChat(open: ProjectSession, taskId: string): SaidPicture[] {
+    const turns = this.wholeThread({ taskId, project: this.refOfSession(open) })?.session.turns ?? [];
+    const all = turns.flatMap((turn) => (typeof turn.text === "string" ? this.picturesSaidIn(open, withoutNamedRuns(turn.text).said).map((picture) => ({ picture, at: turn.at ?? turn.startedAt ?? 0 })) : []));
+    for (const meta of open.project.tasks.list()) {
+      if (meta.named === undefined || meta.named.call !== undefined || meta.origin?.kind !== "started" || meta.origin.taskId !== taskId) continue;
+      const at = open.project.runtime.get(meta.id)?.updatedAt ?? 0;
+      for (const picture of this.namedRunNote(open, meta).pictures ?? []) {
+        const later = all.findIndex((one) => one.at > at);
+        all.splice(later < 0 ? all.length : later, 0, { picture, at });
+      }
+    }
+    return all.map((one) => one.picture).filter((one, index, every) => !every.slice(index + 1).some((other) => other.path === one.path));
+  }
+
+  /** Reads an input's default over the conversation it is asked in (`.session.images[-1]`). Outside one it finds nothing. */
+  private inConversation(open: ProjectSession, taskId: string | undefined): (expression: string) => unknown {
+    return (expression) => evaluateExpression(expression, { session: { images: taskId === undefined ? [] : this.picturesOfChat(open, taskId).map(pictureValue) } });
+  }
+
+  /** Keep a picture a person attaches — see `picture:keep`. */
+  keepPicture(request: { name: string; data: string; project?: string }): SaidPicture {
+    if (typeof request.data !== "string" || request.data === "" || typeof request.name !== "string") throw this.refusal("run", "a picture is given by its name and its bytes, as base64");
+    try {
+      return keepAttachedPicture(this.artifactsDirOf(this.session(request.project)), request.name, Buffer.from(request.data, "base64"));
+    } catch (e) {
+      throw this.refusal("run", `${request.name} can't be attached: ${(e as Error).message}`);
+    }
+  }
+
+  /** A kept picture's bytes, for a window — see `picture:read`. */
+  readPicture(request: { path: string; project?: string }): { data: string; mediaType: string } {
+    const open = this.session(request.project);
+    if (typeof request.path !== "string" || !keptUnder(this.artifactsDirOf(open), request.path)) throw this.refusal("run", "that picture is not kept here any more");
+    const { bytes, mediaType } = readKeptPicture(request.path);
+    return { data: Buffer.from(bytes).toString("base64"), mediaType };
   }
 
   /** One of the models being asked goes on alone, and is sent the message that named it. */
@@ -9726,7 +9799,7 @@ export class AppService {
       loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
       routes: [...(names.routes ?? [])],
       models: [...(names.models ?? [])],
-      other: now.flatMap(([name]) => ((typeOfStack(name, names) ?? "text") === "text" ? [] : [name])),
+      other: now.flatMap(([name]) => (["text", "image", "image_edit"].includes(typeOfStack(name, names) ?? "text") ? [] : [name])),
       workflows: this.namedWorkflows(open).map((one) => {
         const read = this.signatureOf(open, one.id);
         return { ...one, inputs: Object.keys(read?.signature.inputs ?? {}).length, ...(request.signatures === true && read !== undefined ? { signature: saidSignature(read) } : {}) };
@@ -9759,6 +9832,25 @@ export class AppService {
     }
     const settings = asked.settings!;
     const plan = planOf(settings);
+    const evaluate = this.inConversation(open, taskId);
+    /** What an input starts from when nothing is attached, as the composer shows it. */
+    const startsFrom = (value: unknown, needed: boolean): { picture: NonNullable<ChatAskedView["picture"]> } => {
+      const found = picturesIn(value);
+      const from = (found ?? []).filter(({ path }) => keptUnder(this.artifactsDirOf(open), path));
+      // One that is no file of this project's is the call's own to read: it is there, and not the composer's to send.
+      return { picture: { from, needed: needed && (found === undefined || found.length === from.length) } };
+    };
+    if (asked.picture !== undefined) {
+      const { model, starts, needed } = asked.picture;
+      const keeps = settings.model ?? declared;
+      let value: unknown;
+      try {
+        value = readDefault(starts, evaluate);
+      } catch (e) {
+        return { says: [], refused: `what '${asked.asks[0]!.written}' starts from can't be read: ${(e as Error).message}` };
+      }
+      return { settings, ...(plan !== null ? { plan } : {}), says, ...startsFrom(value, needed), line: `Answers this message with a picture${model !== undefined ? ` by ${model.slice(model.indexOf("/") + 1)}` : ""}.${keeps !== undefined ? ` The chat stays on ${keeps}.` : ""}` };
+    }
     if (asked.run !== undefined) {
       const { run } = asked;
       const read = this.signatureOf(open, run.workflow);
@@ -9766,10 +9858,14 @@ export class AppService {
       // The words and the files are the box's to say: here they stand for whatever it holds.
       const filled = fillInputs(run.doc, read.signature, { text: "…", files: ["…"] }, request.overrides?.run?.inputs);
       const keeps = settings.model ?? declared;
+      // The input that takes a picture, and what it is when none is attached.
+      const unsent = fillInputs(run.doc, read.signature, { text: "…", pictures: [], evaluate }, request.overrides?.run?.inputs);
+      const takes = Object.keys(read.signature.inputs).find((name) => filled.from[name] === "files" && takesPicture(read.signature.inputs[name]!.schema));
       return {
         settings,
         ...(plan !== null ? { plan } : {}),
         says,
+        ...(takes !== undefined ? startsFrom(unsent.inputs[takes], unsent.missing.includes(takes)) : {}),
         run: {
           workflow: run.workflow,
           inputs: Object.entries(read.shape.inputs).map(([name, slot]) => {
@@ -10202,7 +10298,7 @@ export class AppService {
    */
   private askOtherModels(open: ProjectSession, taskId: string, message: string, settings: ChatSettings | undefined): void {
     const meta = open.project.tasks.tryRead(taskId);
-    if (meta === undefined || meta.origin?.kind === "compare" || settings?.run !== undefined) return;
+    if (meta === undefined || meta.origin?.kind === "compare" || settings?.run !== undefined || this.asksPicture(open, message)) return;
     const also = (settings?.also ?? []).slice(0, MAX_ASKED_MODELS - 1);
     const now = askedNow(meta.asked);
     if (also.length === 0 && now.length === 0) return;
@@ -11275,6 +11371,8 @@ export class AppService {
     const seqOfRecord = new Map<string, number>();
     /** By SEAT, for a chat turn: its settle names no record, only the position the call ended at. */
     const seqOfSeat = new Map<string, number>();
+    /** What a settled call cost, by record and by seat: nothing for one nobody could price. */
+    const spentBy = new Map<string, number>();
     /** The run's own entry — the first instance the task entered. A cut there leaves nothing. */
     let runEntered: number | undefined;
     // A PROGRAM's message (decision 0029 §2) begins where its `input()` ASKED for it: that state
@@ -11314,7 +11412,12 @@ export class AppService {
       const start = turnStarts.get(row.instanceId);
       if (start === undefined) continue;
       if (row.operationId !== undefined && !seqOfRecord.has(row.operationId)) seqOfRecord.set(row.operationId, start);
-      const ended = parseSessionRef((row.event as { metrics?: { sessionRef?: string } }).metrics?.sessionRef ?? "");
+      const metrics = (row.event as { metrics?: { sessionRef?: string; costUsd?: number; costSource?: string } }).metrics;
+      const ended = parseSessionRef(metrics?.sessionRef ?? "");
+      if (typeof metrics?.costUsd === "number" && metrics.costSource !== "unknown") {
+        if (row.operationId !== undefined) spentBy.set(row.operationId, metrics.costUsd);
+        if (ended !== undefined) spentBy.set(`${ended.id}@${ended.seq - 1}`, metrics.costUsd);
+      }
       // The record sits one back from where its call ended — `stateSessions` makes the same reading.
       if (ended !== undefined && !seqOfSeat.has(`${ended.id}@${ended.seq - 1}`)) seqOfSeat.set(`${ended.id}@${ended.seq - 1}`, start);
     }
@@ -11323,6 +11426,7 @@ export class AppService {
       return row === undefined ? undefined : taskOriginOf(project, row);
     })();
 
+    const made: NonNullable<ChatThreadView["made"]> = [];
     const turns: SessionTurn[] = [];
     const points: ChatEditPoint[] = [];
     let opening: { turn: number; seq: number } | undefined;
@@ -11366,6 +11470,11 @@ export class AppService {
       // from the one the model is having.
       const said = saidBy[i]!;
       turns.push(...said);
+      const answer = (row.value as { value?: { kept?: unknown; model?: unknown } } | null | undefined)?.value;
+      if (Array.isArray(answer?.kept) && said.at(-1)?.role === "assistant") {
+        const cost = spentBy.get(row.recordId) ?? spentBy.get(`${row.sessionId}@${row.seq}`);
+        made.push({ turn: turns.length - 1, ...(typeof answer.model === "string" ? { model: answer.model } : {}), ...(cost !== undefined ? { costUsd: cost } : {}) });
+      }
       if (program) recordsAt.push({ turn: at, recordId: row.recordId, opensWithMessage: said[0]?.role === "user" });
       // The run's own call is not a message somebody typed — editing it means running the task
       // again with different inputs, which is a different verb in a different place.
@@ -11450,6 +11559,7 @@ export class AppService {
       ...(forks.length > 0 ? { forks } : {}),
       ...(origin !== undefined ? { origin } : {}),
       ...(costUsd !== undefined ? { costUsd } : {}),
+      ...(made.length > 0 ? { made } : {}),
       ...(unsent.length > 0 ? { unsent } : {}),
       ...(program ? { calls: callPlacesOf(recordsAt, dispatched) } : {}),
     };
@@ -20235,14 +20345,24 @@ export class AppService {
    * with an @, or it asks the model the chat was last set to. What such a call may do is the chat's own
    * permission stack, which its names were laid on when they were said.
    */
-  private typedCalls(open: ProjectSession, taskId: string): Pick<CallNames, "typed" | "filesOf" | "bound"> {
-    const typed: NonNullable<CallNames["typed"]> = (op) => {
+  private typedCalls(open: ProjectSession, taskId: string): Pick<CallNames, "typed" | "filesOf" | "bound" | "messagePictures" | "evaluate"> {
+    const typed: NonNullable<CallNames["typed"]> = (op, ctx) => {
+      // A turn of the conversation that names a picture is a person's message, whatever it asks.
+      if (ctx?.session !== undefined && typeof op.user === "string" && (op.user.includes("(picture: ") || NAMES_PICTURE.test(op.user))) return true;
       const model = (op.config as { model?: unknown } | null | undefined)?.model;
       return (typeof op.user === "string" && op.user.trimStart().startsWith("@")) || (typeof model === "string" && (this.chatModels.get(taskId)?.has(model) === true || open.project.tasks.tryRead(taskId)?.chatSettings?.model === model));
     };
     return {
       typed,
       filesOf: splitAttached,
+      // What goes with the message, and what it names of the conversation: any other picture of it is only told of.
+      messagePictures: (op) => {
+        const { said } = withoutNamedRuns(op.user as string);
+        const sent = this.picturesSaidIn(open, splitAttached(said).files);
+        const named = said.includes("@") ? picturesNamed(said, this.picturesOfChat(open, taskId)).filter((one) => !sent.some((each) => each.path === one.path)) : [];
+        return [...sent, ...named].map(pictureValue);
+      },
+      evaluate: (expression) => this.inConversation(open, taskId)(expression),
       bound: (op, { permissions, tools }, ctx) =>
         tools !== undefined ? { refused: "a name says which tools a model has, which a chat's own Tools say here" } : typed(op, ctx) ? op : { refused: `a name holds this call to the permission set '${permissions}', which a workflow's own call can't be held to here` },
     };
@@ -20656,12 +20776,17 @@ function isContextReading(value: unknown): value is ContextReading {
  * to "what did this record say", and the whole point of showing it is that it is the same kind of
  * thing as what it sits beside.
  */
-function turnsSaidBy(row: { value?: JsonValue; status: "open" | "completed" | "failed" | "interrupted" }): SessionTurn[] {
+function turnsSaidBy(row: { value?: JsonValue; request?: JsonValue; status: "open" | "completed" | "failed" | "interrupted" }): SessionTurn[] {
   // Everything this record said, INCLUDING the turn that was still being written when it stopped —
   // that is an entry of its own, marked `partial`, sitting where it happened. It used to live in a
   // field beside the conversation and be appended back on at display time, which is why a stopped
   // run once showed the question and then nothing.
-  return turnsOf(row.value);
+  const turns = turnsOf(row.value);
+  // The message as it was typed. What the model was sent has the names it starts with taken off, a name's
+  // template round it, and the pictures that went with it apart (decision 0041): none of that is what was said.
+  const typed = (row.request as { user?: unknown } | null | undefined)?.user;
+  const [first, ...rest] = turns;
+  return first?.role === "user" && typeof typed === "string" && first.text !== undefined && first.text !== typed ? [{ ...first, text: typed }, ...rest] : turns;
 }
 
 
@@ -21152,6 +21277,18 @@ function endedByPerson(project: Project, taskId: string): boolean {
   }
   return ended;
 }
+
+/** A message that may name a picture of its conversation. */
+const NAMES_PICTURE = /(?:^|\s)@\S+\.(?:png|jpe?g|gif|webp|svg)/i;
+
+/** The pictures a value is, where it is one or a list of nothing else. */
+function picturesIn(value: unknown): SaidPicture[] | undefined {
+  const all = Array.isArray(value) ? value : [value];
+  const pictures = all.filter((one): one is { path: string; name?: string } => isPicture(one) && !(one instanceof Uint8Array));
+  return pictures.length === 0 || pictures.length !== all.length ? undefined : pictures.map(({ path, name }) => ({ name: name ?? basename(path), path }));
+}
+
+const takesPicture = (schema: Record<string, unknown> | undefined): boolean => String((itemsOf(schema) ?? schema)?.["contentMediaType"] ?? "").startsWith("image");
 
 /** When an instance first began, by the journal — the same moment however often its run is taken up again. */
 function firstBegan(project: Project, instanceId: string): number | undefined {

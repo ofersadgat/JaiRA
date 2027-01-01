@@ -3,6 +3,8 @@
  * is answered by the workflow and never reaches the model: the next one that does carries what was asked and
  * what came back, after the person's own words.
  */
+import type { SaidPicture } from "./attachedFiles";
+
 export interface NamedRunNote {
   task: string;
   workflow: string;
@@ -11,6 +13,8 @@ export interface NamedRunNote {
   standing: "running" | "done" | "failed" | "stopped";
   /** Its answer, or why it failed. */
   said?: string;
+  /** The pictures its answer is, where it is one or a list of them. */
+  pictures?: SaidPicture[];
 }
 
 const HEADING = "Since the last reply, workflows named in this conversation:";

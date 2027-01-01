@@ -47,7 +47,7 @@ import { register, signalsOf, type LiveCalls } from "./liveHandles";
 import { forgetSeenFiles } from "./fileTools";
 import { withContinuation, type ContinuationPorts } from "./continuation";
 import { createPromptExecutor, PromptRouterExecutor } from "@declarative-ai/promptop";
-import { createModelRouter, type ModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
+import { createModelRouter, type FileKeeper, type ModelRouter, type ModelRouterOptions } from "@declarative-ai/llm";
 import { SchemaValidator } from "@declarative-ai/validate";
 import {
   createOperationExecutor,
@@ -332,6 +332,8 @@ export interface WorkflowRunConfig {
    */
   directed?: DirectedTransitions;
   abortSignal?: AbortSignal;
+  /** Where a picture a call makes is kept, and a picture a call is given is read from. */
+  files?: FileKeeper;
   /**
    * The filesystem the run acts within — a task's git worktree, or the project
    * directory for an unbound task (DESIGN §9.2). `root` is the HOST path; the
@@ -494,6 +496,7 @@ export async function executeWorkflow(cfg: WorkflowRunConfig): Promise<WorkflowE
   const ctx: ExecServices = {
     validator: new SchemaValidator(),
     ...(cfg.abortSignal !== undefined ? { abortSignal: cfg.abortSignal } : {}),
+    ...(cfg.files !== undefined ? { files: cfg.files } : {}),
     ...(cfg.workspace !== undefined ? { workspace: cfg.workspace } : {}),
     ...(cfg.policy !== undefined ? { policy: cfg.policy } : {}),
     ...(cfg.approve !== undefined ? { approve: cfg.approve } : {}),
