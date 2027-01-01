@@ -1,5 +1,5 @@
 /**
- * Asking several models (decision 0036), as the window works it out: the models the composer's `+` lists
+ * Asking several models (decision 0040), as the window works it out: the models the composer's `+` lists
  * and what each is called, the settings an edit of that list leaves, and a conversation's compared
  * messages with each model's answer beside the others'. Drawn by `Composer.tsx` (the pills), by
  * `ModelPicker.tsx` (the list and the levels) and by `chat/Answers.tsx` (the answers).

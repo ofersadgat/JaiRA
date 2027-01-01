@@ -84,7 +84,7 @@ The agent's own events — what it streams and what its session file holds — a
 | On | Does | Feedback |
 | --- | --- | --- |
 | Pointer over a row that opens | Nothing | A 9% `--accent` wash under the line |
-| Click, Enter or Space on the line | Opens or closes what is underneath | The chevron turns over in 0.18s and the body appears or goes |
+| Click, Enter or Space on the line | Opens or closes what is underneath: what the call was given and gave back; under a question's row the question as it was answered ([gate-surface](gate-surface.md)), under an approval's the prompt as it was answered ([command-approval](command-approval.md)) | The chevron turns over in 0.18s and the body appears or goes |
 | `walk in →` | Opens the subagent's conversation as its own page, one step further along the address | The page shows the subagent's transcript and a crumb for it |
 | A payload's readings or `…` | See [value-view](value-view.md) | |
 

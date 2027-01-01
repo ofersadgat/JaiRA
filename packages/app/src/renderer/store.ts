@@ -90,6 +90,7 @@ import type { ServeProfile, SpeechEngineKind, SpeechTask } from "@declarative-ai
 import { playWav } from "./speechPlayback";
 import { appendJobText, withRecentFolder, withStep, type OpenFlowStart, type WorkspaceJob } from "./openProjectModel";
 import { latestUnreadAt, type ArrivalPick } from "./chatArrival";
+import { stillAsked, withAnswered } from "./approvalCall";
 import { arrivedAt, leaveFor, restoreLayoutOf } from "./projectLayout";
 import { attentionRoomOf } from "./inboxModel";
 import {
@@ -336,8 +337,12 @@ export interface AppState {
   selected: string | null;
   detail: TaskDetail | null;
   pending: PendingInteraction[];
-  /** Per-command approvals awaiting a decision (DESIGN §10.2). */
+  /** Per-command approvals awaiting a decision (DESIGN §10.2) — never one of {@link answeredApprovals}. */
   approvals: PendingApproval[];
+  /** The conversations, by task id, with words typed in their composer and not sent. */
+  drafted: string[];
+  /** Approvals answered here, or said to be, that the list of them may still hold until it is read again (`stillAsked`). */
+  answeredApprovals: ReadonlySet<string>;
   /**
    * A start that stopped on the js/ts module gate, and the files it is waiting on (SPEC §7.5.5).
    *
@@ -995,6 +1000,8 @@ const EMPTY: AppState = {
   detail: null,
   pending: [],
   approvals: [],
+  answeredApprovals: new Set(),
+  drafted: [],
   moduleApproval: null,
   questions: [],
   userEvents: [],
@@ -1177,7 +1184,7 @@ function selectedViewsOf(store: SyncCache, raw: AppState, previous: SelectedView
 }
 
 /** The index and the views about no one task, as the cache holds them (decision 0018) — read, never patched. */
-type PlaceViews = Pick<AppState, "tasks" | "sharedTasks" | "allConversations" | "allTasks" | "projects" | "boards" | "board" | "queue" | "history" | "pending" | "approvals" | "questions" | "userEvents" | "producing">;
+type PlaceViews = Pick<AppState, "tasks" | "sharedTasks" | "allConversations" | "allTasks" | "projects" | "boards" | "board" | "queue" | "history" | "pending" | "approvals" | "questions" | "userEvents" | "drafted" | "producing">;
 
 /** The index's answering tasks, as `producing` — the same object until the index moves. */
 const producingOf = new WeakMap<readonly ProjectTask[], Record<string, number>>();
@@ -1249,9 +1256,10 @@ function placeViewsOf(store: SyncCache, raw: AppState, previous: PlaceViews | un
     queue: store.peek("placement:queue", undefined).value ?? NO_QUEUE,
     history: raw.at === null ? NO_HISTORY_SIZE : (store.peek("history:size", { project: raw.at }).value ?? null),
     pending: store.peek("interaction:pending", undefined).value ?? NO_PENDING,
-    approvals: store.peek("approval:pending", undefined).value ?? NO_APPROVALS,
+    approvals: kept(previous?.approvals, stillAsked(store.peek("approval:pending", undefined).value ?? NO_APPROVALS, raw.answeredApprovals)),
     questions: store.peek("question:pending", undefined).value ?? NO_QUESTIONS,
     userEvents: store.peek("userEvent:pending", undefined).value ?? NO_USER_EVENTS,
+    drafted: kept(previous?.drafted, store.peek("draft:list", undefined).value ?? NO_DRAFTED),
     producing: previous !== undefined && sameFields(previous.producing, producing) ? previous.producing : producing,
   };
 }
@@ -1267,6 +1275,7 @@ const NO_PENDING: PendingInteraction[] = [];
 const NO_APPROVALS: PendingApproval[] = [];
 const NO_QUESTIONS: PendingQuestion[] = [];
 const NO_USER_EVENTS: PendingUserEvent[] = [];
+const NO_DRAFTED: string[] = [];
 
 export function useApp() {
   const [state, setState] = useState<AppState>(EMPTY);
@@ -1393,6 +1402,7 @@ export function useApp() {
       ["approval:pending", undefined],
       ["question:pending", undefined],
       ["userEvent:pending", undefined],
+      ["draft:list", undefined],
       boardRequest(state.at, state.level),
     ];
     if (state.at !== null) held.push(["history:size", { project: state.at }]);
@@ -2618,6 +2628,12 @@ export function useApp() {
           // Picked in a toast.
           openPicked(message.taskId, message.project);
           break;
+        case "approval:resolved":
+          patch({ answeredApprovals: withAnswered(ref.current.answeredApprovals, message.requestId, true) });
+          break;
+        case "approval:requested":
+          patch({ answeredApprovals: withAnswered(ref.current.answeredApprovals, message.pending.requestId, false) });
+          break;
         case "store:invalidate":
           if (message.scope === "tasks" || message.scope === "board") {
             void refreshState(ref.current.stateId);
@@ -3471,7 +3487,7 @@ export function useApp() {
         }
       },
       /**
-       * One of several models' answers chosen (decision 0036). Choosing another model's makes ITS copy the
+       * One of several models' answers chosen (decision 0040). Choosing another model's makes ITS copy the
        * conversation: the lists are read again before it is answered, so whoever shows the conversation
        * can open what it is now. A refusal is answered, as a rewind's is.
        */
@@ -3887,23 +3903,24 @@ export function useApp() {
        */
       decideApproval: async (
         requestId: string,
-        decision: "allow" | "deny",
+        decision: "allow" | "deny" | "continue",
         scope: ApprovalScope = "once",
-        /** The part widths to remember, and the layer to write them into (decision 0007 §4) — or each row's own answer (decision 0023 ruling 7). */
-        extras: { remember?: string[]; addTo?: WritableSetLayer; answers?: PartAnswer[] } = {},
+        /** Each asking row's own answer (decision 0023 ruling 7). */
+        extras: { answers?: PartAnswer[] } = {},
       ) => {
+        // Gone with the press; back if the answer could not be sent.
+        patch({ answeredApprovals: withAnswered(ref.current.answeredApprovals, requestId, true) });
         try {
           waited(
             await invoke("approval:submit", {
               requestId,
               decision,
               scope,
-              ...(extras.remember !== undefined ? { remember: extras.remember } : {}),
-              ...(extras.addTo !== undefined ? { addTo: extras.addTo } : {}),
               ...(extras.answers !== undefined ? { answers: extras.answers } : {}),
             }),
           );
         } catch (e) {
+          patch({ answeredApprovals: withAnswered(ref.current.answeredApprovals, requestId, false) });
           fail(e);
         }
       },

@@ -1,11 +1,12 @@
 /**
  * The server half of WebSocket (RFC 6455), as much as the engine's network transport needs (decision
- * 0013 §2): the upgrade handshake, text messages in both directions, fragments, ping and pong, and the
+ * 0013 §2): the upgrade handshake, text messages in both directions, bytes out (a phone's picture,
+ * decision 0039), fragments, ping and pong, and the
  * close handshake. Written here rather than taken as a dependency because that is all it is — the
  * client half is Node's own `WebSocket` — and a dependency would be one more package to bundle,
  * license and keep, for a few hundred lines of a stable standard.
  *
- * Binary messages are refused (the engine speaks JSON), as is anything not masked by the client, which
+ * Binary messages in are refused (the engine reads JSON), as is anything not masked by the client, which
  * the standard requires of every client frame.
  */
 import { createHash } from "node:crypto";
@@ -21,6 +22,10 @@ const OP = { continuation: 0x0, text: 0x1, binary: 0x2, close: 0x8, ping: 0x9, p
 
 export interface WsConnection {
   send(text: string): void;
+  /** One binary message, of these parts in order. */
+  sendBytes(...parts: Buffer[]): void;
+  /** How much is still waiting to be sent: a reader that has fallen behind. */
+  readonly buffered: number;
   /** Close with a code and reason, then end the socket once the peer answers (or after a moment). */
   close(code?: number, reason?: string): void;
   destroy(): void;
@@ -45,8 +50,8 @@ export function acceptWebSocket(request: IncomingMessage, socket: Duplex, head: 
   return new Connection(socket, head, options.pingMs ?? 25_000, options.maxMessageBytes ?? MAX_WS_MESSAGE_BYTES);
 }
 
-function frame(opcode: number, payload: Buffer): Buffer {
-  const length = payload.length;
+function frame(opcode: number, ...payload: Buffer[]): Buffer {
+  const length = payload.reduce((sum, part) => sum + part.length, 0);
   let head: Buffer;
   if (length < 126) {
     head = Buffer.alloc(2);
@@ -61,7 +66,7 @@ function frame(opcode: number, payload: Buffer): Buffer {
     head.writeBigUInt64BE(BigInt(length), 2);
   }
   head[0] = 0x80 | opcode; // FIN, and never masked from a server
-  return Buffer.concat([head, payload]);
+  return Buffer.concat([head, ...payload]);
 }
 
 class Connection implements WsConnection {
@@ -105,6 +110,15 @@ class Connection implements WsConnection {
   send(text: string): void {
     if (this.isClosed || this.sentClose) return;
     this.write(frame(OP.text, Buffer.from(text, "utf8")));
+  }
+
+  sendBytes(...parts: Buffer[]): void {
+    if (this.isClosed || this.sentClose) return;
+    this.write(frame(OP.binary, ...parts));
+  }
+
+  get buffered(): number {
+    return this.socket.writableLength;
   }
 
   close(code = 1000, reason = ""): void {

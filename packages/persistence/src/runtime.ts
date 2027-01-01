@@ -229,7 +229,7 @@ export class RuntimeStore {
 
   /**
    * A copy stops being one: the point it was cut at is forgotten, so it says nothing of having been
-   * forked. Another model's copy of a conversation that became the conversation (decision 0036).
+   * forked. Another model's copy of a conversation that became the conversation (decision 0040).
    */
   forgetFork(taskId: string, nowMs: number): void {
     this.db

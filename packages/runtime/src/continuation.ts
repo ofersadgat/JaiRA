@@ -63,8 +63,9 @@ function callWords(tool: string, command: string | undefined): string {
  * waiting on. Allowed, it is told to make the same call again — the call it made never ran — and the
  * call made again meets the answer seeded for it.
  */
-export function approvalNote(tool: string, command: string | undefined, decision: "allow" | "deny"): string {
+export function approvalNote(tool: string, command: string | undefined, decision: "allow" | "deny" | "continue"): string {
   const waited = `The app was closed while your call to ${callWords(tool, command)} waited for the person's permission, so it did not run.`;
+  if (decision === "continue") return `${waited} They have since left it to a permission function: make the same call again, and it is decided then.`;
   return decision === "allow"
     ? `${waited} They have since allowed it: make the same call again, then carry on.`
     : `${waited} They have since denied it: do not make it. Carry on without it.`;

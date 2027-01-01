@@ -14,7 +14,7 @@ import { DeviceAttention, TurnSenders, type DeviceAttentionPush, type DeviceTarg
  * "task status is derived from the instance tree" is enforced: every view goes
  * through the projection, never through a UI-side copy of engine semantics.
  */
-import { uiComponentNameOf, isMissingChannel, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
+import { sandboxOf, type SandboxStatusView, SMART_FUNCTION, uiComponentNameOf, isMissingChannel, describedCommandProblem, parseCommandDescription, type DescribeCommandRequest, type ProtectedBranchesView, leanRecordOf, threadPart, ancestorsOf, COMPONENT_NAMES, isAccessRefusal, mentionsForgeRefusal, type ForgeCheck, CUT_OFF_EVENT, drawnInsideParent, environmentLookupOf, MOVE_EVENTS, type ChoiceQuestion, type EnvironmentLookup, type ChooseOptionConfig, type PermissionFunctionRequest } from "@jaira/shared";
 import {
   copyFileSync,
   existsSync,
@@ -43,6 +43,7 @@ import { versionSourceFor } from "./versionSource";
 import { passTurnsOf, sandboxedPermissionSet, SIMULATION_SET } from "./simulation";
 import type { ReportedCall, ReportedOutcome, ReportedRunInfo } from "./scriptEndpoint";
 import type { SimulationRequest } from "./improveHost";
+import { Webhooks, webhookPath, type WebhookAnswer, type WebhookRequest } from "./webhooks";
 import {
   DirectedTransitions,
   INPUT_FUNCTION,
@@ -59,6 +60,7 @@ import {
   type WorkflowBundle,
   type VersionSource,
 } from "@declarative-ai/hw";
+import { durationMs, MAX_TIMER_MS, SLEEP_FUNCTION } from "@declarative-ai/hw/script";
 import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
@@ -239,6 +241,7 @@ import {
   PROCESS_ENDED,
   ownerOf,
   draftOf,
+  draftedChats,
   keepDraft,
   keepWindowState,
   lastWindowState,
@@ -321,15 +324,19 @@ import {
   registerSystemTools,
   closeAppHarness,
   configureAppHarness,
+  AndroidPhones,
   type DrivingEvent,
   workspaceGitHost,
   centralArtifactSink,
   reviewWithRemote,
   RemoteEventHub,
   EventHub,
+  SleepHub,
   RepositoryWatcher,
   FAST_MS as REPO_WATCH_CADENCE_MS,
   projectRemotes,
+  ProtectedBranches,
+  type DescribedCommands,
   type EventWaitRequest,
   type EventWaits,
   type RepoWatchTarget,
@@ -519,6 +526,9 @@ import {
   isEventEnabled,
   eventSummary,
   eventRef,
+  hasEventSwitch,
+  isHookName,
+  type WebhookAddress,
   signComment,
   type StartingState,
   type EventDelivery,
@@ -542,7 +552,7 @@ import {
   entriesToRemember,
   partAnswersDecision,
   partAnswersProblem,
-  partApproval,
+  linesOfAnswer,
   type PartAnswer,
   type ApprovalPermissionSet,
   type ApprovalLayer,
@@ -569,6 +579,8 @@ import {
   parseEngineConfig,
   parseRemoteProjectKey,
   repositoryIdentity,
+  normalizePath,
+  type JairaDesktopConfig,
   remoteProjectKey,
   PLACED_EVENT,
   TITLE_FAILED_EVENT,
@@ -766,6 +778,11 @@ import {
   type NativeBackgroundListener,
   type LiveShell,
   type TaskShells,
+  registerMachines,
+  ShellSandbox,
+  type RealInputPolicy,
+  sandboxStatuses,
+  type AgentHold,
 } from "@jaira/runtime";
 import { isProcessTaskId, PROCESS_WORKFLOW, withEndedProcesses,type ProcessListAnswer, type ProcessListRequest, type ProcessReadAnswer, type ProcessSummary, type ProcessTreeNode, type TerminalRead, type TerminalSignal, type TerminalSummary } from "@jaira/shared";
 import { LazyValues } from "./lazy";
@@ -953,6 +970,8 @@ import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
 import { fanOutHostFor } from "./fanOut";
 import { Fleet, TAILNET_HEALTH } from "./fleet";
+import { PhoneHub } from "./phoneHub";
+import { ToolMachines } from "./toolMachines";
 import { designRuntimeSource, type ServedBody } from "./designRuntime";
 import { artifactUrl, filesAt } from "@jaira/runtime";
 import { publishedMime, type AddCommentRequest, type ArtifactComment, type PublishedArtifact, type PublishedVersion, type SaveArtifactRequest } from "@jaira/shared";
@@ -1014,6 +1033,8 @@ export interface AppServiceOptions {
   version?: string;
   /** Which Tailscale this machine signs in with (decision 0022). Default: the one it has (`tailnet.ts`). */
   tailnet?: TailnetPort;
+  /** The phones this machine holds (decision 0039). Default: what Android's tools here say. */
+  phones?: AndroidPhones;
   /** How a pairing machine is announced to phones on its local network; `false` announces nothing (tests). */
   announce?: AnnouncePort | false;
   /** Tests: where the pairing listener binds — loopback, so no firewall asks. */
@@ -1223,6 +1244,9 @@ export interface KeychainPort {
  * The grouping key is the path, EXCEPT for unknown fields: those all sit at the parent's path, so two
  * misspelled keys in one object would collapse into one row. They key on the offending name instead.
  */
+/** When an agent may take the real mouse and keyboard, as the `desktop` settings say it. */
+const realInputOf = (desktop: JairaDesktopConfig): RealInputPolicy => ({ idleMs: Math.round(desktop.idleSeconds * 1000), waitMs: Math.round(desktop.waitSeconds * 1000), whenBusy: desktop.whenBusy, stopWhenTouched: desktop.stopWhenTouched });
+
 /** One allowed value, as it would be written in the file — quoted when it is a string. */
 function literal(value: unknown): string {
   return typeof value === "string" ? `"${value}"` : JSON.stringify(value);
@@ -1564,7 +1588,7 @@ function approvalPermissionSetOf(paths: JairaPaths, reference: string): Approval
 function approvalLayersOf(paths: JairaPaths, parts: CommandApproval, standing: Readonly<Record<string, readonly string[]>>): { layers: ApprovalLayer[]; defaultLayer?: string } {
   const info = stackLayerInfo(paths);
   const layers: ApprovalLayer[] = (parts.stack ?? []).map((id): ApprovalLayer => {
-    if (id === RUNTIME_LAYER) return { id, scope: "runtime", targets: [], unwritable: "This task's own answers — answer For this run to add to it." };
+    if (id === RUNTIME_LAYER) return { id, scope: "runtime", targets: [], unwritable: "This task's own answers — answer for This conversation to add to it." };
     if (id === TOOLS_LAYER) return { id, scope: "this conversation", targets: [], unwritable: "This conversation's own lines — change them in the composer's Tools card." };
     const setId = isPermissionSetId(id) ? id : undefined;
     if (setId === undefined || setId !== id) return { id, scope: "this state", targets: [], unwritable: "These lines are written on the state itself, so there is no permission set file to add a line to." };
@@ -1590,9 +1614,25 @@ function listPermissionSetIds(root: string): Set<string> {
   return new Set(listPermissionSets([root]).map((file) => file.id));
 }
 
+/** The permission functions this project's sets hand calls to — what a row of the card can be left to, beside auto. */
+function permissionFunctionsOf(paths: JairaPaths): string[] {
+  const names = new Set<string>();
+  for (const { file } of listPermissionSets(paths.roots)) {
+    try {
+      for (const match of readFileSync(file, "utf8").matchAll(/["']?function["']?\s*:\s*["']?([\w$./-]+)/g)) names.add(match[1]!);
+    } catch {
+      // A set that cannot be read says so where it is used; it only has no name to offer here.
+    }
+  }
+  names.delete(SMART_FUNCTION);
+  return [...names].sort();
+}
+
 function pendingApprovalOf(request: ApprovalRequest, project: string, paths?: JairaPaths, standing: Readonly<Record<string, readonly string[]>> = {}): PendingApproval {
   const stacked = request.parts?.stack !== undefined && paths !== undefined ? approvalLayersOf(paths, request.parts, standing) : undefined;
+  const functions = request.parts !== undefined && paths !== undefined ? permissionFunctionsOf(paths) : [];
   return {
+    ...(functions.length > 0 ? { functions } : {}),
     requestId: request.requestId,
     tool: request.tool,
     ...(request.command !== undefined ? { command: request.command } : {}),
@@ -1934,6 +1974,29 @@ export class AppService {
       publish: (message) => this.publish(message, true),
       log: (level, message) => this.log({ level, source: "machines", message }),
       hasReplica: (machineId, dir) => this.replicator.hasReplica(machineId, dir),
+    });
+    const androids = options.phones ?? new AndroidPhones();
+    this.phones = new PhoneHub({
+      phones: androids,
+      self: () => this.fleet.identity(),
+      peers: () => this.fleet.peers(),
+      client: (machineId) => this.fleet.client(machineId),
+      addressOn: (machineId, path) => this.fleet.addressOn(machineId, path),
+      port: () => this.listeningOn,
+    });
+    this.toolMachines = new ToolMachines({
+      baseDir: this.baseDir,
+      self: () => this.fleet.identity(),
+      peers: () => this.fleet.peers(),
+      client: (machineId) => this.fleet.client(machineId),
+      onPeerState: (listener) => void this.fleet.onPeerState(listener),
+      projectOn: (machineId, project) => this.projectOn(machineId, project),
+      phonesOn: (machineId) => this.phones.known(machineId),
+      runWith: (from, carried) => {
+        const config = this.effectiveConfig();
+        const { onDriving, mayDrive } = this.drivingHooks(remoteProjectKey(from.id, carried.project), carried.taskId, `@${carried.turn}`);
+        return { sandbox: new ShellSandbox({ setting: () => sandboxOf(this.effectiveConfig()), baseDir: this.baseDir }), system: { onDriving, mayDrive, realInput: () => realInputOf(config.desktop) }, phone: (name) => androids.backend(name) };
+      },
     });
     this.workspaces = new WorkspaceMaker({
       baseDir: this.baseDir,
@@ -2284,7 +2347,7 @@ export class AppService {
   private hubsFor(
     key: string,
     project: Project,
-  ): { hub: InteractionHub; approvals: ApprovalHub; questions: QuestionHub; userEvents: UserEventHub; remoteEvents: RemoteEventHub; events: EventHub } {
+  ): { hub: InteractionHub; approvals: ApprovalHub; questions: QuestionHub; userEvents: UserEventHub; remoteEvents: RemoteEventHub; events: EventHub; sleeps: SleepHub } {
     const hub = new InteractionHub({
       onRequest: (request) => {
         this.publishInteraction(key, request);
@@ -2327,6 +2390,9 @@ export class AppService {
         });
       },
       onResolved: (requestId, decision, by, reach) => {
+        // Said before its answer is written into the conversation: a window that read the answer first
+        // found no row holding the prompt, and drew it once more under the page (2026-12-30).
+        this.publish({ type: "approval:resolved", requestId, decision: decision.decision });
         const answered = this.sessions.get(key);
         if (answered !== undefined) this.recordApprovalAnswer(answered, requestId, decision, by, reach);
         // The human's answer is the audit entry policy alone could not produce.
@@ -2337,8 +2403,9 @@ export class AppService {
         if (by === "person" && session !== undefined && asker !== undefined) session.answeredAt.set(asker, Date.now());
         session?.approvalRun.delete(requestId);
         this.requestOwner.delete(requestId);
-        // An ask whose call ended without it was refused by nobody, and is no line in the audit.
-        if (run && session && by !== "abandoned") {
+        // An ask whose call ended without it was refused by nobody, and is no line in the audit; one
+        // left to a function is that function's line, when it answers.
+        if (run && session && by !== "abandoned" && reach.continued !== true) {
           const request = session.approvalsSeen.get(requestId);
           session.project.commands.record({
             taskId: run.taskId,
@@ -2353,7 +2420,6 @@ export class AppService {
           });
         }
         session?.approvalsSeen.delete(requestId);
-        this.publish({ type: "approval:resolved", requestId, decision: decision.decision });
         if (session !== undefined) this.publishFor(session, { type: "store:invalidate", scope: "tasks" });
       },
       // Stamped like a gate's, for the same reason: the request lives on in the record as the call
@@ -2406,8 +2472,16 @@ export class AppService {
     const remoteEvents = new RemoteEventHub({ onWaiting: () => this.kickRemotes() });
     // Waits for something to happen (decision 0010 §3). A wait shows nothing here either; what it
     // needs is a repository watcher looking — built on first need, and a no-op when nothing is on.
-    const events = new EventHub({ waits: project.eventWaits, onWaiting: () => this.kickRepoWatch(false) });
-    return { hub, approvals, questions, userEvents, remoteEvents, events };
+    const events = new EventHub({ waits: project.eventWaits, queue: project.eventQueue, schedules: project.schedules, onWaiting: () => this.kickRepoWatch(false) });
+    // Runs waiting for a moment to come. The clock is all they need; the strip under one says until when.
+    const sleeps = new SleepHub({
+      beganAt: (_taskId, instanceId) => firstBegan(project, instanceId),
+      onChange: (taskId) => {
+        const session = this.sessions.get(key);
+        if (session !== undefined && !session.closing) this.publishFor(session, { type: "store:invalidate", scope: "task", taskId });
+      },
+    });
+    return { hub, approvals, questions, userEvents, remoteEvents, events, sleeps };
   }
 
   // --- events: the repository watcher and the event hubs (decision 0010 §2–3) ----------------
@@ -2725,7 +2799,8 @@ export class AppService {
         targets: () => this.repoWatchTargets(),
         onEvent: (project, event) => void this.deliverEvent(project, event),
         onError: (target, error) => {
-          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only in the log.
+          // A refusal is the CONNECTION's problem at this repository — said where the connection is, not only
+          // in the log. A sign-in the forge does not accept (401) is not one: the check below says it, once.
           if (isAccessRefusal(error as Error & { status?: number })) this.noteRepoAccess(target, error.message, target.project);
           // Whatever it was, the connection is checked again: a revoked token fails every look the same way.
           this.forgeFailed(`looking at ${target.host}/${target.repository} failed: ${error.message}`);
@@ -2748,6 +2823,34 @@ export class AppService {
     if (session === undefined) return 0;
     this.eventTally.record(session.key, event);
     return session.events.deliver(event, from !== undefined ? { from } : {});
+  }
+
+  private readonly webhooks = new Webhooks({
+    projectOf: (workspace) => [...this.sessions.values()].find((session) => !session.closing && session.project.workspace === workspace)?.project,
+    deliver: (project, event) => this.deliverEvent(this.keyOfProject(project), event),
+  });
+
+  private keyOfProject(project: Project): string {
+    return [...this.sessions.values()].find((session) => session.project === project)?.key ?? "";
+  }
+
+  /** A request to one of this machine's webhooks, from the engine's listener (decision 0038). */
+  receiveWebhook(request: WebhookRequest): WebhookAnswer {
+    const answer = this.webhooks.receive(request);
+    if (answer.status !== 404) this.log({ level: answer.status < 400 ? "info" : "warn", source: "events", message: `webhook ${request.hook}: answered ${answer.status}${typeof answer.said["error"] === "string" ? ` — ${answer.said["error"]}` : ""}` });
+    return answer;
+  }
+
+  /**
+   * Where a project's webhook is reached (`events:webhook`) — made the first time it is asked for. `renew`
+   * gives it a new address, and the old one stops answering.
+   */
+  webhookAddress(request: { project?: string; hook: string; renew?: boolean }): WebhookAddress {
+    if (!isHookName(request.hook)) throw this.refusal("project", `'${request.hook}' cannot name a webhook: letters, digits, - and _`);
+    const session = this.session(request.project);
+    const path = webhookPath(session.project.workspace, request.hook, session.project.webhooks.token(request.hook, request.renew === true));
+    const at = this.fleet.listenedAt();
+    return { hook: request.hook, path, ...(at.local !== undefined ? { local: `${at.local}${path}` } : {}), ...(at.tailnet !== undefined ? { tailnet: `${at.tailnet}${path}` } : {}) };
   }
 
   /** The event waits in progress in a project — every task's `on_event` rules and agents' `wait_for_event`. */
@@ -2897,7 +3000,7 @@ export class AppService {
     if (open.project.tasks.tryRead(fromTask)?.simulation !== undefined) {
       return { task_id: "", error: `not started: '${request.workflow}' — a simulation's pass starts nothing` };
     }
-    // Nor does another model's copy of a conversation (decision 0036): the lessons of what the person
+    // Nor does another model's copy of a conversation (decision 0040): the lessons of what the person
     // says are the conversation's own to learn, once, not once for every model that heard it.
     if (open.project.tasks.tryRead(fromTask)?.origin?.kind === "compare") {
       return { task_id: "", error: `not started: '${request.workflow}' — this is another model's copy of a conversation, which starts nothing itself` };
@@ -3101,7 +3204,9 @@ export class AppService {
   // --- an agent's hands on the desktop (decision 0019, ruling 6) ---------------------------------
 
   /** The `control_input` call running now, and how to stop it — what the app's band shows while it lasts. */
-  private drivingNow: { driving: DesktopDriving; stop?: () => void } | undefined;
+  private drivingNow: { driving: DesktopDriving; key: string; stop?: () => void } | undefined;
+  /** How often the person has written to each task: said with a call to another machine (`CarriedCall.turn`). */
+  private readonly personTurns = new Map<string, number>();
   /** The tasks the person stopped from using the mouse and keyboard, until they next write to them. */
   private readonly drivingStopped = new Set<string>();
 
@@ -3118,18 +3223,22 @@ export class AppService {
   stopDriving(): void {
     const now = this.drivingNow;
     if (now === undefined) return;
-    this.drivingStopped.add(`${now.driving.project}/${now.driving.taskId}`);
+    this.drivingStopped.add(now.key);
     now.stop?.();
     this.log({ level: "info", source: "system", message: "the person stopped an agent using the mouse and keyboard", project: now.driving.project, taskId: now.driving.taskId });
   }
 
   /** The System tools' hooks for one task: the band, and whether the person has stopped it driving. */
   private systemHooksFor(open: ProjectSession, taskId: string): { onDriving: (event: DrivingEvent) => void; mayDrive: () => string | undefined } {
-    const project = this.refOfSession(open);
-    const key = `${project}/${taskId}`;
+    return this.drivingHooks(this.refOfSession(open), taskId);
+  }
+
+  /** The same, for a task of this machine's or — by its project's key here — of another's that drives this desktop. */
+  private drivingHooks(project: string, taskId: string, turn = ""): { onDriving: (event: DrivingEvent) => void; mayDrive: () => string | undefined } {
+    const key = `${project}/${taskId}${turn}`;
     return {
       onDriving: (event) => {
-        if (event.active) this.drivingNow = { driving: { project, taskId, since: Date.now() }, ...(event.stop !== undefined ? { stop: event.stop } : {}) };
+        if (event.active) this.drivingNow = { driving: { project, taskId, since: Date.now() }, key, ...(event.stop !== undefined ? { stop: event.stop } : {}) };
         else if (this.drivingNow?.driving.project === project && this.drivingNow.driving.taskId === taskId) this.drivingNow = undefined;
         this.publish({ type: "desktop:driving", driving: this.driving() });
       },
@@ -3215,6 +3324,79 @@ export class AppService {
    * built from may have changed: a settings write, a stored secret.
    */
   private readonly forges = new Map<string, ForgeProvider>();
+
+  /** Each open project's protected branches, read once and held (`ProtectedBranches`) — by its session, which a reopened project replaces. */
+  private readonly protections = new WeakMap<ProjectSession, ProtectedBranches>();
+  private protectionOf(session: ProjectSession): ProtectedBranches {
+    let held = this.protections.get(session);
+    if (held === undefined) {
+      held = new ProtectedBranches({
+        config: () => session.project.config,
+        git: () => {
+          const { execEnvironment } = session.project.config;
+          return new Git({ exec: new NodeExec({ execEnv: execEnvironment }), repoDir: session.project.paths.projectDir, execEnv: execEnvironment });
+        },
+        provider: (host) => this.forgeFor(session, host),
+      });
+      this.protections.set(session, held);
+    }
+    return held;
+  }
+
+  /**
+   * What somebody said a command does with its files, nearest first: this conversation's word, then the
+   * settings' — a project's over the person's own for every project, as the layers merge.
+   */
+  private describedFor(open: ProjectSession, taskId: string): DescribedCommands {
+    return (command) => {
+      const own = open.commandUses(taskId)[command];
+      if (own !== undefined) return { description: own, by: "conversation" };
+      const config = open.project.config;
+      const said = config.permissions.commands?.[command];
+      if (said === undefined) return undefined;
+      let project = this.describedInProject.get(config);
+      if (project === undefined) this.describedInProject.set(config, (project = new Set((["project", "projectMachine", "projectYou"] as const).flatMap((layer) => Object.keys((this.readConfig(open.key)[layer] as { permissions?: { commands?: object } } | null)?.permissions?.commands ?? {})))));
+      return { description: said, by: project.has(command) ? "project" : "everywhere" };
+    };
+  }
+  private readonly describedInProject = new WeakMap<object, Set<string>>();
+
+  /**
+   * Keep what a person said a command does with its files — for the conversation beside its task, else in
+   * the settings: the project's, or the person's own for every project — and judge what waits on them
+   * again, so the card asks about the files instead. Nothing is allowed by it.
+   */
+  async describeCommand(request: DescribeCommandRequest): Promise<void> {
+    const open = this.session(request.project);
+    const problem = describedCommandProblem(request.command);
+    if (problem !== undefined) throw this.refusal("config", problem);
+    const description = request.description === null ? undefined : parseCommandDescription(request.description, `what ${request.command} does`);
+    if (request.reach === "conversation") {
+      open.describe(request.taskId, request.command, description);
+      return open.approvals.rejudge(request.taskId);
+    }
+    const layer = request.reach === "project" ? "project" : "you";
+    const document = structuredClone((this.readConfig(open.key)[layer] ?? {}) as Record<string, unknown>);
+    const permissions = (document["permissions"] ??= {}) as Record<string, unknown>;
+    const commands = (permissions["commands"] ??= {}) as Record<string, unknown>;
+    if (description === undefined) delete commands[request.command];
+    else commands[request.command] = description;
+    this.writeConfig({ layer, project: open.key, config: document as JsonValue });
+    // What this conversation said before is not to stand over what is now said for more than it.
+    open.describe(request.taskId, request.command, undefined);
+    await Promise.all([...new Set(open.approvals.list().flatMap((asked) => (asked.taskId !== undefined ? [asked.taskId] : [])))].map((taskId) => open.approvals.rejudge(taskId)));
+  }
+
+  /** What a project protects, for Settings — read again when a source failed or the last read is old. */
+  protectedBranchesView(request: { project?: string }): Promise<ProtectedBranchesView> {
+    return this.protectionOf(this.session(request.project)).view();
+  }
+
+  /** Which sandboxes can hold a command on this machine, for Settings (decision 0036). */
+  async sandboxStatus(): Promise<SandboxStatusView> {
+    return { providers: await sandboxStatuses() };
+  }
+
   private forgeFor(session: ProjectSession, host: string): ForgeProvider {
     const key = JSON.stringify([session.key, host]);
     let provider = this.forges.get(key);
@@ -3442,6 +3624,12 @@ export class AppService {
 
   /** Other machines' workspaces, used from here (decision 0013 §4, §7). */
   readonly federation: Federation;
+  /** The machines a tool call can name, and the calls carried between them (decision 0037). */
+  private readonly toolMachines: ToolMachines;
+  /** The phones this machine and the paired ones hold, shown and controlled (decision 0039). */
+  readonly phones: PhoneHub;
+  /** The loopback port this engine listens on, once it does (`hostEngine`). */
+  listeningOn: number | undefined;
   /** Making a workspace on this machine: clone or copy, open, bring, set up (decision 0027). */
   readonly workspaces: WorkspaceMaker;
   /** This machine's copy of the fleet's tasks (decision 0013 §6). */
@@ -4395,7 +4583,7 @@ export class AppService {
   async relocateConversation(request: { taskId: string; project: string; target: RunTarget; /** Tests: the model the run is picked up with. */ fake?: JsonValue }): Promise<{ taskId: string; project: string }> {
     const { taskId } = request;
     const from = request.project;
-    // The models answer side by side in ONE workspace (decision 0036): one of them is chosen first.
+    // The models answer side by side in ONE workspace (decision 0040): one of them is chosen first.
     if (parseRemoteProjectKey(from) === undefined && askedNow(this.session(from).project.tasks.tryRead(taskId)?.asked).length > 0) {
       throw this.refusal("run", "this conversation is being asked of several models: continue with one of them before moving it");
     }
@@ -4649,6 +4837,10 @@ export class AppService {
       "fleet:capacity": () => this.capacity(),
       // A machine making a workspace from a folder here, or bringing files git ignores from one (decision 0027).
       ...this.workspaces.peerHandlers(),
+      // A tool a conversation there points at this machine (decision 0037).
+      ...this.toolMachines.handlersFor(caller),
+      // A phone this machine holds, shown on that one (decision 0039).
+      ...this.phones.handlersFor(),
       // Its half of an environment (`environment:view` on the machine that asks): its room to run, and
       // what its workspaces' checkouts say of themselves.
       "fleet:environment": ((request: { dirs?: string[] }) => this.localEnvironment((request.dirs ?? []).filter((d): d is string => typeof d === "string").slice(0, 64))) as (request: never) => unknown,
@@ -4673,6 +4865,17 @@ export class AppService {
         return null;
       }) as (request: never) => unknown,
     };
+  }
+
+  /** The folder on another machine that is a clone of the same repository — when it has exactly one open. */
+  private projectOn(machineId: string, project: string): string | undefined {
+    const identity = this.repositoryOf(project);
+    if (identity === undefined) return undefined;
+    const there = this.federation.remoteProjects().flatMap((summary) => {
+      const key = summary.identity === identity ? parseRemoteProjectKey(summary.project) : undefined;
+      return key !== undefined && key.machineId === machineId ? [normalizePath(key.dir)] : [];
+    });
+    return there.length === 1 ? there[0] : undefined;
   }
 
   /** Each open project's repository identity, read once from git. */
@@ -5410,6 +5613,7 @@ export class AppService {
     this.loginWatch.dispose();
     for (const replica of this.replicaSessions.values()) replica.project.close();
     this.replicaSessions.clear();
+    this.phones.close();
     this.fleet.close();
     this.limits.close();
     this.waiting.close();
@@ -5567,6 +5771,12 @@ export class AppService {
   draftGet(key: string): { text: string; at: number } | null {
     const db = this.syncDb();
     return db === undefined ? null : draftOf(db, key);
+  }
+
+  /** The conversations with words typed and not sent, for the mark on their rows. */
+  draftedChats(): string[] {
+    const db = this.syncDb();
+    return db === undefined ? [] : draftedChats(db);
   }
 
   /** Where a device's window stands (decision 0018 §9) — the window's own, of which this is the copy. */
@@ -6251,17 +6461,25 @@ export class AppService {
    * count. A stretch already over when the wait parks answers it at once.
    */
   private armIdle(open: ProjectSession, requestId: string, taskId: string, idle: JsonValue | undefined): void {
-    const ms = idleMsOf(idle);
+    const ms = durationMs(idle);
     if (ms === undefined) return;
-    const since = lastInputAsked(open.project, taskId)?.at ?? Date.now();
-    clearTimeout(open.idleTimers.get(requestId));
-    const timer = setTimeout(() => {
-      open.idleTimers.delete(requestId);
-      if (this.closed || open.closing) return;
-      open.hub.submit(requestId, { idle: true });
-    }, Math.max(0, since + ms - Date.now()));
-    (timer as { unref?: () => void }).unref?.();
-    open.idleTimers.set(requestId, timer);
+    const until = (lastInputAsked(open.project, taskId)?.at ?? Date.now()) + ms;
+    // One timer runs at most a day (`MAX_TIMER_MS`): Node fires one set for longer than 24.8 at once.
+    const arm = (): void => {
+      clearTimeout(open.idleTimers.get(requestId));
+      const timer = setTimeout(
+        () => {
+          open.idleTimers.delete(requestId);
+          if (this.closed || open.closing) return;
+          if (Date.now() < until) arm();
+          else open.hub.submit(requestId, { idle: true });
+        },
+        Math.min(Math.max(0, until - Date.now()), MAX_TIMER_MS),
+      );
+      (timer as { unref?: () => void }).unref?.();
+      open.idleTimers.set(requestId, timer);
+    };
+    arm();
   }
 
   /**
@@ -7105,6 +7323,7 @@ export class AppService {
     const forward = open.fastForwards.get(taskId);
     // So is what its rules are listening for: the hub's live waits, not a journal fact.
     const listening = [...new Set(open.events.list().filter((wait) => wait.taskId === taskId && wait.waiter === "guard").map((wait) => wait.name as string))];
+    const asleep = open.parkedRuns().has(taskId) ? open.sleeps.wakesAt(taskId) : undefined;
     const placed = viewed.runs.length > 0 ? placedNoteOf(open.project, taskId) : undefined;
     // Only while the conversation still has its birth name: a rename since (the call's, or a person's)
     // is the end of it.
@@ -7115,6 +7334,7 @@ export class AppService {
       ...(this.isProgramConversation(open, taskId) ? { program: true as const, ...(endedByPerson(open.project, taskId) ? { ended: true as const } : {}) } : {}),
       ...(forward !== undefined && forward.end === undefined ? { fastForward: fastForwardView(forward) } : {}),
       ...(listening.length > 0 ? { listening } : {}),
+      ...(asleep !== undefined ? { asleepUntil: asleep } : {}),
       ...(placed !== undefined ? { placed } : {}),
       ...(stillBorn ? { titleFailed } : {}),
     };
@@ -7793,6 +8013,11 @@ export class AppService {
     const agentObserver = this.agentProcessesOf(taskId).observing(observer);
     const onNativeBackground = this.nativeBackgroundFor(open, taskId, config);
 
+    // What holds each of the run's commands (decision 0036), as the settings stand when it starts, and what
+    // every agent of the run is handed in place of a shell of its own.
+    const sandbox = new ShellSandbox({ setting: () => sandboxOf(open.project.config), baseDir: this.baseDir });
+    const hold: AgentHold = { on: () => sandbox.on, tool: (name) => registry.tools.get(name) };
+
     // The events task (decision 0010 §4) is recognised by its marker, not by its caller, so a start, a
     // resume and a supervisor's restart all build it the same way: `start_task` and `notify`, nothing else.
     const eventsTask = project.tasks.tryRead(taskId)?.system === EVENTS_TASK;
@@ -7809,6 +8034,7 @@ export class AppService {
         execEnv: config.execEnvironment,
         observer: agentObserver,
         onNativeBackground,
+        hold,
         startBridge: this.startBridge,
         onOutcome: this.onAgentOutcome,
         adapters: enabledAdapters(config.agents),
@@ -7834,6 +8060,7 @@ export class AppService {
         secret: (name) => this.secretResolver(open).lookup(name)?.value,
         // The bridge a registration with `mcp` is served its tools over — the host's, as codex's is.
         startBridge: this.startBridge,
+        hold,
       });
       // Our own tools, so an agent's commands go through the policy at all: an agent
       // calling its native shell would be invisible to it (DESIGN §10.1). Each call is a terminal a
@@ -7847,10 +8074,11 @@ export class AppService {
         processes: this.processesOf(taskId, open, config),
         leftRunning: this.leftRunningFor(open, taskId),
         containment: { group: this.processGroupOf(taskId), engine: this.containment },
+        sandbox,
       });
       // A state can also run a command directly, without delegating to an agent; it
       // gates itself with the same policy (DESIGN §10.1).
-      registerCommandFunction(registry, { execEnv: config.execEnvironment, exec });
+      registerCommandFunction(registry, { execEnv: config.execEnvironment, exec, sandbox });
       // The changeset application step and its status helper (CHANGESETS.md §4.2). The GATE is not
       // here: `review_artifacts` is interactive and reaches the registry only through the
       // hub, like every other component — which is the §4.1 guarantee.
@@ -7978,13 +8206,24 @@ export class AppService {
       keep: () => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }),
       ...this.systemHooksFor(open, taskId),
       processes: this.processesOf(taskId, open, config),
-      realInput: () => ({ idleMs: Math.round(desktop.idleSeconds * 1000), waitMs: Math.round(desktop.waitSeconds * 1000), whenBusy: desktop.whenBusy, stopWhenTouched: desktop.stopWhenTouched }),
+      realInput: () => realInputOf(desktop),
     });
     // Every process a tool call other than `shell` starts is a terminal too, linked to that call
     // (decision 0028, amended 2026-11-21): `git_push`'s `git push`, a merge request tool's `gh`.
     // `shell` keeps its own, which can be typed into.
     const toolTerminals = this.terminals.forTask(taskId, open.key);
     for (const [name, tool] of registry.tools) if (name !== "shell") registry.tools.set(name, withProcessTerminals(name, tool, toolTerminals));
+    // A call that names a machine is carried there, by the same tools (decision 0037).
+    const machines = this.toolMachines.directoryFor(this.refOfSession(open), workspace.root, workspace.isWorktree ? workspace.root : undefined);
+    registerMachines(registry, {
+      machines,
+      task: `${open.key}/${taskId}`,
+      keep: (name, bytes) => centralArtifactSink({ store: project.artifacts, vars: artifacts.vars }).save(name, bytes),
+      run: (machine, call, signal) => {
+        const conversation = this.refOfSession(open);
+        return this.toolMachines.run(machine, { call, project: conversation, taskId, turn: this.personTurns.get(`${conversation}/${taskId}`) ?? 0 }, signal);
+      },
+    });
 
     // The run's half of `ToolSpec.alwaysGranted` — the chat path gets it inside `planAgentTools`,
     // and a run resolves `environment.tools` through the engine instead, so it has to be folded in
@@ -8046,6 +8285,11 @@ export class AppService {
       owner?.release();
       open.hub.unseed(taskId);
     });
+
+    // `sleep`, for every run: a script's reaches it from code, and a state may name it as its operation —
+    // which the loop below would otherwise take for a question. Not for the events task, whose
+    // automations are answered as they fire.
+    if (!eventsTask) open.sleeps.register(registry, taskId);
 
     // Every interactive function the bundle names that the script didn't answer
     // is routed to the renderer.
@@ -8206,6 +8450,7 @@ export class AppService {
         // process it left behind cannot be found.
         observer: agentObserver,
         onNativeBackground,
+        hold,
         // The durable store a definition's `memoize` step writes to. The RECORDING project's, because
         // that is where this run's database is — a memo is part of the run record, not of the config
         // that decided which model to call.
@@ -8360,6 +8605,7 @@ export class AppService {
         workspaceRoot: workspace.root,
         // What `$WORKTREE` on a line names (decision 0023 §3.2).
         ...(workspace.isWorktree ? { worktree: workspace.root } : {}),
+        machines,
         grants: open.approvals.grants(taskId),
         // A call a rule refused is a step under the call, as a function's verdict is.
         onRefused: (refused) => this.recordRuleRefusal(open, taskId, refused),
@@ -8369,6 +8615,9 @@ export class AppService {
         agentEnv: () => this.agentEnvAt(config.execEnvironment),
         // What the machine knows about this task's processes and windows, and its name (decision 0023 §3.1).
         machine: new MachineFactsCache({ processes: this.processesOf(taskId, open, config), name: this.fleet.identity().label }),
+        // What "any unprotected branch" leaves out, as the setting is when each push is judged.
+        protectedBranches: this.protectionOf(open),
+        described: this.describedFor(open, taskId),
       }),
       permissionsOf: (call, stated) => {
         const governed = live.permissionSet !== undefined && composerGoverns(call.instanceId);
@@ -8389,14 +8638,11 @@ export class AppService {
     // stop that outlived the run it stopped would refuse the first tool of the next one — a resumed
     // task that can never touch a file, failing for a reason nothing on screen would explain.
     open.approvals.allow(taskId);
-    // A RESUME is the same run: what the person answered "for this run" is read back from the record,
-    // where it outlived the process that heard it. And whatever a cut conversation of this task was
+    // What the person answered is the CONVERSATION's (amended 2026-12-30), a new run's as much as a
+    // resumed one's: read back from the record, where it outlived the process that heard it. And whatever a cut conversation of this task was
     // waiting on is the run's to ask again, live.
     this.dropRecoveredAsks(open, (r) => r.taskId === taskId);
-    if (opts.loaded !== undefined) {
-      open.grantsRestored.delete(taskId);
-      this.restoreGrants(open, taskId);
-    }
+    this.restoreGrants(open, taskId);
     // Which state each instance is, so a permission function is told the state its call belongs to —
     // seeded from what the journal holds (a loaded run re-enters nothing it already entered), and kept
     // current as this run enters more (`persistence.record` below).
@@ -9144,7 +9390,11 @@ export class AppService {
     const kept = open.project.tasks.tryRead(request.taskId)?.chatSettings;
     if (kept !== undefined) request = { ...request, overrides: { ...kept, ...(request.overrides ?? {}) } };
     // The person writing again is what lets a task they stopped use the mouse and keyboard again.
-    if (origin.by !== "host") this.drivingStopped.delete(`${this.refOfSession(open)}/${request.taskId}`);
+    if (origin.by !== "host") {
+      const spoken = `${this.refOfSession(open)}/${request.taskId}`;
+      this.drivingStopped.delete(spoken);
+      this.personTurns.set(spoken, (this.personTurns.get(spoken) ?? 0) + 1);
+    }
     // The account this message spends, when its model says (a preset decides later and cannot be held
     // here). Known to be SPENT ⇒ the message waits for the reset instead of being refused —
     // deterministic, from the reading, never a guess. "Send now anyway" and the reset itself send with
@@ -9201,7 +9451,7 @@ export class AppService {
     const open = this.session(request.project);
     const taskId = request.taskId;
     if (!this.isProgramConversation(open, taskId)) return { ended: false };
-    // Ended while several models were being asked (decision 0036): the others end with it, unlearned from.
+    // Ended while several models were being asked (decision 0040): the others end with it, unlearned from.
     this.stopAsking(open, taskId);
     const live = open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taskId);
     if (live !== undefined) return { ended: open.hub.submit(live.requestId, null) };
@@ -9259,7 +9509,7 @@ export class AppService {
     if (o !== undefined && (o.tools !== undefined || o.permissions !== undefined || o.permissionSet !== undefined)) {
       this.changeChatSettings({ taskId, overrides: o, ...(request.project !== undefined ? { project: request.project } : {}) });
     }
-    // The other models it is asked of (decision 0036) are asked as the conversation takes the message:
+    // The other models it is asked of (decision 0040) are asked as the conversation takes the message:
     // here when it waits for one, and by `drainQueued` when it is held behind a reply.
     if (live !== undefined || stored !== undefined) this.askOtherModels(open, taskId, request.message, request.overrides);
     if (live !== undefined) {
@@ -9284,7 +9534,7 @@ export class AppService {
     // clears it as the run starts (`runFromStart`), and the run asks again, which is what takes the queue.
     // One rule for every way a run can be cut — no wait need be found, and none can be lost (2026-12-04: a
     // stored question deleted by a resume that refused left the next messages queued for no run at all).
-    // So is one CUT in the middle of a reply that other models are to be asked too (decision 0036): they
+    // So is one CUT in the middle of a reply that other models are to be asked too (decision 0040): they
     // begin as the conversation stands when it takes the message, which is after that reply is made again.
     const cutWithOthers = status !== undefined && isTerminalStatus(status) && (request.overrides?.also?.length ?? 0) > 0 && endedMidReply(open.project, taskId);
     if ((status === "interrupted" || cutWithOthers) && !reopened) {
@@ -9535,7 +9785,7 @@ export class AppService {
    */
   cancelChatTurn(request: { taskId: string; project?: string }): { canceled: boolean } {
     const open = this.session(request.project);
-    // Every model it is asking (decision 0036): the button stops what is going, in whichever column.
+    // Every model it is asking (decision 0040): the button stops what is going, in whichever column.
     const others = askedNow(open.project.tasks.tryRead(request.taskId)?.asked).map((one) => this.cancelChatTurn({ ...request, taskId: one.task }).canceled);
     if (others.includes(true) && open.liveCalls.ofTask(request.taskId).length === 0) return { canceled: true };
     // A PROGRAM's reply is a call of its run (decision 0029 §2), and stopping it stops that call — never
@@ -9567,7 +9817,7 @@ export class AppService {
     return { interrupted };
   }
 
-  // --- asking several models (decision 0036) --------------------------------------
+  // --- asking several models (decision 0040) --------------------------------------
 
   /** How many messages a conversation has been sent — what `AskedModel` counts by. */
   private messagesSent(open: ProjectSession, taskId: string): number {
@@ -10978,7 +11228,7 @@ export class AppService {
     // What the person takes back — their messages past the point — kept for the improver after the cut,
     // which deletes them (decision 0029 §8).
     const taken = isConversation(meta) ? this.messagesFrom(taskId, request.at, request.project) : [];
-    // Several models being asked (decision 0036): taken back is the conversation's own, and it goes on alone.
+    // Several models being asked (decision 0040): taken back is the conversation's own, and it goes on alone.
     this.stopAsking(session, taskId);
     const cut = cutTaskJournal(session.project, taskId, request.at);
     if (taken.length > 0) recordHostRow(session.project, taskId, { type: REWOUND_EVENT, taken });
@@ -11393,6 +11643,8 @@ export class AppService {
       askAboveBytes: config.artifacts.askAboveBytes,
       permissionSet: state.permissionSet,
       grants: open.approvals.grants(state.taskId),
+      protectedBranches: this.protectionOf(open),
+      described: this.describedFor(open, state.taskId),
       mcp: config.mcp,
     });
     const approve = this.approverWithFunctions(open, state.taskId, this.permissionFunctionsFor(open, state.taskId, newRegistry(), prompt), { state: state.workflow });
@@ -11554,7 +11806,7 @@ export class AppService {
       return { taskId };
     }
     const open = this.session(project);
-    // The other models it is asking stop with it (decision 0036): the button is over all of them.
+    // The other models it is asking stop with it (decision 0040): the button is over all of them.
     for (const one of askedNow(open.project.tasks.tryRead(taskId)?.asked)) this.letCopyGo(open, one.task);
     return this.cancelTaskIn(open, taskId);
   }
@@ -11604,6 +11856,10 @@ export class AppService {
         const reason = reasonOf(row.failureJson);
         return reason === SUSPENDED_WAITING || reason === SUSPENDED_FORWARDING || reason === SUSPENDED_UPDATE;
       });
+    // A run a CRASH caught asleep had nothing under way to cut, so waking is no decision for anybody to
+    // make: it is taken up again too, or a sleep of two days would end with whatever killed the app.
+    const asleep = new Set(session.project.recovered.filter((taskId) => project.runtime.get(taskId)?.status === "interrupted" && wasOnlyAsleep(project, taskId)));
+    candidates.push(...project.runtime.list().filter((row) => asleep.has(row.taskId)));
     for (const row of candidates) {
       // A session already on its way out — `closeSession` deletes it before awaiting this — must
       // not have a run started under it.
@@ -11614,13 +11870,13 @@ export class AppService {
         // close, as the suspend did (`restoreClock`) — unless the run has already moved it since.
         const begun = project.runtime.get(row.taskId)?.startedAt;
         if (begun !== undefined) project.runtime.restoreClock(row.taskId, row.updatedAt, begun);
-        const why =reasonOf(row.failureJson) === SUSPENDED_UPDATE ? "it was paused to install an update" : "it was waiting on you when the app closed";
+        const why = asleep.has(row.taskId) ? "it was asleep when the app went away" : reasonOf(row.failureJson) === SUSPENDED_UPDATE ? "it was paused to install an update" : "it was waiting on you when the app closed";
         this.log({ level: "info", source: "run", message: `resumed ${row.taskId}: ${why}`, project: session.key, taskId: row.taskId });
       } catch (e) {
         this.log({
           level: "warn",
           source: "run",
-          message: `could not resume ${row.taskId}, which was waiting on you when the app closed: ${(e as Error).message}`,
+          message: `could not resume ${row.taskId}, which was ${asleep.has(row.taskId) ? "asleep" : "waiting on you"} when the app closed: ${(e as Error).message}`,
           project: session.key,
           taskId: row.taskId,
           ...stackDetail(e),
@@ -12948,7 +13204,7 @@ export class AppService {
     }
     const copies = this.copiesOf(session, taskId);
     deleteTask(session.project, taskId);
-    // The other models' answers to it (decision 0036) are read only in it, so they go with it.
+    // The other models' answers to it (decision 0040) are read only in it, so they go with it.
     for (const copy of copies) await this.deleteTask(copy, project).catch((e: unknown) => this.log({ level: "warn", source: "run", message: `another model's copy could not be deleted: ${(e as Error).message}`, project: session.key, taskId: copy }));
     // It waits for nothing now — and nobody waits on it: what a cut conversation of it was left asking
     // is held here, apart from the rows that just went, and the strip reads it from here.
@@ -13102,7 +13358,7 @@ export class AppService {
    */
   submitApproval(
     requestId: string,
-    decision: "allow" | "deny",
+    decision: "allow" | "deny" | "continue",
     scope: ApprovalScope = "once",
     remember?: readonly string[],
     addTo?: SetLayer,
@@ -13121,6 +13377,7 @@ export class AppService {
     // is actually parked waits forever.
     const owner = this.sessions.get(this.requestOwner.get(requestId) ?? "");
     if (answers !== undefined) return this.submitPartAnswers(owner, requestId, decision, scope, answers);
+    if (decision === "continue") throw this.refusal("run", "nothing says which function decides it: choose one on the row it should decide");
     const recovered = owner?.recoveredAsks.get(requestId);
     if (owner !== undefined && recovered !== undefined && recovered.ask.kind === "approval") {
       const parts = recovered.ask.request.parts as unknown as CommandApproval | undefined;
@@ -13147,7 +13404,7 @@ export class AppService {
    * that fails refuses the submit and leaves the question parked (a write made before it stays made).
    * Then the call is answered: what reaches past it remembered part by part for the run.
    */
-  private submitPartAnswers(owner: ProjectSession | undefined, requestId: string, decision: "allow" | "deny", scope: ApprovalScope, answers: readonly PartAnswer[]): { requestId: string } {
+  private submitPartAnswers(owner: ProjectSession | undefined, requestId: string, decision: "allow" | "deny" | "continue", scope: ApprovalScope, answers: readonly PartAnswer[]): { requestId: string } {
     const recovered = owner?.recoveredAsks.get(requestId);
     const asked = recovered !== undefined && recovered.ask.kind === "approval" ? recovered : undefined;
     const live = owner?.approvals.list().find((r) => r.requestId === requestId);
@@ -13157,10 +13414,13 @@ export class AppService {
     const problem = partAnswersProblem(parts, answers);
     if (problem !== undefined) throw this.refusal("run", problem);
     // Never wider than the rows say: a call runs only when every part that asks was allowed.
-    if (decision === "allow" && partAnswersDecision(parts, answers) === "deny") throw this.refusal("run", "not every part that asks was allowed, so the call cannot be allowed");
+    if (decision !== "deny" && partAnswersDecision(parts, answers) !== decision) throw this.refusal("run", "not every part that asks was allowed, so the call cannot be allowed");
     for (const answer of answers) {
       if (answer.reach !== "add") continue;
-      this.addToPermissionSet(owner, partApproval(parts, answer.part), answer.decision, answer.width !== undefined ? [answer.width] : [], answer.addTo!, answer.place, answer.layer);
+      // The same lines the conversation keeps, and the card showed (`linesOfAnswer`).
+      const lines = linesOfAnswer(parts.parts[answer.part]!, answer);
+      if (lines === undefined) throw this.refusal("run", `part ${answer.part} offers nothing to add to a permission set`);
+      this.writeToPermissionSet(owner, parts, lines, answer.addTo!, answer.layer);
     }
     const kept = answers.map((a) => ({ ...a }));
     if (asked !== undefined) {
@@ -13185,24 +13445,29 @@ export class AppService {
     place?: string,
     layer?: string,
   ): string[] {
-    if (!isWritableSetLayer(addTo)) this.writable(addTo);
     if (parts === undefined) throw this.refusal("file", "this request names no part a line could be written for, so there is nothing to add to a permission set");
-    // Any layer of the stack the call was judged under (decision 0023 §2.8) — never one it was not.
-    if (layer !== undefined && !(parts.stack ?? []).includes(layer)) throw this.refusal("file", `'${layer}' is not a layer of the stack this call was judged under`);
-    if (layer === RUNTIME_LAYER) throw this.refusal("file", "the runtime layer is this task's answers — answer For this run to add to it");
-    if (layer === TOOLS_LAYER) throw this.refusal("file", "the tools layer is this conversation's own lines — change them in the composer's Tools card");
-    const reference = layer !== undefined ? (isPermissionSetId(layer) ? `$/permission-sets/${layer}` : layer) : parts.permissionSet;
     const widths = chosenWidths(parts, remember ?? []);
     const plain = entriesToRemember(parts, decision, (part) => part.widths.find((w) => widths.includes(w)));
     // At a PLACE the answer joins the line as that place (`"npm run build": { "packages": "deny" }`);
     // without one it is the plain line it always was.
     const entries: PermissionSetAddition = Object.fromEntries(Object.entries(plain).map(([subject, mode]) => [subject, place !== undefined ? { [place]: mode as "allow" | "deny" } : (mode as "allow" | "deny")]));
+    this.writeToPermissionSet(owner, parts, entries, addTo, layer);
+    return widths;
+  }
+
+  /** Lines written into one file of one layer of the stack a call was judged under, or the submit refused. */
+  private writeToPermissionSet(owner: ProjectSession, parts: CommandApproval, entries: PermissionSetAddition, addTo: SetLayer, layer?: string): void {
+    if (!isWritableSetLayer(addTo)) this.writable(addTo);
+    // Any layer of the stack the call was judged under (decision 0023 §2.8) — never one it was not.
+    if (layer !== undefined && !(parts.stack ?? []).includes(layer)) throw this.refusal("file", `'${layer}' is not a layer of the stack this call was judged under`);
+    if (layer === RUNTIME_LAYER) throw this.refusal("file", "the runtime layer is this task's answers — answer for This conversation to add to it");
+    if (layer === TOOLS_LAYER) throw this.refusal("file", "the tools layer is this conversation's own lines — change them in the composer's Tools card");
+    const reference = layer !== undefined ? (isPermissionSetId(layer) ? `$/permission-sets/${layer}` : layer) : parts.permissionSet;
     try {
       addToPermissionSet(owner.project.paths, reference, addTo, entries);
     } catch (e) {
       throw this.refusal("file", (e as Error).message);
     }
-    return widths;
   }
 
   /** Mid-run questions awaiting the person — `AskUserQuestion`, parked by a running agent. */
@@ -13954,6 +14219,14 @@ export class AppService {
       this.publishFor(session, { type: "store:invalidate", scope: "board" });
       void this.recoverNativeSessions(session, recovered).then(() => this.refreshRecoveredAsks(session));
       this.refreshRecoveredAsks(session);
+      // One that was only asleep is taken up again here, as it is on opening (`resumeSuspended`).
+      for (const taskId of recovered) {
+        if (!wasOnlyAsleep(project, taskId)) continue;
+        void this.resumeTask({ taskId, project: project.paths.projectDir }).then(
+          () => this.log({ level: "info", source: "run", message: `resumed ${taskId}: it was asleep when the process running it went away`, project: session.key, taskId }),
+          (e: unknown) => this.log({ level: "warn", source: "run", message: `could not resume ${taskId}, which was asleep: ${(e as Error).message}`, project: session.key, taskId, ...stackDetail(e) }),
+        );
+      }
     }
     if (next === undefined) return;
     const timer = setTimeout(() => this.watchClaims(session), Math.max(250, next - now));
@@ -14094,7 +14367,7 @@ export class AppService {
     session: ProjectSession,
     recovered: RecoveredAsk,
     answer:
-      | { kind: "approval"; decision: "allow" | "deny"; scope: ApprovalScope; remember?: readonly string[]; place?: string; answers?: readonly PartAnswer[] }
+      | { kind: "approval"; decision: "allow" | "deny" | "continue"; scope: ApprovalScope; remember?: readonly string[]; place?: string; answers?: readonly PartAnswer[] }
       | { kind: "question"; answers?: Record<string, string | string[]> },
   ): void {
     const { taskId, recordId, ask } = recovered;
@@ -14104,7 +14377,7 @@ export class AppService {
     if (ask.kind === "approval" && answer.kind === "approval") {
       const reach: ApprovalReach =
         answer.answers !== undefined
-          ? { scope: answer.scope, answers: answer.answers.map((a) => ({ ...a })) }
+          ? { scope: answer.scope, ...(answer.decision === "continue" ? { continued: true as const } : {}), answers: answer.answers.map((a) => ({ ...a })) }
           : { scope: answer.scope, ...(answer.remember !== undefined ? { remember: [...answer.remember], ...(answer.place !== undefined ? { place: answer.place } : {}) } : {}) };
       const { record } = approvalResultEntries(
         ask.callId,
@@ -14204,7 +14477,8 @@ export class AppService {
     const answers = [...store.entriesMentioning("\"remember\""), ...store.entriesMentioning("\"answers\"")].flatMap((entries) => rememberedAnswersOf(entries));
     session.approvals.rememberAgain(
       taskId,
-      answers.map((a) => ({ parts: a.parts as unknown as CommandApproval, decision: a.decision, remember: a.remember, ...(a.place !== undefined ? { place: a.place } : {}) })),
+      answers,
+      session.project.tasks.tryRead(taskId)?.answersForgotten,
     );
   }
 
@@ -17891,7 +18165,7 @@ export class AppService {
     paths: JairaPaths;
     standing: Readonly<Record<string, readonly string[]>>;
     decl?: unknown;
-    runtime?: Record<string, "allow" | "deny">;
+    runtime?: Record<string, string>;
   } {
     const paths = this.permissionSetPaths(request.project);
     const session = request.project !== SHARED_SESSION ? (request.project !== undefined ? this.sessionOf(request.project) : this.hasProject ? this.session() : undefined) : undefined;
@@ -17923,7 +18197,7 @@ export class AppService {
       name: RUNTIME_LAYER,
       bucket: "",
       scope: "runtime",
-      file: "this task's answers, for this run",
+      file: "your answers for this conversation",
       lines: Object.keys(runtime).length,
       icon: "history",
       inStack: true,
@@ -18011,9 +18285,15 @@ export class AppService {
    * names, or all of them. What the record says is read back first, as a turn would, so an answer from
    * before this process is one that can be let go of — and is not restored after.
    */
-  forgetRuntimeAnswers(request: { project?: string; taskId: string; keys?: string[] }): Record<string, "allow" | "deny"> {
+  forgetRuntimeAnswers(request: { project?: string; taskId: string; keys?: string[] }): Record<string, string> {
     const open = this.session(request.project);
-    if (open.project.tasks.tryRead(request.taskId) !== undefined) this.restoreGrants(open, request.taskId);
+    const meta = open.project.tasks.tryRead(request.taskId);
+    if (meta !== undefined) {
+      this.restoreGrants(open, request.taskId);
+      // The record still says they were given: what was let go of, and when, is kept beside the task.
+      const now = Date.now();
+      open.project.tasks.write({ ...meta, answersForgotten: request.keys === undefined ? { all: now } : { ...meta.answersForgotten, keys: { ...meta.answersForgotten?.keys, ...Object.fromEntries(request.keys.map((key) => [key, now])) } } });
+    }
     const grants = open.approvals.grants(request.taskId);
     if (request.keys === undefined) grants.clear();
     else grants.forget(request.keys);
@@ -19384,6 +19664,8 @@ export class AppService {
       observer?: ExecObserver;
       /** Told of each native background start a claude route's gate allows (decision 0032, ruling 6). */
       onNativeBackground?: NativeBackgroundListener;
+      /** What an agent is handed for its own shell in the sandbox; absent, nothing: a call that runs no command. */
+      hold?: AgentHold;
       /** What a session recorded last before a position — see `PresetModelOptions.recorded`. */
       recorded?: (at: { id: string; seq: number }) => string | undefined;
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
@@ -19414,6 +19696,7 @@ export class AppService {
         // disagreed about what a run leaves behind — and the app is the one with a Stop button.
         ...(opts.observer !== undefined ? { observer: opts.observer } : {}),
         ...(opts.onNativeBackground !== undefined ? { onNativeBackground: opts.onNativeBackground } : {}),
+        hold: opts.hold ?? { on: () => sandboxOf(config).provider !== "off", tool: () => undefined },
         startBridge: this.startBridge,
         onOutcome: opts.onOutcome === undefined ? this.onAgentOutcome : (agent, error) => {
           this.onAgentOutcome(agent, error);
@@ -19657,7 +19940,8 @@ type JairaConfigOf = ReturnType<typeof parseConfig>;
  */
 function eventSwitchedOn(config: Pick<JairaConfigOf, "events">, name: EventName): boolean {
   const setting = config.events[name];
-  return setting !== undefined && (setting.enabled || Object.values(setting.remotes ?? {}).some((on) => on));
+  if (setting === undefined) return !hasEventSwitch(name);
+  return (setting.enabled || Object.values(setting.remotes ?? {}).some((on) => on));
 }
 
 /** Whether any `git.*` event is on in a project — the whole of "is there anything to watch". */
@@ -20274,6 +20558,29 @@ function lastInputAsked(project: Project, taskId: string): { seq: number; at: nu
 }
 
 /**
+ * Whether everything a run had under way when its process went away was `sleep`. Read off its journal:
+ * every instance whose operation began and never ended was waiting on calls that had been made, and each
+ * of those calls was `sleep`. An operation with no call out was running code, and its instance is not
+ * asleep. Nothing was cut, so nothing is made twice by taking such a run up again.
+ */
+function wasOnlyAsleep(project: Project, taskId: string): boolean {
+  /** Instances with an operation under way → the calls it made and has no answer to, by site. */
+  const open = new Map<string, Map<string, string>>();
+  for (const row of project.events.list(taskId)) {
+    const id = row.instanceId;
+    if (id === undefined) continue;
+    const event = row.event as { site?: string; operationId?: string };
+    if (row.type === "operation.started") open.set(id, new Map());
+    else if (row.type === "operation.dispatched") open.get(id)?.set(event.site ?? "", event.operationId ?? "");
+    else if (row.type === "script.call.settled") open.get(id)?.delete(event.site ?? "");
+    else if (row.type === "operation.completed" || row.type === "operation.failed" || row.type === "instance.terminated") open.delete(id);
+  }
+  const functionOf = project.db.prepare(`SELECT json_extract(request_json, '$.functionRef') AS name FROM operation_records WHERE id = ?`);
+  const asleep = (operationId: string): boolean => (functionOf.get(operationId) as { name: string | null } | undefined)?.name === SLEEP_FUNCTION;
+  return open.size > 0 && [...open.values()].every((calls) => calls.size > 0 && [...calls.values()].every(asleep));
+}
+
+/**
  * Whether a program's run stopped in the middle of a REPLY (decision 0029 §2): its latest `input()` was
  * answered with a message — or it never reached one, so the opening reply was the one going — and it
  * reached no wait after. A run that stopped AT a wait, or ended on the `null` that ends it, did not.
@@ -20317,14 +20624,10 @@ function endedByPerson(project: Project, taskId: string): boolean {
   return ended;
 }
 
-/** `input({ idle })` in milliseconds: seconds as a number, or a number with `ms`, `s`, `m`, `h` or `d`. */
-function idleMsOf(idle: JsonValue | undefined): number | undefined {
-  if (typeof idle === "number") return Number.isFinite(idle) && idle >= 0 ? idle * 1000 : undefined;
-  if (typeof idle !== "string") return undefined;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(idle);
-  if (m === null) return undefined;
-  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[(m[2] ?? "s") as "ms" | "s" | "m" | "h" | "d"];
-  return Number(m[1]) * unit;
+/** When an instance first began, by the journal — the same moment however often its run is taken up again. */
+function firstBegan(project: Project, instanceId: string): number | undefined {
+  const row = project.db.prepare(`SELECT MIN(created_at) AS at FROM state_machine_events WHERE instance_id = ? AND type = 'instance.entered'`).get(instanceId) as { at: number | null } | undefined;
+  return row?.at ?? undefined;
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   machineCommand,
   serveCommand,
   serverCommand,
+  webhookCommand,
   withEngine,
   type HostGate,
   type HostRunWiring,
@@ -83,6 +84,7 @@ import {
   BASE_DIR_ENV,
   takeHomeFlag,
   jairaBasePaths,
+  sandboxOf,
   jairaPaths,
   modelAvailabilityIn,
   parseJsonText,
@@ -122,7 +124,9 @@ import {
   registerGitTools,
   workspaceGitHost,
   centralArtifactSink,
+  registerMachines,
   registerSystemTools,
+  onlyThisMachine,
   PublishAuthorizer,
   type ArtifactStore,
   type ExecObserver,
@@ -151,6 +155,7 @@ import {
   registerChangesetFunctions,
   UserEventHub,
   registerUnservedEvents,
+  SleepHub,
   onMachine,
   sharedSecretStore,
   registerCommandFunction,
@@ -163,6 +168,8 @@ import {
   CHANGESET_REVIEW_LOOP_ID,
   withinWorkspace,
   registerTools,
+  ShellSandbox,
+  type AgentHold,
   registerUserFunctions,
   prepareUserFunctions,
   permissionFunctionRunner,
@@ -327,6 +334,8 @@ const USAGE = `usage:
   jaira serve [--detach]              host the engine until stopped (jaira server stop)
   jaira server status | stop
   jaira machine list | signin | signout | pair <device> [<code>] | unpair <machine>
+  jaira webhook <name> [--new-address] [--project <dir>]
+                                      where the project's webhook <name> is reached (made the first time)
   jaira machine rename <name> | tags <tag,...>
                                       your machines (decision 0013): pair once, and tasks and
                                       conversations are shared between them
@@ -520,6 +529,12 @@ async function dispatch(argv: string[], io: CliIo): Promise<number> {
       const [sub, ...machineRest] = rest;
       return machineCommand(sub, machineRest, io);
     }
+    case "webhook": {
+      const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { project: { type: "string" }, "new-address": { type: "boolean" } } });
+      const [name, ...extra] = positionals;
+      if (name === undefined || extra.length > 0) throw new UsageError("usage: jaira webhook <name> [--new-address] [--project <dir>]");
+      return webhookCommand(resolve(io.cwd, values.project ?? "."), name, values["new-address"] === true, io);
+    }
     case "server": {
       const [sub, ...extra] = rest;
       if (sub !== "status" && sub !== "stop") throw new UsageError(`unknown server subcommand '${sub ?? ""}'`);
@@ -645,8 +660,12 @@ function buildRunEnvironment(
     execEnv: config.execEnvironment,
     ...(files?.observer !== undefined ? { observer: files.observer } : {}),
   });
-  registerTools(registry, { execEnv: config.execEnvironment, exec });
-  registerCommandFunction(registry, { execEnv: config.execEnvironment, exec });
+  // Held as the settings say (decision 0036), exactly as the app holds them.
+  const sandbox = new ShellSandbox({ setting: () => sandboxOf(config), baseDir: jairaBasePaths().baseDir });
+  // And no agent of the run keeps a shell of its own beside it.
+  const hold: AgentHold = { on: () => sandbox.on, tool: (name) => registry.tools.get(name) };
+  registerTools(registry, { execEnv: config.execEnvironment, exec, sandbox });
+  registerCommandFunction(registry, { execEnv: config.execEnvironment, exec, sandbox });
   // The file tools are what make JaiRA own an agent's writes (DESIGN §7.6). Only a
   // durable run has a task to place artifacts for; an ad-hoc `jaira run` gets none,
   // which is honest — there is no task id to key them by.
@@ -698,6 +717,8 @@ function buildRunEnvironment(
   );
   // The System tools (decision 0019): this machine. A screenshot is kept with a durable run's task.
   registerSystemTools(registry, files ? { keep: () => centralArtifactSink({ store: files.store, vars: files.artifacts.vars }) } : {});
+  // No machine is paired with a command line: `localhost` is this one, and another's address is refused in words (decision 0037).
+  registerMachines(registry, { machines: onlyThisMachine(projectDir), task: "cli", run: () => Promise.reject(new Error("no other machine is reached from the CLI")) });
   // Agent runtimes, so a workflow with a `claude-code` state runs the same way here
   // as in the app. Without them the CLI — the documented fastest debugging surface —
   // failed such a state as "unregistered function" while the app ran it fine.
@@ -707,6 +728,7 @@ function buildRunEnvironment(
     execEnv: config.execEnvironment,
     adapters: enabledAdapters(config.agents),
     startBridge,
+    hold,
     sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, secrets),
     ...(files?.observer !== undefined ? { observer: files.observer } : {}),
     ...(config.agents.claudeCli?.command !== undefined ? { cliCommand: config.agents.claudeCli.command } : {}),
@@ -721,6 +743,7 @@ function buildRunEnvironment(
     agents: enabledGenericAgents(config.agents),
     secret: (name) => secrets.lookup(name)?.value,
     startBridge,
+    hold,
   });
   if (wiring.interactions) {
     wiring.interactions.register(registry);
@@ -741,6 +764,8 @@ function buildRunEnvironment(
   // an event wait must not do. `wait_for_event` answers the same through the Git tools, which are
   // lent no event hub here.
   registerUnservedEvents(registry, "by the CLI");
+  // `sleep`, waited out by this process; a script's keeps its moment across a stop, as in the app.
+  new SleepHub().register(registry, "");
   // The changeset application step and its status helper (CHANGESETS.md §4.2), same as the app.
   registerChangesetFunctions(registry);
   // The workflow's OWN TypeScript functions (SPEC §7.5). Merged rather than wrapped — a resolved
@@ -782,6 +807,7 @@ function buildRunEnvironment(
           routes: agentPromptRoutes(config.agents, {
             execEnv: config.execEnvironment,
             startBridge,
+            hold,
             sdkCredential: () => sdkCredential(config.agents.claudeCode?.credential, secrets),
             secret: (name) => secrets.lookup(name)?.value,
             ...(files?.observer !== undefined ? { observer: files.observer } : {}),

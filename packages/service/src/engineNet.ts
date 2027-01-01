@@ -13,9 +13,11 @@
  *    token is the capability, as it is there. Every grant shares this one origin, so each response
  *    sandboxes its page into an opaque origin of its own (`artifactPolicy`'s `sandbox`).
  *
+ *  - `POST /hook/<workspace>/<name>/<token>`: a project's webhook (decision 0038, `webhooks.ts`).
+ *
  * It serves no web client: a browser is not a device until the website exists (decision 0022 §6).
  */
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { artifactPolicy } from "@jaira/shared";
 import type { ServedBody } from "./designRuntime";
 import type { Duplex } from "node:stream";
@@ -23,6 +25,7 @@ import { ENGINE_PROTOCOL } from "./enginePipe";
 import { wsHostChannel } from "./engineChannel";
 import type { EngineHost } from "./engineHost";
 import type { MachineIdentity } from "./machine";
+import { serveWebhook, type WebhookAnswer, type WebhookRequest } from "./webhooks";
 import { acceptWebSocket } from "./wsServer";
 
 /** Where the listener tries first: after the local fallback port (`ENGINE_PORT`, 47317). */
@@ -44,6 +47,10 @@ export interface NetworkListenerOptions {
   log?: (level: "info" | "warn", message: string) => void;
   /** Published artifacts' bytes, by grant (`AppService.servedArtifact`) and by blob id (`servedBlob`). */
   artifacts?: { served(token: string, path: string): ServedBody | undefined; blob(id: string): ServedBody | undefined };
+  /** Shows a phone to whoever holds a grant for it (decision 0039); false for a grant there is not. */
+  phones?: (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
+  /** What answers a webhook's request. Absent: there are none here. */
+  webhook?: (request: WebhookRequest) => WebhookAnswer;
 }
 
 /** A granted file, its page sandboxed into an opaque origin; fetched from one, so open to any origin. */
@@ -84,6 +91,7 @@ export async function listenNetwork(options: NetworkListenerOptions): Promise<Ne
       response.end(JSON.stringify({ jaira: true, machineId: identity.id, label: identity.label, os: identity.os, version: options.version, protocol: ENGINE_PROTOCOL, ...(options.autoPair?.() === true ? { autoPair: true } : {}) }));
       return;
     }
+    if (options.webhook !== undefined && serveWebhook(request, response, options.webhook)) return;
     const artifact = request.method === "GET" ? /^\/artifact\/([0-9a-f]{32})(\/[^?#]*)?/.exec(request.url ?? "") : null;
     const blob = request.method === "GET" ? /^\/_blob\/([0-9a-f]+)$/.exec(request.url ?? "") : null;
     const served = artifact !== null ? options.artifacts?.served(artifact[1]!, artifact[2] ?? "/") : blob !== null ? options.artifacts?.blob(blob[1]!) : undefined;
@@ -99,6 +107,7 @@ export async function listenNetwork(options: NetworkListenerOptions): Promise<Ne
   server.on("upgrade", (request, socket, head) => {
     upgraded.add(socket);
     socket.on("close", () => upgraded.delete(socket));
+    if (options.phones?.(request, socket, head) === true) return;
     if (request.url !== "/engine") {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;

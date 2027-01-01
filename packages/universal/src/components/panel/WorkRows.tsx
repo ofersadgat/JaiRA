@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useState, type JSX, type ReactNode } fr
 import { Platform } from "react-native";
 import { Text, View } from "@tamagui/core";
 import type { JsonValue } from "@declarative-ai/json";
-import { choicesOfQuestions, nativeShellDialect, processEnded, startedTaskOf, toolDisplayOf, workflowOutcomeOf, type AgentQuestion, type SettledByView, type TerminalSummary, type WorkflowOutcome } from "@jaira/shared/browser";
+import { choicesOfQuestions, isComponentName, nativeShellDialect, processEnded, startedTaskOf, toolDisplayOf, workflowOutcomeOf, type AgentQuestion, type SettledByView, type TerminalSummary, type WorkflowOutcome } from "@jaira/shared/browser";
 import { answersOfValue, type Answer } from "@jaira/ui/choicesModel";
 import { hueOf, lineSegments } from "@jaira/ui/approvalModel";
 import { aboutTokens, type EventNotice } from "@jaira/ui/eventWords";
@@ -10,7 +10,9 @@ import { retryingWordsOf, sizeOf, thoughtTime } from "@jaira/ui/liveStatusModel"
 import { clockOf, useElapsed } from "@jaira/ui/runActivityModel";
 import { thoughtLiveOf } from "@jaira/ui/stillRunning";
 import { commandLinesOf, iconOf, takenApartOf, type EventEntry, type ThoughtEntry, type ToolEntry, type TranscriptEntry, type WorkEntry, type WritingEntry } from "@jaira/ui/transcript";
-import { isHostCall, secondsOf, thoughtFigureOf } from "@jaira/ui/workSummary";
+import { approvalAnswerOf, isApprovalCall, isHostCall, secondsOf, thoughtFigureOf } from "@jaira/ui/workSummary";
+import { answeredGateOf } from "@jaira/ui/runConversationModel";
+import { settledApprovalOf } from "@jaira/ui/settledApproval";
 import { subagentLineOf } from "@jaira/ui/subagentModel";
 import { ApprovalAskContext, NoticeActContext, useNow } from "@jaira/ui/workSummaryContext";
 import { CallGateContext, CallInterruptContext, programCallInstance } from "@jaira/ui/programCalls";
@@ -22,6 +24,8 @@ import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { colorOf } from "../Sidebar";
 import { ChoiceList, ChoiceSteps, FieldFrame } from "../floats/Choices";
+import { AnsweredApproval } from "../floats/ApprovalSurface";
+import { GateSurface } from "./Gate";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { ChildRunLine } from "../chat/ChildRun";
 import { Button } from "@mist-weaver-framework/ui";
@@ -42,7 +46,7 @@ import { PLACES } from "@jaira/ui/splitModel";
 import { moveEntry, useEntryPlaces, usePlacesHere } from "../../app/places";
 import { usePhone } from "../../app/phone";
 import { useNestHandle } from "../chat/StartedTaskLine";
-import { useUiFunctionCall } from "../ui/UiFunction";
+import { UiFunctionTaskContext, useUiFunctionCall } from "../ui/UiFunction";
 
 /**
  * The transcript's work rows: one line of work — a call, a thought, a call being written, a journal
@@ -318,8 +322,38 @@ function useAfter(since: number | undefined, ms: number): boolean {
   return since !== undefined && (passed === since || Date.now() - since >= ms);
 }
 
+/** An approval's row opened: the prompt as it was answered, or what the record keeps of it where that says too little. */
+function ApprovalBody({ entry, about, artifacts }: { entry: ToolEntry; about: ToolEntry | undefined; artifacts: ArtifactSurface | undefined }): JSX.Element {
+  const args = useFilled(entry.args);
+  const detail = useFilled(entry.detail);
+  const input = useFilled(about?.args);
+  const settled = useMemo(() => settledApprovalOf({ ...entry, ...(args !== undefined ? { args } : {}), ...(detail !== undefined ? { detail } : {}) }, input !== undefined ? { args: input } : undefined), [entry, args, detail, input]);
+  if (settled === undefined) return <Payload label="arguments" value={entry.args} artifacts={artifacts} />;
+  return (
+    <View paddingTop={4} paddingBottom={6} minWidth={0}>
+      <AnsweredApproval settled={settled} />
+    </View>
+  );
+}
+
+/** A question's row opened: the question as it was answered (`GateSurface`), as it stood under the row while it asked. */
+function GateBody({ entry, artifacts, children }: { entry: ToolEntry; artifacts: ArtifactSurface | undefined; children: ReactNode }): JSX.Element {
+  const args = useFilled(entry.args);
+  const result = useFilled(entry.result);
+  const task = useContext(UiFunctionTaskContext);
+  const taskId = artifacts?.taskId ?? task?.taskId;
+  const project = (artifacts?.taskId !== undefined ? artifacts.project : task?.project) ?? undefined;
+  const gate = useMemo(() => answeredGateOf({ ...entry, ...(args !== undefined ? { args } : {}), ...(result !== undefined ? { result } : {}) }, taskId, project), [entry, args, result, taskId, project]);
+  if (gate === undefined) return <>{children}</>;
+  return (
+    <View paddingTop={4} paddingBottom={6} minWidth={0}>
+      <GateSurface pending={gate.pending} onSubmit={() => undefined} settled={{ value: gate.value }} plain />
+    </View>
+  );
+}
+
 /** `Tool`: one tool call — a line, both its halves when asked for, and what it made, drawn unasked. */
-function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, calls, transcript }: { entry: ToolEntry; open: boolean; sidechainOf?: ((call: string) => TranscriptEntry[]) | undefined; onOpenSidechain?: OpenSidechain | undefined; artifacts?: ArtifactSurface | undefined; calls?: CallSurface | undefined; transcript: TranscriptOf }): JSX.Element {
+function Tool({ entry: held, about, open, sidechainOf, onOpenSidechain, artifacts, calls, transcript }: { entry: ToolEntry; about?: ToolEntry | undefined; open: boolean; sidechainOf?: ((call: string) => TranscriptEntry[]) | undefined; onOpenSidechain?: OpenSidechain | undefined; artifacts?: ArtifactSurface | undefined; calls?: CallSurface | undefined; transcript: TranscriptOf }): JSX.Element {
   const sub = held.sidechain !== undefined && sidechainOf !== undefined ? sidechainOf(held.sidechain) : undefined;
   // A doorway is drawn for a chain that is here to unfold, or one the host can walk into.
   // The approval a conversation cut off by the app closing is still waiting on: asked, though its
@@ -398,8 +432,8 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
     ...(line.note !== undefined ? { note: <Note live={false}>{line.note}</Note> } : going !== undefined ? { note: <Note live>{going}</Note> } : {}),
     ...(interruptible ? { action: <InterruptButton onPress={() => interruptCall!(programState!)} /> } : {}),
   };
-  // The approval prompt, and a permission check: its line is the whole of it.
-  if (isHostCall(entry)) return <Row {...head} />;
+  // The approval prompt, once answered, opens to the prompt as it was answered; a permission check's line is the whole of it.
+  if (isHostCall(entry)) return <Row {...head} {...(isApprovalCall(entry) && approvalAnswerOf(entry) !== undefined ? { body: <ApprovalBody entry={entry} about={about} artifacts={artifacts} /> } : {})} />;
   if (term !== undefined && termEntry !== undefined) {
     const { summary } = term;
     // The same card before and after its command becomes a process (a second in): it finds the process
@@ -510,6 +544,16 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
         ))}
       </View>
     ) : undefined;
+  const payloads = (
+    <>
+      <Payload label="arguments" value={entry.args} artifacts={artifacts} />
+      {unanswered ? (
+        <EmptyPayload>{running ? "still running" : "no result was recorded — the conversation went on without this call answering"}</EmptyPayload>
+      ) : (
+        <Payload label="result" value={entry.result} hint={pathMime} artifacts={artifacts} />
+      )}
+    </>
+  );
   return (
     <Row
       {...head}
@@ -523,11 +567,12 @@ function Tool({ entry: held, open, sidechainOf, onOpenSidechain, artifacts, call
               {procs.filter((one) => one !== runningProc || live === undefined).map(procCard)}
             </View>
           ) : null}
-          <Payload label="arguments" value={entry.args} artifacts={artifacts} />
-          {unanswered ? (
-            <EmptyPayload>{running ? "still running" : "no result was recorded — the conversation went on without this call answering"}</EmptyPayload>
+          {isComponentName(entry.fn ?? entry.name) && !unanswered ? (
+            <GateBody entry={entry} artifacts={artifacts}>
+              {payloads}
+            </GateBody>
           ) : (
-            <Payload label="result" value={entry.result} hint={pathMime} artifacts={artifacts} />
+            payloads
           )}
           {entry.detail !== undefined ? <Payload label="record" value={entry.detail} hint={pathMime} artifacts={artifacts} /> : null}
           {entry.reported !== undefined ? (
@@ -663,6 +708,7 @@ function Notice({ entry, notice, artifacts }: { entry: EventEntry; notice: Event
 /** `Work`: one entry of work, dispatched by kind. All four land on the same {@link Row}. */
 export function Work({
   entry,
+  about,
   open,
   sidechainOf,
   onOpenSidechain,
@@ -672,6 +718,8 @@ export function Work({
   transcript,
 }: {
   entry: WorkEntry;
+  /** For an approval's row: the call it was about, when that is another row. */
+  about?: ToolEntry | undefined;
   open: boolean;
   sidechainOf?: ((call: string) => TranscriptEntry[]) | undefined;
   onOpenSidechain?: OpenSidechain | undefined;
@@ -681,7 +729,7 @@ export function Work({
   calls?: CallSurface | undefined;
   transcript: TranscriptOf;
 }): JSX.Element {
-  if (entry.kind === "tool") return <Tool entry={entry} open={open} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} calls={calls} transcript={transcript} />;
+  if (entry.kind === "tool") return <Tool entry={entry} about={about} open={open} sidechainOf={sidechainOf} onOpenSidechain={onOpenSidechain} artifacts={artifacts} calls={calls} transcript={transcript} />;
   if (entry.kind === "thought") return <Thought entry={entry} open={open} narrated={narrated} />;
   if (entry.kind === "writing") return <Writing entry={entry} open={open} />;
   if (entry.notice !== undefined) return <Notice entry={entry} notice={entry.notice} artifacts={artifacts} />;

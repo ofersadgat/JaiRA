@@ -17,6 +17,8 @@ prompts/     fragments a state refers to as $/prompts/...
 functions/   operation documents and .ts callees
 permission-sets/    permission-sets/[<bucket>/]<name>.json (decision 0007)
 settings.json       the configuration layer under ~/.jaira/settings.json
+phone/              no layer's: the program JaiRA runs on an Android phone to show it (decision 0039),
+                    scrcpy's server v4.0 as its project publishes it, with its licence
 ```
 
 Rules that hold for everything in here:

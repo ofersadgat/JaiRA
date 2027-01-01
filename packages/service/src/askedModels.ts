@@ -1,6 +1,6 @@
 /**
  * Which models a conversation's messages were asked of, as its record says it (`TaskMeta.asked`, decision
- * 0036) — the bookkeeping `AppService` does as a message is sent and as one answer is chosen, with nothing
+ * 0040) — the bookkeeping `AppService` does as a message is sent and as one answer is chosen, with nothing
  * running in it.
  */
 import type { AskedModel, TaskMeta } from "@jaira/shared";

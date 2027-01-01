@@ -73,7 +73,7 @@ export function taskSummaries(project: Project, only?: ReadonlySet<string>): Tas
       simulations.add(meta.id);
       continue;
     }
-    // Another model's copy of a conversation (decision 0036) is no work the conversation started.
+    // Another model's copy of a conversation (decision 0040) is no work the conversation started.
     const above = meta.origin?.kind === "compare" ? undefined : (meta.origin?.taskId ?? meta.parentTaskId);
     if (above !== undefined) under.set(above, (under.get(above) ?? 0) + 1);
   }
@@ -917,7 +917,7 @@ export function instanceAddresses(project: Project, taskId: string): Map<string,
  * recently updated task runs — the "open the app and see a board" case.
  */
 export function boardView(project: Project, level?: string, options?: ViewOptions): BoardView {
-  // Another model's copy of a conversation (decision 0036) is drawn in the conversation, on no board.
+  // Another model's copy of a conversation (decision 0040) is drawn in the conversation, on no board.
   const summaries = taskSummaries(project).filter((s) => s.origin?.kind !== "compare");
   const newest = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)[0];
   const workflow = newest?.workflow ?? "";

@@ -20,9 +20,9 @@ import type { FSWatcher } from "node:fs";
 import type { DirectedTransitions } from "@declarative-ai/hw";
 import type { Project, TaskWorkspace } from "@jaira/persistence";
 import { LiveCalls } from "@jaira/runtime";
-import type { ApprovalHub, ApprovalJudge, ApprovalRequest, EventHub, InteractionHub, QuestionHub, RemoteEventHub, UnansweredAsk, UserEventHub } from "@jaira/runtime";
+import type { ApprovalHub, ApprovalJudge, ApprovalRequest, EventHub, InteractionHub, QuestionHub, RemoteEventHub, SleepHub, UnansweredAsk, UserEventHub } from "@jaira/runtime";
 import type { InlineFamily, PromptOp } from "@declarative-ai/exec";
-import type { ChatSettings, PermissionSet, PermissionStackDecl, SyncDirection, WorkflowLayer } from "@jaira/shared";
+import type { ChatSettings, CommandDescription, PermissionSet, PermissionStackDecl, SyncDirection, WorkflowLayer } from "@jaira/shared";
 import { LiveTurnLog } from "./liveTurns";
 import { UnstreamedChains } from "./unstreamedChains";
 import type { FastForwardRun } from "./fastForward";
@@ -129,6 +129,7 @@ export interface ProjectSessionOptions {
   userEvents: UserEventHub;
   remoteEvents: RemoteEventHub;
   events: EventHub;
+  sleeps: SleepHub;
 }
 
 /**
@@ -223,6 +224,21 @@ export class ProjectSession {
    * while it is taking its turn. See `withLiveCalls`.
    */
   readonly liveCalls = new LiveCalls();
+  /** What each conversation's person said a command does with its files, by task — as its task file has it. */
+  private readonly described = new Map<string, Record<string, CommandDescription>>();
+  commandUses(taskId: string): Readonly<Record<string, CommandDescription>> {
+    let held = this.described.get(taskId);
+    if (held === undefined) this.described.set(taskId, (held = this.project.tasks.tryRead(taskId)?.commandUses ?? {}));
+    return held;
+  }
+  /** Keep one, or take it back. In the task's file, so it is there when the conversation goes on another day. */
+  describe(taskId: string, command: string, description: CommandDescription | undefined): void {
+    const { [command]: _before, ...others } = this.commandUses(taskId);
+    const next = description !== undefined ? { ...others, [command]: description } : others;
+    this.described.set(taskId, next);
+    const meta = this.project.tasks.tryRead(taskId);
+    if (meta !== undefined) this.project.tasks.write({ ...meta, commandUses: next });
+  }
   /**
    * What each turn and run in flight decides its calls under, by task — see {@link LivePermissions}.
    *
@@ -367,6 +383,8 @@ export class ProjectSession {
    * ever hears its own project's events.
    */
   readonly events: EventHub;
+  /** The runs asleep (`sleep`), and until when. */
+  readonly sleeps: SleepHub;
   /**
    * The live turn each running task is streaming — main's copy of the renderer's `liveTurn`, held
    * where navigation cannot lose it and served back over `session:live`. See {@link LiveTurnLog}.
@@ -398,6 +416,7 @@ export class ProjectSession {
     this.questions = options.questions;
     this.userEvents = options.userEvents;
     this.remoteEvents = options.remoteEvents;
+    this.sleeps = options.sleeps;
     this.events = options.events;
   }
 
@@ -422,7 +441,8 @@ export class ProjectSession {
    * A rule waiting on the world is waiting too — on the forge (`on_remote_event`) or for an event
    * (`on_event`): resumed on the next open, its guard is armed again, the forge's row keeping its cursor
    * and the event hub's durable starts keeping what the watcher catches up on. An AGENT's
-   * `wait_for_event` is not this: its turn is cut like any other work in flight.
+   * `wait_for_event` is not this: its turn is cut like any other work in flight. A run asleep (`sleep`)
+   * waits on the clock, and the moment it wakes at is in its journal.
    *
    * A tool approval or an agent's question is NOT counted, and is not resumed on the next open: the
    * agent that asked is a process mid-turn, and a quit cuts that turn. The question is not lost with it —
@@ -438,6 +458,8 @@ export class ProjectSession {
     for (const request of [...this.remoteEvents.list(), ...this.events.list().filter((r) => r.waiter === "guard")]) {
       if (this.live.has(request.taskId)) parked.add(request.taskId);
     }
+    // Asleep, and doing nothing else: a run with a model call going beside its `sleep` is at work.
+    for (const { taskId } of this.sleeps.list()) if (this.live.has(taskId) && this.liveCalls.ofTask(taskId).length === 0) parked.add(taskId);
     return parked;
   }
 

@@ -33,6 +33,7 @@ export * from "./packageScripts";
 // A run's policy, one recipe for the app and the CLI alike.
 export * from "./runPolicy";
 export * from "./approval";
+export * from "./protectedBranches";
 export * from "./rejudge";
 export * from "./refusals";
 export * from "./permissionFunctions";
@@ -40,7 +41,7 @@ export * from "./questions";
 export * from "./agents";
 export * from "./agentTools";
 // What each part of a shell line is a request for — the Changes tab sorts a line's parts by it.
-export { classifyRequest, type ClassifiedPart } from "./commandParts";
+export { classifyRequest, type ClassifiedPart, type DescribedCommands } from "./commandParts";
 // What a claude or codex agent is handed under one effective environment, MEASURED through the real
 // chain — how a permission set's effect on an agent is tested (decision 0007).
 export * from "./agentHanded";
@@ -52,6 +53,12 @@ export * from "./leftRunning";
 export * from "./nativeBackground";
 export { outputSourceFor, procOwner, ProcessOutputs, type OutputSource, type OutputRead } from "./processOutput";
 export * from "./containment";
+export * from "./agentHold";
+export * from "./sandboxPolicy";
+export * from "./sandboxProxy";
+export * from "./sandboxTools";
+export * from "./mxc";
+export * from "./sandbox";
 export * from "./liveShell";
 export * from "./shellMarks";
 export * from "./processTree";
@@ -75,6 +82,9 @@ export * from "./workflowTools";
 export * from "./gitTools";
 export * from "./ciTools";
 export * from "./systemTools";
+export * from "./machineTools";
+export { AndroidPhones, NO_SDK, scrcpyServer, type AndroidPhone, type AndroidPhonesOptions } from "./phone/phones";
+export { SCRCPY_FILE, type PhoneFrame, type PhoneSession } from "./phone/scrcpy";
 export * from "./ciArtifacts";
 export * from "./ciLog";
 export * from "./artifactSink";
@@ -87,6 +97,7 @@ export * from "./remoteWatch";
 export * from "./remoteReview";
 export * from "./remoteEvents";
 export * from "./eventHub";
+export * from "./sleepHub";
 export * from "./eventsTask";
 export * from "./improveFunctions";
 export * from "./skills";

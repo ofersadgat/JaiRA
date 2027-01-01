@@ -6,6 +6,7 @@
 import type { JsonValue } from "@declarative-ai/json";
 import type { InputProvenance } from "./adopt";
 import type { StoredConnectUndo } from "./connect";
+import type { CommandDescription } from "./commandUses";
 import type { ChatSettings, ReasoningDecl } from "./operationVocabulary";
 
 export type TaskStatus =
@@ -106,8 +107,16 @@ export interface TaskMeta {
    * Written by `chat:settings` and when a conversation starts with settings; absent ⇒ nothing picked.
    */
   chatSettings?: ChatSettings;
+  /** What this conversation's person said a command does with its files (`commandUses.ts`), by command — before the project's word and their own for every project. */
+  commandUses?: Record<string, CommandDescription>;
   /**
-   * The other models this conversation's messages were asked of (decision 0036), each with the copy of
+   * Answers "for this conversation" the person let go of, and when: every one (`all`), or by key
+   * (`write_file @ build`). The answers themselves are read back from the conversation's record, which
+   * still says they were given; one given before it was let go of is not kept again.
+   */
+  answersForgotten?: { all?: number; keys?: Record<string, number> };
+  /**
+   * The other models this conversation's messages were asked of (decision 0040), each with the copy of
    * the conversation it answered in and which messages it was asked. One with no `until` is still being
    * asked. A copy itself never has any.
    */
@@ -228,7 +237,7 @@ export interface TaskProvenance {
    * the automation (the calling state's key), `occurrence` which firing of it, `index` which call of
    * its operation list. A fresh task in its own workspace, filed under the events task as a
    * `task` child is, and mirrored into its journal the same way. `compare`: another model's copy of a
-   * conversation (decision 0036) — `taskId` is the conversation the person sees, `key` which of the
+   * conversation (decision 0040) — `taskId` is the conversation the person sees, `key` which of the
    * composer's models it answers for. It works in that conversation's workspace, and is drawn only in it.
    */
   kind: "split" | "task" | "adopt" | "started" | "compare";
@@ -357,7 +366,7 @@ export const DYNAMIC_WORKFLOW_PREFIX = "dynamic/";
 /**
  * True for a task the Chat view owns — one the Chat view STARTED, whatever workflow it runs (decision
  * 0021). A dynamic workflow is not one (since 2026-11-19): it records how work was moved, and holds no
- * conversation of its own. Nor is another model's copy of a conversation (decision 0036): it is read
+ * conversation of its own. Nor is another model's copy of a conversation (decision 0040): it is read
  * inside the one it answers beside, and listed nowhere.
  */
 export function isConversation(task: { workflow: string; startedBy?: TaskStartedBy | undefined; origin?: { kind?: string | undefined } | undefined }): boolean {
@@ -398,7 +407,7 @@ export function parentTaskOf(task: ChildLink): string | undefined {
 /**
  * A child that is drawn only INSIDE its parent — a mount's element, on the board of the state that
  * mounted it; a task a conversation or the events task started, in that one's transcript or column;
- * another model's copy of a conversation (decision 0036), beside that conversation's own answers —
+ * another model's copy of a conversation (decision 0040), beside that conversation's own answers —
  * never as a row of its own in a project's task list (`rootsBoard`). Its state is its parent's to show:
  * counted on its own as well, it lit the Tasks tab for a row the list could not draw.
  */

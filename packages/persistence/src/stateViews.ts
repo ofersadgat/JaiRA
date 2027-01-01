@@ -882,7 +882,7 @@ export function workflowRoots(project: Project): string[] {
 
 /** Task projections for one workflow, ready for {@link projectBoard}. */
 function projectionsFor(project: Project, shape: WorkflowShape | undefined, workflow?: string): TaskProjection[] {
-  // Another model's copy of a conversation (decision 0036) is drawn in the conversation, on no board.
+  // Another model's copy of a conversation (decision 0040) is drawn in the conversation, on no board.
   const summaries = taskSummaries(project).filter((s) => s.origin?.kind !== "compare");
   // A task a MOUNT made (decision 0003) runs the mounted state as its workflow, which is not the
   // root — but it belongs on the root's boards, in its parent's column, so it comes along when its

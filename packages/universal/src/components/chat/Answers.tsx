@@ -29,7 +29,7 @@ import { usePaneChatSurface } from "./surface";
 import { WaitingHost } from "./Waiting";
 
 /**
- * The answers of the models one message was asked of (decision 0036), under the message, across the
+ * The answers of the models one message was asked of (decision 0040), under the message, across the
  * conversation's page. The conversation's own is first; each other is read from the copy of the
  * conversation that model answers in. How it looks:
  *

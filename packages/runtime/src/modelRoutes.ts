@@ -58,6 +58,7 @@ import { sdkCredential, sdkQueryOnKey, type SdkCredential } from "./sdkCredentia
 import { observeAgentRoute, type AgentOutcomeObserver } from "./agentOutcome";
 import type { NativeBackgroundListener } from "./nativeBackground";
 import { CLAUDE_TOOLS, CODEX_TOOLS, CODEX_WRITE_SWITCH, permissionSetViewOf, withAgentPermissionSet } from "./agentTools";
+import { CODEX_SEALED, type AgentHold } from "./agentHold";
 import { mcpServersIn, mcpServersOfCall, type ResolvedMcpServer } from "./mcpServers";
 import { AGENT_GENERIC_CLI, bridgesOnly, createGenericCliQuery, genericCliToolsOf, unbridged } from "./genericAgent";
 import { defaultResolve, enabledAdapters, enabledGenericAgents } from "./executors";
@@ -125,6 +126,8 @@ export interface AgentRouteOptions {
   mcpServers?: Record<string, ResolvedMcpServer>;
   /** Told of each native background start a claude route's gate allows — {@link AgentRuntimeOptions.onNativeBackground}. */
   onNativeBackground?: NativeBackgroundListener;
+  /** While the sandbox is on, no agent runs code of its own (`agentHold.ts`). */
+  hold?: AgentHold;
 }
 
 /**
@@ -169,7 +172,7 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
           query: query ?? sdkQueryOnKey(options.sdkCredential ?? (() => sdkCredential(undefined, undefined))),
           ...(claudeServers !== undefined ? { mcpServers: claudeServers } : {}),
         }),
-        { label: AGENT_SDK, ...(options.onNativeBackground !== undefined ? { onNativeBackground: options.onNativeBackground } : {}) },
+        { label: AGENT_SDK, hold: options.hold, ...(options.onNativeBackground !== undefined ? { onNativeBackground: options.onNativeBackground } : {}) },
       ),
     );
   }
@@ -186,7 +189,7 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
           ...(query !== undefined ? { query } : {}),
           ...(claudeServers !== undefined ? { mcpServers: claudeServers } : {}),
         }),
-        { label: AGENT_CLI, ...(options.onNativeBackground !== undefined ? { onNativeBackground: options.onNativeBackground } : {}) },
+        { label: AGENT_CLI, hold: options.hold, ...(options.onNativeBackground !== undefined ? { onNativeBackground: options.onNativeBackground } : {}) },
       ),
     );
   }
@@ -201,9 +204,10 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
     // answered at the call, whatever it says, and nothing about them is fixed at construction.
     // The key config names for codex, handed to each codex process as `codex exec` reads one.
     const codexSpawn = spawnWithKey(spawn, codexKeyOf(agents, options.secret));
-    const codex = (readOnly: boolean): AgentCodexExecutor =>
+    const codex = (readOnly: boolean, args: readonly string[] = []): AgentCodexExecutor =>
       new AgentCodexExecutor({
         spawn: codexSpawn,
+        ...(args.length > 0 ? { args: [...args] } : {}),
         ...(agents.codex?.command !== undefined ? { command: agents.codex.command } : {}),
         ...(agents.codex?.sandbox !== undefined ? { sandbox: agents.codex.sandbox } : {}),
         ...(options.startBridge !== undefined ? { startBridge: options.startBridge } : {}),
@@ -218,6 +222,8 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
       AGENT_CODEX,
       withAgentPermissionSet(CODEX_TOOLS, writing, {
         label: AGENT_CODEX,
+        hold: options.hold,
+        sealed: codex(true, CODEX_SEALED),
         switched: (switches) => (switches[CODEX_WRITE_SWITCH] === false ? reading : writing),
       }),
     );
@@ -254,13 +260,13 @@ export function agentPromptRoutes(agents: JairaAgentConfig = {}, options: AgentR
     if (!bridgesOnly(spec)) {
       // With no channel declared, a permission set that refuses anything is refused here — what the
       // engine's own rule did for a narrowing profile, now that there is no profile.
-      bind(label, withAgentPermissionSet(genericCliToolsOf(spec), executorOf(spec), { label }));
+      bind(label, withAgentPermissionSet(genericCliToolsOf(spec), executorOf(spec), { label, hold: options.hold }));
       continue;
     }
     const bridged = executorOf(spec);
     // The wrapper answers an unheld call with the executor it wraps, and a held one with `switched`'s.
     // Its record is the held call's — `config` — which is the one a restricted state is checked against.
-    const wrapped = withAgentPermissionSet(genericCliToolsOf(spec), executorOf(unbridged(spec)), { label, switched: () => bridged });
+    const wrapped = withAgentPermissionSet(genericCliToolsOf(spec), executorOf(unbridged(spec)), { label, switched: () => bridged, hold: options.hold, sealed: bridged });
     bind(label, { ...(wrapped as unknown as Record<string, unknown>), capabilities: bridged.capabilities } as unknown as typeof wrapped);
   }
   return routes;

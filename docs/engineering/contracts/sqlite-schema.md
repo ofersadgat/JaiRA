@@ -166,6 +166,22 @@ Indexes `command_log_task (task_id, id)`, `artifacts_task (task_id, id)`, UNIQUE
 | `module_approvals.hash`, `mac` | TEXT | yes | the approved content hash and its HMAC under the machine key |
 | `module_approvals.approved_at` | INTEGER | yes | approval time |
 
+### `schedule_runs`, `webhooks`, `webhook_deliveries` and `event_queue` keep what schedules and webhooks need between runs
+
+Added by migration 36 ([decision 0038](../decisions/0038-time-and-webhooks-in-workflows.md)). Index `event_queue_task (task_id, topic, id)`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `schedule_runs.workspace`, `owner`, `schedule` | TEXT, primary key together | yes | the workspace; the waiting task, or `events` for the project's events task, whichever task that is now; the schedule in one line, such as `09:00 on mon-fri` |
+| `schedule_runs.last` | INTEGER | yes | the last moment taken, or when the schedule was first waited on |
+| `webhooks.workspace`, `name` | TEXT, primary key together | yes | the webhook |
+| `webhooks.token`, `created_at` | TEXT, INTEGER | yes | the secret its address carries, and when that address was made |
+| `webhook_deliveries.workspace`, `hook`, `id` | TEXT, primary key together | yes | a delivery taken, by the sender's own id for it |
+| `webhook_deliveries.at` | INTEGER | yes | when; kept for 24 hours |
+| `event_queue.id` | INTEGER, autoincrement | yes | row id, and the order requests came in |
+| `event_queue.task_id`, `topic` | TEXT | yes | the task it waits for, and `webhook.received/<name>` |
+| `event_queue.delivery_json`, `at` | TEXT, INTEGER | yes | the request as the workflow will read it, and when it was kept |
+
 ### `storage_index` appears only once a concern is kept in files
 
 It records what a concern's files were when JaiRA last had them: written at an export, at an import, and at a project's close when every file is as JaiRA left it; set to `stale` when the concern is opened in `db` ([decision 0018](../decisions/0018-one-truth-per-side.md) §11).

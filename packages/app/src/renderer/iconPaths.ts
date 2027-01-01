@@ -36,7 +36,7 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   | "typeProse" | "typePlain" | "typeCode" | "typeData" | "typeTable" | "typeChanges" | "typeMedia"
   | "pin" | "adopt" | "play" | "stop" | "back" | "info" | "external" | "arrow" | "pause"
   | "eyeOff" | "layers" | "placeMain" | "placeSplit" | "placePanel" | "flip"
-  | "download" | "upload" | "merge" | "pointer" | "camera" | "gear" | "package" | "power" | "clipboard" | "repo" | "user" | "sliders" | "any" | "plus", string[]> = {
+  | "download" | "upload" | "merge" | "pointer" | "camera" | "gear" | "package" | "power" | "clipboard" | "repo" | "user" | "sliders" | "any" | "plus" | "phone" | "recents", string[]> = {
   terminal: ["M4 17l6-6-6-6", "M12 19h8"],
   read: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"],
   write: ["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"],
@@ -207,6 +207,9 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   camera: ["M4 8h3l2-3h6l2 3h3v11H4Z", "M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"],
   gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M12 2.5v3", "M12 18.5v3", "M2.5 12h3", "M18.5 12h3", "m5.3 5.3 2.1 2.1", "m16.6 16.6 2.1 2.1", "m5.3 18.7 2.1-2.1", "m16.6 7.4 2.1-2.1"],
   package: ["M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5Z", "M3.5 7.5 12 12l8.5-4.5", "M12 12v9"],
+  // A phone (decision 0039), and the button there that shows its open apps.
+  phone: ["M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2Z", "M11 18.5h2"],
+  recents: ["M7 5.5h10a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 17V7A1.5 1.5 0 0 1 7 5.5Z"],
   power: ["M12 3v8", "M6.3 7a8 8 0 1 0 11.4 0"],
   clipboard: ["M9 4h6v3H9Z", "M9 5.5H6v15h12v-15h-3"],
   repo: ["M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z", "M5 17a3 3 0 0 1 3-3h11"],

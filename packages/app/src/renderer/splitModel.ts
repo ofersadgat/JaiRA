@@ -202,7 +202,7 @@ export function closePane(split: SplitState, pane: number, emptied = false): Spl
 
 /**
  * A conversation goes on as another task — the answer chosen was another model's copy of it (decision
- * 0036). It is the same conversation, so it stands wherever the old one did, in every history and as what
+ * 0040). It is the same conversation, so it stands wherever the old one did, in every history and as what
  * the room stands on: ‹ does not come back to a copy nobody chose.
  */
 export function wentOnAs(split: SplitState, taskId: string, as: PanelEntry): SplitState {

@@ -63,6 +63,7 @@ import {
 import { UpdateManager, type RestartChoice, type SquirrelPort, type UpdaterPort } from "./updates";
 import { QuitGuard } from "./quitGuard";
 import { DesktopAttention } from "./attentionDesktop";
+import { workingCount } from "./taskbarWatch";
 import { nativeQuitWords } from "../renderer/quitModel";
 import { cliCommandStatus, installCliCommand, type CliCommandContext } from "./cliCommand";
 import { localLink, remoteLink, type EngineLink } from "./engineLink";
@@ -235,7 +236,7 @@ if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId("com.m
 const attention = new DesktopAttention({
   window: () => window,
   invoke: (channel, request) => (link === undefined ? Promise.reject(new Error("the engine is not there yet")) : link.invoke(channel, request)),
-  working: async () => (link === undefined ? false : (await link.runningWork()).some((w) => w.waiting === undefined)),
+  working: async () => (link === undefined ? 0 : workingCount(await link.runningWork())),
   open: (taskId, project) => {
     if (window === undefined || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();

@@ -274,7 +274,7 @@ What `read_process` answers with depends on where the process's output goes:
 - **None of this is a sandbox.** A program the agent runs can do anything the user can. JaiRA's
   containment is the container workspace ([0027](0027-open-anywhere-and-project-setup.md)). On the
   bare machine this ruling makes escapes visible and refused where they can be seen; it does not make
-  them impossible.
+  them impossible. (Since 2026-12-30 a sandbox can hold the command itself: [0036](0036-sandbox.md).)
 
 ### 8. The agent is told when a background process ends
 

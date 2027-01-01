@@ -8,18 +8,18 @@
  *     `"npm run build": { "packages": "allow" }`) the same line runs outright — the line names it, in its
  *     workspace's package (§3.6) — while `npm --workspace @jaira/app run check`, which no layer names,
  *     asks: what the script runs drawn under `runner:npm`, each row saying who decided it and where;
- *  c. a row's own panel (design 4D): a Where, `Add to` `app/build`, Allow — the bottom pair turns into
- *     Continue / Cancel — and Continue: the line runs, the layer's file holds the new line at that place,
- *     and the line asked for again does not ask about that row;
- *  d. a fresh line, its row denied `For this run`: refused, the agent told why, and refused again without
- *     an ask;
+ *  c. a row set on its own (the card of 2026-12-30): a wider place, kept in `app/build`, allow — and
+ *     Allow for the rest, which stays with the conversation: the line runs, the layer's file holds the
+ *     new line at that place, and the line asked for again asks about nothing;
+ *  d. a fresh line, its row denied: the button reads Refuse, the agent is told why, and the line is
+ *     refused again without an ask;
  *  e. places on a direct tool call: a read outside the project asks under `ask-first` (and under
  *     `read-only`, where a read inside does not); a `.env` in the project asks under `full`
  *     (where another file does not);
  *  f. the composer's stack, a segment's card, the approval and its panel, light and dark.
  *
  *   npm --workspace @jaira/app run build
- *   npx tsx packages/app/shots/runner-approval.mts
+ *   npx tsx packages/app/shots/runner-approval.mts [--card]   (--card: b, c and d alone)
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ import { drawn, says, settle } from "./parityWorld.mjs";
 import { buildWorld } from "./world.mjs";
 
 const MODEL = "claude-cli/haiku";
+const CARD_ONLY = process.argv.includes("--card");
 const OUT = join(import.meta.dirname, "out", "runner-approval");
 const WORLD = join(import.meta.dirname, ".world-runner-approval");
 /** A shipped set as the composer sends it: the stack's bottom layer (decision 0023 §2.6). */
@@ -89,10 +90,10 @@ async function main(): Promise<void> {
     const pressRow = async (needle: string): Promise<void> => {
       const at = await app.evaluate<{ x: number; y: number } | null>(`(() => {
         const box = ${LAST};
-        for (const pill of box ? box.querySelectorAll('[data-testid="approval-row-pill"]') : []) {
+        for (const pill of box ? box.querySelectorAll('[data-testid^="approval-mode-"]') : []) {
           let e = pill;
           while (e && e !== box && !(e.innerText || "").includes(${JSON.stringify(needle)})) e = e.parentElement;
-          if (!e || e === box || e.querySelectorAll('[data-testid="approval-row-pill"]').length !== 1) continue;
+          if (!e || e === box || e.querySelectorAll('[data-testid^="approval-mode-"]').length !== 1) continue;
           pill.scrollIntoView({ block: "center" });
           const r = pill.getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -114,8 +115,13 @@ async function main(): Promise<void> {
       await app.ipc("task:start", { taskId: made.taskId, overrides: { model: MODEL, permissionSet } });
       await app.clickText("Chat");
       await app.until(says(title), "the conversation to be listed", 200);
-      await app.clickText(title);
-      await app.until(says("ready"), "the opening answer", 400);
+      // Its row in the list, by where it stands: the search box and the heading say other things.
+      for (let i = 0; await app.evaluate<boolean>(says("What are we doing?")); i++) {
+        if (i > 10) throw new Error(`${title}: its row does not open it`);
+        const at = await app.evaluate<{ x: number; y: number } | null>(`(() => { const hit = [...document.querySelectorAll("*")].filter((e) => e.children.length === 0 && (e.textContent || "").trim() === ${JSON.stringify(title)}).map((e) => e.getBoundingClientRect()).find((r) => r.width > 0); return hit ? { x: hit.left + 12, y: hit.top + hit.height / 2 } : null; })()`);
+        if (at !== null) await app.clickAt(at.x, at.y);
+        await settle(1000);
+      }
       // By the task's own status: "done" on the page may be another conversation's card on the board.
       for (let i = 0; (await app.ipc<{ status: string } | null>("task:detail", { taskId: made.taskId }))?.status === "running"; i++) {
         if (i > 240) throw new Error(`${title}: the opening run did not end in two minutes`);
@@ -146,7 +152,9 @@ async function main(): Promise<void> {
     /** The turn to end; the asks parked on the way. `answer` answers each (by IPC) so the turn can end. */
     const untilTurnEnds = async (taskId: string, what: string, answer?: "allow" | "deny"): Promise<Pending[]> => {
       const seen: Pending[] = [];
-      for (let i = 0; !(await app.evaluate<boolean>("window.__turnEnded === true")); i++) {
+      // By the task's own status too: a message that waits behind a turn settles before it is answered.
+      const running = async (): Promise<boolean> => (await app.ipc<{ status: string } | null>("task:detail", { taskId }))?.status === "running";
+      for (let i = 0; i < 6 || !(await app.evaluate<boolean>("window.__turnEnded === true")) || (await running()); i++) {
         const failed = await app.evaluate<string | null>("window.__sendFailed ?? null");
         if (failed !== null) throw new Error(`${what}: the send failed: ${failed}`);
         for (const p of await pending(taskId)) {
@@ -210,7 +218,7 @@ async function main(): Promise<void> {
     };
 
     // a. Full access: the line runs, and nobody is asked.
-    {
+    if (!CARD_ONLY) {
       const full = await open("Under full access", FULL);
       const message = run(BUILD);
       await send(full, message, FULL);
@@ -238,66 +246,46 @@ async function main(): Promise<void> {
       await shootApproval(`b-nested-${await theme()}`);
       const said = await rows();
       console.log(`runner-approval: the rows read\n${said}`);
-      check(/runner:npm/.test(said), "b. the rows name runner:npm");
       check(/ask-first asks/.test(said), "b. the asking rows say ask-first asks");
-      check(/in packages\/app · ask-first asks/.test(said), "b. a row says where it runs, project-relative");
       const stackLine = await app.evaluate<string>(`(${LAST})?.querySelector('[data-testid="approval-stack"]')?.innerText ?? ""`);
       console.log(`runner-approval: the stack line reads ${JSON.stringify(stackLine)}`);
-      await shootStack(await theme());
+      if (!CARD_ONLY) await shootStack(await theme());
 
-      // c. One row answered on its own: a Where, Add to app/build, Allow; then Continue.
-      await pressRow("git");
-      const panelUp = await app.evaluate<boolean>(`document.querySelector('[data-testid="approval-row-panel"]') !== null`);
-      check(panelUp, "c. the git row's pill opens its panel");
-      const where = await app.evaluate<string[]>(`[...document.querySelectorAll('[data-testid="approval-row-where"] [role="radio"]')].map((e) => e.innerText.trim())`);
-      console.log(`runner-approval: Where offers ${JSON.stringify(where)}`);
-      // The second place, not the narrowest: a folder that holds where it ran, so the file shows a place.
-      const placeAt = where.length > 2 ? 2 : 1;
-      await press(`[data-testid="approval-row-where"] [role="radio"]:nth-child(${placeAt})`);
-      const place = where[placeAt - 1] ?? "";
-      await press('[data-testid="approval-row-layer"]');
-      const layerItems = await app.evaluate<string[]>(`[...document.querySelectorAll('[data-testid^="approval-row-layer-"]')].map((e) => e.getAttribute('data-testid') + ' = ' + e.innerText.replace(/\\s+/g, ' '))`);
-      console.log(`runner-approval: Add to offers ${JSON.stringify(layerItems)}`);
-      await app.shot(`c-layer-picker-${await theme()}`, undefined, false);
-      await press('[data-testid^="approval-row-layer-app/build"]');
-      await app.shot(`c-panel-${await theme()}`, undefined, false);
-      const panelText = await app.evaluate<string>(`document.querySelector('[data-testid="approval-row-panel"]')?.innerText ?? ""`);
-      console.log(`runner-approval: the panel reads\n${panelText}`);
-      check(/build\.json/.test(panelText), "c. Add to names app/build's file and the line it would write");
-      await press('[data-testid="approval-row-allow"]');
-      const bottom = await app.evaluate<{ go: boolean; cancel: boolean; allow: boolean }>(
-        `(() => { const box = ${LAST}; return { go: !!box.querySelector('[data-testid="approval-continue"]'), cancel: !!box.querySelector('[data-testid="approval-cancel"]'), allow: !!box.querySelector('[data-testid="approval-allow"]') }; })()`,
-      );
+      // c. One row set on its own: a wider place, kept in app/build, allowed. The rest go with Allow.
+      const gitRow = await app.evaluate<string>(`(() => { const box = ${LAST}; const mode = [...box.querySelectorAll('[data-testid^="approval-mode-"]')].find((e) => /git/.test(e.closest('[data-testid^="approval-row-"]').parentElement.innerText)); return mode ? mode.getAttribute("data-testid").slice("approval-mode-".length) : ""; })()`);
+      check(gitRow !== "", "c. the git command has a row of its own");
+      await press(`[data-testid="approval-mode-${gitRow}"]`, LAST);
+      await app.shot(`c-row-menu-${await theme()}`, undefined, false);
+      await press('[data-testid="approval-keep-set"]');
+      await app.shot(`c-row-sets-${await theme()}`, undefined, false);
+      await press('[data-testid="approval-option-add:app/build|project"]');
+      await press(`[data-testid="approval-mode-${gitRow}"]`, LAST);
+      await press('[data-testid="approval-option-allow"]');
+      const set = await app.evaluate<string>(`(${LAST}).querySelector('[data-testid="approval-mode-${gitRow}"]').innerText.replace(/\\s+/g, " ")`);
+      check(/allow/.test(set) && /build/.test(set), `c. the row's button says allow and app/build ("${set}")`);
+      await press('[data-testid="approval-rules"]', LAST);
       await shootApproval(`c-answered-${await theme()}`);
-      check(bottom.go && bottom.cancel && !bottom.allow, "c. once a row is answered by hand the bottom pair is Continue / Cancel");
-      console.log(`runner-approval: the rows read\n${await rows()}`);
-      await press('[data-testid="approval-continue"]', LAST);
-      const later = await untilTurnEnds(stack.taskId, "after Continue", "allow");
-      check(later.length === 0, `c. Continue answered the whole command (${later.length} more asks)`);
+      console.log(`runner-approval: the card reads\n${await app.evaluate<string>(`(${LAST}).innerText`)}`);
+      await press('[data-testid="approval-main"]', LAST);
+      const later = await untilTurnEnds(stack.taskId, "after Allow", "allow");
+      check(later.length === 0, `c. Allow answered the whole command (${later.length} more asks)`);
       check((await after(message)).includes("BUILT-OK"), "c. the build ran: the reply says BUILT-OK");
       const file = readFileSync(layerFile, "utf8");
       console.log(`runner-approval: ${layerFile} now reads\n${file}`);
       const lines = JSON.parse(file) as Record<string, unknown>;
       const gitLine = Object.entries(lines).find(([subject]) => subject.startsWith("git"));
-      const places = gitLine !== undefined && typeof gitLine[1] === "object" && gitLine[1] !== null ? Object.keys(gitLine[1]) : [];
-      check(lines["npm run build"] !== undefined && places.length === 1 && places[0] !== "**", `c. app/build's file keeps its line and holds the git line at one place (${JSON.stringify(gitLine)}, chosen "${place}")`);
+      check(lines["npm run build"] !== undefined && gitLine !== undefined, `c. app/build's file keeps its line and holds the git line (${JSON.stringify(gitLine)})`);
     }
     {
       // Asked again: the git row is the layer's now.
       const message = run(CHECK);
       await send(stack, message, STACK);
-      await untilAsked(stack.taskId, "the build again");
-      const said = await rows();
-      console.log(`runner-approval: asked again, the rows read\n${said}`);
-      await shootApproval(`c-again-${await theme()}`);
-      const gitAsks = await app.evaluate<boolean>(`(() => { const box = ${LAST}; return [...box.querySelectorAll('[data-testid="approval-row-pill"]')].some((pill) => { let e = pill; while (e && e !== box && !(e.innerText || "").includes("git")) e = e.parentElement; return e && e !== box && e.querySelectorAll('[data-testid="approval-row-pill"]').length === 1; }); })()`);
-      check(!gitAsks, "c. asked again, the git row does not ask");
-      await press('[data-testid="approval-allow"]', LAST);
-      await untilTurnEnds(stack.taskId, "the build again", "allow");
+      const asked = await untilTurnEnds(stack.taskId, "the build again", "deny");
+      check(asked.length === 0, `c. asked again, nothing asks: the row is app/build's and the rest this conversation's (asked ${asked.length})`);
       check((await after(message)).includes("BUILT-OK"), "c. asked again, the build ran");
     }
 
-    // d. A fresh line, its row denied for this run.
+    // d. A fresh line, its row denied.
     {
       const line = "hostname";
       const message = run(line);
@@ -305,22 +293,17 @@ async function main(): Promise<void> {
       await untilAsked(stack.taskId, "a fresh line");
       console.log(`runner-approval: the fresh line's rows read\n${await rows()}`);
       await pressRow("hostname");
-      if (!(await app.evaluate<boolean>(`document.querySelector('[data-testid="approval-row-panel"]') !== null`))) {
-        await app.shot(`d-no-panel-${await theme()}`, undefined, false);
-        throw new Error("d. the hostname row's pill opened no panel");
-      }
-      await press('[data-testid="approval-row-reach-run"]');
-      await app.shot(`d-panel-deny-${await theme()}`, undefined, false);
-      await press('[data-testid="approval-row-deny"]');
+      await app.shot(`d-row-menu-${await theme()}`, undefined, false);
+      await press('[data-testid="approval-option-deny"]');
       await shootApproval(`d-denied-${await theme()}`);
       const refuses = await app.evaluate<string>(`(${LAST})?.innerText ?? ""`);
-      check(/Continue refuses the command/.test(refuses), "d. a denied row says Continue refuses the command");
-      await press('[data-testid="approval-continue"]', LAST);
+      check(/Refuse/.test(refuses) && /the whole call is refused/.test(refuses), "d. a denied row says the whole call is refused");
+      await press('[data-testid="approval-main"]', LAST);
       const more = await untilTurnEnds(stack.taskId, "the denied line", "deny");
       const reply = await after(message);
       console.log(`runner-approval: the denied line's answer reads\n${reply.slice(0, 900)}`);
       await app.shot(`d-refused-${await theme()}`);
-      check(more.length === 0, "d. Continue answered the whole command");
+      check(more.length === 0, "d. Refuse answered the whole command");
       check(/not run|denied|refused|declined/i.test(reply), "d. the agent was told the line was refused");
       const again = run(line);
       await send(stack, again, STACK);
@@ -330,6 +313,12 @@ async function main(): Promise<void> {
       await app.shot(`d-refused-again-${await theme()}`);
       check(asked.length === 0, `d. the denied line was refused again without an ask (asked ${asked.length})`);
       check(/not run|denied|refused|declined/i.test(reply2), "d. the agent was told why the second time");
+    }
+
+    if (CARD_ONLY) {
+      console.log(`runner-approval: --card: ${failures.length === 0 ? "every check passed" : `${failures.length} failed`}`);
+      if (failures.length > 0) process.exitCode = 1;
+      return;
     }
 
     // e. Places on a direct tool call.

@@ -251,9 +251,12 @@ export async function hostEngine(options: HostEngineOptions): Promise<HostedEngi
         autoPair: () => service.fleet.allowsAutoPair(),
         version: options.version,
         artifacts: { served: (token, path) => service.servedArtifact(token, path), blob: (id) => service.servedBlob(id) },
+        webhook: (request) => service.receiveWebhook(request),
+        phones: (request, socket, head) => service.phones.accept(request, socket, head),
         ...(options.network.port !== undefined ? { port: options.network.port } : {}),
         ...(options.log !== undefined ? { log: options.log } : {}),
       });
+      service.listeningOn = net.port;
       await service.fleet.attach(claimed, net.port);
     } catch (e) {
       options.log?.("warn", `other machines cannot reach this engine: ${(e as Error).message}`);

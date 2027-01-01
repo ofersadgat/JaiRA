@@ -58,7 +58,7 @@ import { SeenWhileShown } from "../../app/SeenWhileShown";
  *   an error         900 at most, 6 below, padding 6 12, radius 8, --bad 12% over transparent, --bad,
  *                    app 12/12.5
  *
- * Several models asked (decision 0036): each message asked of them ends its sheet, and their answers stand
+ * Several models asked (decision 0040): each message asked of them ends its sheet, and their answers stand
  * under it, across the page (`Answers.tsx`), until one is chosen; from there the thread is that one's, with
  * a mark that brings the others back. The box says "Reply to all" meanwhile, and nothing is edited, forked
  * or interrupted for a queued message: each model's copy is sent what the conversation is sent.
@@ -118,7 +118,7 @@ export function ChatThread({
   const lookedAt = shell.chat.unseenHold !== undefined && shell.chat.unseenHold === surface.taskId ? () => surface.onLooked?.(shell.chat.unseenHold!) : undefined;
   const jumpIf = away ? { onJump: jump } : {};
   const live = surface.live ?? m.afterglow;
-  // The models its messages were asked of besides its own (decision 0036), and whether they still are.
+  // The models its messages were asked of besides its own (decision 0040), and whether they still are.
   const asked = surface.detail?.asked ?? NO_ASKED;
   const stretches = useMemo(() => comparisonsOf(asked), [asked]);
   const comparing = askedNow(asked).length > 0;

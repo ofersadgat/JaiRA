@@ -251,7 +251,7 @@ export interface LayerSegment {
 export type StackSegment =
   | LayerSegment
   | { kind: "fold"; key: "fold"; layers: LayerSegment[] }
-  /** `count`: the tools offered; `runtime`: the answers this run gave, marked on the lines they are about. */
+  /** `count`: the tools offered; `runtime`: the answers this conversation was given, marked on the lines they are about. */
   | { kind: "tools"; key: "tools"; count: number; runtime: number }
   | { kind: "add"; key: "add" };
 
@@ -363,7 +363,7 @@ export function runtimeMarkOf(segment: StackSegment): string | null {
 /**
  * The stack COLLAPSED (2026-11-03), for a composer too narrow for its segments: the shield, the bottom
  * layer's icon, and `+{n}` — the layers over the bottom, and one more when the conversation has changed
- * something of its own (tools lines, or answers this run gave). Pressed, it opens the whole stack.
+ * something of its own (tools lines, or answers this conversation was given). Pressed, it opens the whole stack.
  */
 export interface CollapsedStack {
   /** The bottom layer's icon, when there is a bottom layer. */
@@ -381,7 +381,7 @@ export function collapsedOf(layers: readonly LayerSegment[], ownLines: number, r
     layers[0] !== undefined ? layers[0].id : "no layer",
     ...(over > 0 ? [`${over} more ${over === 1 ? "layer" : "layers"}: ${layers.slice(1).map((layer) => layer.id).join(" · ")}`] : []),
     ...(ownLines > 0 ? [`${ownLines} ${ownLines === 1 ? "line" : "lines"} of this conversation's own`] : []),
-    ...(runtime > 0 ? [`${runtime} ${runtime === 1 ? "answer" : "answers"} from this run`] : []),
+    ...(runtime > 0 ? [`${runtime} ${runtime === 1 ? "answer" : "answers"} from this conversation`] : []),
   ];
   return { icon: layers[0]?.icon, more: over + (changed ? 1 : 0), title: `Permissions: ${said.join("; ")}` };
 }
@@ -400,7 +400,7 @@ export function segmentTitleOf(segment: StackSegment): string {
     case "fold":
       return `${segment.layers.length} more layers: ${segment.layers.map((layer) => layer.id).join(" · ")}`;
     case "tools":
-      return `tools: ${segment.count} offered — this conversation's own lines${segment.runtime > 0 ? `; ${segment.runtime === 1 ? "one answer" : `${segment.runtime} answers`} from this run, marked on the lines they are about` : ""}`;
+      return `tools: ${segment.count} offered — this conversation's own lines${segment.runtime > 0 ? `; ${segment.runtime === 1 ? "one answer" : `${segment.runtime} answers`} from this conversation, marked on the lines they are about` : ""}`;
     case "add":
       return "Lay a permission set on top";
   }
@@ -696,7 +696,7 @@ export function stackRowsOf(layers: readonly LayerSegment[], tools: number, runt
       kind: "tools",
       depth: 1,
       label: "tools",
-      hint: `${tools} offered${runtime > 0 ? ` · ${runtime} from this run` : ""}`,
+      hint: `${tools} offered${runtime > 0 ? ` · ${runtime} from this conversation` : ""}`,
       icon: "tool",
       pick: { kind: "tools" },
     },
@@ -887,16 +887,16 @@ export function decidedTagOf(view: Pick<PermissionStackView, "lines"> | null | u
   return line === undefined ? undefined : (line.unavailable ?? line.layer ?? Object.values(line.places)[0]?.layer);
 }
 
-/** One answer this run gave: what it is kept by (`width @ place`), its width, its place and the answer. */
+/** One answer this conversation was given: what it is kept by (`width @ place`), its width, its place and the answer. */
 export interface RuntimeAnswer {
   key: string;
   width: string;
   place: string | undefined;
-  decision: "allow" | "deny";
+  decision: string;
 }
 
 /** The runtime answers: each key split into its width and its place. */
-export function runtimeAnswersOf(runtime: Readonly<Record<string, "allow" | "deny">>): RuntimeAnswer[] {
+export function runtimeAnswersOf(runtime: Readonly<Record<string, string>>): RuntimeAnswer[] {
   return Object.entries(runtime).map(([key, decision]) => {
     const at = key.indexOf(" @ ");
     return { key, width: at < 0 ? key : key.slice(0, at), place: at < 0 ? undefined : key.slice(at + 3), decision };
@@ -942,9 +942,9 @@ export function runtimeRowsOf(answers: readonly RuntimeAnswer[], tools: readonly
   return rows;
 }
 
-/** How an answer reads on its mark: `this run · allow`, `this run · allow in packages`. */
+/** How an answer reads on its mark: `this conversation · allow`, `this conversation · allow in packages`. */
 export function runtimeWordsOf(answer: Pick<RuntimeAnswer, "decision" | "place">): string {
-  return `this run · ${answer.decision}${answer.place !== undefined ? ` in ${answer.place}` : ""}`;
+  return `this conversation · ${answer.decision}${answer.place !== undefined ? ` in ${answer.place}` : ""}`;
 }
 
 /** A set's own lines as the card reads them. */

@@ -2,13 +2,13 @@
 id: ui/components/markdown-editor
 type: ui-component
 status: shipped
-updated: 2026-10-01
+updated: 2026-12-30
 realizes: [ux/patterns/one-document-several-readings, ux/patterns/draft-belongs-to-the-file, ux/patterns/unsaved-proposal]
 serves: [product/author-processes-without-memorising-the-format, product/keep-process-and-description-in-step, product/decide-with-the-context-in-front-of-you, product/read-comfortably]
 surfaces: [ui/surfaces/files-view, ui/surfaces/run-conversation, ui/surfaces/task-context, ui/surfaces/gate-modal, ui/surfaces/settings-appearance]
 reuses: [ui/components/value-view, ui/components/code-editor]
-implemented_by: [packages/app/src/renderer/markdownEditor.tsx, packages/app/src/renderer/markdownDocument.tsx, packages/universal/src/islands/Island.tsx, packages/universal/src/components/files/surfaces.tsx, packages/universal/src/components/panel/ValueView.tsx]
-verified_by: [packages/app/test/markdownBands.test.ts, packages/app/test/markdownReading.test.ts, packages/app/test/markdownDiff.test.ts, packages/app/test/longDocument.test.ts, packages/app/test/markdownHighlight.test.ts, packages/app/test/languages.test.ts, packages/app/test/documents.test.ts, packages/app/shots/islands.mts, packages/app/shots/parityWorld.mts#files-markdown]
+implemented_by: [packages/app/src/renderer/markdownEditor.tsx, packages/app/src/renderer/editorMath.ts, packages/app/src/renderer/markdownDocument.tsx, packages/universal/src/islands/Island.tsx, packages/universal/src/components/files/surfaces.tsx, packages/universal/src/components/panel/ValueView.tsx]
+verified_by: [packages/app/test/markdownBands.test.ts, packages/app/test/markdownReading.test.ts, packages/app/test/markdownEditorMath.test.ts, packages/app/test/markdownDiff.test.ts, packages/app/test/longDocument.test.ts, packages/app/test/markdownHighlight.test.ts, packages/app/test/languages.test.ts, packages/app/test/documents.test.ts, packages/app/shots/islands.mts, packages/app/shots/parityWorld.mts#files-markdown]
 mockups: [ui/assets/markdown-editor/empty.html, ui/assets/markdown-editor/drawn.html, ui/assets/markdown-editor/revealed.html, ui/assets/markdown-editor/changed.html]
 siblings: [ui/components/markdown-view, ui/components/code-editor, ui/components/artifact-pane]
 ---
@@ -33,6 +33,7 @@ Markdown that looks rendered while it is typed into: big bold headings, `•` bu
 - **Breaks and definitions.** A thematic break is a 1px `--rule` line through the middle of its row. A link definition line stays as written at 55% opacity. Single line breaks inside a paragraph join into one flowing paragraph.
 - **Tables.** A real table: header cells on `--panel-2` at weight 650, 1px `--line` borders, 4px by 9px padding, cells top-aligned and aligned per the alignment row, inline marks drawn, columns at least 3.5em. It is never wider than the editor and scrolls sideways.
 - **Fenced blocks.** A box with a 1px `--line` border, 6px corners and 6px by 8px padding on `--bg`, holding the block's own value reading with its switch floating top right. In a writable editor that reading is an editor for its language, and what is typed there is written back into the block. A block with no language, or one the app does not know, holds its source in `--dim` mono.
+- **Math.** What [markdown-view](markdown-view.md) takes for a formula, typeset as it is there: in its line, in a table's cell, or in the middle of the column with 8px above and below where it stands on lines of its own, scrolling sideways where it is wider. A `math` fence is a formula, not a box. TeX that cannot be read is shown as written, and so is every formula until the typesetter has loaded.
 - **Selection and caret.** Selected text has a 24% `--accent` wash, the caret is `--text`, and the focused editor draws no outline.
 
 ## The document is drawn, opened line by line under the caret, or drawn with a change over it
@@ -44,8 +45,8 @@ Markdown that looks rendered while it is typed into: big bold headings, `•` bu
 | partial | Cannot occur: the editor always holds the whole document. | |
 | error | Cannot occur: any text is valid markdown. | |
 | drawn | The editor without focus, and every read-only editor: no mark is visible anywhere, every table and fenced block is drawn. | [drawn.html](../assets/markdown-editor/drawn.html) |
-| revealed | The focused editor. Every line a selection touches shows its marks. A fenced block holding the caret becomes a mono band on `--bg` with `--line` sides, rounded at its first and last line, its language named small in `--dim` at the top right, its code coloured in the app's token colours. A table holding the caret becomes mono source on a 40% `--panel-2` band, its header line at weight 650 under a top rule, its alignment row and pipes dim and faint. | [revealed.html](../assets/markdown-editor/revealed.html) |
-| changed | A change drawn over the document: added words on a 16% `--ok` wash, removed words struck through on a 16% `--bad` wash at the place they were removed, a removed line break drawn as `¶`. The document stays editable and the removed words cannot be typed into. | [changed.html](../assets/markdown-editor/changed.html) |
+| revealed | The focused editor. Every line a selection touches shows its marks. A fenced block holding the caret becomes a mono band on `--bg` with `--line` sides, rounded at its first and last line, its language named small in `--dim` at the top right, its code coloured in the app's token colours. A table holding the caret becomes mono source on a 40% `--panel-2` band, its header line at weight 650 under a top rule, its alignment row and pipes dim and faint. A formula holding the caret is its TeX, over every line it has; one on lines of its own is mono on the table's band. | [revealed.html](../assets/markdown-editor/revealed.html) |
+| changed | A change drawn over the document: added words on a 16% `--ok` wash, removed words struck through on a 16% `--bad` wash at the place they were removed, a removed line break drawn as `¶`. A formula with a change inside it is shown as its TeX. The document stays editable and the removed words cannot be typed into. | [changed.html](../assets/markdown-editor/changed.html) |
 
 ## The caret decides what shows as source, and every edit keeps the caret and the history
 
@@ -54,6 +55,8 @@ Markdown that looks rendered while it is typed into: big bold headings, `•` bu
 | Type, where the editor is writable | Changes the document | The marks redraw at once; the host marks the text unsaved |
 | Move the caret onto a line, by click or arrow keys | Shows that line's marks | The marks appear on that line and hide on the one left |
 | Click a drawn table | Places the caret in the table | The table turns into its source |
+| Click a drawn formula | Places the caret at it | The formula turns into its TeX |
+| Drag across drawn formulas | Selects them with the text round them | Each turns into its TeX, which is selected and copied |
 | Click inside a drawn fenced block | Gives focus to the block's own reading or editor | The block stays drawn |
 | Arrow keys into a fenced block's lines | Moves the caret into the block's source | The block turns into its band |
 | Leave the editor | Nothing | Every mark hides again |

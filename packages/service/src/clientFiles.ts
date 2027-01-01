@@ -39,9 +39,10 @@ import { FONTS, FONTS_CSS } from "@jaira/shared";
  *   written to the artifact contract links its fonts from there. Stylesheets and font files only, never
  *   code — `script-src` names no address.
  * - `connect-src 'self'` is what lets a browser's page reach the engine that served it and no other:
- *   over HTTP(S), `'self'` covers the same host's WebSocket.
+ *   over HTTP(S), `'self'` covers the same host's WebSocket. The desktop's window is served by no engine, and
+ *   reaches its own on this machine's loopback for a phone's stream (`loopback`, decision 0039): sockets only.
  */
-export function clientPolicy(html: string): string {
+export function clientPolicy(html: string, { loopback = false }: { loopback?: boolean } = {}): string {
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1] ?? "").digest("base64")}'`);
   return [
     "default-src 'none'",
@@ -50,7 +51,7 @@ export function clientPolicy(html: string): string {
     "img-src 'self' data:",
     "worker-src 'self' blob:",
     `font-src 'self' ${FONTS}`,
-    "connect-src 'self'",
+    `connect-src 'self'${loopback ? " ws://127.0.0.1:*" : ""}`,
     // http(s): a web page a link opened in context (`WebPage.tsx`) — a `<webview>` in the desktop
     // window, an `<iframe>` in a browser's — sandboxed, and of another origin than this page.
     "frame-src jaira-artifact: http: https:",

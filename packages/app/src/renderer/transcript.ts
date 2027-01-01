@@ -1165,6 +1165,8 @@ export type LiveStatus =
    * more in which nothing else arrives, and which used to read "Working" (the person, 2026-11-22).
    */
   | { kind: "compacting"; since?: number }
+  /** The run is in a `sleep()` (decision 0038): nothing works, and it goes on by itself at `until`. */
+  | { kind: "asleep"; until: number }
   /** Something is running and has said nothing yet. The honest floor: a turn that has started. */
   | { kind: "working" };
 
@@ -1222,6 +1224,8 @@ export function liveStatusOf(
   }
   if (found !== undefined) {
     const entry = entries[found] as ToolEntry;
+    const until = wakesAt(entry);
+    if (until !== undefined) return { kind: "asleep", until };
     const about = entry.calledBy !== undefined ? callerOf(entries, found, entry.calledBy) : undefined;
     // A permission check says which function is checking: "Checking with auto".
     const checker = entry.name === PERMISSION_CHECK ? (entry.args as { function?: unknown } | undefined)?.function : undefined;
@@ -1235,6 +1239,13 @@ export function liveStatusOf(
     };
   }
   return { kind: "working" };
+}
+
+/** When a script's `sleep()` ends: the call names the moment. Its row reads by its step's name ("sleep 2 days"), so the function is `fn`. Undefined for any other call. */
+function wakesAt(entry: ToolEntry): number | undefined {
+  const until = (entry.fn ?? entry.name) === "sleep" ? (entry.args as { until?: unknown } | undefined)?.until : undefined;
+  const at = typeof until === "string" ? Date.parse(until) : Number.NaN;
+  return Number.isFinite(at) ? at : undefined;
 }
 
 /**

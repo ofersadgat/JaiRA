@@ -424,7 +424,7 @@ export interface ChatSettings {
   permissionSet?: ChatPermissionSetDecl;
   /**
    * The OTHER models each message is asked of, beside {@link model}, in the order the composer lists
-   * them (decision 0036): at most {@link MAX_ASKED_MODELS} with it. Every one answers in a copy of the
+   * them (decision 0040): at most {@link MAX_ASKED_MODELS} with it. Every one answers in a copy of the
    * conversation of its own, under the same tools and permissions; see `TaskMeta.asked`. The engine's to
    * read, never the conversation's program, which is handed one model like any other
    * ({@link settingsForProgram}).

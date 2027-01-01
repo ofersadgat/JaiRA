@@ -50,8 +50,13 @@ import {
   EVENT_NAMES,
   EVENT_SPECS,
   EVENTS_STATE_ID,
+  eventFilterProblem,
+  hasEventSwitch,
   isEventName,
   matchesGlobs,
+  parseWhen as readWhen,
+  GuardReader,
+  scheduleOf,
   stepsOfAutomationState,
   type AutomationStep,
   type EventFilterKey,
@@ -126,89 +131,8 @@ export function whenOf(event: string, filter: AutomationLine["filter"]): string 
   return `on_event(${quote(event)}, { ${values.join(", ")} })`;
 }
 
-/** A tiny reader for exactly what {@link whenOf} writes (and hand-written guards of the same form). */
-class GuardReader {
-  private at = 0;
-  constructor(private readonly text: string) {}
-  private space(): void {
-    while (this.at < this.text.length && /\s/.test(this.text[this.at]!)) this.at++;
-  }
-  eat(token: string): boolean {
-    this.space();
-    if (this.text.startsWith(token, this.at)) {
-      this.at += token.length;
-      return true;
-    }
-    return false;
-  }
-  peek(token: string): boolean {
-    this.space();
-    return this.text.startsWith(token, this.at);
-  }
-  string(): string | undefined {
-    this.space();
-    const open = this.text[this.at];
-    if (open !== "'" && open !== '"') return undefined;
-    let out = "";
-    for (let i = this.at + 1; i < this.text.length; i++) {
-      const c = this.text[i]!;
-      if (c === "\\") {
-        out += this.text[i + 1] ?? "";
-        i++;
-      } else if (c === open) {
-        this.at = i + 1;
-        return out;
-      } else out += c;
-    }
-    return undefined;
-  }
-  key(): string | undefined {
-    const quoted = this.string();
-    if (quoted !== undefined) return quoted;
-    const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(this.text.slice(this.at));
-    if (match === null) return undefined;
-    this.at += match[0].length;
-    return match[0];
-  }
-  done(): boolean {
-    this.space();
-    return this.at === this.text.length;
-  }
-}
-
 /** A guard's event and filter, when it is one `on_event` call with a literal filter; else `undefined`. */
-export function parseWhen(when: unknown): { event: string; filter: AutomationLine["filter"] } | undefined {
-  if (typeof when !== "string") return undefined;
-  const r = new GuardReader(when);
-  if (!r.eat("on_event") || !r.eat("(")) return undefined;
-  const event = r.string();
-  if (event === undefined) return undefined;
-  const filter: AutomationLine["filter"] = {};
-  if (r.eat(",")) {
-    if (!r.eat("{")) return undefined;
-    while (!r.eat("}")) {
-      const key = r.key();
-      if (key === undefined || !r.eat(":")) return undefined;
-      if (r.eat("[")) {
-        const list: string[] = [];
-        while (!r.eat("]")) {
-          const item = r.string();
-          if (item === undefined) return undefined;
-          list.push(item);
-          if (!r.peek("]") && !r.eat(",")) return undefined;
-        }
-        filter[key as EventFilterKey] = list;
-      } else {
-        const value = r.string();
-        if (value === undefined) return undefined;
-        filter[key as EventFilterKey] = value;
-      }
-      if (!r.peek("}") && !r.eat(",")) return undefined;
-    }
-  }
-  if (!r.eat(")") || !r.done()) return undefined;
-  return { event, filter };
-}
+export const parseWhen = (when: unknown): { event: string; filter: AutomationLine["filter"] } | undefined => readWhen(when);
 
 // --- a document ↔ its lines ---------------------------------------------------------------------
 
@@ -666,8 +590,21 @@ function patternsMeet(a: string, b: string, caseless: boolean): boolean {
   return true;
 }
 
+/**
+ * Two schedules' filters: they say when, so each line has moments of its own unless both say the same.
+ * `undefined` when neither says when, and the filters are globs like any other's.
+ */
+function sameSchedule(a: AutomationLine["filter"], b: AutomationLine["filter"]): boolean | undefined {
+  const timed = (filter: AutomationLine["filter"]): boolean => filter.every !== undefined || filter.at !== undefined || filter.days !== undefined;
+  if (!timed(a) && !timed(b)) return undefined;
+  const [one, two] = [scheduleOf(a), scheduleOf(b)];
+  return !("error" in one) && !("error" in two) && one.text === two.text;
+}
+
 /** Every event `later`'s filter lets through, `earlier`'s lets through too (same event). */
 export function filterCovers(earlier: AutomationLine["filter"], later: AutomationLine["filter"]): boolean {
+  const schedules = sameSchedule(earlier, later);
+  if (schedules !== undefined) return schedules;
   for (const [key, value] of Object.entries(earlier) as Array<[EventFilterKey, EventFilterValue | undefined]>) {
     const outer = listOf(value);
     if (outer === undefined || outer.length === 0) continue;
@@ -680,6 +617,8 @@ export function filterCovers(earlier: AutomationLine["filter"], later: Automatio
 
 /** Some event lets both filters through (same event). */
 export function filtersMeet(a: AutomationLine["filter"], b: AutomationLine["filter"]): boolean {
+  const schedules = sameSchedule(a, b);
+  if (schedules !== undefined) return schedules;
   for (const [key, value] of Object.entries(a) as Array<[EventFilterKey, EventFilterValue | undefined]>) {
     const left = listOf(value);
     const right = listOf(b[key]);
@@ -693,7 +632,7 @@ export function filtersMeet(a: AutomationLine["filter"], b: AutomationLine["filt
 export function eventOnAnywhere(events: JairaEventsConfig, name: string): boolean {
   if (!isEventName(name)) return false;
   const setting = events[name];
-  if (setting === undefined) return false;
+  if (setting === undefined) return !hasEventSwitch(name);
   return setting.enabled || Object.values(setting.remotes ?? {}).some((on) => on);
 }
 
@@ -784,6 +723,9 @@ export function eventPicksOf(name: string): ValueSourceOption[] {
   return picks;
 }
 
+/** The filters of one value: one length of time, one webhook. */
+const ONE_VALUE: ReadonlySet<string> = new Set<EventFilterKey>(["every", "hook"]);
+
 /** A line's filter, as the schema the filter form draws — the keys this event's filter takes. */
 export function filterSchemaOf(name: string): Schema {
   const keys: readonly EventFilterKey[] = isEventName(name) ? EVENT_SPECS[name].filters : [];
@@ -793,23 +735,48 @@ export function filterSchemaOf(name: string): Schema {
     author: "Who — a merge request's author, a push's head commit's.",
     source_branch: "The branch a merge request asks to merge.",
     target_branch: "The branch a merge request asks to merge into.",
+    every: "How often — 30m, 2h, 1d. A minute or longer, counted from when the line was added.",
+    at: "Times of day where JaiRA runs — 09:00, 17:30.",
+    days: "Which days — mon-fri, weekdays, sat, or a day of the month like 1. Empty is every day.",
+    hook: "The webhook's name, part of its address — deploys.",
   };
   return {
     type: "object",
-    properties: Object.fromEntries(keys.map((key) => [key, { type: "array", items: { type: "string" }, description: words[key] }])),
+    properties: Object.fromEntries(keys.map((key) => [key, ONE_VALUE.has(key) ? { type: "string", description: words[key] } : { type: "array", items: { type: "string" }, description: words[key] }])),
     additionalProperties: false,
   };
 }
 
-/** A filter as the form holds it — every key a list — and back. */
-export const filterFormOf = (filter: AutomationLine["filter"]): Record<string, string[]> =>
-  Object.fromEntries(Object.entries(filter).map(([key, value]) => [key, listOf(value) ?? []]));
+/** How the filter form asks for more of an event's filter: the words before its keys, and what one more value is called. */
+export function filterWordsOf(name: string): { lead: string; add: string } {
+  if (name === "schedule.due") return { lead: "when", add: "+ another" };
+  if (name === "webhook.received") return { lead: "named", add: "+ add" };
+  return { lead: "only where", add: "+ glob" };
+}
+
+/** Which of an event's filter keys are drawn, and which are offered: a schedule is `every`, or `at` and `days`. */
+export function filterKeysOf(line: AutomationLine, opened: readonly string[]): { shown: EventFilterKey[]; offered: EventFilterKey[] } {
+  const keys: readonly EventFilterKey[] = isEventName(line.event) ? EVENT_SPECS[line.event].filters : [];
+  const shown = keys.filter((key) => line.filter[key] !== undefined || opened.includes(key));
+  const apart: Partial<Record<EventFilterKey, readonly EventFilterKey[]>> = { every: ["at", "days"], at: ["every"], days: ["every"] };
+  return { shown, offered: keys.filter((key) => !shown.includes(key) && !(apart[key] ?? []).some((other) => line.filter[other] !== undefined)) };
+}
+
+/** The webhook a line waits for, once its filter names one: what its address is asked by. */
+export function hookOf(line: AutomationLine): string | undefined {
+  if (line.event !== "webhook.received" || eventFilterProblem("webhook.received", line.filter) !== undefined) return undefined;
+  return listOf(line.filter.hook)?.[0];
+}
+
+/** A filter as the form holds it — every key a list, but for those of one value — and back. */
+export const filterFormOf = (filter: AutomationLine["filter"]): Record<string, string | string[]> =>
+  Object.fromEntries(Object.entries(filter).map(([key, value]) => [key, ONE_VALUE.has(key) ? (listOf(value) ?? []).join(", ") : (listOf(value) ?? [])]));
 
 export function filterOfForm(form: unknown): AutomationLine["filter"] {
   const out: AutomationLine["filter"] = {};
   if (!isRecord(form)) return out;
   for (const [key, value] of Object.entries(form)) {
-    const list = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim()) : [];
+    const list = typeof value === "string" ? [value.trim()].filter((item) => item.length > 0) : Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim()) : [];
     if (list.length > 0) out[key as EventFilterKey] = list.length === 1 ? list[0]! : list;
   }
   return out;
@@ -868,6 +835,8 @@ export function linesProblem(lines: readonly AutomationLine[]): string | undefin
     if (named !== undefined) return `${line.name.length > 0 ? line.name : "A line"}: ${named}`;
     seen.push(line.name);
     if (line.event.length === 0) return `${line.name}: pick the event it waits for.`;
+    const filter = isEventName(line.event) ? eventFilterProblem(line.event, line.filter) : undefined;
+    if (filter !== undefined) return `${line.name}: ${filter}.`;
     if (line.steps.length === 0) return `${line.name}: give it a step.`;
     const blank = line.steps.findIndex((step) => (step.kind === "start" ? step.workflow.trim().length === 0 : step.text.trim().length === 0));
     if (blank >= 0) return `${line.name}: step ${blank + 1} ${line.steps[blank]!.kind === "start" ? "needs the workflow it starts" : "needs what it tells you"}.`;

@@ -5,6 +5,9 @@
 #   window <pid>            its handle, scale and content size, once it is up
 #   size <w> <h>            in the content's own points
 #   mouse <x> <y> <msg> <w> a mouse message at a point (`JairaTestInput`, development builds only)
+#   page <x> <y> <msg> <w>  the same to the page (a web view) that stands there, as Windows sends it one: a
+#                           page's window hears the mouse itself, and React Native does not
+#   pagekey <vk> <code>     a key to the page that has the keyboard, and the character it writes (0 for none)
 #   char <code>             a character to what has the keyboard's focus in it
 #   key <vk>                a key pressed and let go
 #   tooltip <pid>           the size of the tooltip showing, or none
@@ -51,6 +54,23 @@ public class W {
     if (m == 0x020a) { var p = new POINT { X = x, Y = y }; ClientToScreen(win, ref p); x = p.X; y = p.Y; }
     PostMessage(win, RegisterWindowMessage("JairaTestInput"), (IntPtr)((m << 32) | w), (IntPtr)(((long)(y & 0xffff) << 16) | (uint)(x & 0xffff))); return "ok";
   }
+  static IntPtr page;
+  public static string Page(int x, int y, long m, long w) {
+    var p = new POINT { X = x, Y = y }; ClientToScreen(win, ref p); IntPtr found = IntPtr.Zero;
+    EnumChildWindows(win, (h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); RECT r; GetWindowRect(h, out r);
+      if (s.ToString() == "JairaWebViewHost" && IsWindowVisible(h) && p.X >= r.L && p.X < r.R && p.Y >= r.T && p.Y < r.B) found = h; return true; }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return "nopage";
+    page = found; RECT at; GetWindowRect(found, out at);
+    // A wheel's point is the screen's.
+    if (m != 0x020a) { p.X -= at.L; p.Y -= at.T; }
+    PostMessage(found, (uint)m, (IntPtr)w, (IntPtr)(((long)(p.Y & 0xffff) << 16) | (uint)(p.X & 0xffff))); return "ok";
+  }
+  public static string PageKey(int vk, int c) {
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(page, (h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString().StartsWith("Chrome_WidgetWin")) found = h; return true; }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return "nofocus";
+    PostMessage(found, 0x0100, (IntPtr)vk, (IntPtr)1); if (c != 0) PostMessage(found, 0x0102, (IntPtr)c, (IntPtr)1); PostMessage(found, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); return "ok";
+  }
   // The content's own window, which is given keys whether or not JaiRA is the window in front.
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
   static IntPtr Focus() {
@@ -86,6 +106,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "window" { [W]::Window([uint32]$p[1]) }
       "size" { [W]::Size([int]$p[1], [int]$p[2]) }
       "mouse" { [W]::Mouse([int]$p[1], [int]$p[2], [long]$p[3], [long]$p[4]) }
+      "page" { [W]::Page([int]$p[1], [int]$p[2], [long]$p[3], [long]$p[4]) }
+      "pagekey" { [W]::PageKey([int]$p[1], [int]$p[2]) }
       "char" { [W]::Char([int]$p[1]) }
       "key" { [W]::Key([int]$p[1]) }
       "tooltip" { [W]::Tooltip([uint32]$p[1]) }

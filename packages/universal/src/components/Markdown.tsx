@@ -1,12 +1,15 @@
 import { Fragment, createContext, memo, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import { PixelRatio, Platform, ScrollView } from "react-native";
+import { PixelRatio, Platform, ScrollView, View as RNView } from "react-native";
 import { View } from "@tamagui/core";
-import { HREF_SCHEMES, SRC_SCHEMES, attr, linkTargetOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
+import { MATH_SCALE, copiedAs, drawingOf, useTypesetter } from "@jaira/ui/math";
+import { isMathFence } from "@jaira/ui/mathParse";
+import { HREF_SCHEMES, SRC_SCHEMES, attr, linkTargetOf, mathOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "@jaira/ui/markdownParse";
 import { StreamParse, streamingText } from "@jaira/ui/markdownStream";
 import { InkContext, Press, Txt, edge, viewScrollbarProps, type FontSpec } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SELECTABLE } from "@mist-weaver-framework/ui";
 import { LongText } from "./LongText";
+import { MathShape } from "./MathShape";
 import { MarkdownLink } from "./links/links";
 import { Picture } from "@mist-weaver-framework/ui";
 import { Virtual } from "@mist-weaver-framework/ui";
@@ -29,6 +32,7 @@ import { Virtual } from "@mist-weaver-framework/ui";
  *   table                collapsed --line borders, cells 3 7, left-aligned, headers bold
  *   hr                   a --line on top, 14 above and below
  *   a                    --accent, underlined
+ *   math                 `$x$` in its line, on the baseline; `$$x$$` and ```math centred, scrolling sideways, 10 below
  *   img                  at most the width (its own size under it), on its line's baseline
  *
  * **Margins collapse**, as they do between blocks in a browser: two neighbours are the larger of their
@@ -121,7 +125,23 @@ function treeOf(tokens: readonly Token[], softbreak: "\n" | " " = "\n", open?: T
       case "fence":
       case "code_block": {
         const info = token.info.trim();
+        if (isMathFence(info) && token !== open) {
+          const tex = token.content.trim();
+          out.push({ tag: "formula", attrs: { tex, source: tex }, children: [] });
+          break;
+        }
         out.push({ tag: "fence", block: { info, lang: info.split(/\s+/)[0]?.toLowerCase() ?? "", code: token.content }, ...(token === open ? { open: true } : {}) });
+        break;
+      }
+      case "math_inline": {
+        const { display, source } = mathOf(token);
+        out.push({ tag: display ? "formula" : "math", attrs: { tex: token.content, source }, children: [] });
+        break;
+      }
+      case "math_block": {
+        const { source } = mathOf(token);
+        // Its closing `$$` still to come: its source, as a fence's is (streaming only).
+        out.push(token === open ? { tag: "fence", block: { info: "math", lang: "math", code: source }, open: true } : { tag: "formula", attrs: { tex: token.content, source }, children: [] });
         break;
       }
       case "code_inline":
@@ -152,7 +172,7 @@ function treeOf(tokens: readonly Token[], softbreak: "\n" | " " = "\n", open?: T
   return root;
 }
 
-const BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "table", "hr", "fence", "img"]);
+const BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "table", "hr", "fence", "img", "formula"]);
 const isBlock = (c: Child): boolean => typeof c !== "string" && BLOCKS.has(c.tag);
 
 // --- the drawing ----------------------------------------------------------------------------------
@@ -302,7 +322,8 @@ function blockOf(node: Node, ctx: Ctx): Block {
       // A picture is inline in a browser, on its paragraph's baseline: here the paragraph is its runs of
       // text and its pictures, each picture on a line box of its own (text beside a picture on one line
       // is not drawn beside it).
-      if (n.children.some((c) => typeof c !== "string" && c.tag === "img")) {
+      // A display formula inside a line of text stands on a line of its own the same way.
+      if (n.children.some((c) => typeof c !== "string" && (c.tag === "img" || c.tag === "formula"))) {
         return container(blocksOf(n.children, ctx), { top: 0, bottom: 10 }, (inner, mt, mb, key) => (
           <View key={key} marginTop={mt} marginBottom={mb}>
             {inner}
@@ -345,6 +366,8 @@ function blockOf(node: Node, ctx: Ctx): Block {
       return { top: 0, bottom: 10, draw: (mt, mb, key) => <Table key={key} node={n} ctx={ctx} marginTop={mt} marginBottom={mb} /> };
     case "hr":
       return { top: 14, bottom: 14, draw: (mt, mb, key) => <Rule key={key} marginTop={mt} marginBottom={mb} /> };
+    case "formula":
+      return { top: 0, bottom: 10, draw: (mt, mb, key) => <Formula key={key} tex={n.attrs["tex"]!} source={n.attrs["source"]!} ink={ctx.ink} marginTop={mt} marginBottom={mb} /> };
     case "img":
       return { top: 0, bottom: 0, draw: (mt, mb, key) => <LinePicture key={key} src={n.attrs["src"]!} alt={n.attrs["alt"] ?? ""} ink={ctx.ink} marginTop={mt} marginBottom={mb} /> };
     default:
@@ -452,10 +475,12 @@ function fenceBlock(block: FenceBlock, ctx: Ctx): Block {
 
 /** A line box: inline content as one Text, its runs nested. */
 function Line({ ctx, children_, marginTop, marginBottom, upper, ls }: { ctx: Ctx; children_: readonly Child[]; marginTop: number; marginBottom: number; upper?: boolean; ls?: number }): JSX.Element {
-  const spec = { voice: "app" as const, ...ctx.ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) };
+  const lineHeight = useLineHeight(children_, ctx.ink.lineHeight);
+  const ink = lineHeight === ctx.ink.lineHeight ? ctx.ink : { ...ctx.ink, lineHeight };
+  const spec = { voice: "app" as const, ...ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) };
   return (
-    <Txt spec={spec} marginTop={marginTop} marginBottom={marginBottom} {...unitless(ctx.ink)} {...SELECTABLE}>
-      {inlines(children_, { ...ctx.ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) })}
+    <Txt spec={spec} marginTop={marginTop} marginBottom={marginBottom} {...unitless(ink)} {...SELECTABLE}>
+      {inlines(children_, { ...ink, ...(upper === true ? { upper } : {}), ...(ls !== undefined ? { ls } : {}) })}
     </Txt>
   );
 }
@@ -480,6 +505,9 @@ function inlines(children: readonly Child[], ink: Ink): ReactNode[] {
         return <Link key={i} href={n.attrs["href"]} ink={ink}>{inlines(n.children, { ...ink, color: "accent" })}</Link>;
       case "code":
         return <Code key={i}>{n.children.join("")}</Code>;
+      case "math":
+      case "formula":
+        return <InlineMath key={i} tex={n.attrs["tex"]!} source={n.attrs["source"]!} ink={ink} />;
       default:
         return <Fragment key={i}>{inlines(n.children, ink)}</Fragment>;
     }
@@ -506,6 +534,77 @@ function Link({ href, ink, children }: { href: string | undefined; ink: Ink; chi
     <MarkdownLink href={href} spec={{ voice: "app", ...ink }} extra={unitless(ink)}>
       {children}
     </MarkdownLink>
+  );
+}
+
+/** The math in a run of inline content, however deep. */
+function mathIn(children: readonly Child[]): string[] {
+  return children.flatMap((c) => (typeof c === "string" || c.tag === "fence" ? [] : c.tag === "math" || c.tag === "formula" ? [(c as Extract<Node, { attrs: unknown }>).attrs["tex"]!] : mathIn((c as Extract<Node, { attrs: unknown }>).children)));
+}
+
+/**
+ * The line height of a text with math in it. A browser makes a line taller for what is taller in it; React
+ * Native sets every line at the height it is told, and a fraction would stand in the line above. So off the
+ * web the whole text takes the height its tallest formula needs (a line's foot is a fifth of it, by
+ * DirectWrite's rule, so what stands above the baseline has four).
+ */
+function useLineHeight(children: readonly Child[], own: number): number {
+  const math = useMemo(() => (Platform.OS === "web" ? [] : mathIn(children)), [children]);
+  useTypesetter(math.length > 0);
+  let most = own;
+  for (const tex of math) {
+    const drawing = drawingOf(tex, false);
+    if (drawing !== undefined && drawing !== null) most = Math.max(most, (drawing.ascent + drawing.depth) * MATH_SCALE + 0.15, (drawing.ascent * MATH_SCALE) / 0.8);
+  }
+  return most;
+}
+
+/** A formula in its line of text: its source until it can be typeset, and where its TeX cannot be read. */
+function InlineMath({ tex, source, ink }: { tex: string; source: string; ink: Ink }): JSX.Element {
+  const t = useTokens();
+  useTypesetter();
+  const drawing = drawingOf(tex, false);
+  if (drawing === undefined) return <>{source}</>;
+  if (drawing === null) return <Code>{source}</Code>;
+  return <MathShape drawing={drawing} tex={tex} source={source} size={Number(t.scaled("size-app", ink.scale ?? 1))} color={String(t.v(ink.color ?? "text"))} inline />;
+}
+
+/**
+ * A display formula: in the middle of the column, scrolling sideways in it where it is wider. Off the web the
+ * scroll bar lies over what it scrolls, so a wide one stands above it, as a wide table does (`Table`).
+ *
+ * In JaiRA for Windows a selection goes through texts, and a view on its own is passed over: so under the
+ * drawing lies a text of its size, with nothing in it but a view as wide that is copied as the formula. It
+ * shows the selection's colour, and it is what a drag from the words above into those below takes with it.
+ */
+function Formula({ tex, source, ink, marginTop, marginBottom }: { tex: string; source: string; ink: Ink; marginTop: number; marginBottom: number }): JSX.Element {
+  const t = useTokens();
+  useTypesetter();
+  const [room, setRoom] = useState(0);
+  const drawing = drawingOf(tex, true);
+  if (drawing === undefined || drawing === null) return <Pre code={source} ink={ink} marginTop={marginTop} marginBottom={marginBottom} />;
+  const size = Number(t.scaled("size-app", ink.scale ?? 1));
+  const [across, high] = [drawing.width * MATH_SCALE * size, Math.ceil((drawing.ascent + drawing.depth) * MATH_SCALE * size)];
+  const wide = Platform.OS !== "web" && room > 0 && across > room + 0.5;
+  const shape = <MathShape drawing={drawing} tex={tex} source={source} size={size} color={String(t.v(ink.color ?? "text"))} />;
+  return (
+    <ScrollView horizontal style={{ alignSelf: "stretch", flexGrow: 0, marginTop, marginBottom }} contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingTop: 4, paddingBottom: wide ? 12 : 4 }} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
+      {/* On web the drawing is as large as the text round it (`em`), so it has one. */}
+      {Platform.OS === "web" ? (
+        <Txt spec={{ voice: "app", ...ink }} whiteSpace="nowrap" {...SELECTABLE}>
+          {shape}
+        </Txt>
+      ) : "selectable" in SELECTABLE ? (
+        <View>
+          <Txt spec={{ voice: "app", ...ink }} {...({ lineHeight: high } as object)} {...SELECTABLE} position="absolute" top={0} left={0} width={across} height={high}>
+            <RNView nativeID={copiedAs(tex, source)} style={{ width: across, height: 1 }} />
+          </Txt>
+          {shape}
+        </View>
+      ) : (
+        shape
+      )}
+    </ScrollView>
   );
 }
 

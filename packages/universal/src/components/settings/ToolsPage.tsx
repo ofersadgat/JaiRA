@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from "react";
 import type { PermissionSetsView as PermissionSetsData } from "@jaira/shared/browser";
 import { useMcpData } from "@jaira/ui/mcpData";
-import { withPaths } from "@jaira/shared/browser";
+import { isProjectLayer, withPaths } from "@jaira/shared/browser";
 import { eventsConfigOf } from "@jaira/ui/eventsModel";
 import { automationsChannelOf, eventsProjectOf, permissionSetsChannelOf, useEventStatus } from "@jaira/ui/settingsShell";
 import { EVENTS_STATE_ID, eventsTaskOf } from "@jaira/ui/automationsModel";
@@ -15,6 +15,9 @@ import { goToPart } from "./parts";
 import { PermissionSetsSection } from "./permissions/PermissionSets";
 import { ToolMappingSection } from "./ToolMappingSection";
 import { PlaceSetsSection } from "./PlaceSetsSection";
+import { ProtectedBranchesSection } from "./ProtectedBranchesSection";
+import { SandboxSection } from "./SandboxSection";
+import { DescribedCommandsSection } from "./DescribedCommandsSection";
 import { useView } from "@jaira/ui/useView";
 import { standingLayersOf } from "@jaira/ui/permissionSetsHost";
 import { useSettingsWhere } from "./layers";
@@ -59,6 +62,43 @@ export function ToolsPage(): JSX.Element {
         onWrite={(writes) => {
           if (config === null) return;
           void actions.saveConfig(state.configLayer, withPaths(config[state.configLayer], writes), writes.map(([path]) => path));
+        }}
+      />
+      <ProtectedBranchesSection
+        key={`protected:${machine ?? ""}:${at ?? "shared"}:${state.configLayer}`}
+        project={isProjectLayer(state.configLayer) ? at : null}
+        config={config}
+        layer={state.configLayer}
+        locked={!editable}
+        busy={state.busy}
+        onWrite={(writes) => {
+          if (config === null) return;
+          // This layer's file and no other: what a project protects is not dropped for what Shared says.
+          void actions.saveConfigFile(state.configLayer, withPaths(config[state.configLayer], writes), [], "settings");
+        }}
+      />
+      <SandboxSection
+        key={`sandbox:${machine ?? ""}`}
+        machine={machine}
+        config={config}
+        layer={state.configLayer}
+        locked={!editable}
+        busy={state.busy}
+        onWrite={(writes) => {
+          if (config === null) return;
+          // This layer's file alone, as above.
+          void actions.saveConfigFile(state.configLayer, withPaths(config[state.configLayer], writes), [], "settings");
+        }}
+      />
+      <DescribedCommandsSection
+        config={config}
+        layer={state.configLayer}
+        locked={!editable}
+        busy={state.busy}
+        onWrite={(writes) => {
+          if (config === null) return;
+          // This layer's file alone, as above.
+          void actions.saveConfigFile(state.configLayer, withPaths(config[state.configLayer], writes), [], "settings");
         }}
       />
       <FunctionsSections
@@ -131,6 +171,7 @@ function EventParts({ editable }: { editable: boolean }): JSX.Element {
         onEditFile={(layer) => void actions.openWorkflow(EVENTS_STATE_ID, layer)}
         onOpenEvents={() => goToPart("events")}
         onOpenConnections={() => actions.setSection("connections")}
+        webhook={(hook, renew) => invoke("events:webhook", { project: eventsProject, hook, ...(machine !== undefined ? { machine } : {}), ...(renew === true ? { renew } : {}) })}
       />
     </>
   );

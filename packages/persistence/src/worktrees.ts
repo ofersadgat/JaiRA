@@ -70,7 +70,7 @@ export async function ensureWorkspace(
   // A task a mount made (decision 0003, `each: "task"`) is its parent's own work and runs in its
   // parent's workspace — the worktree the parent's branch materialized, or the project directory
   // where the parent is unbound. It has no branch of its own and never gets one here.
-  // So does another model's copy of a conversation (decision 0036): every model works in the same folder.
+  // So does another model's copy of a conversation (decision 0040): every model works in the same folder.
   if (meta.origin?.kind === "task" || meta.origin?.kind === "compare") {
     const parent = project.tasks.tryRead(meta.origin.taskId);
     const parentRow = project.runtime.get(meta.origin.taskId);

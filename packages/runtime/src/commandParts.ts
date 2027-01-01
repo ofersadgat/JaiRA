@@ -59,10 +59,22 @@ import {
   PACKAGE_SCRIPT_RUNNERS,
   isHarmlessVariable,
   type PackageScriptRunner,
+  argumentsToDescribe,
+  readUses,
+  type CommandDescription,
+  type CommandUses,
+  type DescriptionReach,
+  type FileUse,
+  type FlagUse,
+  type UtilityNeed,
+  type UtilityPaths,
   type UtilitySpec,
 } from "@jaira/shared";
 import { processTargetsOf, stopActionsOf, type ProcessTargets } from "./processTargets";
 import { systemResourceOf } from "./systemTargets";
+
+/** What somebody said a command does with its files, and where they said it — by `pandoc`, or `terraform plan`. */
+export type DescribedCommands = (command: string) => { description: CommandDescription; by: DescriptionReach } | undefined;
 
 /** The subject that answers for "any other command" — the shell tool's own entry. */
 export const SHELL_SUBJECT = "shell";
@@ -102,6 +114,24 @@ export interface ClassifiedPart {
    * could not read as a place nobody could (decision 0023 §3.1, amended 2026-11-23).
    */
   resource?: ResourcePlaces;
+  /**
+   * What else the same words need (decision 0007 §4, amended 2026-12-30): `sed -i f` writes `f` and
+   * reads it, `python gen.py` runs code and reads `gen.py`. Each is judged as a part of its own; a line
+   * naming the program still answers for all of them.
+   */
+  needs?: ClassifiedPart[];
+  /**
+   * On one of {@link needs}: the lines that answer it where the set writes none for its tool — a script's
+   * read is `script`'s, then `shell`'s, so a set that only says `shell: allow` still runs one; a copy's
+   * read is `other`'s, and only with no `other` the copy's own (`write_file`).
+   */
+  needOf?: "script" | { tool: string };
+  /** The command lines that would name it, where it is judged as something else — see `CommandPart.names`. */
+  names?: string[];
+  /** What the card offers to describe about it — see `CommandPart.uses`. */
+  uses?: CommandUses;
+  /** For what the parser could not vouch for: its text, as the line wrote it — what an answer about "this exact line" is kept at. */
+  unread?: string;
 }
 
 const spanOfWords = (words: readonly CommandWord[]): TextSpan[] => {
@@ -192,6 +222,57 @@ function valuesOf(command: ParsedCommand, flags: readonly string[], named: FlagN
   return out;
 }
 
+/**
+ * The value each of `flags` is given, however it is written: the next word (`-o out`), joined on
+ * (`--output=out`, `-oout`), or after a cluster of short flags (`-sSLo out`) — read as `getopt` reads
+ * one, so `valueFlags` says which short flag takes the rest of its cluster. PowerShell's by name.
+ */
+function flagValuesOf(command: ParsedCommand, flags: readonly string[], valueFlags: readonly string[], powershell: boolean): CommandWord[] {
+  if (powershell) return valuesOf(command, flags, powershellFlag);
+  const words = command.words ?? [];
+  const out: CommandWord[] = [];
+  const joined = (word: CommandWord, value: string): void => {
+    if (value !== "") out.push({ ...word, value });
+  };
+  for (let i = (command.programIndex ?? 0) + 1; i < words.length; i++) {
+    const word = words[i]!;
+    if (!isFlag(word.value)) continue;
+    const next = words[i + 1];
+    if (word.value.startsWith("--")) {
+      const equals = word.value.indexOf("=");
+      if (equals > 0) {
+        if (flags.includes(word.value.slice(0, equals))) joined(word, word.value.slice(equals + 1));
+      } else if (flags.includes(word.value) && next !== undefined) out.push(next);
+      continue;
+    }
+    for (let at = 1; at < word.value.length; at++) {
+      const flag = `-${word.value[at]!}`;
+      const wanted = flags.includes(flag);
+      if (!wanted && !valueFlags.includes(flag)) continue;
+      if (wanted) {
+        if (at + 1 < word.value.length) joined(word, word.value.slice(at + 1));
+        else if (next !== undefined) out.push(next);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/** Whether one of `flags` is given, alone, with a value joined on, or inside a cluster of short ones (`-fsSLO`). */
+function hasAnyFlag(command: ParsedCommand, flags: readonly string[], valueFlags: readonly string[]): boolean {
+  return (command.words ?? []).slice((command.programIndex ?? 0) + 1).some(({ value }) => {
+    if (!isFlag(value)) return false;
+    if (value.startsWith("--")) return flags.includes(value.split("=")[0]!);
+    for (let at = 1; at < value.length; at++) {
+      const flag = `-${value[at]!}`;
+      if (flags.includes(flag)) return true;
+      if (valueFlags.includes(flag)) return false;
+    }
+    return false;
+  });
+}
+
 const looksLikeUrl = (value: string): boolean => /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 const looksLikeFile = (value: string): boolean => /[\\/]/.test(value) || SCRIPT_EXTENSIONS.some((ext) => value.toLowerCase().endsWith(ext));
 const commandSubjectOk = (subject: string): boolean => subjectKindOf(subject) === "command";
@@ -259,14 +340,106 @@ function redirectedBy(command: ParsedCommand): string | undefined {
  * given one of its own {@link CONFIGURING_OPTIONS}. The variables set for it (`X=1 cmd`) are `set_env`
  * parts beside it.
  */
-function classifyWithSets(command: ParsedCommand, span: TextSpan, dialect: CommandDialect): ClassifiedPart {
-  const part = classifyCommand(command, span, dialect);
+function classifyWithSets(command: ParsedCommand, span: TextSpan, dialect: CommandDialect, described: DescribedCommands | undefined): ClassifiedPart {
+  const part = describedPart(classifyCommand(command, span, dialect), command, dialect, described);
   if (part.unmodelled !== undefined) return part;
   const own = Object.hasOwn(CONFIGURING_OPTIONS, command.program) ? CONFIGURING_OPTIONS[command.program]! : [];
   const configuring = (command.leadingFlags ?? []).filter((flag) => own.some((option) => (option.endsWith("=") ? flag.startsWith(option) : flag === option || flag.startsWith(`${option}=`))));
   if (configuring.length === 0) return part;
   const { noRequest: _noRequest, ...rest } = part;
   return { ...rest, unmodelled: `${configuring.join(", ")} changes what ${command.program} runs` };
+}
+
+/** Programs whose words mean more than files, and are judged by it: a push by its branch, a connection by its host. */
+const NOT_BY_FILES: ReadonlySet<string> = new Set(["git", "ssh", "scp", "sftp", "rsync", "docker", "podman", "kubectl", "gh", "glab"]);
+
+/**
+ * A command as somebody DESCRIBED it (`commandUses.ts`): the permissions its words need, at the files
+ * they name — in place of "Run pandoc", or of what JaiRA ships for the utility. Only for a command whose
+ * words are files or nothing: one judged by something else (a script, a push, a site, a process) keeps
+ * its own reading. A call the description does not cover in full is read as if there were none.
+ */
+function describedPart(part: ClassifiedPart, command: ParsedCommand, dialect: CommandDialect, described: DescribedCommands | undefined): ClassifiedPart {
+  const { program } = command;
+  if (part.unmodelled !== undefined || part.noRequest === true || !commandSubjectOk(program) || NOT_BY_FILES.has(program) || part.url !== undefined || part.resource !== undefined || part.processes !== undefined) return part;
+  // Named by its path, it is that file, whatever its name (`/tmp/x/pandoc`).
+  if (/[\\/]/.test(command.words?.[command.programIndex ?? 0]?.value ?? program)) return part;
+  const utility = part.kind === "tool" ? utilityOf(program, dialect) : undefined;
+  // An unknown program, or a file utility read by its words: not a cmdlet's named parameters, nor what runs something else.
+  if (part.kind === "command" ? KNOWN_PROGRAMS.has(program) : utility === undefined || utility.url === true || utility.pathParams !== undefined) return part;
+  const name = part.kind === "command" ? part.subject : program;
+  const own = described?.(name);
+  const said = own ?? (name !== program ? described?.(program) : undefined);
+  const key = own !== undefined || said === undefined ? name : program;
+  const shipped = utility !== undefined ? shippedDescription(utility, part, command) : undefined;
+  const files = said !== undefined ? readUses(command, key, said.description) : undefined;
+  const uses: CommandUses = {
+    command: key,
+    ...(said !== undefined ? { by: said.by } : shipped !== undefined ? { by: "shipped" as const } : {}),
+    ...(said !== undefined || shipped !== undefined ? { description: said?.description ?? shipped! } : {}),
+    words: (command.words ?? []).slice((command.programIndex ?? 0) + 1).map((word) => word.value),
+    arguments: argumentsToDescribe(command, key, said?.description ?? shipped),
+  };
+  if (files === undefined) return { ...part, uses };
+  const at = (...wanted: FileUse[]): string[] => [...new Set(files.filter((file) => wanted.includes(file.use)).map((file) => file.path))];
+  const [reads, writes, runs] = [at("read", "read-write", "run"), at("write", "read-write"), at("run")];
+  const base = { span: part.span, matched: part.matched, command, ...(part.via !== undefined ? { via: part.via } : {}) };
+  const names = namesOf([...new Set([name, program])]);
+  const tool = (subject: "read_file" | "write_file", paths: string[]): ClassifiedPart => ({ ...base, kind: "tool", subject, tool: subject, paths, widths: [name], ...names });
+  const parts: ClassifiedPart[] = [
+    ...(runs.length > 0 ? [{ ...base, kind: "script" as const, subject: SCRIPT_SUBJECT, matched: [{ ...part.span }], paths: runs, widths: [SCRIPT_SUBJECT], ...names }] : []),
+    ...(writes.length > 0 ? [tool("write_file", writes)] : []),
+    ...(reads.length > 0 ? [tool("read_file", reads)] : []),
+  ];
+  const [first, ...rest] = parts;
+  // Described as using no files, it is still a program that runs: asked about as one.
+  if (first === undefined) return { ...base, kind: "command", subject: name, paths: [], widths: name === program ? [program] : [name, program], uses };
+  const needOf = first.kind === "script" ? ("script" as const) : { tool: first.tool! };
+  return { ...first, uses, ...(rest.length > 0 ? { needs: rest.map((need) => ({ ...need, needOf })) } : {}) };
+}
+
+/** What JaiRA ships for a utility, in a description's words — what the describe window starts from. */
+function shippedDescription(utility: UtilitySpec, part: ClassifiedPart, command: ParsedCommand): CommandDescription {
+  const useOf = (tool: string): FileUse => (tool === "write_file" ? "write" : "read");
+  const out: CommandDescription = {};
+  const both = (held: FileUse | undefined, use: FileUse): FileUse => (held === undefined || held === "none" || held === use ? use : "read-write");
+  const add = (paths: UtilityPaths, use: FileUse): void => {
+    if (paths === "target") out.last = both(out.last, use);
+    else if (paths === "first" || paths === "after-first") {
+      if (paths === "first") out.first = both(out.first, use);
+      else out.first ??= "none";
+      out.words = paths === "first" ? (out.words ?? "none") : both(out.words, use);
+    } else if (paths !== "none") out.words = both(out.words, use);
+  };
+  add(utility.paths, useOf(part.tool ?? utility.tool));
+  const flags: Record<string, FlagUse> = Object.fromEntries((utility.valueFlags ?? []).map((flag) => [flag, "none" as const]));
+  for (const flag of utility.targetFlags ?? []) flags[flag] = useOf(utility.tool);
+  for (const need of (utility.also ?? []).filter((each) => each.atSign !== true)) {
+    if (need.flagValues === undefined && need.whenFlags === undefined && need.tool !== part.tool) add(need.paths ?? utility.paths, useOf(need.tool));
+    for (const flag of need.flagValues ?? []) flags[flag] = useOf(need.tool);
+  }
+  // Every other flag of this call is one that takes no value, as the utility's own reading has it.
+  for (const word of (command.words ?? []).slice((command.programIndex ?? 0) + 1)) {
+    const flag = word.value.split("=")[0]!;
+    if (isFlag(word.value) && !Object.hasOwn(flags, flag)) flags[flag] = "switch";
+  }
+  return Object.keys(flags).length > 0 ? { ...out, flags } : out;
+}
+
+/** `names` for a part, of the lines a permission set can write as a command's: `grep` is a tool's own name, and no command's. */
+function namesOf(lines: readonly string[]): { names?: string[] } {
+  const names = lines.filter(commandSubjectOk);
+  return names.length > 0 ? { names } : {};
+}
+
+/** The line that names a package script: the program and the words right after it — `npm run build`, `make all`. */
+function scriptLineOf(command: ParsedCommand): string {
+  const out = [command.program];
+  for (const word of (command.words ?? []).slice((command.programIndex ?? 0) + 1, (command.programIndex ?? 0) + 3)) {
+    if (word.dynamic === true || !/^[a-z0-9][a-z0-9._:-]*$/i.test(word.value)) break;
+    out.push(word.value.toLowerCase());
+  }
+  return out.join(" ");
 }
 
 function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: CommandDialect): ClassifiedPart {
@@ -283,8 +456,12 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
   const raw = programWord?.value ?? program;
   const hasSeparator = /[\\/]/.test(raw);
   const hasExtension = SCRIPT_EXTENSIONS.some((ext) => raw.toLowerCase().endsWith(ext));
+  // Running a file reads it: what it would run is what is in it (the person, 2026-12-30: "`python
+  // gen.py` should require read access to gen.py").
+  const readOf = (files: readonly string[]): { needs?: ClassifiedPart[] } =>
+    files.length === 0 ? {} : { needs: [{ ...base, kind: "tool", subject: "read_file", tool: "read_file", matched: programSpan, paths: [...files], widths: ["read_file"], needOf: "script" }] };
   if ((hasSeparator && (hasExtension || !isAbsolutePath(raw))) || (!hasSeparator && hasExtension && !KNOWN_PROGRAMS.has(program))) {
-    return { ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], paths: [raw], widths: [SCRIPT_SUBJECT] };
+    return { ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], paths: [raw], widths: [SCRIPT_SUBJECT], ...readOf([raw]) };
   }
 
   const unmodelledBy = (why: string): ClassifiedPart => ({ ...base, kind: "command", subject: program, matched: programSpan, widths: [UNPARSED_SUBJECT], unmodelled: why });
@@ -310,7 +487,7 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
     const lower = words.map((w) => w.value.toLowerCase());
     const has = (flags: readonly string[] | undefined): boolean =>
       (flags ?? []).some((f) => words.some((w, i) => w.value === f || lower[i] === f || (named === powershellFlag && isFlag(w.value) && powershellFlag(w.value, [f]))));
-    const script = (paths: string[]): ClassifiedPart => ({ ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], paths, widths: [SCRIPT_SUBJECT] });
+    const script = (paths: string[]): ClassifiedPart => ({ ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], paths, widths: [SCRIPT_SUBJECT], ...namesOf([program]), ...readOf(paths) });
     if (!has(interpreter.moduleFlags)) {
       if (has(interpreter.inlineFlags)) return script([]);
       const given = valuesOf(command, interpreter.fileFlags ?? [], named === powershellFlag ? powershellFlag : undefined)[0];
@@ -323,7 +500,7 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
 
   // Running a named script out of a project file: `npm run build`, `make all`.
   if (runsPackageScript(command) || SCRIPT_RUNNERS.some((r) => r.program === program && (r.subcommands === undefined || r.subcommands.includes(command.subcommand ?? "")))) {
-    return { ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], widths: [SCRIPT_SUBJECT] };
+    return { ...base, kind: "script", subject: SCRIPT_SUBJECT, matched: [{ ...span }], widths: [SCRIPT_SUBJECT], ...namesOf([scriptLineOf(command)]) };
   }
 
   // A program that opens something in its app — a file, a folder, a link, an app by name — is
@@ -351,7 +528,7 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
     const processes = targets !== undefined && system === "stop_process" ? { ...targets, actions: stopActionsOf(command, dialect) } : targets;
     // What it acts on, of every kind its line decides by (decision 0023 §3.1, amended 2026-11-23).
     const resource = processes === undefined ? systemResourceOf(system, command, dialect) : undefined;
-    return { ...base, kind: "tool", subject: system, tool: system, matched: programSpan, widths: [commandSubjectOk(program) ? program : system], ...(processes !== undefined ? { processes } : {}), ...(resource !== undefined ? { resource } : {}) };
+    return { ...base, kind: "tool", subject: system, tool: system, matched: programSpan, widths: [commandSubjectOk(program) ? program : system], ...namesOf([program]), ...(processes !== undefined ? { processes } : {}), ...(resource !== undefined ? { resource } : {}) };
   }
 
   // A file utility is the standard tool on its path.
@@ -365,16 +542,56 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
     const groups = argumentsOf(command, utility.valueFlags, named).filter((group) => dialect !== "cmd" || !/^\/[a-z0-9?]+(:.*)?$/i.test(group[0]!.value));
     const operands = groups.flat();
     const patternGiven = (utility.patternFlags ?? []).some((f) => command.flags.some((g) => named(g, [f])));
-    let places: CommandWord[];
-    if (utility.paths === "all" || (utility.paths === "after-first" && patternGiven)) places = operands;
-    else if (utility.paths === "after-first") places = groups.slice(1).flat();
-    else if (utility.paths === "first") places = groups.slice(0, 1).flat();
-    else if (utility.paths === "before-flags") {
-      const firstFlag = words.findIndex((w, i) => i > (command.programIndex ?? 0) && isFlag(w.value));
-      places = operands.filter((w) => firstFlag < 0 || words.indexOf(w) < firstFlag);
-    } else places = [];
     const byName = (flags: readonly string[]): CommandWord[] => valuesOf(command, flags, named === powershellFlag ? powershellFlag : undefined);
-    places = [...new Set([...places, ...byName(utility.pathParams ?? [])])];
+    const valueFlags = utility.valueFlags ?? [];
+    // Where a copy goes, when the line names it by a flag (`-t DIR`, `-Destination DIR`).
+    const targets = utility.targetFlags !== undefined ? flagValuesOf(command, utility.targetFlags, valueFlags, named === powershellFlag) : [];
+    const targetWords = new Set(targets.map((w) => w.span.start));
+    const byParam = byName((utility.pathParams ?? []).filter((param) => utility.targetFlags?.includes(param) !== true));
+    const placesFor = (paths: UtilityPaths): CommandWord[] => {
+      const own = ((): CommandWord[] => {
+        switch (paths) {
+          case "all":
+            return [...operands, ...targets];
+          case "after-first":
+            return patternGiven ? operands : groups.slice(1).flat();
+          case "first":
+            return groups.slice(0, 1).flat();
+          case "before-flags": {
+            const firstFlag = words.findIndex((w, i) => i > (command.programIndex ?? 0) && isFlag(w.value));
+            return operands.filter((w) => firstFlag < 0 || words.indexOf(w) < firstFlag);
+          }
+          case "target":
+          case "sources": {
+            // The last operand is the target, where something stands before it to be copied.
+            const last = targets.length === 0 && groups.length + byParam.length > 1 ? groups.at(-1) : undefined;
+            if (paths === "sources") return [...(last !== undefined ? groups.slice(0, -1) : groups).flat(), ...byParam];
+            if (targets.length > 0) return targets;
+            return last ?? (operands.length + byParam.length > 0 ? [{ value: ".", span: { ...(programWord?.span ?? span) } }] : []);
+          }
+          case "none":
+            return [];
+        }
+      })();
+      return [...new Set(paths === "target" || paths === "sources" ? own : [...own, ...byParam])];
+    };
+    const places = placesFor(utility.paths);
+    // What else the command is: a part for each tool beside its own, at the places it is about.
+    const needs = (utility.also ?? []).flatMap((need) => needOf(need));
+    function needOf(need: UtilityNeed): ClassifiedPart[] {
+      if (need.tool === tool && need.flagValues === undefined && need.whenFlags === undefined) return [];
+      if (need.whenFlags !== undefined && !hasAnyFlag(command, need.whenFlags, valueFlags)) return [];
+      const at = placesFor(need.paths ?? utility!.paths).filter((w) => need.paths !== "sources" || !targetWords.has(w.span.start)).map((w) => w.value).filter((value) => !NULL_DEVICES.includes(value.toLowerCase()));
+      for (const { value } of need.flagValues !== undefined ? flagValuesOf(command, need.flagValues, valueFlags, named === powershellFlag) : []) {
+        // `-F file=@photo.png;type=…`, `-d @body.json`: what follows the `@` is the file.
+        const file = need.atSign === true ? /(?:^|=)@([^;]+)/.exec(value)?.[1] : value;
+        // `-` is the pipe; nothing is written to the null device.
+        if (file !== undefined && file !== "-" && !NULL_DEVICES.includes(file.toLowerCase())) at.push(file);
+      }
+      if (need.hereUnless !== undefined && !hasAnyFlag(command, need.hereUnless, valueFlags)) at.push(".");
+      if (at.length === 0) return [];
+      return [{ ...base, kind: "tool", subject: need.tool, tool: need.tool, matched: programSpan, paths: [...new Set(at)], widths: [commandSubjectOk(program) ? program : need.tool], needOf: { tool } }];
+    }
     const urlWord = utility.url === true ? (byName(utility.urlParams ?? [])[0] ?? operands.find((w) => looksLikeUrl(w.value)) ?? operands[0]) : undefined;
     if (dialect === "powershell") {
       // `Set-Item env:NODE_ENV x`, `Remove-Item env:X`: what the cmdlet changes is a variable — `set_env NODE_ENV`.
@@ -408,6 +625,8 @@ function classifyCommand(command: ParsedCommand, span: TextSpan, dialect: Comman
       ...(urlWord !== undefined ? { url: urlWord.value } : {}),
       // `grep` is a tool's name as well as a program's: remembered, it is the tool's own entry.
       widths: [commandSubjectOk(program) ? program : tool],
+      ...namesOf([program]),
+      ...(needs.length > 0 ? { needs } : {}),
     };
   }
 
@@ -461,7 +680,7 @@ function envPartOf(name: string, span: TextSpan, nameSpan: TextSpan, via: string
 }
 
 /** Name what one request is for. `undefined` for a redirect to nowhere (`> /dev/null`, `> $null`). */
-export function classifyRequest(request: ShellRequest, dialect: CommandDialect): ClassifiedPart | undefined {
+export function classifyRequest(request: ShellRequest, dialect: CommandDialect, described?: DescribedCommands): ClassifiedPart | undefined {
   if (request.kind === "env") return envPartOf(request.name, request.span, request.nameSpan, request.via);
   if (request.kind === "unparsed") {
     return { kind: "unparsed", subject: SHELL_SUBJECT, span: request.span, matched: [{ ...request.span }], paths: [], widths: [UNPARSED_SUBJECT], unmodelled: request.reason, ...(request.via !== undefined ? { via: request.via } : {}) };
@@ -480,7 +699,7 @@ export function classifyRequest(request: ShellRequest, dialect: CommandDialect):
     const tool = request.direction === "read" ? "read_file" : "write_file";
     return { kind: "redirect", subject: tool, tool, span: request.span, matched: [{ ...request.opSpan }], paths: [request.target], widths: [tool], ...(request.via !== undefined ? { via: request.via } : {}) };
   }
-  return classifyWithSets(request.command, request.span, request.dialect ?? dialect);
+  return classifyWithSets(request.command, request.span, request.dialect ?? dialect, described);
 }
 
 /// --- the permission set, as the shell reads it ---------------------------------------
@@ -816,6 +1035,11 @@ export function lookUp(permissionSet: ShellPermissionSet, part: ClassifiedPart, 
   // §3.4: elsewhere, `npm run build` is `script`'s, then `shell`'s, then `other`'s. A part that is a
   // FILE TOOL is not "any other command": `cat x` is `read_file`'s, then `other`'s, as it always was.
   if (part.kind === "script") step(SHELL_SUBJECT, false);
+  // Another permission of a command, which the set says nothing of: the command's own answers.
+  if (part.needOf === "script") {
+    step(SCRIPT_SUBJECT, false);
+    step(SHELL_SUBJECT, false);
+  } else if (part.needOf !== undefined && permissionSet.other === undefined) step(part.needOf.tool, false);
   // A set that writes no `set_env` line asks about one, as every line setting a variable asked before the
   // subject was (decision 0007 §4, amended 2026-11-25 (latest)) — its `other` was written without it in mind.
   const fallback: PermissionSetAnswer =

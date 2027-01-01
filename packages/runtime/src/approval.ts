@@ -14,12 +14,13 @@
  * Upstream's `PermissionLedger` applies it; this hub only collects it.
  */
 import type { Approver, PermissionDecision, PermissionRequest, PermissionScope } from "@declarative-ai/permissions";
-import { partApproval, type CommandApproval, type PartAnswer, type PermissionAnswer, type PermissionFunctionRequest } from "@jaira/shared";
+import { linesOfAnswer, type CommandApproval, type PartAnswer, type PermissionAnswer, type PermissionFunctionRequest, type TaskMeta } from "@jaira/shared";
 import { CommandGrants, approvalReasonOf, commandDecisionOf, type PolicyAuditEntry } from "./policy";
 import { withPermissionFunctions, type PermissionFunctionsOptions } from "./permissionFunctions";
 import { mcpCallOf } from "./mcpServers";
-import { canonical } from "./hostCalls";
+import { canonical, type RememberedAnswer } from "./hostCalls";
 import { forgetRefusal, noteRefusal, rememberDenial } from "./refusals";
+import { judgedByOf } from "./policy";
 import { rejudgeCall, type JudgingUnder, type Rejudged } from "./rejudge";
 
 /** Why an approval was refused, by the call's own input object — see {@link refusalOf}. */
@@ -91,6 +92,8 @@ export type ApprovalAnsweredBy = "person" | "stopped" | "closed" | "abandoned" |
  */
 export interface ApprovalReach {
   scope: PermissionScope;
+  /** The person left the call to a function: neither allowed nor denied by them (amended 2026-12-30). */
+  continued?: true;
   /** The widths of the asking parts the answer covers, when it was given "for this run". */
   remember?: readonly string[];
   /**
@@ -114,8 +117,26 @@ export interface ApprovalReach {
 export interface SeededApproval {
   tool: string;
   input: unknown;
-  decision: "allow" | "deny";
+  decision: "allow" | "deny" | "continue";
   reach: ApprovalReach;
+}
+
+/**
+ * A call the person left to a function (`continue`): the rows as they were answered, kept against the
+ * call's own input, where the approver finds them and asks that function (`withPermissionFunctions`).
+ * The decision handed back is a refusal, so a host with no functions runs nothing on it.
+ */
+const LEFT_TO_FUNCTION = new WeakMap<object, readonly PartAnswer[]>();
+function leftToFunction(input: unknown, answers: readonly PartAnswer[]): PermissionDecision {
+  if (input !== null && typeof input === "object") LEFT_TO_FUNCTION.set(input, answers);
+  return { decision: "deny", scope: "once" };
+}
+/** The rows of a call just left to a function, once: read, they are gone. */
+export function takeLeftToFunction(input: unknown): readonly PartAnswer[] | undefined {
+  if (input === null || typeof input !== "object") return undefined;
+  const rows = LEFT_TO_FUNCTION.get(input);
+  LEFT_TO_FUNCTION.delete(input);
+  return rows;
 }
 
 export interface ApprovalHubOptions {
@@ -207,12 +228,20 @@ export class ApprovalHub {
   }
 
   /**
-   * Remember again, for a task's run, what the person answered "for this run" about the parts of shell
-   * lines — read back from the record when the run resumes in a new process. The answers are the
-   * record's own: each was given about these parts, at these widths.
+   * Remember again what the person answered for this conversation — read back from its record when it
+   * goes on in a new process. The answers are the record's own: each was given about these parts, and
+   * keeps the lines it kept then. `forgotten` is what they have let go of since, and when.
    */
-  rememberAgain(taskId: string, answers: ReadonlyArray<{ parts: CommandApproval; decision: "allow" | "deny"; remember: readonly string[]; place?: string | undefined }>): void {
-    for (const answer of answers) this.grants(taskId).rememberParts(answer.parts, answer.decision, answer.remember.length > 0 ? answer.remember : undefined, answer.place);
+  rememberAgain(taskId: string, answers: readonly RememberedAnswer[], forgotten: TaskMeta["answersForgotten"] = {}): void {
+    for (const answer of answers) {
+      const at = answer.at ?? 0;
+      if (forgotten.all !== undefined && at <= forgotten.all) continue;
+      const kept = new CommandGrants();
+      if (answer.lines !== undefined) kept.rememberLines(answer.lines);
+      else kept.rememberParts(answer.parts as unknown as CommandApproval, answer.decision, answer.remember.length > 0 ? answer.remember : undefined, answer.place);
+      kept.forget(Object.entries(forgotten.keys ?? {}).flatMap(([key, when]) => (at <= when ? [key] : [])));
+      this.grants(taskId).absorb(kept);
+    }
   }
 
   list(): ApprovalRequest[] {
@@ -243,18 +272,21 @@ export class ApprovalHub {
     }
   }
 
-  /** Open it again — a new run for this task may ask for tools. What the last run remembered about parts goes with it. */
+  /**
+   * Open it again — a new run for this task may ask for tools. What was answered stays: an answer is for
+   * the CONVERSATION (amended 2026-12-30), and a person asked to answer a second time because a turn
+   * ended was asked for nothing.
+   */
   allow(taskId: string): void {
     this.stopping.delete(taskId);
-    this.remembered.get(taskId)?.clear();
   }
 
   /**
    * The part answers remembered for one task's run — hand this to `compilePolicy({ grants })`, so
    * what {@link decide} remembers is what the next shell line is judged with.
    *
-   * One object per task for the life of the hub, emptied when a new run opens the gate: "for this
-   * run" is a reach, and a run that ended takes its answers with it.
+   * One object per task for the life of the hub: an answer holds for the conversation, whichever of its
+   * runs asked, until the person lets go of it.
    */
   grants(taskId: string): CommandGrants {
     let grants = this.remembered.get(taskId);
@@ -358,8 +390,10 @@ export class ApprovalHub {
     const { parts, taskId } = request;
     if (seeded.reach.answers !== undefined && parts !== undefined && taskId !== undefined) {
       this.rememberAnswers(taskId, parts, seeded.reach.answers);
-      return { decision: seeded.decision, scope: "once" };
+      return seeded.decision === "continue" ? leftToFunction(request.input, seeded.reach.answers) : { decision: seeded.decision, scope: "once" };
     }
+    // Nothing says which function: nobody's to run.
+    if (seeded.decision === "continue") return { decision: "deny", scope: "once" };
     if (seeded.reach.remember !== undefined && parts !== undefined && taskId !== undefined) {
       this.grants(taskId).rememberParts(parts, seeded.decision, seeded.reach.remember.length > 0 ? seeded.reach.remember : undefined, seeded.reach.place);
       return { decision: seeded.decision, scope: "once" };
@@ -427,7 +461,7 @@ export class ApprovalHub {
    */
   decide(
     requestId: string,
-    decision: "allow" | "deny",
+    decision: "allow" | "deny" | "continue",
     scope: PermissionScope = "once",
     remember?: readonly string[],
     /** Why a `deny` was given, when it was not a person's plain no — found again by {@link refusalOf}. */
@@ -444,6 +478,8 @@ export class ApprovalHub {
   ): boolean {
     const entry = this.pending.get(requestId);
     if (!entry) return false;
+    // Left to a function no row names: there is nothing to continue with.
+    if (decision === "continue" && answers?.some((answer) => answer.decision === "continue") !== true) return false;
     this.pending.delete(requestId);
     if (decision === "deny" && why !== undefined) REFUSALS.set(entry.request.input, why);
     const { parts, taskId } = entry.request;
@@ -457,15 +493,15 @@ export class ApprovalHub {
     }
     // What the person chose, before it is narrowed for upstream — the record keeps THIS.
     const reach: ApprovalReach =
-      answers !== undefined ? { scope, answers: answers.map((a) => ({ ...a })) } : { scope, ...(remember !== undefined ? { remember: [...remember], ...(place !== undefined ? { place } : {}) } : {}) };
+      answers !== undefined ? { scope, ...(decision === "continue" ? { continued: true as const } : {}), answers: answers.map((a) => ({ ...a })) } : { scope, ...(remember !== undefined ? { remember: [...remember], ...(place !== undefined ? { place } : {}) } : {}) };
     if (answers !== undefined) {
       if (parts !== undefined && taskId !== undefined) this.rememberAnswers(taskId, parts, answers);
       scope = "once";
     } else if (remember !== undefined && parts !== undefined && taskId !== undefined) {
-      this.grants(taskId).rememberParts(parts, decision, remember.length > 0 ? remember : undefined, place);
+      this.grants(taskId).rememberParts(parts, decision === "allow" ? "allow" : "deny", remember.length > 0 ? remember : undefined, place);
       scope = "once";
     }
-    const resolved: PermissionDecision = { decision, scope };
+    const resolved: PermissionDecision = decision === "continue" ? leftToFunction(entry.request.input, answers!) : { decision, scope };
     entry.resolve(resolved);
     this.options.onResolved?.(requestId, resolved, by, reach);
     // What was just remembered for this run may answer the task's other parked calls.
@@ -493,14 +529,14 @@ export class ApprovalHub {
    * under changed — a layer picked, an answer let go of, another call answered for this run. A call the
    * permissions now allow or refuse is answered so, by nobody (`permissions`); one still asking stays,
    * its rows redrawn as they are now ({@link ApprovalHubOptions.onUpdated}). A call no judge speaks for
-   * is left as it was. Resolves once every call has been decided again.
+   * is decided under what it was decided under before: the answers kept and the settings may have changed
+   * all the same. Resolves once every call has been decided again.
    */
   async rejudge(taskId: string): Promise<void> {
     const judges = [...(this.judges.get(taskId) ?? [])];
-    if (judges.length === 0) return;
     for (const [requestId, entry] of [...this.pending]) {
       if (entry.request.taskId !== taskId) continue;
-      const under = judges.map((judge) => judge(entry.call, entry.request)).find((each) => each !== undefined);
+      const under = judges.map((judge) => judge(entry.call, entry.request)).find((each) => each !== undefined) ?? judgedByOf(entry.call.input);
       if (under === undefined) continue;
       let again: Rejudged;
       try {
@@ -525,11 +561,12 @@ export class ApprovalHub {
     }
   }
 
-  /** Remember, for a task's run, each row answer that reaches past its call — as its own part. */
+  /** Remember, for the conversation, each row answer that reaches past its call — as the lines it is (`linesOfAnswer`). */
   private rememberAnswers(taskId: string, parts: CommandApproval, answers: readonly PartAnswer[]): void {
     for (const answer of answers) {
-      if (answer.reach === "once") continue;
-      this.grants(taskId).rememberParts(partApproval(parts, answer.part), answer.decision, answer.width !== undefined ? [answer.width] : undefined, answer.place);
+      const part = parts.parts[answer.part];
+      const lines = part !== undefined ? linesOfAnswer(part, answer) : undefined;
+      if (lines !== undefined) this.grants(taskId).rememberLines(lines);
     }
   }
 

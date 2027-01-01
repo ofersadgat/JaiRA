@@ -6,7 +6,7 @@
  */
 import type { FunctionInputs } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, ToolGate } from "@declarative-ai/permissions";
-import type { PermissionsDecl, ResourcePlaces } from "@jaira/shared";
+import type { PermissionSetMode, PermissionsDecl, PlaceOptions, ResourcePlaces } from "@jaira/shared";
 
 /**
  * The block a tool's call is decided under, as its services carry it: the host's word on the operation
@@ -40,6 +40,16 @@ export interface ResourceJudgement {
   answeredByGate: boolean;
 }
 
+/** A tool's line as the set a call is decided under has it, and what the set says where no line does. */
+export interface ToolLine {
+  mode?: PermissionSetMode | undefined;
+  places?: Readonly<Record<string, PermissionSetMode>> | undefined;
+  other?: PermissionSetMode | undefined;
+}
+
+/** The line a list's rows are judged by, for a list read on another machine (decision 0037). Undefined where it decides by no place. */
+export const TOOL_LINES = new WeakMap<object, (block: PermissionsDecl | undefined, tool: string) => ToolLine | undefined>();
+
 export const RESOURCE_JUDGES = new WeakMap<object, (block: PermissionsDecl | undefined, tool: string, resources: readonly ResourcePlaces[]) => ResourceJudgement | undefined>();
 
 /**
@@ -51,6 +61,35 @@ export const RESOURCE_JUDGES = new WeakMap<object, (block: PermissionsDecl | und
 export function judgeResources(ctx: { policy?: ExecPolicy; authored?: unknown; scope?: { instanceId: string } } | undefined, tool: string, resources: readonly ResourcePlaces[]): ResourceJudgement | undefined {
   const judge = ctx?.policy?.scopeOf !== undefined ? RESOURCE_JUDGES.get(ctx.policy.scopeOf) : undefined;
   return judge?.(blockNowOf(ctx?.policy, ctx?.authored, ctx?.scope), tool, resources);
+}
+
+/**
+ * What the set a call is decided under says about PLACES, asked one at a time — for the sandbox, which
+ * has the operating system refuse a running script what the set would refuse a tool (decision 0036).
+ */
+export interface PlaceJudge {
+  /** Whether `tool` may act at `place` with nobody asked: a set that asks there, or puts it to a function, has not allowed it. */
+  allows(tool: string, place?: string): boolean;
+  /** What is said there, and by which place of the line: what {@link allows} is the `allow` of. */
+  answer(tool: string, place: string): PlaceWord;
+  /** The places the tool's line names, as written, with this task's kept answers among them. */
+  placesOf(tool: string): string[];
+  /** What those places are resolved against. */
+  options: PlaceOptions;
+}
+
+/** `smart` is JaiRA's own judge; a function of the person's is an `ask` here. */
+export interface PlaceWord {
+  mode: "allow" | "smart" | "ask" | "deny";
+  place?: string;
+}
+
+export const PLACE_JUDGES = new WeakMap<object, (block: PermissionsDecl | undefined, input: unknown) => PlaceJudge | undefined>();
+
+/** The judge of the set this call is decided under, or `undefined` where no set judges it. */
+export function placeJudgeOf(ctx: { policy?: ExecPolicy; authored?: unknown; scope?: { instanceId: string } } | undefined, input: unknown): PlaceJudge | undefined {
+  const judge = ctx?.policy?.scopeOf !== undefined ? PLACE_JUDGES.get(ctx.policy.scopeOf) : undefined;
+  return judge?.(blockNowOf(ctx?.policy, ctx?.authored, ctx?.scope), input);
 }
 
 /** A list's rows the set asks about, as the gate is asked to show them. */

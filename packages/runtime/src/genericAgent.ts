@@ -31,6 +31,7 @@ import { ALWAYS_GRANTED_TOOLS, type AgentToolDeclaration, type JairaGenericCliAg
 import { agentSpawn } from "./agents";
 import type { ExecObserver } from "./exec";
 import { isWslEnv, onMachine, pathFor, type ExecEnv } from "./paths";
+import type { AgentHold } from "./agentHold";
 import { GENERIC_BRIDGED_TOOLS, GENERIC_CLI_TOOLS, holdAgentFunction, permissionSetViewOf, type AgentFunctionRun } from "./agentTools";
 
 // How a generic binary is run, what it can be held to, and the words of its refusals: agents-cli's.
@@ -122,6 +123,8 @@ export function intoDistro(env: Record<string, string>, execEnv: ExecEnv | undef
 export interface GenericAgentOptions extends GenericCliQueryOptions {
   /** The configured generic agents (`config.agents.genericCli`). */
   agents?: readonly JairaGenericCliAgent[];
+  /** While the sandbox is on, no agent runs code of its own (`agentHold.ts`). */
+  hold?: AgentHold;
 }
 
 /**
@@ -150,8 +153,8 @@ export function registerGenericAgents(
     // With no tools of its own declared off it declares no channel, so a permission set that refuses
     // anything is refused — as the prompt route of the same binary refuses it (decision 0007 §3). With
     // them off, what it holds is served over the bridge and gated there.
-    const held = holdAgentFunction(genericCliToolsOf(spec), fn.run as AgentFunctionRun, name);
-    const run = bridgesOnly(spec) ? unheldPlainly(held, functionOf(unbridged(spec)).run as AgentFunctionRun, name) : held;
+    const held = holdAgentFunction(genericCliToolsOf(spec), fn.run as AgentFunctionRun, name, { hold: options.hold });
+    const run = bridgesOnly(spec) ? unheldPlainly(held, functionOf(unbridged(spec)).run as AgentFunctionRun, name, options.hold) : held;
     registry.functions.set(name, runtimeFunction(run as never, fn.capabilities) as never);
   }
   return registry;
@@ -163,9 +166,9 @@ export function registerGenericAgents(
  * shell would be. Its capability record says `config`, true of every held call, so §8.2's check before
  * the run lets such a state through; this is that check, made where it can see that the call is unheld.
  */
-export function unheldPlainly(held: AgentFunctionRun, plain: AgentFunctionRun, label: string): AgentFunctionRun {
+export function unheldPlainly(held: AgentFunctionRun, plain: AgentFunctionRun, label: string, hold?: AgentHold): AgentFunctionRun {
   return async (inputs, ctx) => {
-    if (permissionSetViewOf(ctx) !== undefined) return held(inputs, ctx);
+    if (permissionSetViewOf(ctx) !== undefined || hold?.on() === true) return held(inputs, ctx);
     const shell = ctx.gate?.modeOf({ name: "shell" });
     if (shell === undefined || shell === "allow") return plain(inputs, ctx);
     return {

@@ -800,6 +800,14 @@ code {
   background: none;
   padding: 0;
 }
+/* A display formula: in the middle of the column, or scrolling sideways in it where it is wider. */
+.markdown .md-math {
+  margin: 0 0 10px;
+  padding: 4px 0;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
 /* A fenced block a caller took over — a viewer, not source. It gets the spacing a `pre` had and
    none of its chrome: what is inside brings its own frame and its own toggle. */
 .markdown .md-block {
@@ -1153,6 +1161,22 @@ code {
 /* No height here, and that is the point — see `.monaco-fit` below. A fence takes its height from
    its text, so a floor in the stylesheet is exactly the second opinion that drew a one-line block
    ninety-six pixels tall. */
+
+/* --- a formula ---
+   Drawn, it is an outline in the text's own colour; on lines of its own it stands in the middle of the
+   column, or scrolls sideways in it where it is wider. Its spacing is padding, which the editor measures
+   with the block, where a margin would leave the caret below it off by as much. */
+.cm-math-block {
+  padding: 8px 0;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.cm-math-line {
+  font-family: var(--font-data);
+  font-size: var(--size-data);
+  background: color-mix(in srgb, var(--panel-2) 40%, transparent);
+}
 
 /* --- the drawn table ---
    The widget's own DOM, which is a real `<table>` and can therefore do the one thing the banded

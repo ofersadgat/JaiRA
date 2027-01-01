@@ -35,10 +35,12 @@
     "desktop:stop",
     "device:self",
     "draft:get",
+    "draft:list",
     "draft:put",
     "engine:status",
     "environment:view",
     "events:status",
+    "events:webhook",
     "executor:cancelInstall",
     "executor:cancelSignIn",
     "executor:install",
@@ -296,6 +298,12 @@
     "workspace:sync",
     "workspace:syncRun",
     "ui:functions",
-    "ui:module"
+    "ui:module",
+    "permissions:describeCommand",
+    "permissions:protectedBranches",
+    "sandbox:status",
+    "phone:list",
+    "phone:act",
+    "phone:watch"
   ]
 }

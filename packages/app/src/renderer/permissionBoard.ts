@@ -243,7 +243,7 @@ const SCOPE_NAMES: Readonly<Record<string, string>> = {
   "project on machine": "project on this machine",
   you: "Just you",
   "you in project": "you in this project",
-  runtime: "this run",
+  runtime: "answered here",
   "this conversation": "this conversation",
   "this state": "this state",
 };
@@ -265,7 +265,7 @@ export function boardLayersOf(view: Pick<PermissionStackView, "layers">): BoardL
       entry = entries;
     }
     const base = { key, id: layer.id, scope: layer.scope, role: layer.role, icon: layer.icon, ...(entry !== undefined ? { entry } : {}) };
-    if (layer.role === "runtime") return { ...base, label: "This run", hint: "answered for this run", writes: "none", readOnly: "the run's answers are kept as they were given" };
+    if (layer.role === "runtime") return { ...base, label: "Answered here", hint: "answered while this conversation ran", writes: "none", readOnly: "these answers are kept as they were given" };
     if (layer.id === TOOLS_LAYER && layer.role === "own") return { ...base, label: "This conversation", hint: "kept with the conversation", writes: "conversation" };
     if (layer.unsaved !== undefined) return { ...base, label: layer.unsaved.name, hint: "unsaved · this conversation", writes: "unsaved", unsaved: layer.unsaved.key };
     const where = SCOPE_NAMES[layer.scope] ?? layer.scope;

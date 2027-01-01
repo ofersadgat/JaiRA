@@ -32,7 +32,7 @@ Two or more session sheets that ran at the same time, drawn across one row of a 
 
 ## In a chat it holds the answers of several models to one message
 
-One message asked of several models (decision 0036) has their answers in a band under it, the conversation's own first. The same two layouts and the same switch, with these differences:
+One message asked of several models (decision 0040) has their answers in a band under it, the conversation's own first. The same two layouts and the same switch, with these differences:
 
 - **Whose it is.** The model's mark, its name at weight 600, its route and thinking in `--dim`, and at the right how long it took. As tabs, the tab has the name.
 - **The switch** stands 12px above the sheets, clear of how long the last answer took.

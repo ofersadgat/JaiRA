@@ -6,60 +6,54 @@
  */
 import { BrowserWindow, Notification, nativeImage } from "electron";
 import type { PushMessage, TaskSummary } from "@jaira/shared";
-import { AttentionLedger, taskbarOf, toastOf, type AttentionItem, type ToastAnswer } from "./attention";
-import { BADGE_SIZE, badgeBitmap, badgeText } from "./badgeIcon";
+import { toastOf, type AttentionItem, type TaskbarState, type ToastAnswer } from "./attention";
+import { BADGE_SIZE, badgeBitmap } from "./badgeIcon";
+import { TaskbarWatch } from "./taskbarWatch";
 
 export interface AttentionPorts {
   window: () => BrowserWindow | undefined;
   invoke: (channel: string, request: unknown) => Promise<unknown>;
-  /** Whether any run or turn is working (not parked on a person or an event). */
-  working: () => Promise<boolean>;
+  /** How many sessions are working (not parked on a person or an event). */
+  working: () => Promise<number>;
   /** Bring the window forward on a task. */
   open: (taskId: string, project: string | undefined) => void;
   warn: (message: string) => void;
 }
 
 export class DesktopAttention {
-  private readonly ledger = new AttentionLedger();
+  private readonly taskbar: TaskbarWatch;
   /** Shown toasts, by their tag — held so their events fire, and closed when what they ask is answered. */
   private readonly toasts = new Map<string, Notification>();
   private readonly titles = new Map<string, { at: number; rows: TaskSummary[] }>();
-  private isWorking = false;
-  private workingCheck: ReturnType<typeof setTimeout> | undefined;
-  private lastBadge = "";
 
-  constructor(private readonly ports: AttentionPorts) {}
+  constructor(private readonly ports: AttentionPorts) {
+    this.taskbar = new TaskbarWatch({
+      pending: async () => {
+        const [questions, approvals, gates] = await Promise.all([ports.invoke("question:pending", undefined), ports.invoke("approval:pending", undefined), ports.invoke("interaction:pending", undefined)]);
+        return { questions, approvals, gates } as never;
+      },
+      working: ports.working,
+      show: (state) => this.show(state),
+      warn: ports.warn,
+    });
+  }
 
   /** The asks already open when the window came to its engine: counted, not toasted. */
-  async seed(): Promise<void> {
-    try {
-      const [questions, approvals, gates] = await Promise.all([
-        this.ports.invoke("question:pending", undefined),
-        this.ports.invoke("approval:pending", undefined),
-        this.ports.invoke("interaction:pending", undefined),
-      ]);
-      this.ledger.seed(questions as never, approvals as never, gates as never);
-    } catch (e) {
-      this.ports.warn(`attention: could not read what is waiting: ${(e as Error).message}`);
-    }
-    this.checkWorking();
-    this.draw();
+  seed(): Promise<void> {
+    return this.taskbar.seed();
   }
 
   push(message: PushMessage): void {
-    const item = this.ledger.take(message);
+    const item = this.taskbar.push(message);
     if (message.type === "question:resolved" || message.type === "approval:resolved" || message.type === "interaction:resolved") this.closeToast(message.requestId);
-    if (message.type === "store:invalidate" || message.type === "run:finished" || message.type === "session:turn") this.checkWorking();
     if (item !== undefined && !this.inFront()) {
       void this.toast(item);
       if (item.kind === "asking") this.ports.window()?.flashFrame(true);
     }
-    if (item !== undefined || message.type.endsWith(":resolved") || message.type === "run:finished") this.draw();
   }
 
   /** The window came to the front: what ended is seen, and the button stops flashing. */
   focused(): void {
-    this.ledger.looked();
     this.ports.window()?.flashFrame(false);
     for (const [id, toast] of this.toasts) {
       if (id.startsWith("failed:") || id.startsWith("done:")) {
@@ -67,7 +61,7 @@ export class DesktopAttention {
         this.toasts.delete(id);
       }
     }
-    this.draw();
+    this.taskbar.looked();
   }
 
   private inFront(): boolean {
@@ -75,36 +69,15 @@ export class DesktopAttention {
     return window !== undefined && !window.isDestroyed() && window.isFocused() && window.isVisible() && !window.isMinimized();
   }
 
-  /** The working bar, read a moment after things move rather than on every delta. */
-  private checkWorking(): void {
-    if (this.workingCheck !== undefined) return;
-    this.workingCheck = setTimeout(() => {
-      this.workingCheck = undefined;
-      void this.ports.working().then(
-        (working) => {
-          if (working !== this.isWorking) {
-            this.isWorking = working;
-            this.draw();
-          }
-        },
-        () => undefined,
-      );
-    }, 750);
-  }
-
-  private draw(): void {
+  private show(state: TaskbarState): boolean {
     const window = this.ports.window();
-    if (window === undefined || window.isDestroyed()) return;
-    const state = taskbarOf(this.ledger, this.isWorking);
-    const key = state.badge === undefined ? "" : `${state.badge.kind}:${badgeText(state.badge)}`;
-    if (key !== this.lastBadge) {
-      this.lastBadge = key;
-      if (process.platform === "win32") {
-        const icon = state.badge === undefined ? null : nativeImage.createFromBitmap(Buffer.from(badgeBitmap(state.badge)), { width: BADGE_SIZE, height: BADGE_SIZE });
-        window.setOverlayIcon(icon, state.description);
-      }
+    if (window === undefined || window.isDestroyed()) return false;
+    if (process.platform === "win32") {
+      const icon = state.badge === undefined ? null : nativeImage.createFromBitmap(Buffer.from(badgeBitmap(state.badge)), { width: BADGE_SIZE, height: BADGE_SIZE });
+      window.setOverlayIcon(icon, state.description);
     }
     window.setProgressBar(state.progress === "none" ? -1 : state.progress === "indeterminate" ? 2 : 1, { mode: state.progress });
+    return true;
   }
 
   private async toast(item: AttentionItem): Promise<void> {

@@ -93,7 +93,8 @@ describe("an approval for a shell line", () => {
     // that would remember `shell`, and the next line's parts would never be asked about.
     hub.decide(asked[0]!.requestId, "allow", "workflow-run", ["git"]);
     await first;
-    expect(hub.grants("t1").list()).toEqual({ rm: "allow", git: "allow" });
+    // The set's own `git commit` line asked, so it is answered with it.
+    expect(hub.grants("t1").list()).toEqual({ rm: "allow", git: "allow", "git commit": "allow" });
 
     await run("git commit --amend; rm other.txt; git stash");
     expect(asked).toHaveLength(1);
@@ -109,9 +110,11 @@ describe("an approval for a shell line", () => {
     expect(isPermissionDenied(await run("git rm a.txt"))).toBe(true);
     expect(isPermissionDenied(await run("git reset --hard"))).toBe(true);
     expect(ran).toEqual(["rm foo.txt && git commit -m wip", "git commit --amend; rm other.txt; git stash"]);
-    // …and a new run starts with nothing remembered.
+    // …and it is the CONVERSATION's: a new run of the task goes on with it, until it is let go of.
     hub.allow("t1");
-    expect(hub.grants("t1").list()).toEqual({});
+    expect(hub.grants("t1").list()).toMatchObject({ rm: "allow", git: "allow" });
+    hub.grants("t1").forget(["rm"]);
+    expect(hub.grants("t1").list()).not.toHaveProperty("rm");
   });
 
   it("says WHICH permission set judged the line: the reference the state named it by, or `inline` for a map with no file", async () => {

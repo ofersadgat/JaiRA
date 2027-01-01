@@ -82,7 +82,7 @@ describe("the board's layer heads", () => {
       ["Root · deny-all", 0, "none"],
       ["safe", null, "set"],
       ["Layer 1", 1, "unsaved"],
-      ["This run", null, "none"],
+      ["Answered here", null, "none"],
       ["This conversation", null, "conversation"],
     ]);
   });

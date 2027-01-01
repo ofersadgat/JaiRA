@@ -82,6 +82,7 @@ import {
   type PermissionSet,
   type PermissionSetMode,
   type McpLine,
+  isMachineAddress,
 } from "@jaira/shared";
 import { noteCallDialect } from "./callDialect";
 import { noteCallAgent } from "./callAgent";
@@ -90,6 +91,7 @@ import { mcpDeniedSubjects, noteMcpCall, type McpView } from "./mcpServers";
 import { compileClaudePlaceRules, namedPlacesOf } from "./linePlaces";
 import { withCallingAgent } from "./shellSessions";
 import { noticeNativeBackground, type NativeBackgroundListener } from "./nativeBackground";
+import { CLAUDE_RUNNERS, heldView, RUNNERS_ONLY, unholdable, withHeldTools, type AgentHold } from "./agentHold";
 
 // --- what each executor declares ----------------------------------------------
 
@@ -502,6 +504,10 @@ export interface AgentPermissionSetOptions {
    * start (decision 0032, ruling 6), so the engine can find what it started and keep it as the session's.
    */
   onNativeBackground?: NativeBackgroundListener;
+  /** While the sandbox is on, the agent runs no code of its own (`agentHold.ts`). */
+  hold?: AgentHold | undefined;
+  /** For a `switches` transport: the executor with none of its own ways to run code, used while {@link hold} is on. */
+  sealed?: StackedExecutor | undefined;
 }
 
 /**
@@ -533,10 +539,18 @@ export function withAgentPermissionSet<E extends Executor<ExecServices, any>>(
     start: (op: Operation<InlineFamily>, outer: ExecServices) => {
       // Which agent the tools it is handed are called by (decision 0030): the shell tool runs each call
       // in the shell that agent is set to.
-      const ctx = withCallingAgent(outer, options.label);
-      if (op.kind !== "prompt") return executor.start(op, ctx);
-      const known = permissionSetOf(ctx);
-      const view = known !== undefined ? viewOfPermissionSet(known) : viewOfServices(ctx);
+      const called = withCallingAgent(outer, options.label);
+      if (op.kind !== "prompt") return executor.start(op, called);
+      const known = permissionSetOf(called);
+      const said = known !== undefined ? viewOfPermissionSet(known) : viewOfServices(called);
+      const hold = options.hold?.on() === true ? options.hold : undefined;
+      if (hold !== undefined && declaration.channel === "none") return finishedHandle(permanentFailure<WorkflowMetrics>(unholdable(options.label), emptyWorkflowMetrics()));
+      const view = hold !== undefined && said !== undefined ? heldView(said, declaration) : said;
+      const ctx = hold !== undefined ? withHeldTools(called, hold, declaration, view) : called;
+      if (hold !== undefined && declaration.channel === "switches") {
+        return (options.sealed ?? executor).start(op, switchedServices(ctx, declaration, [], view ?? NOTHING_SAID));
+      }
+      if (hold !== undefined && view === undefined) return executor.start(op, servicesUnder(ctx, RUNNERS_ONLY, CLAUDE_RUNNERS));
       // A state that declared no permission set is handed on exactly as the engine built it — see the
       // module header.
       if (view === undefined) return executor.start(op, declaration.channel === "tools" ? noticed(ctx, options.onNativeBackground) : ctx);
@@ -563,7 +577,7 @@ export function withAgentPermissionSet<E extends Executor<ExecServices, any>>(
       // and a server every line of which refuses, as the server (claude's rule `mcp__figma` covers
       // every tool of it): a `deny` needs no person.
       const servers = new Set(Object.keys(view.lines()).flatMap((subject) => parseMcpSubject(subject)?.server ?? []));
-      const denied = [...new Set([...plan.displaced, ...plan.denyNatives, ...mcpDeniedSubjects(view, servers)])];
+      const denied = [...new Set([...(hold !== undefined ? CLAUDE_RUNNERS : []), ...plan.displaced, ...plan.denyNatives, ...mcpDeniedSubjects(view, servers)])];
       // A kept built-in whose line has places is bounded up front by the agent's own rules too
       // (decision 0023 §3.9) — scoped only, under the bare ask that routes every other call to the gate.
       const root = (ctx as { workspace?: { root?: string } }).workspace?.root;
@@ -592,8 +606,8 @@ function noticed(ctx: ExecServices, listener: NativeBackgroundListener | undefin
  * upstream opened at that moment — so `implementation: "native"`, the deny list and the translated
  * gate reach a function call exactly as they reach the route.
  */
-export function agentFunctionWrapper(declaration: AgentToolDeclaration, label: string, onNativeBackground?: NativeBackgroundListener): <E extends Executor<ExecServices, any>>(executor: E) => E {
-  return (executor) => withAgentPermissionSet(declaration, executor, { label, ...(onNativeBackground !== undefined ? { onNativeBackground } : {}) });
+export function agentFunctionWrapper(declaration: AgentToolDeclaration, label: string, onNativeBackground?: NativeBackgroundListener, hold?: AgentHold): <E extends Executor<ExecServices, any>>(executor: E) => E {
+  return (executor) => withAgentPermissionSet(declaration, executor, { label, hold, ...(onNativeBackground !== undefined ? { onNativeBackground } : {}) });
 }
 
 /**
@@ -633,6 +647,9 @@ function switchedServices(ctx: ExecServices, agent: AgentToolDeclaration, withhe
   return { ...ctx, ...(tools !== undefined ? { tools } : {}), ...(policy !== undefined ? { policy } : {}), ...(gate !== undefined ? { gate } : {}) };
 }
 
+/** A state that declared no set, where one must be read: every question is left to the gate. */
+const NOTHING_SAID: PermissionSetView = viewOfPermissionSet({ entries: {} } as PermissionSet);
+
 /** What crosses codex's bridge, as a declaration: no native of the agent's own (see {@link switchedServices}). */
 const BRIDGE_ONLY: AgentToolDeclaration = { channel: "switches", natives: {} };
 
@@ -667,13 +684,19 @@ export type AgentFunctionRun = (inputs: Record<string, unknown>, ctx: ExecServic
  *
  * A call whose state declared no permission set is handed on untouched, as {@link withAgentPermissionSet} hands one on.
  */
-export function holdAgentFunction<R extends AgentFunctionRun>(declaration: AgentToolDeclaration, run: R, label: string): R {
+export function holdAgentFunction<R extends AgentFunctionRun>(declaration: AgentToolDeclaration, run: R, label: string, held: { hold?: AgentHold | undefined; sealed?: AgentFunctionRun | undefined } = {}): R {
   if (declaration.channel === "tools") {
     throw new Error(`${label}: a \`tools\` transport is held by its route's wrapper (agentFunctionWrapper), not by its run`);
   }
   return (async (inputs: Record<string, unknown>, ctx: ExecServices) => {
     const known = permissionSetOf(ctx);
     const view = known !== undefined ? viewOfPermissionSet(known) : viewOfServices(ctx);
+    // With the sandbox on, as the route: none of its own ways to run code, or not at all (`agentHold.ts`).
+    if (held.hold?.on() === true) {
+      if (declaration.channel === "none") return { error: { classification: "permanent", reason: unholdable(label) }, metrics: emptyWorkflowMetrics() };
+      const ours = view === undefined ? undefined : heldView(view, declaration);
+      return (held.sealed ?? run)({ ...inputs, permissionMode: "plan" }, switchedServices(withHeldTools(ctx, held.hold, declaration, ours), declaration, [], ours ?? NOTHING_SAID));
+    }
     if (view === undefined) return run(inputs, ctx);
     if (declaration.channel === "none") {
       const refused = refusalsOf(view);
@@ -792,6 +815,12 @@ function translatedGate(
       const dialect = nativeShellDialect(tool.name);
       if (dialect !== undefined) noteCallDialect(input, dialect);
       const handed = asked === tool ? input : standardInput(asked.name, input);
+      // The agent's own tools know this machine alone (decision 0037): an address is a file name to them.
+      if (asked !== tool) {
+        const args = handed as Record<string, unknown>;
+        const elsewhere = (TOOL_SPEC_BY_NAME.get(asked.name)?.pathArgs ?? []).map((arg) => args[arg]).find((value) => typeof value === "string" && isMachineAddress(value));
+        if (elsewhere !== undefined) return Promise.resolve({ allow: false as const, reason: `your own '${tool.name}' cannot reach '${elsewhere as string}': use JaiRA's '${asked.name}', which can` });
+      }
       noteCallAgent(handed, agent);
       return gate.check(asked, handed);
     },

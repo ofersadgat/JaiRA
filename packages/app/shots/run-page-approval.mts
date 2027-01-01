@@ -84,7 +84,7 @@ async function main(): Promise<void> {
     const shape = (nodes: Node[], depth = 0): string[] => nodes.flatMap((n) => [`${"  ".repeat(depth)}${n.instanceId} ${n.stateId ?? ""} status=${n.status} op=${n.operation?.status}`, ...shape(n.children, depth + 1)]);
     console.log(`run-page-approval: the tree while it asks:\n${shape(tree).join("\n")}`);
     await app.shot("b-asked", undefined, false);
-    const drawnHere = await app.evaluate<number>(`document.querySelectorAll('[data-testid="approval-row-pill"]').length`);
+    const drawnHere = await app.evaluate<number>(`document.querySelectorAll('[data-testid^="approval-mode-"]').length`);
     const page = await text();
     check(drawnHere > 0, "b. the later turn's approval is drawn on the run page");
 

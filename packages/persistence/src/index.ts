@@ -27,6 +27,7 @@ export * from "./prune";
 export * from "./workflows";
 export * from "./disabled";
 export * from "./eventsWorkflow";
+export * from "./eventStores";
 export * from "./digest";
 export * from "./workflowRefs";
 export * from "./permissionSets";

@@ -220,6 +220,22 @@ export class Git implements GitRead, GitLifecycle {
   }
 
   /**
+   * The branches the remotes open on (`refs/remotes/origin/HEAD`, which a clone sets), as their names —
+   * or, where no remote says, whichever of `main` and `master` is here. Undefined when neither is.
+   */
+  async defaultBranches(): Promise<string[] | undefined> {
+    const out = (await this.tryRun(["for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes", "refs/heads"])) ?? "";
+    const rows = out.split("\n").map((line) => line.trim().split("\0"));
+    const said = rows.flatMap(([ref, target]) => {
+      const remote = /^refs\/remotes\/(.+)\/HEAD$/.exec(ref ?? "")?.[1];
+      return remote !== undefined && target !== undefined && target.startsWith(`refs/remotes/${remote}/`) ? [target.slice(`refs/remotes/${remote}/`.length)] : [];
+    });
+    const usual = ["main", "master"].filter((name) => rows.some(([ref]) => ref === `refs/heads/${name}` || new RegExp(`^refs/remotes/[^/]+/${name}$`).test(ref ?? "")));
+    const found = said.length > 0 ? said : usual;
+    return found.length > 0 ? [...new Set(found)] : undefined;
+  }
+
+  /**
    * Commits on the current branch that its upstream does not have — what a push would send. Undefined
    * when the branch has no upstream (never pushed, or detached).
    */

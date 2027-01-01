@@ -12,7 +12,7 @@
  * task's workspace, so a WSL project's agent commands execute inside the distro.
  */
 import { createLogger } from "@declarative-ai/log";
-import { DIRECTORY_CHANGERS, refusal, takeApart, type CommandDialect } from "@jaira/shared";
+import { DIRECTORY_CHANGERS, refusal, takeApart, type CommandDialect, addressOn, isUnreadPlace } from "@jaira/shared";
 import {
   hostFunction,
   type CapabilityRegistry,
@@ -58,7 +58,9 @@ import {
   isLoweredPermissionSet,
   isPermissionSetMarkKey,
   layerOfLine,
-  placeWidthsOf,
+  answerPlacesOf,
+  otherWheresOf,
+  placeOfKey,
   type AgentToolDeclaration,
   type CommandPart,
   type PermissionsDecl,
@@ -87,10 +89,14 @@ import {
   approvalStackOf,
   commandDecisionOf,
   commandNarrowingOf,
+  protectionOf,
   commandWords,
+  decidedByKept,
+  keptOf,
   noteFunctionCall,
   notePlaceAnswer,
   packageFolderOf,
+  rulesOn,
   setCommandDecision,
   type CommandDecision,
   type CommandGrants,
@@ -105,6 +111,7 @@ import { callingAgentOf, startLive, type ShellChoice, type ShellSession } from "
 import { SessionProcessError, type SessionProcesses } from "./sessionProcesses";
 import { findLeftRunning, isAlive, mayLeaveRunning, stopLeft, topsOf, type ProcessLister } from "./leftRunning";
 import { escapeSweepWorthIt, findEscaped, type Containment, type ContainmentGroup } from "./containment";
+import { sandboxRefusalOf, type HeldCommand, type SandboxCall, type ShellSandbox } from "./sandbox";
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
 const log = createLogger("jaira.runtime.tools");
@@ -145,6 +152,81 @@ export interface ToolOptions {
    * members, and what got out anyway is swept for after the call. Absent: the walk alone.
    */
   containment?: { group: ContainmentGroup; engine?: Containment };
+  /**
+   * What holds each command to its permission set while it runs (decision 0036), where the settings turn
+   * one on. A command it cannot hold is refused, never run without it.
+   */
+  sandbox?: ShellSandbox | undefined;
+  /** The tools a script held by it can ask JaiRA for (`jaira-tool`), as registered. `registerTools` fills it in. */
+  tools?: ((name: string) => Tool | undefined) | undefined;
+}
+
+/** A command as {@link inSandbox} has it started. */
+interface SandboxedStart {
+  argv: readonly string[];
+  env?: Record<string, string>;
+  keep: () => () => void;
+  /** Where it is shown. */
+  terminal: ShellCallTerminal | undefined;
+  /** Hand over its time limit, which stands still while a person is asked about it. */
+  limited: (limit: PausableLimit) => void;
+}
+
+interface PausableLimit {
+  pause(): void;
+  arm(): void;
+}
+
+/** How often a command is run again for a file the person allowed: each run can fail at the next one. */
+const RUNS_AGAIN = 3;
+
+/**
+ * Run a command held by the sandbox, where there is one and it is on: `run` is handed the argv and the
+ * environment to start it with, and its answer is given back with what the sandbox has to say of it. The
+ * hold ends when `run` answers — or, once `run` has taken it over with `keep`, when it calls what
+ * `keep` gave it: a background command outlives the call.
+ */
+async function inSandbox(
+  sandbox: ShellSandbox | undefined,
+  call: SandboxCall,
+  terminal: ShellCallTerminal | undefined,
+  run: (start: SandboxedStart) => Promise<Record<string, unknown>>,
+  again = 0,
+): Promise<Record<string, unknown>> {
+  let held: HeldCommand | undefined;
+  let limit: PausableLimit | undefined;
+  try {
+    held = await sandbox?.hold({ ...call, waiting: (waits) => (waits ? limit?.pause() : limit?.arm()) });
+  } catch (error) {
+    const why = sandboxRefusalOf(error);
+    // No process will start to end its terminal: it shows why, and ends.
+    terminal?.output(`${why}\n`);
+    terminal?.ended({ exitCode: null, signal: null, timedOut: false, stopped: false });
+    return { error: why };
+  }
+  if (held === undefined) return run({ argv: call.argv, ...(call.env !== undefined ? { env: call.env } : {}), keep: () => () => undefined, terminal, limited: () => undefined });
+  let kept = false;
+  const release = held.release;
+  const keep = (): (() => void) => {
+    kept = true;
+    return release;
+  };
+  // The command may be run again, in the same terminal: it ends once no more is to come.
+  let end: Parameters<ShellCallTerminal["ended"]>[0] | undefined;
+  const shown: ShellCallTerminal | undefined = terminal && { output: (text) => terminal.output(text), attach: (io) => terminal.attach(io), ended: (said) => (kept ? terminal.ended(said) : void (end = said)) };
+  let more: Awaited<ReturnType<HeldCommand["askedAfter"]>>;
+  try {
+    const answer = await run({ argv: held.argv, env: { ...call.env, ...held.env }, keep, terminal: shown, limited: (each) => (limit = each) });
+    if (!kept && again < RUNS_AGAIN) more = await held.askedAfter(answer);
+    if (more === undefined) return held.answered(answer);
+  } finally {
+    if (!kept) release();
+    if (more === undefined && end !== undefined) terminal?.ended(end);
+  }
+  const allowed = [...more.read, ...more.write].join(", ");
+  terminal?.output(`\nJaiRA: allowed ${allowed}. Running it again.\n\n`);
+  const answer = await inSandbox(sandbox, { ...call, since: more }, terminal, run, again + 1);
+  return again > 0 ? answer : { ...answer, note: [`The sandbox stopped this command at a file, the person allowed it (${allowed}), and the command was run again from the start: this is the last run.`, ...(typeof answer["note"] === "string" ? [answer["note"]] : [])].join(" ") };
 }
 
 /** Decision 0032, ruling 5. */
@@ -208,6 +290,27 @@ function clamp(text: string, max: number): string {
 }
 
 /**
+ * A `cwd` as a path under the workspace: an agent as often gives the whole path, and joining that to the root
+ * named a folder that is not there. `undefined` where it is not in the workspace.
+ */
+function underRoot(cwd: string, root: string, env: ExecEnv): string | undefined {
+  if (!/^([a-z]:[\\/]|[\\/])/i.test(cwd)) return cwd;
+  const at = normalizePath(hostPathFor(env, cwd)).replace(/\/+$/, "");
+  const top = normalizePath(root).replace(/\/+$/, "");
+  // Windows finds a folder however its name is cased.
+  const same = process.platform === "win32" ? (path: string) => path.toLowerCase() : (path: string) => path;
+  if (same(at) === same(top)) return ".";
+  return same(at).startsWith(`${same(top)}/`) ? at.slice(top.length + 1) : undefined;
+}
+
+/**
+ * Said first, because an agent that finds its `Bash` turned off reads that as commands being forbidden: a live
+ * Claude (2026-12-30) wrote its scripts, ran none, and would not "route commands through another shell tool,
+ * since that would bypass the restriction".
+ */
+const SHELL_STANDS_IN = "This is the shell of this session. It takes the place of any built-in shell (Bash, PowerShell), which is turned off so that commands come through here: running them with this tool is what is meant, not a way round anything. ";
+
+/**
  * The `shell` tool: run a command line in the workspace and return its output — in the shell the
  * project runs (`interpreterFor`: bash in WSL, PowerShell on Windows), which is the language the policy
  * reads the line in (`dialectFor`).
@@ -221,8 +324,8 @@ export function createShellTool(options: ToolOptions = {}): Tool {
   return {
     description:
       options.shells === undefined
-        ? "Run a shell command in the task's workspace. Subject to the project's safety policy: destructive commands are refused and some require the user's approval."
-        : "Run a shell command in the task's workspace. Each call starts in the directory the previous call ended in (the workspace root at first), so `cd` carries over; pass `cwd`, relative to the workspace root, to start somewhere else. The result says where the command ended (`cwd`) and in which shell. In the emulated shell, variables, aliases and functions do not carry over between calls; in a live shell (when this agent is set to one) they do. Subject to the project's safety policy: destructive commands are refused and some require the user's approval.",
+        ? SHELL_STANDS_IN + "Run a shell command in the task's workspace. Subject to the project's safety policy: destructive commands are refused and some require the user's approval."
+        : SHELL_STANDS_IN + "Run a shell command in the task's workspace. Each call starts in the directory the previous call ended in (the workspace root at first), so `cd` carries over; pass `cwd`, relative to the workspace root, to start somewhere else. The result says where the command ended (`cwd`) and in which shell. In the emulated shell, variables, aliases and functions do not carry over between calls; in a live shell (when this agent is set to one) they do. Subject to the project's safety policy: destructive commands are refused and some require the user's approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -243,13 +346,16 @@ export function createShellTool(options: ToolOptions = {}): Tool {
       if (command.trim().length === 0) return { error: "no command given" };
 
       const root = ctx?.workspace?.root ?? options.cwd;
-      const relative = typeof args.cwd === "string" ? args.cwd : undefined;
+      const asked = typeof args.cwd === "string" && args.cwd !== "" ? args.cwd : undefined;
+      const relative = asked !== undefined && root !== undefined ? underRoot(asked, root, options.execEnv ?? "windows") : asked;
       // A cwd is an escape hatch out of the workspace if it is not checked. Where under it a line
       // may run is the permission set's, at its places: the line was judged with this cwd.
-      if (relative !== undefined && relative.includes("..")) {
-        return { error: `cwd '${relative}' is not allowed` };
+      if (asked !== undefined && (relative === undefined || relative.split(/[\\/]/).includes(".."))) {
+        return { error: `cwd '${asked}' is not allowed: it must be a folder in the workspace, ${root}` };
       }
       const cwd = root !== undefined && relative !== undefined ? `${root}/${relative}` : root;
+      // Said here: started in a folder that is not there, a program is reported missing itself (ENOENT).
+      if (asked !== undefined && cwd !== undefined && (options.execEnv ?? "windows") === "windows" && !existsSync(cwd)) return { error: `cwd '${asked}' does not exist` };
 
       // The model hands over ONE string, which needs an interpreter — unlike every
       // other Exec caller, which passes argv. Rather than letting Exec spawn a shell
@@ -271,6 +377,8 @@ export function createShellTool(options: ToolOptions = {}): Tool {
             ...(relative !== undefined && cwd !== undefined ? { cwd } : {}),
             callId: ctx?.toolCallId,
             agent: callingAgentOf(ctx),
+            input,
+            ctx,
           }),
           options,
         );
@@ -285,38 +393,50 @@ export function createShellTool(options: ToolOptions = {}): Tool {
           argv: [interpreter!, ...prefix],
           callId: ctx?.toolCallId,
           agent: callingAgentOf(ctx),
+          input,
           ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
           ctx,
         }).then((answer) => withProcessNotes(answer, options));
       }
 
       const terminal = options.terminals?.open({ callId: ctx?.toolCallId, command, cwd, dialect: dialectFor(env) });
+      const at = cwd ?? process.cwd();
+      const held: SandboxCall = { argv: [interpreter!, ...prefix, command], cwd: at, root: root ?? at, execEnv: env, input, ctx, tools: options.tools };
       if (terminal !== undefined) {
-        const run = await runInTerminal(exec, terminal, [interpreter!, ...prefix, command], {
-          ...(cwd !== undefined ? { cwd } : {}),
-          ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-          execEnv: env,
-          limitMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-          max: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT,
-          ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+        const answer = await inSandbox(options.sandbox, held, terminal, async (start) => {
+          const run = await runInTerminal(exec, start.terminal, start.argv, {
+            limited: start.limited,
+            ...(cwd !== undefined ? { cwd } : {}),
+            ...(start.env !== undefined ? { env: start.env } : {}),
+            ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+            execEnv: env,
+            limitMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            max: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT,
+            ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+          });
+          return settleLeftRunning(run, { command, dialect: dialectFor(env), callId: ctx?.toolCallId, ...(cwd !== undefined ? { cwd } : {}) }, options, ctx);
         });
-        return withProcessNotes(await settleLeftRunning(run, { command, dialect: dialectFor(env), callId: ctx?.toolCallId, ...(cwd !== undefined ? { cwd } : {}) }, options, ctx), options);
+        return withProcessNotes(answer, options);
       }
 
-      const result = await exec.run(interpreter, [...prefix, command], {
-        ...(cwd !== undefined ? { cwd } : {}),
-        execEnv: env,
-        timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
-      });
+      return inSandbox(options.sandbox, held, undefined, async (start) => {
+        const [file, ...rest] = start.argv;
+        const result = await exec.run(file!, rest, {
+          ...(cwd !== undefined ? { cwd } : {}),
+          ...(start.env !== undefined ? { env: start.env } : {}),
+          execEnv: env,
+          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
+        });
 
-      const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
-      return {
-        exitCode: result.code,
-        stdout: clamp(result.stdout, max),
-        stderr: clamp(result.stderr, max),
-        ...(result.timedOut ? { timedOut: true } : {}),
-      };
+        const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
+        return {
+          exitCode: result.code,
+          stdout: clamp(result.stdout, max),
+          stderr: clamp(result.stderr, max),
+          ...(result.timedOut ? { timedOut: true } : {}),
+        };
+      });
     },
   } as Tool;
 }
@@ -332,7 +452,7 @@ async function runInTerminal(
   exec: Exec,
   terminal: ShellCallTerminal | undefined,
   argv: readonly string[],
-  options: { cwd?: string; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup },
+  options: { cwd?: string; env?: Record<string, string>; execEnv: ExecEnv; limitMs: number; max: number; abortSignal?: AbortSignal; onMark?: (kind: string, payload: string) => void; contain?: ContainmentGroup; limited?: (limit: PausableLimit) => void },
 ): Promise<TerminalRun> {
   const [file, ...args] = options.contain?.wrapArgv(argv) ?? [...argv];
   const startedAt = Date.now();
@@ -340,12 +460,13 @@ async function runInTerminal(
   const limit = new AbortController();
   // The turn's stop and the time limit, as one signal for exec to kill the tree on.
   const watch = new CallWatch(options.limitMs, () => limit.abort(), options.abortSignal);
+  options.limited?.(watch);
   // JaiRA's marks (decision 0030) come out of what the terminal shows and what the model reads.
   const marks = { stdout: new MarkFilter(options.onMark ?? (() => undefined)), stderr: new MarkFilter(options.onMark ?? (() => undefined)) };
   try {
     const result = await exec.run(file!, args, {
       ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
-      ...(options.contain !== undefined ? { env: options.contain.env() } : {}),
+      ...(options.contain !== undefined || options.env !== undefined ? { env: { ...options.env, ...options.contain?.env() } } : {}),
       execEnv: options.execEnv,
       abortSignal: limit.signal,
       onOutput: (stream, chunk) => {
@@ -406,6 +527,7 @@ class CallWatch {
   endsAt: number | undefined;
   private readonly typed: string[] = [];
   private pending = "";
+  private over = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly onAbort: () => void;
 
@@ -425,13 +547,20 @@ class CallWatch {
 
   /** (Re)start the limit; 0 is no limit at all — what the person runs runs until it ends or is stopped. */
   arm(): void {
-    if (this.limitMs <= 0) return;
+    if (this.limitMs <= 0 || this.over) return;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.endsAt = Date.now() + this.limitMs;
     this.timer = setTimeout(() => {
       this.timedOut = true;
       this.onLimit();
     }, this.limitMs);
+  }
+
+  /** No limit until {@link arm}: the command waits for a person. */
+  pause(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.endsAt = undefined;
   }
 
   /** A person typed: it goes to stdin, the limit starts again, and each whole line is kept for the model. */
@@ -447,6 +576,7 @@ class CallWatch {
 
   /** The call is over: the timer and the listener go, and what was typed is handed back. */
   done(): string[] {
+    this.over = true;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.abortSignal?.removeEventListener("abort", this.onAbort);
     if (this.pending.length > 0) {
@@ -467,7 +597,7 @@ async function runInTaskShell(
   exec: Exec,
   shells: TaskShells,
   options: ToolOptions,
-  call: { command: string; root: string; cwd?: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; agent: string | undefined; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
+  call: { command: string; root: string; cwd?: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; agent: string | undefined; input: unknown; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
 ): Promise<Record<string, unknown>> {
   const session = shells.session;
   const notes: string[] = [];
@@ -562,7 +692,7 @@ async function runInTaskShell(
 async function runEmulated(
   exec: Exec,
   options: ToolOptions,
-  call: { command: string; root: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
+  call: { command: string; root: string; env: ExecEnv; argv: readonly string[]; callId: string | undefined; input: unknown; abortSignal?: AbortSignal; ctx?: ExecServices | undefined },
   start: string,
   dialect: CommandDialect,
   limitMs: number,
@@ -573,19 +703,23 @@ async function runEmulated(
   let ended: string | undefined;
   const line = dialect === "posix" ? withCwdMark(call.command) : call.command;
   const terminal = options.terminals?.open({ callId: call.callId, command: call.command, cwd: start, dialect, shell: "emulated" });
-  const run = await runInTerminal(exec, terminal, [...call.argv, line], {
-    cwd: start,
-    ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-    execEnv: call.env,
-    limitMs,
-    max,
-    ...(call.abortSignal !== undefined ? { abortSignal: call.abortSignal } : {}),
-    onMark: (kind, payload) => {
-      if (kind === "cwd" && payload.length > 0) ended = hostPathFor(call.env, payload);
-    },
+  const result = await inSandbox(options.sandbox, { argv: [...call.argv, line], cwd: start, root: call.root, execEnv: call.env, input: call.input, ctx: call.ctx, tools: options.tools }, terminal, async ({ argv, env, terminal: shown, limited }) => {
+    const run = await runInTerminal(exec, shown, argv, {
+      limited,
+      cwd: start,
+      ...(env !== undefined ? { env } : {}),
+      ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+      execEnv: call.env,
+      limitMs,
+      max,
+      ...(call.abortSignal !== undefined ? { abortSignal: call.abortSignal } : {}),
+      onMark: (kind, payload) => {
+        if (kind === "cwd" && payload.length > 0) ended = hostPathFor(call.env, payload);
+      },
+    });
+    if (dialect === "posix") session.cwd = ended ?? start;
+    return settleLeftRunning(run, { command: call.command, dialect, callId: call.callId, cwd: start }, options, call.ctx);
   });
-  if (dialect === "posix") session.cwd = ended ?? start;
-  const result = await settleLeftRunning(run, { command: call.command, dialect, callId: call.callId, cwd: start }, options, call.ctx);
   const note = [...notes, ...(typeof result["note"] === "string" ? [result["note"]] : [])];
   return { ...result, cwd: session.cwd ?? start, shell: "emulated", ...(note.length > 0 ? { note: note.join(" ") } : {}) };
 }
@@ -740,7 +874,7 @@ async function keepOrStopLeft(
  */
 async function runInBackground(
   options: ToolOptions,
-  call: { command: string; argv: readonly string[]; env: ExecEnv; root?: string; cwd?: string; callId: string | undefined; agent: string | undefined },
+  call: { command: string; argv: readonly string[]; env: ExecEnv; root?: string; cwd?: string; callId: string | undefined; agent: string | undefined; input: unknown; ctx: ExecServices | undefined },
 ): Promise<Record<string, unknown>> {
   const keep = options.processes;
   if (keep === undefined) return { error: "running a command in the background is not available here" };
@@ -750,42 +884,53 @@ async function runInBackground(
   const dialect = dialectFor(call.env);
   const terminal = options.terminals?.open({ callId: call.callId, command: call.command, cwd: start, dialect, shell: "background" });
   const max = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT;
-  try {
-    const answer = await keep.background({
-      command: call.command,
-      argv: [...call.argv, call.command],
-      ...(start !== undefined ? { cwd: start } : {}),
-      execEnv: call.env,
-      ...(live && session?.env !== undefined ? { env: session.env } : {}),
-      ...(call.callId !== undefined ? { callId: call.callId } : {}),
-      ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
-      onOutput: (text) => terminal?.output(text),
-      onStart: (io) =>
-        terminal?.attach({
-          type: (text) => io.write(text),
-          interrupt: () => io.signal("SIGINT"),
-          stop: () => {
-            if (io.pid !== undefined && keep.has(io.pid)) keep.stop(io.pid);
-            else io.signal("SIGTERM");
-          },
-          endsAt: () => undefined,
-          ...(io.pid !== undefined ? { pid: io.pid } : {}),
-        }),
-      onEnd: (end) => terminal?.ended({ exitCode: end.exitCode, signal: end.signal, timedOut: false, stopped: end.stopped }),
-    });
-    const p = answer.process;
-    return {
-      pid: p.pid,
-      running: p.running,
-      ...(p.running ? {} : { exitCode: p.exitCode ?? null }),
-      output: clamp(answer.output, max),
-      ...(start !== undefined ? { cwd: start } : {}),
-      shell: "background",
-    };
-  } catch (error) {
-    if (error instanceof SessionProcessError) return { error: error.message };
-    throw error;
-  }
+  const env = live && session?.env !== undefined ? session.env : undefined;
+  const at = start ?? process.cwd();
+  const held: SandboxCall = { argv: [...call.argv, call.command], cwd: at, root: call.root ?? at, execEnv: call.env, ...(env !== undefined ? { env } : {}), input: call.input, ctx: call.ctx, tools: options.tools };
+  return inSandbox(options.sandbox, held, terminal, async (begin) => {
+    // Held for as long as the process runs, not for as long as this call does.
+    const release = begin.keep();
+    try {
+      const answer = await keep.background({
+        command: call.command,
+        argv: begin.argv,
+        ...(start !== undefined ? { cwd: start } : {}),
+        execEnv: call.env,
+        ...(begin.env !== undefined ? { env: begin.env } : {}),
+        ...(call.callId !== undefined ? { callId: call.callId } : {}),
+        ...(options.containment !== undefined ? { contain: options.containment.group } : {}),
+        onOutput: (text) => terminal?.output(text),
+        onStart: (io) =>
+          terminal?.attach({
+            type: (text) => io.write(text),
+            interrupt: () => io.signal("SIGINT"),
+            stop: () => {
+              if (io.pid !== undefined && keep.has(io.pid)) keep.stop(io.pid);
+              else io.signal("SIGTERM");
+            },
+            endsAt: () => undefined,
+            ...(io.pid !== undefined ? { pid: io.pid } : {}),
+          }),
+        onEnd: (end) => {
+          release();
+          terminal?.ended({ exitCode: end.exitCode, signal: end.signal, timedOut: false, stopped: end.stopped });
+        },
+      });
+      const p = answer.process;
+      return {
+        pid: p.pid,
+        running: p.running,
+        ...(p.running ? {} : { exitCode: p.exitCode ?? null }),
+        output: clamp(answer.output, max),
+        ...(start !== undefined ? { cwd: start } : {}),
+        shell: "background",
+      };
+    } catch (error) {
+      release();
+      if (error instanceof SessionProcessError) return { error: error.message };
+      throw error;
+    }
+  });
 }
 
 /** What ended among the session's processes since the agent last heard, on this result's `note`. */
@@ -798,7 +943,7 @@ function withProcessNotes(answer: Record<string, unknown>, options: ToolOptions)
 
 /** Register JaiRA's tool set on a registry's `tools` facet. */
 export function registerTools(registry: { tools: Map<string, Tool> }, options: ToolOptions = {}): void {
-  registry.tools.set("shell", createShellTool(options));
+  registry.tools.set("shell", createShellTool({ tools: (name) => registry.tools.get(name), ...options }));
 }
 
 /**
@@ -921,7 +1066,7 @@ export function registerCommandFunction(
   registry: CapabilityRegistry<WorkflowMetrics>,
   options: ToolOptions = {},
 ): void {
-  const fn = createRunCommandFunction(options);
+  const fn = createRunCommandFunction({ tools: (name) => registry.tools.get(name), ...options });
   registry.functions.set(RUN_COMMAND, hostFunction(fn.run, fn.capabilities));
 }
 
@@ -1344,7 +1489,8 @@ export function toolPlaceAnswer(tool: string, line: PlacedLine, other: Permissio
   if (spec?.lists === true) return undefined;
   // A tool whose resources have several kinds of place: every kind must allow the resource (decision
   // 0023 §3.1, amended 2026-11-23) — the strictest of their answers, and the line's own where one is unmatched.
-  if (spec !== undefined && (spec.dimensions ?? []).length > 0) return lineResourceAnswer(tool, line, other, resourceOfCall(spec, input, options.root, options), options);
+  // One about the machine alone (the clipboard) names it nowhere in its input: the resource knows it.
+  if (spec !== undefined && ((spec.dimensions ?? []).length > 0 || spec.scope === "machine")) return lineResourceAnswer(tool, line, other, resourceOfCall(spec, input, options.root, options), options);
   const calls = callPlacesOf(spec, input, options.root, options);
   const resolved = resolvePlaces(line.places, kind, calls, options);
   const answers: ToolPlaceAnswer[] = [];
@@ -1413,7 +1559,7 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
     const name = logicalToolName(tool.name);
     if (name === "shell" || !TOOL_SPEC_BY_NAME.has(name)) return undefined;
     // `$AGENT_WORKSPACE` is the calling agent's folder.
-    const here = placesForCall(options, input);
+    const here = placesForCall(options, input, name);
     const block = (authored as PermissionsDecl | undefined) ?? undefined;
     let answered: { answer: ToolPlaceAnswer; block: PermissionsDecl; own?: true | undefined } | undefined = toolPlaceAnswerOf(name, input, block, here) ?? ownAnswerOf(name, block ?? options.fallback);
     // What the call is judged as when it asks: itself, or — for a publish held back by a file it reads —
@@ -1428,14 +1574,23 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
         judged = { tool: reading.tool, input: reading.input };
       }
     }
+    const kept = options.grants !== undefined && !options.grants.empty;
+    // A line a function decides everywhere is the gate's to put to it — unless an answer was kept.
+    if (answered === undefined && kept) answered = functionAnswerOf(name, block ?? options.fallback);
     if (answered === undefined) return undefined;
     const { answer, block: from } = answered;
-    // A call that ASKS at a place is put to the person as one part, with WHERE it acts and the place
-    // widths an answer may be kept at (§3.8) — and is settled first by an answer this task already kept.
-    if (answer.mode === "ask") {
+    // A call that ASKS at a place is put to the person as one part, with WHERE it acts and the places
+    // an answer may be kept at (§3.8) — and is settled first by an answer this conversation already
+    // kept, which also stands for a function's and tightens what the line allows.
+    if (answer.mode === "ask" || (kept && answer.mode !== "deny")) {
       const decided = directCallDecision(judged.tool, judged.input, answer, from, { ...here, ...(packageOf !== undefined ? { packageOf } : {}) });
       if (decided !== undefined) {
         setCommandDecision(input, decided);
+        const by = decided.parts.parts[0]!.decidedBy;
+        if (by.function !== undefined) {
+          noteFunctionCall(input, { tool: judged.tool, subject: by.entry ?? judged.tool, function: by.function, ...(by.place !== undefined ? { place: by.place } : {}), ...(from.source !== undefined ? { permissionSet: from.source } : {}) });
+          return "ask";
+        }
         // Settled "for this run": a refusal tightens; an allowance leaves the gate its own mode, and the
         // approver, should the gate still ask, reads the allowed decision and lets the call through.
         if (decided.action === "deny") return "deny";
@@ -1464,6 +1619,8 @@ export function placeNarrowingFor(options: PlaceNarrowingOptions = {}): ScopeNar
     narrows: (tool: { name: string }, authored?: Parameters<ScopeNarrowing>[2]) => {
       const name = logicalToolName(tool.name);
       if (name === "shell" || !TOOL_SPEC_BY_NAME.has(name)) return false;
+      // An answer kept may be stricter than the line, so a call is brought here before it is let through.
+      if (options.grants !== undefined && !options.grants.empty) return true;
       if (name === SHOW_ARTIFACT) return (authored as PermissionsDecl | undefined) !== undefined || options.fallback !== undefined;
       const block = (authored as PermissionsDecl | undefined)?.places !== undefined ? (authored as PermissionsDecl) : options.fallback;
       return block?.places !== undefined && Object.hasOwn(block.places, name);
@@ -1508,7 +1665,7 @@ const WEB_FETCH_TOOL = "web_fetch";
  * to put an `ask` to the person with where the call acts.
  */
 function ownAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer: ToolPlaceAnswer; block: PermissionsDecl; own: true } | undefined {
-  if (block === undefined || !isLoweredPermissionSet(block) || placeKindOf(tool) === undefined) return undefined;
+  if (block === undefined || !isLoweredPermissionSet(block)) return undefined;
   const reference = block.functions !== undefined && Object.hasOwn(block.functions, tool) ? block.functions[tool] : undefined;
   if (reference !== undefined) return undefined;
   const held = block.tools !== undefined && Object.hasOwn(block.tools, tool) && !isPermissionSetMarkKey(tool) ? block.tools[tool] : undefined;
@@ -1519,13 +1676,21 @@ function ownAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer
   return { answer: { mode, subject: held !== undefined ? tool : OTHER_SUBJECT }, block, own: true };
 }
 
+/** The function a tool's line, or `other`, names for every call of it — what the gate puts the call to by itself. */
+function functionAnswerOf(tool: string, block: PermissionsDecl | undefined): { answer: ToolPlaceAnswer; block: PermissionsDecl; own: true } | undefined {
+  if (block === undefined || !isLoweredPermissionSet(block) || block.functions === undefined) return undefined;
+  const subject = Object.hasOwn(block.functions, tool) ? tool : block.tools !== undefined && Object.hasOwn(block.tools, tool) ? undefined : Object.hasOwn(block.functions, OTHER_SUBJECT) ? OTHER_SUBJECT : undefined;
+  return subject === undefined ? undefined : { answer: { mode: { function: block.functions[subject]! }, subject }, block, own: true };
+}
+
 /**
  * One direct call that asks, as the one-part decision a shell line's parts are (decision 0023 §3.8,
  * §4.4): its subject is the tool and its only width the tool's line, `where` the place it acts and the
  * place widths an answer may be kept at (`placeWidthsOf`), `decidedBy` the line — and the place and
  * the LAYER (§2.7) — that asked. An answer this task kept for it (`CommandGrants`, at its place where it
- * was kept at one) settles it first, as it settles a shell part. `undefined` for a call that names no
- * place that can be read, which is asked about as before.
+ * was kept at one) settles it first, as it settles a shell part. A tool that acts at no place
+ * (`web_search`) is a part with no `where` (amended 2026-12-30): answered everywhere or once.
+ * `undefined` for a call whose place cannot be read, which is asked about by its input alone.
  */
 function directCallDecision(
   tool: string,
@@ -1536,35 +1701,45 @@ function directCallDecision(
 ): CommandDecision | undefined {
   const spec = TOOL_SPEC_BY_NAME.get(tool);
   const kind = spec?.scope ?? placeKindOf(tool);
-  if (kind === undefined) return undefined;
   // A path as a shell part's is: resolved against the project, so the dialog and the record name one place.
-  const places = callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) ? absolutize(place, options.root) : place));
+  const places = kind === undefined ? [] : callPlacesOf(spec, input, options.root, options).map((place) => (kind === "path" && options.root !== undefined && !isAbsolutePath(place) && !/^(~|\$[A-Z_]+)([\\/]|$)/.test(place) ? absolutize(place, options.root) : place));
   const at = places[0];
-  if (at === undefined) return undefined;
+  if (at === undefined && kind !== undefined) return undefined;
   const layer = layerOfLine(block.stack, answer.subject, answer.place);
   const widths = [tool];
-  const remembered = options.grants?.answerFor(widths, () => places, options);
+  // The tool's line as the set holds it: what a kept answer is laid over, and has to outrank.
+  const read = permissionSetOfEnvironment(undefined, {
+    ...(block.places !== undefined && Object.hasOwn(block.places, tool) ? { places: { [tool]: block.places[tool]! } } : {}),
+    ...(block.functions !== undefined ? { functions: block.functions } : {}),
+    ...(block.other !== undefined ? { other: block.other } : {}),
+  });
+  const line = read.entries[tool];
+  const held = { entries: line?.mode !== undefined ? { [tool]: line.mode } : {}, ...(line?.places !== undefined ? { places: { [tool]: { ...line.places } } } : {}) };
+  const over = options.grants !== undefined && !options.grants.empty ? options.grants.over(held) : undefined;
+  const next = over !== undefined ? directAnswerOf(tool, { mode: over.entries[tool], places: over.places?.[tool] }, input, options) : undefined;
+  const found = next !== undefined ? options.grants!.at(next.subject, next.place) : undefined;
+  const kept = found !== undefined ? keptOf(found) : next?.mode === "allow" ? { verdict: "allowed" as const, source: "remembered" as const, entry: tool, layer: "runtime", reason: `'${tool}' is allowed at every place it is about, by the permission set and by what was answered for this conversation` } : undefined;
+  // Asked for what the line itself does not ask about: only a kept answer has a say here, and over what
+  // the line allows only a stricter one.
+  if (answer.mode !== "ask" && (kept === undefined || found === undefined || (answer.mode === "allow" && kept.verdict === "allowed"))) return undefined;
   const text = tool;
   const span = { start: 0, end: text.length };
-  const verdict = remembered === undefined ? "asks" : remembered.decision === "allow" ? "allowed" : "denied";
+  const verdict = kept?.verdict ?? "asks";
   const where = answer.place !== undefined ? ` in ${answer.place}` : "";
+  const resource = spec !== undefined && (spec.dimensions ?? []).length > 0 ? resourceOfCall(spec, input, options.root, options) : undefined;
+  const decided = answer.place !== undefined ? placeOfKey(answer.place, spec) : undefined;
+  const more = resource === undefined ? [] : otherWheresOf(spec!, resource, (each) => rulesOn(held, [tool], each), options);
   const part: CommandPart = {
     span,
     matched: [span],
     text,
     kind: "tool",
     subject: tool,
-    ...(kind === "path" ? { paths: places } : kind === "site" ? { url: at } : {}),
+    ...(kind === "path" ? { paths: places.map((place) => addressOn(place, options, true)) } : kind === "site" && at !== undefined ? { url: at } : {}),
     verdict,
     decidedBy:
-      remembered !== undefined
-        ? {
-            source: "remembered",
-            entry: remembered.width,
-            layer: "runtime",
-            ...(remembered.place !== undefined ? { place: remembered.place } : {}),
-            reason: `'${remembered.width}'${remembered.place !== undefined ? ` in ${remembered.place}` : ""} was ${remembered.decision === "allow" ? "allowed" : "denied"} for this run`,
-          }
+      kept !== undefined
+        ? decidedByKept(kept)
         : {
             source: "permissionSet",
             entry: answer.subject,
@@ -1573,7 +1748,22 @@ function directCallDecision(
             reason: `the permission set's '${answer.subject}'${where} asks`,
           },
     widths,
-    where: { kind, at, widths: placeWidthsOf(kind, at, { ...options, ...(options.packageOf !== undefined ? { packageOf: options.packageOf } : {}) }) },
+    ...(kind !== undefined && at !== undefined
+      ? {
+          where: {
+            kind,
+            at: isUnreadPlace(at) ? at : addressOn(at, options, true),
+            widths: answerPlacesOf(kind, places, {
+              ...options,
+              rules: rulesOn(held, [tool], kind),
+              asked: decided !== undefined && (decided.kind ?? kind) === kind ? decided.place : undefined,
+              ...(options.packageOf !== undefined ? { packageOf: options.packageOf } : {}),
+            }),
+            ...protectionOf(kind, places, options),
+            ...(more.length > 0 ? { more } : {}),
+          },
+        }
+      : {}),
   };
   return {
     action: verdict === "denied" ? "deny" : verdict === "allowed" ? "allow" : "require_approval",
@@ -1587,6 +1777,11 @@ function directCallDecision(
       ...(block.stack !== undefined ? { stack: approvalStackOf(block.stack, options.grants !== undefined) } : {}),
     },
   };
+}
+
+/** What a line answers for a direct call, places or none: {@link toolPlaceAnswer}, or the line's own mode. */
+function directAnswerOf(tool: string, line: PlacedLine, input: unknown, options: PlaceOptions): ToolPlaceAnswer | undefined {
+  return toolPlaceAnswer(tool, line, undefined, input, options) ?? (line.mode !== undefined ? { mode: line.mode, subject: tool } : undefined);
 }
 
 /** The place answer for one direct call off a lowered block — the call's own, else the fallback — and the block it came from. */

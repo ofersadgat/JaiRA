@@ -81,6 +81,7 @@ forge:signIn {connection}
 | 9 | A token within five minutes of dying is renewed before the check asks about it | `forgeSignIn.test.ts` "renews a token about to die…" |
 | 10 | A token's value is never in a check, a snapshot or a settings file | `integrations.test.ts` "never lets the token's value out of main…" |
 | 11 | With no token, a connection is checked, listed and reached through its command line; a stored token is never bypassed for it; nothing JaiRA holds is on its command line | `forgeCli.test.ts` |
+| 12 | A sign-in the forge does not accept (401) is one error, on the connection, however many repositories it is used at; a repository a working sign-in is refused at (403, 404) has an error of its own (`isAccessRefusal`) | `repoWatchService.test.ts` "says an expired sign-in once…", "says each repository a working sign-in has no access to" |
 
 ## The failure modes
 

@@ -61,5 +61,5 @@ export function registerClientProtocol(root: string, uiModule?: (request: { task
     }
     return undefined;
   };
-  serveClient({ scheme: CLIENT_SCHEME, root, route, policy: clientPolicy, notBuilt: "the One client is not built (npm --workspace @jaira/app run build:client)" });
+  serveClient({ scheme: CLIENT_SCHEME, root, route, policy: (html) => clientPolicy(html, { loopback: true }), notBuilt: "the One client is not built (npm --workspace @jaira/app run build:client)" });
 }

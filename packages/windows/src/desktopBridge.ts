@@ -12,6 +12,7 @@ import { pluginInstall, pluginList, pluginRemove } from "./plugins";
 import { artifactAddressOf, installArtifactServing, type Served } from "./artifacts";
 import { installFreshening } from "./freshen";
 import { installDrawReports } from "./drawReports";
+import { installTaskbar } from "./taskbar";
 
 /**
  * `window.jaira` for the Windows app: what Electron's preload gives its window (`preload.ts`), so the
@@ -52,6 +53,12 @@ function pushToWindow(message: PushMessage): void {
 let firstConnection: Promise<void>;
 let markConnected!: () => void;
 firstConnection = new Promise((resolve) => (markConnected = resolve));
+
+/** The taskbar button's badge and bar, kept from the engine's pushes. */
+const taskbar = installTaskbar({
+  invoke: (channel) => (current === undefined ? Promise.reject(new Error("the engine is not there yet")) : current.invoke(channel as never, undefined as never)),
+  subscribe: (listener) => void listeners.add(listener),
+});
 
 /** The shell's line across its top, as the phone says it (`connectionLost`/`connectionRestored`). */
 function shell(): { connectionLost: (reason: string) => void; connectionRestored: () => void } {
@@ -107,6 +114,7 @@ function connect(): void {
       case "connected":
         connected = true;
         markConnected();
+        taskbar.connected();
         void settleQuit();
         if (wasConnected) shell().connectionRestored();
         wasConnected = true;

@@ -10,3 +10,4 @@ packages/windows/windows/** text eol=crlf
 *.png binary
 *.jpg binary
 *.ico binary
+packages/shared/builtin/phone/scrcpy-server-* binary

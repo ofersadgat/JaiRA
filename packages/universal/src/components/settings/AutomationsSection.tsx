@@ -1,7 +1,7 @@
-import { useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type JSX, type ReactNode } from "react";
 import type { HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
-import { EVENT_SPECS, isEventName } from "@jaira/shared/browser";
+import { EVENT_SPECS, isEventName, type WebhookAddress } from "@jaira/shared/browser";
 import { INTO_NAME, LAYER_HEADING, LAYER_HERE, badgeFor, newLineOf, useAutomationsHost, type AutomationsPaneProps, type AutomationsViewProps } from "@jaira/ui/automationsHost";
 import {
   automationStateIdOf,
@@ -10,8 +10,11 @@ import {
   workflowOptionsOf,
   eventPicksOf,
   filterFormOf,
+  filterKeysOf,
   filterOfForm,
   filterSchemaOf,
+  filterWordsOf,
+  hookOf,
   flagText,
   freshLineName,
   lineDropOf,
@@ -30,6 +33,7 @@ import { runSchemaOf } from "@jaira/ui/runForm";
 import type { ValueSources } from "@jaira/ui/schemaForm/types";
 import { tip } from "@mist-weaver-framework/ui";
 import { Txt, edge, hostRef, useHover, type FontSpec } from "@mist-weaver-framework/ui";
+import { copyText } from "@mist-weaver-framework/ui";
 import { Lift } from "@mist-weaver-framework/ui";
 import { useLiftTargets, type LiftTargets } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -151,28 +155,78 @@ function FilterEditor({ line, disabled, onFilter }: { line: AutomationLine; disa
   if (keys.length === 0) return null;
   const all = filterSchemaOf(line.event);
   const properties = (all["properties"] ?? {}) as Record<string, unknown>;
-  const shown = keys.filter((key) => line.filter[key] !== undefined || opened.includes(key));
-  const offered = keys.filter((key) => !shown.includes(key));
+  const { shown, offered } = filterKeysOf(line, opened);
+  const form = filterFormOf(line.filter);
+  const isText = (key: string): boolean => (properties[key] as { type?: string } | undefined)?.type === "string";
   return (
     <View marginTop={6} marginLeft={em(2)}>
       {shown.length > 0 ? (
         <SchemaForm
           schema={{ ...all, properties: Object.fromEntries(shown.map((key) => [key, properties[key]])), required: shown }}
-          value={Object.fromEntries(shown.map((key) => [key, filterFormOf(line.filter)[key] ?? []]))}
-          onChange={(next) => onFilter(filterOfForm(next))}
-          ctx={{ path: "", labels: "keys", hidePaths: true, disabled, addLabel: () => "+ glob" }}
+          value={Object.fromEntries(shown.map((key) => [key, form[key] ?? (isText(key) ? "" : [])]))}
+          onChange={(next) => {
+            // A one-value box emptied to be typed again stays.
+            setOpened([...new Set([...opened, ...shown.filter(isText)])]);
+            onFilter(filterOfForm(next));
+          }}
+          ctx={{ path: "", labels: "keys", hidePaths: true, disabled, addLabel: () => filterWordsOf(line.event).add }}
         />
       ) : null}
       {offered.length > 0 ? (
         <View flexDirection="row" flexWrap="wrap" alignItems="center" rowGap={2} columnGap={6} marginTop={4}>
           <Txt spec={WORD} numberOfLines={1}>
-            only where
+            {filterWordsOf(line.event).lead}
           </Txt>
           {offered.map((key) => (
             <AddButton key={key} label={key} disabled={disabled} onPress={() => setOpened([...opened, key])} />
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Where a webhook's line is reached: its address on this machine — and on the tailnet, while there is
+ * one — to copy, and a way to give it a new one. Asked for only once the line names its webhook, which is
+ * also when it is made.
+ */
+function WebhookLine({ hook, disabled, ask }: { hook: string; disabled: boolean; ask: NonNullable<AutomationsViewProps["webhook"]> }): JSX.Element | null {
+  const em = useEm();
+  const [at, setAt] = useState<WebhookAddress | undefined>(undefined);
+  const [said, setSaid] = useState<string | undefined>(undefined);
+  const asking = useRef(ask);
+  asking.current = ask;
+  useEffect(() => {
+    let live = true;
+    // A name is typed a letter at a time, and each asked for is a webhook made.
+    const timer = setTimeout(() => {
+      asking.current(hook).then(
+        (found) => live && (setAt(found), setSaid(undefined)),
+        (e: unknown) => live && setSaid((e as Error).message),
+      );
+    }, 800);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [hook]);
+  const address = at?.hook === hook ? (at.tailnet ?? at.local) : undefined;
+  if (said !== undefined) return <Note color="warn">{`Its address could not be read: ${said}`}</Note>;
+  if (at?.hook !== hook) return null;
+  if (address === undefined) return <Note>This JaiRA is not listening for requests, so nothing can reach this webhook.</Note>;
+  return (
+    <View marginTop={6} marginLeft={em(2)} flexDirection="row" flexWrap="wrap" alignItems="center" rowGap={2} columnGap={8}>
+      <Txt spec={HINT}>{at.tailnet !== undefined ? "Its address on your tailnet:" : "Its address on this machine:"}</Txt>
+      <Txt spec={{ ...HINT, voice: "data", color: "text" }} ellip flexShrink={1} minWidth={0} title={address}>
+        {address}
+      </Txt>
+      <Link spec={HINT} onPress={() => void copyText(address)}>
+        Copy
+      </Link>
+      <Link spec={HINT} disabled={disabled} title="The address it has now stops answering" onPress={() => void ask(hook, true).then(setAt, (e: unknown) => setSaid((e as Error).message))}>
+        New address
+      </Link>
     </View>
   );
 }
@@ -339,6 +393,7 @@ function LineBody({ line, props, off = false, onLine }: { line: AutomationLine; 
         {badge !== undefined ? <ConnectionPill first badge={badge} onOpenConnections={props.onOpenConnections} /> : null}
       </View>
       <FilterEditor line={line} disabled={props.locked} onFilter={(filter) => onLine({ ...line, filter })} />
+      {props.webhook !== undefined && hookOf(line) !== undefined ? <WebhookLine hook={hookOf(line)!} disabled={props.locked} ask={props.webhook} /> : null}
       <View flexDirection="column" gap={8} marginTop={8}>
         {line.steps.map((step, s) => (
           <StepEditor

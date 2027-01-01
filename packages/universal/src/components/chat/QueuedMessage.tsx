@@ -8,6 +8,8 @@ import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Icon } from "../panel/Icon";
+import { RailRoom } from "../panel/MessageRail";
+import { RAIL_AIR, RAIL_HEIGHT } from "../panel/noteContext";
 import { StartNow } from "./StartNow";
 
 /**
@@ -15,7 +17,7 @@ import { StartNow } from "./StartNow";
  * or waits for a workspace with room (decision 0013 §5, ruled 2026-10-02). Drawn as the bubble it will
  * be, under the summary of what is being done to place it (`PlacementSummary.tsx`). How it looks:
  *
- *   the message        at the end, at most 78%, margin 14 0 10
+ *   the message        at the end, at most 78%, 2 above and below; its room for a rail (`RailRoom`) while none is drawn
  *   being placed       its bubble at .7, its edge dashed (--accent 24% into --line), as a message
  *                      waiting for the allowance is
  *   waiting            the bubble --warn 8% into --panel, 1px dashed --warn 50% into --line
@@ -24,7 +26,7 @@ import { StartNow } from "./StartNow";
  *                      tabular ("queued · …" for a reply); then, where it could be started in anyway, its
  *                      "Start in …" (`StartNow`, as the summary's phase draws it — 2026-12-03), padding
  *                      right 0
- *   the rail           4 above, at least 22 tall, at the end: "Edit" and "Delete", padding 4, app
+ *   the rail           2 above, at least 22 tall, at the end: "Edit" and "Delete", padding 4, app
  *                      11/12.5 on 1, --dim (hovered --text on --fill-ghost-hover); "Send now" before them
  *                      where the reply being written can take the message; "Sending…" (--faint, not
  *                      pressable) while it is on its way, and in its place, when the reply could not
@@ -58,7 +60,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
     </Press>
   );
   return (
-    <View testID={unsent ? "unsent-message" : "queued-message"} alignSelf="flex-end" alignItems="flex-end" maxWidth="78%" minWidth={0} marginTop={14} marginBottom={10}>
+    <View testID={unsent ? "unsent-message" : "queued-message"} alignSelf="flex-end" alignItems="flex-end" maxWidth="78%" minWidth={0} marginTop={RAIL_AIR} marginBottom={RAIL_AIR}>
       <View
         paddingVertical={8}
         paddingHorizontal={13}
@@ -86,7 +88,7 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
             {startNow !== undefined ? <StartNow variant="pill" offer={startNow.offer} onStart={startNow.onStart} faces={startNow.faces} /> : null}
           </View>
           {onEdit !== undefined || onDelete !== undefined || onSendNow !== undefined || onInterrupt !== undefined || sendingNow !== undefined ? (
-            <View flexDirection="row" alignItems="center" gap={2} marginTop={4} minHeight={22} paddingHorizontal={1}>
+            <View flexDirection="row" alignItems="center" gap={2} marginTop={RAIL_AIR} minHeight={RAIL_HEIGHT} paddingHorizontal={1}>
               {sendingNow === "sending" ? (
                 <View padding={4}>
                   <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "faint", lineHeight: 1 }} numberOfLines={1}>
@@ -108,7 +110,9 @@ export function QueuedMessage({ message, since, waiting, onEdit, onDelete, onSen
             </View>
           ) : null}
         </>
-      ) : null}
+      ) : (
+        <RailRoom />
+      )}
     </View>
   );
 }

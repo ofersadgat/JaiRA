@@ -25,14 +25,16 @@ import {
 } from "./forge";
 import { EXECUTOR_STEPS, type JairaExecutorSteps } from "./executorStack";
 import { parseFunctionRule, type JairaOperationNode, type JairaPromptNode } from "./executorTree";
+import { describedCommandProblem, parseCommandDescription, type CommandDescription } from "./commandUses";
 import { defaultMcp, parseMcp, type JairaMcpConfig } from "./mcp";
+import { parseSandbox, type JairaSandboxConfig } from "./sandbox";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
 import { mergeDocuments, mergeLayers, type MergeRules } from "@mist-weaver-framework/settings";
 import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
 import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
-import { EVENT_NAMES, EVENT_SPECS, isEventName, type EventName } from "./events";
+import { EVENT_NAMES, EVENT_SPECS, hasEventSwitch, isEventName, type EventName } from "./events";
 
 /**
  * How each provider route is REACHED, and the named presets.
@@ -316,6 +318,8 @@ export interface JairaConfig {
   artifacts: JairaArtifactConfig;
   /** A session's background processes (decision 0032, ruling 9). Absent: both settings off. */
   processes?: JairaProcessesConfig;
+  /** What holds the commands an agent runs through JaiRA's shell (decision 0036, `./sandbox`). Absent: nothing does. */
+  sandbox?: JairaSandboxConfig;
   /** Which kinds of run state live on disk and which in SQLite (DESIGN §4.4). */
   storage: JairaStorageConfig;
   /** Durable memoization of model calls — off unless asked for. */
@@ -414,6 +418,51 @@ export interface JairaPermissionsConfig {
    * of the same name. Absent when no layer says one.
    */
   placeSets?: Record<string, string[]>;
+  /** What "any unprotected branch" (`$UNPROTECTED`) leaves out — see {@link ProtectedBranchesConfig}. Absent when no layer says anything: {@link protectedBranchesOf} has the defaults. */
+  protectedBranches?: ProtectedBranchesConfig;
+  /**
+   * What each command does with its files (`./commandUses`), by program or by program and subcommand —
+   * for one JaiRA does not know, or over what it ships. It allows nothing. Absent when no layer describes one.
+   */
+  commands?: Record<string, CommandDescription>;
+}
+
+/**
+ * Which branches a project PROTECTS (amended 2026-12-30, the person: "a way to manually define (perhaps
+ * in settings) what a protected branch is"). It protects nothing by itself: it is what the branch place
+ * `$UNPROTECTED` leaves out, so "push to any unprotected branch" still asks about these.
+ */
+export interface ProtectedBranchesConfig {
+  /** The branch the remote opens on, `main` as a rule. Absent means on. */
+  defaultBranch?: boolean;
+  /** Those GitLab or GitHub protects, read from the project's remotes where this machine is signed in to them. Absent means on. */
+  forge?: boolean;
+  /** More of them, by name or prefix: `develop`, `release/**`. */
+  also?: string[];
+}
+
+/** Which branches a project protects, and what each source said of it — what Settings shows beside {@link ProtectedBranchesConfig}. */
+export interface ProtectedBranchesView {
+  /** The branches the remotes open on. Absent: git does not say. */
+  defaultBranches?: string[];
+  /** Each remote on a forge: what it protects, or why that is not known. */
+  remotes: Array<{ remote: string; host: string; connected: boolean; patterns?: string[]; error?: string }>;
+  /** What is protected in all, as the setting stands. Absent while it is not known: "any unprotected branch" then allows nothing. */
+  protected?: string[];
+}
+
+/** The setting with its defaults filled in: the default branch and the forge's own, and nothing more. */
+export function protectedBranchesOf(config: Pick<JairaPermissionsConfig, "protectedBranches"> | undefined): Required<ProtectedBranchesConfig> {
+  const said = config?.protectedBranches;
+  return { defaultBranch: said?.defaultBranch !== false, forge: said?.forge !== false, also: said?.also ?? [] };
+}
+
+/** What is wrong with a branch written as protected, or `undefined`. */
+export function protectedBranchProblem(text: string): string | undefined {
+  const name = text.trim();
+  if (name === "") return "write a branch's name, like develop, or a prefix, like release/**";
+  if (/[\s~^:?[\\]/.test(name) || name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.includes("..")) return `${JSON.stringify(name)} is no branch name — write one like develop, or a prefix like release/**`;
+  return undefined;
 }
 
 /**
@@ -423,7 +472,7 @@ export interface JairaPermissionsConfig {
 function parsePermissions(raw: unknown): JairaPermissionsConfig {
   if (raw === undefined) return { layers: {} };
   const block = plainObject(raw, "config.permissions");
-  allowedFields(block, ["layers", "resources", "placeSets"], "config.permissions");
+  allowedFields(block, ["layers", "resources", "placeSets", "protectedBranches", "commands"], "config.permissions");
   const layers: Record<string, string[]> = {};
   if (block["layers"] !== undefined) {
     for (const [bucket, list] of Object.entries(plainObject(block["layers"], "config.permissions.layers"))) {
@@ -457,7 +506,40 @@ function parsePermissions(raw: unknown): JairaPermissionsConfig {
       placeSets[name.trim()] = (list as string[]).map((each) => each.trim());
     }
   }
-  return { layers, ...(resources !== undefined ? { resources } : {}), ...(placeSets !== undefined ? { placeSets } : {}) };
+  const protectedBranches = block["protectedBranches"] !== undefined ? parseProtectedBranches(block["protectedBranches"]) : undefined;
+  let commands: Record<string, CommandDescription> | undefined;
+  if (block["commands"] !== undefined) {
+    commands = {};
+    for (const [name, description] of Object.entries(plainObject(block["commands"], "config.permissions.commands"))) {
+      const problem = describedCommandProblem(name);
+      if (problem !== undefined) throw new Error(`config.permissions.commands: ${problem}`);
+      commands[name] = parseCommandDescription(description, `config.permissions.commands[${JSON.stringify(name)}]`);
+    }
+  }
+  return { layers, ...(resources !== undefined ? { resources } : {}), ...(placeSets !== undefined ? { placeSets } : {}), ...(commands !== undefined ? { commands } : {}), ...(protectedBranches !== undefined ? { protectedBranches } : {}) };
+}
+
+function parseProtectedBranches(raw: unknown): ProtectedBranchesConfig {
+  const at = "config.permissions.protectedBranches";
+  const block = plainObject(raw, at);
+  allowedFields(block, ["defaultBranch", "forge", "also"], at);
+  const out: ProtectedBranchesConfig = {};
+  for (const key of ["defaultBranch", "forge"] as const) {
+    const value = block[key];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") throw new Error(`${at}.${key} must be true or false`);
+    out[key] = value;
+  }
+  const also = block["also"];
+  if (also !== undefined) {
+    if (!Array.isArray(also) || !also.every((each) => typeof each === "string")) throw new Error(`${at}.also must be a list of branches, like ["develop", "release/**"]`);
+    for (const each of also as string[]) {
+      const problem = protectedBranchProblem(each);
+      if (problem !== undefined) throw new Error(`${at}.also: ${problem}`);
+    }
+    out.also = [...new Set((also as string[]).map((each) => each.trim()))];
+  }
+  return out;
 }
 
 /**
@@ -1432,6 +1514,7 @@ export function parseConfig(raw: unknown): JairaConfig {
     memo: parseMemo(cfg["memo"]),
     artifacts: parseArtifacts(cfg["artifacts"]),
     ...(cfg["processes"] !== undefined ? { processes: parseProcesses(cfg["processes"])! } : {}),
+    ...(cfg["sandbox"] !== undefined ? { sandbox: parseSandbox(cfg["sandbox"]) } : {}),
     storage: parseStorage(cfg["storage"]),
     execEnvironment: parseExecEnvironment(cfg["execEnvironment"]),
     agents: parseAgents(cfg["agents"]),
@@ -1556,12 +1639,12 @@ export interface EnabledEvent {
 
 /**
  * Whether an event is on — for a `git.*` event, on the remote named (its `remotes` entry, else
- * `enabled`); for a `task.*` event, `enabled` alone. Whether the remote has a signed-in connection is
+ * `enabled`); for a `task.*` event, `enabled` alone; a schedule and a webhook are on unless said off. Whether the remote has a signed-in connection is
  * not this function's question: a remote with none is not watched at all.
  */
 export function isEventEnabled(config: Pick<JairaConfig, "events">, name: EventName, remote?: string): boolean {
   const setting = config.events[name];
-  if (setting === undefined) return false;
+  if (setting === undefined) return !hasEventSwitch(name);
   const override = remote === undefined ? undefined : setting.remotes?.[remote];
   return override ?? setting.enabled;
 }

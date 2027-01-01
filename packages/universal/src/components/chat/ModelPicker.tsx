@@ -66,7 +66,7 @@ import { ModelWindow, RouteLeft } from "./UsageCards";
  *                      newest at the end; a version 50 with a pin 42 wide
  *   what Find found    a row to a model, its routes as buttons after it (narrow: under it)
  *
- * Where a message may be asked of several models (decision 0036) it is headed by what a pick does — "Add a
+ * Where a message may be asked of several models (decision 0040) it is headed by what a pick does — "Add a
  * model", "Change Opus 5.6" — and has besides:
  *
  *   wide, its foot     10 under the columns: "Thinking for {name}", app 11.5/12.5 --dim, then the levels, 26

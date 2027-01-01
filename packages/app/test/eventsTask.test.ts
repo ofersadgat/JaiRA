@@ -423,3 +423,89 @@ describe("an automation, end to end", () => {
     );
   });
 });
+
+describe("schedules and webhooks (decision 0038)", () => {
+  /** An automation of one step — a notice — on any event. */
+  const telling = (name: string, when: string): ReturnType<typeof automation> => ({
+    name,
+    line: { name, when, to: name, inputs: { event: ".event" } },
+    children: { [name]: { async: true } },
+    state: automationStateOf(name, [{ kind: "notify", text: `${name} ran` }]),
+  });
+  const inProject = <T>(read: (project: ReturnType<typeof openProject>) => T): T => {
+    const project = openProject(dir, { baseDir: testHome() });
+    try {
+      return read(project);
+    } finally {
+      project.close();
+    }
+  };
+
+  it("a schedule missed while JaiRA was closed runs once when it opens, and its countdown outlives an edit", async () => {
+    writeWorkflowFiles(workflowsDir, eventsCopy(telling("hourly", "on_event('schedule.due', { every: '1h' })")));
+    await service.superviseEventsTasks();
+    const { taskId } = await until(listening, "the events task to listen");
+    expect(service.notices()).toEqual([]);
+    await service.close();
+    const began = inProject((project) => project.schedules.last(taskId, "every 1h"));
+    expect(began).toBeGreaterThan(Date.now() - 60_000);
+
+    const back = Date.now() - 3.5 * 3_600_000;
+    inProject((project) => project.schedules.set(taskId, "every 1h", back));
+    await start();
+    const notice = await until(() => service.notices()[0], "the schedule to run");
+    expect(notice).toMatchObject({ text: "hourly ran", event: "schedule.due" });
+    await until(listening, "the line to arm again");
+    expect(service.notices()).toHaveLength(1);
+    expect(inProject((project) => project.schedules.last(taskId, "every 1h"))).toBe(back + 3 * 3_600_000);
+
+    // Another line is added: a new events task, and the hour goes on from where it was.
+    writeWorkflowFiles(workflowsDir, eventsCopy(telling("hourly", "on_event('schedule.due', { every: '1h' })"), telling("nightly", "on_event('schedule.due', { at: '02:00' })")));
+    await service.superviseEventsTasks();
+    const second = await until(() => (listening()?.taskId !== taskId ? listening() : undefined), "the new events task");
+    await until(() => service.eventWaits().length === 2, "both lines to arm");
+    expect(inProject((project) => project.schedules.last(second.taskId, "every 1h"))).toBe(back + 3 * 3_600_000);
+    // The hourly line goes: so does what was kept of it.
+    writeWorkflowFiles(workflowsDir, eventsCopy(telling("nightly", "on_event('schedule.due', { at: '02:00' })")));
+    await service.superviseEventsTasks();
+    expect(inProject((project) => project.schedules.last(second.taskId, "every 1h"))).toBeUndefined();
+  });
+
+  it("a request to a webhook's address starts its line; anything else is told why not", async () => {
+    writeWorkflowFiles(workflowsDir, eventsCopy(telling("deployed", "on_event('webhook.received', { hook: 'deploys' })")));
+    await service.superviseEventsTasks();
+    await until(listening, "the events task to listen");
+    const { path } = service.webhookAddress({ hook: "deploys" });
+    const send = (to: string, over: { headers?: Record<string, string>; body?: string } = {}) => {
+      const [, , workspace, hook, token] = to.split("/");
+      return service.receiveWebhook({ workspace: workspace!, hook: hook!, token: token!, method: "POST", query: {}, headers: { "content-type": "application/json", ...over.headers }, body: Buffer.from(over.body ?? '{"env":"live"}') });
+    };
+    expect(send(path, { headers: { "x-github-delivery": "one", authorization: "Bearer s3cret", "x-gitlab-token": "s3cret" } })).toEqual({ status: 202, said: { ok: true } });
+    expect(await until(() => service.notices()[0], "the webhook's line to run")).toMatchObject({ text: "deployed ran", event: "webhook.received" });
+    // The same delivery again is taken once.
+    expect(send(path, { headers: { "x-github-delivery": "one" } })).toEqual({ status: 200, said: { ok: true, duplicate: true } });
+    // What a sender proves itself with is kept nowhere.
+    await until(listening, "the line to arm again");
+    const journal = inProject((project) => (project.db.prepare("SELECT * FROM state_machine_events").all() as unknown[]).map((row) => JSON.stringify(row)).join());
+    expect(journal).toContain("live");
+    expect(journal).not.toContain("s3cret");
+
+    expect(send(`${path}x`).status).toBe(404);
+    expect(send(path.replace("deploys", "nothing")).status).toBe(404);
+    expect(send(path.replace(/^\/hook\/[^/]+/, "/hook/elsewhere")).status).toBe(404);
+    // One that exists, and no rule waits for: the sender should try later.
+    expect(send(service.webhookAddress({ hook: "alerts" }).path)).toMatchObject({ status: 503 });
+    const renewed = service.webhookAddress({ hook: "deploys", renew: true }).path;
+    expect(send(path).status).toBe(404);
+    expect(send(renewed).status).toBe(202);
+    for (let i = 0; i < 70; i++) send(renewed);
+    expect(send(renewed).status).toBe(429);
+    expect(() => service.webhookAddress({ hook: "a/b" })).toThrow(/cannot name a webhook/);
+  });
+
+  it("the lint says when a line does not say when, or which", () => {
+    writeWorkflowFiles(workflowsDir, eventsCopy(telling("never", "on_event('schedule.due')"), telling("which", "on_event('webhook.received')"), telling("fine", "on_event('schedule.due', { every: '1h' })")));
+    const issues = service.browseWorkflows(dir).workflows.find((w) => w.rootId === EVENTS_WORKFLOW)?.issues ?? [];
+    expect(issues.filter((i) => i.severity === "error").map((i) => i.message)).toEqual([expect.stringContaining("say when"), expect.stringContaining("name the webhook")]);
+  });
+});

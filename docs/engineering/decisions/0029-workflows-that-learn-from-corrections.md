@@ -586,7 +586,8 @@ boundary where B has the same state with the same inputs**. Until then A keeps r
     one.
 - **Matching is by state id.** A compiled script's call states are numbered (`call_3`), so an edit
   that adds a call renumbers the calls after it, and they stop matching. The switch then waits for a
-  boundary that does match. Phase names and workflow calls are stable.
+  boundary that does match. Phase names and workflow calls are stable. (Since 2026-12-30 so is a call
+  with a `label`: its state is keyed by it, declarative-ai `SCRIPTS.md` §7.)
 - **Each update nests one deeper** (A → B → C). The board shows the chain flattened: "version 3 since
   message 14".
 - **A version is content-addressed before it is a file.** A conversation can switch to B before B

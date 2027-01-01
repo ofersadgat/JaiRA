@@ -128,7 +128,7 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *   a chip            pill, padding 3 9, 1px transparent, gap 5, at most 210, app 11.5/12.5, --dim;
  *                     hovered --fill-ghost-hover and --text; open --fill-ghost-selected, a --line edge,
  *                     --text; overridden --accent; the icon 13, --tok-hint (overridden --accent)
- *   several models    where a message may go to several (decision 0036): a `+` after the model chip, 26 round,
+ *   several models    where a message may go to several (decision 0040): a `+` after the model chip, 26 round,
  *                     --accent. With more than one, a pill each in the chip's place, 4 apart: 30 tall, 1px
  *                     --line, padding 0 4 0 10, gap 6; the brand 13, the name app 500 12/12.5 --text, its
  *                     route and level --dim (two only: with three or more they are its title), × 22; the one
@@ -207,7 +207,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   stack?: StackHost | undefined;
   /** Where "save this stack as a set" may write; `project` also lets a layer be pinned to the project. */
   saveLayers?: readonly WritableSetLayer[] | undefined;
-  /** A message may be asked of several models at once (decision 0036): the `+`. */
+  /** A message may be asked of several models at once (decision 0040): the `+`. */
   several?: boolean | undefined;
   /** Several have answered already, and the next goes to all: the conversation's own is let go by choosing another's answer, not here. */
   comparing?: boolean | undefined;
@@ -474,7 +474,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const runtime = { rows: runRows, ...(stackHost?.taskId !== undefined ? { onForget: (keys: string[]) => void stack.forget(keys) } : {}) };
   const stackMeasured = ruler["stack:full"] !== undefined && ruler["stack:folded"] !== undefined && ruler["stack:collapsed"] !== undefined;
   const fixWidth = fixWords !== undefined ? ruler["fix"] : 0;
-  // The models a message goes to (decision 0036). Several take the model chip's place, the thinking chip's
+  // The models a message goes to (decision 0040). Several take the model chip's place, the thinking chip's
   // and the figure's; the foot fits them as it does the chip they stand for: their pills whole, by name,
   // and as one chip.
   const routes = plan?.available.routes ?? NO_ROUTES;
@@ -842,7 +842,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 <StopButton t={t} title="End this conversation" onPress={onEnd!} />
               ) : null}
               {(busy === true && onStop !== undefined && !canSend) || ending ? null : (
-                <SendButton t={t} spent={spent} title={sendTitleOf(spent, busy, down)} disabled={(draft.trim() === "" && files.length === 0) || !canSend} onPress={send} />
+                <SendButton t={t} spent={spent} title={sendTitleOf(spent, busy, down)} disabled={(draft.trim() === "" && files.length === 0) || !canSend} onPress={() => send()} />
               )}
             </View>
           </View>

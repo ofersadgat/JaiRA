@@ -408,7 +408,7 @@ export function StackPanel({
   bar: readonly StackSegment[];
   actionsOf: (layer: LayerSegment) => LayerActions;
   onAdd: (reference: string) => void;
-  /** The tools offered, and the answers this run gave — what the whole picture's `tools` row says. */
+  /** The tools offered, and the answers this conversation was given — what the whole picture's `tools` row says. */
   tools: number;
   runtime: number;
   /** The Tools card's body, drawn when the whole picture's `tools` is picked. */
@@ -1432,7 +1432,7 @@ function WholePicture({
               tools
             </Txt>
             <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "tok-hint" }} numberOfLines={1} flexShrink={1}>
-              what the whole stack comes to{runtime > 0 ? " — what this run changed is marked" : ""}
+              what the whole stack comes to{runtime > 0 ? " — what was answered here is marked" : ""}
             </Txt>
           </>
         ) : layer !== undefined ? (

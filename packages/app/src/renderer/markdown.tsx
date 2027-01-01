@@ -29,7 +29,10 @@
  */
 import { createElement, useMemo, type CSSProperties, type JSX, type ReactNode } from "react";
 import { highlightYaml } from "./yamlHighlight";
-import { HREF_SCHEMES, SRC_SCHEMES, attr, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "./markdownParse";
+import { drawingOf, useTypesetter } from "./math";
+import { isMathFence } from "./mathParse";
+import { MathSvg } from "./mathSvg";
+import { HREF_SCHEMES, SRC_SCHEMES, attr, mathOf, parseMarkdown, safeUrl, splitFrontMatter, type FenceBlock, type Token } from "./markdownParse";
 
 // --- the seam ----------------------------------------------------------------
 
@@ -116,6 +119,16 @@ function propsOf(token: Token, key: number): Record<string, unknown> {
   return props;
 }
 
+// --- math --------------------------------------------------------------------
+
+/** A formula: typeset once the typesetter is here, and its source until then or where its TeX cannot be read. */
+function Formula({ tex, display, source }: { tex: string; display: boolean; source: string }): JSX.Element {
+  useTypesetter();
+  const drawing = drawingOf(tex, display);
+  if (drawing === undefined) return <>{source}</>;
+  return drawing === null ? <code>{source}</code> : <MathSvg drawing={drawing} tex={tex} source={source} />;
+}
+
 // --- the fold ----------------------------------------------------------------
 
 /**
@@ -189,6 +202,14 @@ function fold(tokens: readonly Token[], fence: FenceRenderer | undefined): React
         return;
       case "fence":
       case "code_block": {
+        if (isMathFence(token.info)) {
+          out.push(
+            <div key={i} className="md-math">
+              <Formula tex={token.content.trim()} display source={token.content.trim()} />
+            </div>,
+          );
+          return;
+        }
         const lang = token.info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
         const drawn = fence?.({ info: token.info.trim(), lang, code: token.content });
         // THE SEAM. `undefined` means the renderer declined and the source is what to show; anything
@@ -208,6 +229,16 @@ function fold(tokens: readonly Token[], fence: FenceRenderer | undefined): React
       }
       case "code_inline":
         out.push(<code key={i}>{token.content}</code>);
+        return;
+      case "math_inline":
+        out.push(<Formula key={i} tex={token.content} display={mathOf(token).display} source={mathOf(token).source} />);
+        return;
+      case "math_block":
+        out.push(
+          <div key={i} className="md-math">
+            <Formula tex={token.content} display source={mathOf(token).source} />
+          </div>,
+        );
         return;
       case "hr":
         out.push(<hr key={i} />);

@@ -134,6 +134,41 @@ UPDATE event_waits SET name = CASE name
     note: "show_artifact shows any file (2026-11-13): artifact_versions.kind may be 'file', a picture, a log or a diff shown as itself; the table is made again under the widened CHECK (allowShownFiles)",
     run: allowShownFiles,
   },
+  {
+    version: 36,
+    note: "decision 0038: schedules and webhooks — when each schedule last came due, a project's webhooks and what they were sent lately, and the requests kept until their task takes them",
+    sql: `
+      CREATE TABLE IF NOT EXISTS schedule_runs (
+        workspace TEXT NOT NULL,
+        owner     TEXT NOT NULL,                 -- the waiting task, or 'events' for the project's events task, whichever task that is now
+        schedule  TEXT NOT NULL,
+        last      INTEGER NOT NULL,
+        PRIMARY KEY (workspace, owner, schedule)
+      );
+      CREATE TABLE IF NOT EXISTS webhooks (
+        workspace  TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        token      TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (workspace, name)
+      );
+      CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        workspace TEXT NOT NULL,
+        hook      TEXT NOT NULL,
+        id        TEXT NOT NULL,                 -- the sender's own id for it
+        at        INTEGER NOT NULL,
+        PRIMARY KEY (workspace, hook, id)
+      );
+      CREATE TABLE IF NOT EXISTS event_queue (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id       TEXT NOT NULL,
+        topic         TEXT NOT NULL,
+        delivery_json TEXT NOT NULL,
+        at            INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS event_queue_task ON event_queue(task_id, topic, id);
+    `,
+  },
 ];
 
 /**

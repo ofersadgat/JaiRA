@@ -13,7 +13,7 @@ import type { Specimen } from "./registry";
  *  - `model-picker-phone` — a phone's.
  *
  *  - `composer-several` and its three others — a message asked of two models and of three, with less room,
- *    and on a phone (decision 0036).
+ *    and on a phone (decision 0040).
  *
  * A pick, a pin and a thinking level all take, held by the page.
  */

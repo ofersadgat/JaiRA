@@ -25,7 +25,7 @@ import { tip } from "@mist-weaver-framework/ui";
  *   the banner       fixed, z --z-crash (1000), 16 above the window's foot, centred, at most
  *                    min(720px, 100vw − 32px); row, centred, gap 8, padding 8 12, --panel, --text, 1px
  *                    --bad 45% into --line, radius 8, 0 6 24 black at 18%; the words (the body's font,
- *                    one line, taking the room), then Copy and Dismiss
+ *                    one line, cut where it does not fit), then Copy and Dismiss
  *
  * `staged` places either in its box rather than the window's (the specimens).
  */
@@ -135,7 +135,9 @@ export function LooseErrorBanner({ staged = false }: { staged?: boolean }): JSX.
           { position: staged ? "absolute" : "fixed", left: "50%", bottom: 16, zIndex: 1000, maxWidth: "min(720px, calc(100vw - 32px))", transform: [{ translateX: "-50%" }] }
         : { maxWidth: 720 })}
     >
-      <Txt spec={{ voice: "app", scale: 13 / 12.5 }} ellip flex={1} minWidth={0} {...((tip(latest.text)) as object)}>
+      {/* As wide as they are, less what does not fit. Never `flex: 1`: the box is as wide as what is in it, and
+          off the web that asks for no width at all (2026-12-30, a banner of two buttons and no words). */}
+      <Txt spec={{ voice: "app", scale: 13 / 12.5 }} ellip flexShrink={1} minWidth={0} {...((tip(latest.text)) as object)}>
         {"Something failed in the interface: "}
         {latest.text.split("\n")[0]}
       </Txt>

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { FileSource } from "@jaira/shared/browser";
 import { DataView, FileInspector, Markdown } from "@jaira/universal";
 import { ACTIVITY_SPECIMENS } from "./activitySpecimens";
+import { MATH } from "./mathText";
 import { ARTIFACT_SPECIMENS } from "./artifactSpecimens";
 import { DRAG_SPECIMENS } from "./dragSpecimens";
 import { ENVIRONMENT_SPECIMENS } from "./environmentSpecimens";
@@ -156,6 +157,11 @@ export const SPECIMENS: Record<string, Specimen> = {
   markdown: {
     width: 520,
     rn: () => <Markdown text={PROSE} />,
+  },
+  // Formulas in a line and on their own, one wider than the column, one that cannot be read.
+  "markdown-math": {
+    width: 640,
+    rn: () => <Markdown text={MATH} />,
   },
   // A table wider than its column: cells that cannot wrap narrower than a path or a code span. It
   // scrolls sideways inside the column instead of running off its right edge.

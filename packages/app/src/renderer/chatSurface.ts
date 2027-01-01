@@ -112,6 +112,8 @@ export interface ChatSurface {
   unplaced: Readonly<Record<string, "placing" | "waiting">>;
   /** When each conversation asked the person — its oldest open approval or question — for the ring on its row (`ringModel.ts`). */
   asked: Readonly<Record<string, number>>;
+  /** The conversations with words typed in their composer and not sent: a mark on each row's ring. */
+  drafted?: readonly string[] | undefined;
   /** What the engine says each live conversation is doing, itself or through a task it started (`ProjectSummary.live`). */
   liveKinds?: Readonly<Record<string, "running" | "waiting">> | undefined;
   /** When each working conversation's work counts from — the newest turn in its tree, by the engine (`workedAtOf`). */
@@ -172,7 +174,7 @@ export interface ChatSurface {
   /** A second conversation sharing everything before `seq`, with `message` as its next turn ("task:fork"). */
   onFork: (taskId: string, seq: number, message: string, overrides?: ChatSettings, project?: string) => Promise<string | null>;
   /**
-   * Go on with one of the models being asked (decision 0036, "chat:continueWith"): `answer` is the task
+   * Go on with one of the models being asked (decision 0040, "chat:continueWith"): `answer` is the task
    * whose answers were chosen, the conversation's own among them. It answers the task that is the
    * conversation from here — another one, when another model's was chosen — or why it could not be done.
    */
@@ -185,7 +187,7 @@ export interface ChatSurface {
    * to answer (the person, 2026-09-26: "i restarted the app and dont see any permission ui").
    */
   approval?: PendingApproval | undefined;
-  onApproval?: (requestId: string, decision: "allow" | "deny", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void;
+  onApproval?: (requestId: string, decision: "allow" | "deny" | "continue", scope: ApprovalScope, extras?: ApprovalAnswerExtras) => void;
   question?: PendingQuestion | undefined;
   onQuestion?: (requestId: string, answers: Record<string, string | string[]> | undefined) => void;
   /**
@@ -281,6 +283,7 @@ export function chatSurfaceOf(
     producing: state.producing,
     unplaced: Object.fromEntries(state.queue.map((q) => [q.taskId, q.phase])),
     asked: askedAtOf([...state.approvals, ...state.questions], state.projects),
+    drafted: state.drafted,
     liveKinds: Object.fromEntries(liveKindsOf(state.projects)),
     workedAt: workedAtOf(state.projects),
     seen: state.settings.ui.seen,

@@ -1,6 +1,18 @@
 {
   "customNotices": [
     {
+      "name": "Microsoft MXC",
+      "license": "MIT",
+      "bundles": [
+        "runtime"
+      ],
+      "includeInBundles": [
+        "main"
+      ],
+      "sourceUrl": "https://github.com/microsoft/mxc",
+      "noticeFile": "../../../node_modules/@microsoft/mxc-sdk/LICENSE.md"
+    },
+    {
       "name": "Electron",
       "license": "MIT",
       "bundles": [
@@ -14,6 +26,19 @@
         "../../../node_modules/electron/LICENSE",
         "chromium.txt"
       ]
+    },
+    {
+      "name": "scrcpy-server",
+      "version": "4.0",
+      "license": "Apache-2.0",
+      "bundles": [
+        "runtime"
+      ],
+      "includeInBundles": [
+        "main"
+      ],
+      "sourceUrl": "https://github.com/Genymobile/scrcpy",
+      "noticeFile": "../../shared/builtin/phone/scrcpy.LICENSE"
     },
     {
       "name": "DM Sans",
@@ -96,6 +121,10 @@
     }
   ],
   "packageOverrides": [
+    {
+      "repositoryUrl": "https://github.com/zorkow/context-menu",
+      "noticeFile": "../../../node_modules/mathjax-full/LICENSE"
+    },
     {
       "repositoryUrl": "https://github.com/steveukx/git-js",
       "generatedNotice": {

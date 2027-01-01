@@ -218,7 +218,30 @@ export type UtilityPaths =
   | "first"
   /** The operands before the first flag (`find PATHS… -name x`). */
   | "before-flags"
+  /** Where a copy goes: the value of one of `targetFlags` (`cp -t DIR a b`), else the last operand (`cp a b DIR`), else the folder it runs in. */
+  | "target"
+  /** What a copy reads: every operand that is not its target. */
+  | "sources"
   | "none";
+
+/**
+ * One MORE standard tool a utility is, beside its own: `sed -i` writes the file and reads it, `cp`
+ * writes one place and reads the others, `curl -o` fetches a page and writes a file (decision 0007 §4,
+ * amended 2026-12-30). Each is a part of its own on the same words, judged at its own places, so what
+ * asks is the permission that is missing.
+ */
+export interface UtilityNeed {
+  tool: string;
+  /** Which operands it is about; the utility's own `paths` when nothing here says. */
+  paths?: UtilityPaths;
+  /** Flags whose value is a place it is about (`-o FILE`, `--output=FILE`); with `atSign`, only a value written `@FILE`. */
+  flagValues?: string[];
+  atSign?: boolean;
+  /** Only with one of these flags present. */
+  whenFlags?: string[];
+  /** It writes into the folder the command runs in, unless one of these is given (`wget URL`). */
+  hereUnless?: string[];
+}
 
 export interface UtilitySpec {
   /** The standard tool this utility is, on its path. */
@@ -232,6 +255,10 @@ export interface UtilitySpec {
   patternFlags?: string[];
   /** A flag that changes which tool it is: `sed -i` writes, `find -delete` writes. Patterns are regular expressions. */
   when?: Array<{ flag: string; tool: string }>;
+  /** The other standard tools it is too. */
+  also?: UtilityNeed[];
+  /** Flags whose value is where a copy goes, for `target` and `sources`. */
+  targetFlags?: string[];
   /** PowerShell: named parameters whose value is a place / the url. Lowercase. */
   pathParams?: string[];
   urlParams?: string[];
@@ -246,12 +273,31 @@ const SEARCH: UtilitySpec = {
   patternFlags: ["-e", "-f", "--regexp", "--file", "--files"],
 };
 const WRITE: UtilitySpec = { tool: "write_file", paths: "all", valueFlags: ["-t", "--target-directory", "-m", "--mode", "-S", "--suffix"] };
+/** `cp`: writes where it goes, reads the rest. `mv` also writes (removes) what it takes. */
+const COPY: UtilitySpec = { ...WRITE, paths: "target", targetFlags: ["-t", "--target-directory"], also: [{ tool: "read_file", paths: "sources" }] };
+const MOVE: UtilitySpec = { ...WRITE, targetFlags: ["-t", "--target-directory"], also: [{ tool: "read_file", paths: "sources" }] };
 const WRITE_AFTER_FIRST: UtilitySpec = { tool: "write_file", paths: "after-first", valueFlags: ["--reference"] };
 const FETCH: UtilitySpec = {
   tool: "web_fetch",
   paths: "none",
   url: true,
-  valueFlags: ["-o", "-O", "--output", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "-X", "--request", "-u", "--user", "-A", "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-F", "--form", "-T", "--upload-file", "--connect-timeout", "-m", "--max-time", "--retry", "-P", "--directory-prefix", "--post-data", "--post-file"],
+  valueFlags: ["-o", "--output", "--output-dir", "-D", "--dump-header", "-K", "--config", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "-X", "--request", "-u", "--user", "-A", "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-F", "--form", "-T", "--upload-file", "-w", "--write-out", "-x", "--proxy", "--cacert", "--cert", "--key", "--connect-timeout", "-m", "--max-time", "--retry", "--retry-delay"],
+  also: [
+    { tool: "write_file", paths: "none", flagValues: ["-o", "--output", "--output-dir", "-D", "--dump-header", "-c", "--cookie-jar"] },
+    // `-O` keeps the page under its own name, in the folder it runs in.
+    { tool: "write_file", paths: "none", whenFlags: ["-O", "--remote-name", "--remote-name-all"], hereUnless: ["--output-dir"] },
+    { tool: "read_file", paths: "none", flagValues: ["-T", "--upload-file", "-K", "--config"] },
+    { tool: "read_file", paths: "none", flagValues: ["-d", "--data", "--data-binary", "--data-urlencode", "-F", "--form", "-H", "--header"], atSign: true },
+  ],
+};
+/** `wget` writes what it fetches: to `-O FILE`, into `-P DIR`, else into the folder it runs in. */
+const WGET: UtilitySpec = {
+  ...FETCH,
+  valueFlags: ["-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix", "-i", "--input-file", "--header", "-U", "--user-agent", "--user", "--password", "--post-data", "--post-file", "--body-data", "--body-file", "--method", "-t", "--tries", "-T", "--timeout", "-w", "--wait", "-l", "--level", "-A", "--accept", "-R", "--reject", "-D", "--domains", "--load-cookies", "--save-cookies", "-e", "--execute"],
+  also: [
+    { tool: "write_file", paths: "none", flagValues: ["-O", "--output-document", "-P", "--directory-prefix", "-o", "--output-file", "-a", "--append-output", "--save-cookies"], hereUnless: ["-O", "--output-document", "-P", "--directory-prefix", "--spider", "-V", "--version", "-h", "--help"] },
+    { tool: "read_file", paths: "none", flagValues: ["-i", "--input-file", "--post-file", "--body-file", "--load-cookies"] },
+  ],
 };
 
 /** POSIX file utilities → the standard tool each one is on its path. */
@@ -277,8 +323,8 @@ export const POSIX_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   ag: SEARCH,
   rm: WRITE,
   rmdir: WRITE,
-  mv: WRITE,
-  cp: WRITE,
+  mv: MOVE,
+  cp: COPY,
   touch: { ...WRITE, valueFlags: ["-d", "-t", "-r", "--date", "--reference"] },
   mkdir: WRITE,
   tee: WRITE,
@@ -292,17 +338,19 @@ export const POSIX_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
     paths: "after-first",
     valueFlags: ["-e", "-f", "--expression", "--file"],
     patternFlags: ["-e", "-f", "--expression", "--file"],
+    // In place, it writes the file it reads.
     when: [{ flag: "^-[a-zA-Z]*i|^--in-place", tool: "write_file" }],
+    also: [{ tool: "read_file" }],
   },
   curl: FETCH,
-  wget: FETCH,
+  wget: WGET,
   // Utilities that read the files they are given and print — the reading tool, like `cat`.
   diff: { tool: "read_file", paths: "all", valueFlags: ["-U", "-C", "--unified", "--context", "-x", "--exclude", "-X", "--exclude-from", "-I", "--ignore-matching-lines", "-L", "--label"] },
   stat: { tool: "read_file", paths: "all", valueFlags: ["-c", "-f", "--format", "--printf"] },
   file: { tool: "read_file", paths: "all", valueFlags: ["-m", "--magic-file", "-F", "--separator"] },
   jq: { tool: "read_file", paths: "after-first", valueFlags: ["--arg", "--argjson", "--slurpfile", "--rawfile", "--indent", "-L"], patternFlags: ["-f", "--from-file"] },
-  // `sort -o out` writes `out`: the value is not a `valueFlag`, so it is one of the places, and the whole part is the writing tool.
-  sort: { tool: "read_file", paths: "all", valueFlags: ["-k", "--key", "-t", "--field-separator", "-S", "--buffer-size", "-T", "--temporary-directory"], when: [{ flag: "^-o|^--output", tool: "write_file" }] },
+  // `sort -o out in` reads `in` and writes `out`.
+  sort: { tool: "read_file", paths: "all", valueFlags: ["-o", "--output", "-k", "--key", "-t", "--field-separator", "-S", "--buffer-size", "-T", "--temporary-directory"], also: [{ tool: "write_file", paths: "none", flagValues: ["-o", "--output"] }] },
 };
 
 /**
@@ -402,7 +450,20 @@ const PS_REMOVE: UtilitySpec = {
   valueFlags: ["-filter", "-include", "-exclude", "-credential", "-stream", "-erroraction", "-ea", "-warningaction", "-wa", "-errorvariable", "-ev", "-outvariable", "-ov", "-outbuffer", "-ob", "-pipelinevariable", "-pv", "-informationaction", "-infa", "-informationvariable", "-iv"],
 };
 const PS_WRITE_FIRST: UtilitySpec = { tool: "write_file", paths: "first", valueFlags: PS_VALUE_PARAMS, pathParams: PS_PATH_PARAMS };
-const PS_FETCH: UtilitySpec = { tool: "web_fetch", paths: "none", url: true, valueFlags: [...PS_VALUE_PARAMS, ...PS_PATH_PARAMS], urlParams: ["-uri"] };
+/** `Copy-Item a b`, `Compress-Archive a b.zip`: writes the target, reads the rest. `Move-Item` also writes what it takes. */
+const PS_COPY: UtilitySpec = { ...PS_WRITE, paths: "target", targetFlags: ["-destination", "-destinationpath"], also: [{ tool: "read_file", paths: "sources" }] };
+const PS_MOVE: UtilitySpec = { ...PS_WRITE, targetFlags: ["-destination"], also: [{ tool: "read_file", paths: "sources" }] };
+const PS_FETCH: UtilitySpec = {
+  tool: "web_fetch",
+  paths: "none",
+  url: true,
+  valueFlags: [...PS_VALUE_PARAMS, ...PS_PATH_PARAMS],
+  urlParams: ["-uri"],
+  also: [
+    { tool: "write_file", paths: "none", flagValues: ["-outfile", "-destination"] },
+    { tool: "read_file", paths: "none", flagValues: ["-infile"] },
+  ],
+};
 
 /**
  * PowerShell's cmdlets → the standard tool each one is, by the cmdlet's own name: an alias (`gc`,
@@ -446,8 +507,8 @@ export const POWERSHELL_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   "select-string": PS_SEARCH,
   findstr: { tool: "grep", paths: "after-first" },
   "remove-item": PS_REMOVE,
-  "move-item": PS_WRITE,
-  "copy-item": PS_WRITE,
+  "move-item": PS_MOVE,
+  "copy-item": PS_COPY,
   "rename-item": PS_WRITE_FIRST,
   "new-item": PS_WRITE,
   mkdir: PS_WRITE,
@@ -468,8 +529,8 @@ export const POWERSHELL_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   "copy-itemproperty": PS_WRITE,
   "move-itemproperty": PS_WRITE,
   "clear-itemproperty": PS_WRITE_FIRST,
-  "expand-archive": PS_WRITE,
-  "compress-archive": PS_WRITE,
+  "expand-archive": PS_COPY,
+  "compress-archive": PS_COPY,
   "new-temporaryfile": PS_WRITE,
   "unblock-file": PS_WRITE,
   "clear-recyclebin": { ...PS_WRITE, paths: "none" },
@@ -492,7 +553,7 @@ export const POWERSHELL_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   "invoke-restmethod": PS_FETCH,
   "start-bitstransfer": PS_FETCH,
   curl: FETCH,
-  wget: FETCH,
+  wget: WGET,
 };
 
 /**
@@ -545,16 +606,16 @@ export const CMD_UTILITIES: Readonly<Record<string, UtilitySpec>> = {
   rmdir: { tool: "write_file", paths: "all" },
   md: { tool: "write_file", paths: "all" },
   mkdir: { tool: "write_file", paths: "all" },
-  copy: { tool: "write_file", paths: "all" },
-  xcopy: { tool: "write_file", paths: "all" },
-  robocopy: { tool: "write_file", paths: "all" },
-  move: { tool: "write_file", paths: "all" },
+  copy: { tool: "write_file", paths: "target", also: [{ tool: "read_file", paths: "sources" }] },
+  xcopy: { tool: "write_file", paths: "target", also: [{ tool: "read_file", paths: "sources" }] },
+  robocopy: { tool: "write_file", paths: "all", also: [{ tool: "read_file", paths: "first" }] },
+  move: { tool: "write_file", paths: "all", also: [{ tool: "read_file", paths: "sources" }] },
   ren: { tool: "write_file", paths: "first" },
   rename: { tool: "write_file", paths: "first" },
   mklink: { tool: "write_file", paths: "all" },
   attrib: { tool: "write_file", paths: "all" },
   curl: FETCH,
-  wget: FETCH,
+  wget: WGET,
 };
 
 /** Programs that move the directory the REST of the line runs in, as each dialect names them. */

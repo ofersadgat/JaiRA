@@ -12,7 +12,9 @@
  * is `shellCommand.ts`; the verdicts are `@jaira/runtime`'s `policy.ts`.
  */
 import type { PermissionMode } from "./operationVocabulary";
-import type { PlaceWidth } from "./places";
+import type { CommandUses } from "./commandUses";
+import { choiceOf, isExactLinePlace, type PartWhere } from "./permissionAnswers";
+import { UNPARSED_SUBJECT } from "./permissionSets";
 import type { PlaceKind } from "./toolVocabulary";
 import type { WritableSetLayer } from "./view";
 
@@ -157,13 +159,33 @@ export interface CommandPart {
    */
   widths: string[];
   /**
+   * The part whose words this is ANOTHER permission of (decision 0007 §4, amended 2026-12-30): `sed -i f`
+   * is a write of `f`, and a read of it — two parts on the same words, the second naming the first here.
+   */
+  needOf?: number;
+  /**
    * Where the part acts, as the dialog offers it (decision 0023 §3.8): the kind of place, the place the
    * part is about (the path, the URL, the branch), and the place WIDTHS an answer may be remembered
    * at, narrowest first — a path's file, folder, package, project and anywhere; a URL's page, host,
    * `*.parent` and anywhere; a branch, its `prefix/**` and any branch. Absent when the part names no
    * place that can be read. What "for this run" stores beside a width (`CommandGrants`).
    */
-  where?: { kind: PlaceKind; at: string; widths: PlaceWidth[] };
+  where?: PartWhere & {
+    /** The other kinds of place its line decides by — whose process it is, on which machine (decision 0023 §3.1). */
+    more?: PartWhere[];
+  };
+  /**
+   * The command lines that would name this part, narrowest first, where it is judged as something else:
+   * `sed` for a write by `sed -i`, `npm run build` for a package script, `python` for `python gen.py`.
+   * What "Only sed" is offered from.
+   */
+  names?: string[];
+  /**
+   * What the card offers to describe (amended 2026-12-30): the command, who says what it does with its
+   * files, and this call's words. On a command somebody is asked about, where a description would say
+   * what it needs; its {@link needOf} rows are the same command's, and carry none.
+   */
+  uses?: CommandUses;
   /** The embedders it was opened out of, outermost first — `["bash"]`, `["find"]`, `["sudo"]`. */
   via?: string[];
   /**
@@ -269,12 +291,29 @@ export function entriesToRemember(
 export interface PartAnswer {
   /** The part's index in {@link CommandApproval.parts} — one that asks. */
   part: number;
-  decision: "allow" | "deny";
+  /**
+   * What this call gets. `continue` (amended 2026-12-30): neither — the function {@link mode} names is
+   * asked about it now, as it would have been had the line named it.
+   */
+  decision: "allow" | "deny" | "continue";
+  /**
+   * What is KEPT, where that is not the decision (amended 2026-12-30): `ask`, or a permission function by
+   * name — "let auto decide the next one". Absent: the decision.
+   */
+  mode?: string;
   reach: "once" | "run" | "add";
+  /**
+   * WHICH permission it is about, by the id of one of the part's `permissionChoicesOf` (`asked`,
+   * `only:sed`, `all`) — the lines the answer keeps, at {@link place}. Absent with a {@link width}: that
+   * one line, as answers were kept before permissions were what is answered.
+   */
+  permission?: string;
   /** One of the part's {@link CommandPart.widths}; absent, its narrowest. */
   width?: string;
   /** One of the part's {@link CommandPart.where} places; absent, everywhere. */
   place?: string;
+  /** The places of the other kinds the part has (`where.more`), by kind: `{ "owner": "session" }`. Absent for a kind: any. */
+  at?: Partial<Record<PlaceKind, string>>;
   /** For `add`: the layer of the stack, by id (`project/build-safe`); absent, the set that asked. */
   layer?: string;
   /** For `add`: which file of that layer — one of the settings' six (`project`, `base`, `you`, …). */
@@ -285,19 +324,22 @@ export interface PartAnswer {
 export function partApproval(approval: CommandApproval, index: number): CommandApproval {
   const part = approval.parts[index];
   if (part === undefined) return { ...approval, parts: [] };
-  // Alone, it is judged under nothing: `within` indexed the whole line.
+  // Alone, it is judged under nothing: `within` and `needOf` indexed the whole line.
   const alone: CommandPart = { ...part };
   delete alone.within;
+  delete alone.needOf;
   return { ...approval, parts: [alone] };
 }
 
 /**
  * What answers given row by row come to for the CALL: it runs only when every part that asks was
  * allowed — a shell call needs every part allowed — so one denied row, or one left unanswered, refuses
- * it (the other rows' answers are still kept).
+ * it (the other rows' answers are still kept). A row handed to a function leaves the call to that
+ * function: `continue`.
  */
-export function partAnswersDecision(approval: CommandApproval, answers: readonly PartAnswer[]): "allow" | "deny" {
-  return approval.parts.every((part, index) => part.verdict !== "asks" || answers.some((a) => a.part === index && a.decision === "allow")) ? "allow" : "deny";
+export function partAnswersDecision(approval: CommandApproval, answers: readonly PartAnswer[]): "allow" | "deny" | "continue" {
+  const asking = approval.parts.flatMap((part, index) => (part.verdict === "asks" ? [answers.find((a) => a.part === index)?.decision ?? "deny"] : []));
+  return asking.includes("deny") ? "deny" : asking.includes("continue") ? "continue" : "allow";
 }
 
 /**
@@ -312,11 +354,20 @@ export function partAnswersProblem(approval: CommandApproval, answers: readonly 
     if (part === undefined || part.verdict !== "asks") return `part ${answer.part} is not a part of this line that asks`;
     if (seen.has(answer.part)) return `part ${answer.part} is answered twice`;
     seen.add(answer.part);
-    if (answer.decision !== "allow" && answer.decision !== "deny") return `part ${answer.part}'s answer is neither allow nor deny`;
+    if (answer.decision !== "allow" && answer.decision !== "deny" && answer.decision !== "continue") return `part ${answer.part}'s answer is not allow, deny or continue`;
+    if (answer.decision === "continue" && (answer.mode === undefined || ["allow", "ask", "deny"].includes(answer.mode))) return `part ${answer.part} is left to a function without naming one`;
     if (answer.reach !== "once" && answer.reach !== "run" && answer.reach !== "add") return `part ${answer.part}'s reach '${String(answer.reach)}' is not once, run or add`;
+    if (answer.permission !== undefined && choiceOf(part, answer.permission) === undefined) return `'${answer.permission}' is not a permission part ${answer.part} offers`;
+    if (answer.mode !== undefined && answer.mode.trim() === "") return `part ${answer.part} keeps no mode`;
+    // Nothing is known of what unreadable code does, so nothing but a person or a fixed word answers it.
+    if (answer.mode !== undefined && !["allow", "ask", "deny"].includes(answer.mode) && part.widths[0] === UNPARSED_SUBJECT) return `part ${answer.part} could not be read, so no function can decide it: allow, ask or deny`;
+    for (const [kind, place] of Object.entries(answer.at ?? {})) {
+      if (place !== "**" && !(part.where?.more ?? []).some((where) => where.kind === kind && where.widths.some((w) => w.place === place))) return `'${place}' is not a place of kind '${kind}' part ${answer.part} offers`;
+    }
     if (answer.width !== undefined && !part.widths.includes(answer.width)) return `'${answer.width}' is not a width part ${answer.part} offers`;
     if (answer.place !== undefined && !(part.where?.widths ?? []).some((w) => w.place === answer.place)) return `'${answer.place}' is not a place part ${answer.part} offers`;
     if (answer.reach !== "once" && part.widths.length === 0) return `part ${answer.part} could not be read well enough to remember an answer about it`;
+    if (answer.reach === "add" && [answer.place, ...Object.values(answer.at ?? {})].some((place) => place !== undefined && isExactLinePlace(place))) return `part ${answer.part}: this exact line can be kept for this conversation, not in a permission set`;
     if (answer.reach === "add" && answer.addTo === undefined) return `part ${answer.part} is added to a layer without saying which file of it`;
   }
   return undefined;

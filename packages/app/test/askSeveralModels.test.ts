@@ -1,5 +1,5 @@
 /**
- * One conversation asked of several models (decision 0036), driven through the real service: each other
+ * One conversation asked of several models (decision 0040), driven through the real service: each other
  * model answers in a copy of the conversation, which is listed nowhere of its own, is sent every message
  * until one answer is chosen, and becomes the conversation when it is the one chosen.
  */

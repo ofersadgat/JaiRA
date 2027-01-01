@@ -207,7 +207,7 @@ describe("the segments (§4.1, §7.4)", () => {
     // The bottom alone, nothing changed: no count.
     expect(collapsedWordsOf(collapsedOf(layers.slice(0, 1), 0, 0))).toBeNull();
     expect(collapsedWordsOf(collapsedOf(layers.slice(0, 1), 0, 1))).toBe("+1");
-    expect(collapsedOf(layers.slice(0, 2), 1, 2).title).toBe("Permissions: ask-first; 1 more layer: project/build-safe; 1 line of this conversation's own; 2 answers from this run");
+    expect(collapsedOf(layers.slice(0, 2), 1, 2).title).toBe("Permissions: ask-first; 1 more layer: project/build-safe; 1 line of this conversation's own; 2 answers from this conversation");
   });
 
   it("fits the foot: the stack folds before any word drops, then collapses to the shield as the words drop", () => {
@@ -235,7 +235,7 @@ describe("the segments (§4.1, §7.4)", () => {
       ["layer", "project/build-safe", "project · pinned · 2 lines"],
       ["layer", "app/build", "project · 4 lines"],
       ["layer", "web/docs-sites", "global · 1 line"],
-      ["tools", "tools", "9 offered · 3 from this run"],
+      ["tools", "tools", "9 offered · 3 from this conversation"],
     ]);
   });
 });
@@ -252,9 +252,9 @@ describe("the run's answers, on the Tools card's lines (2026-11-03)", () => {
     expect(rows.loose.map((answer) => answer.width)).toEqual(["cargo build"]);
   });
 
-  it("reads as `this run · allow`, and says where", () => {
-    expect(runtimeWordsOf({ decision: "deny", place: undefined })).toBe("this run · deny");
-    expect(runtimeWordsOf({ decision: "allow", place: "packages" })).toBe("this run · allow in packages");
+  it("reads as `this conversation · allow`, and says where", () => {
+    expect(runtimeWordsOf({ decision: "deny", place: undefined })).toBe("this conversation · deny");
+    expect(runtimeWordsOf({ decision: "allow", place: "packages" })).toBe("this conversation · allow in packages");
   });
 });
 
@@ -281,7 +281,7 @@ const TREE: PermissionSetTree = {
       buckets: [{ name: "feature", path: "feature", sets: [], buckets: [{ name: "implementation", path: "feature/implementation", buckets: [], sets: [set("global", "feature/implementation", "writes-asking")] }] }],
     },
     { scope: "project", layer: "project", label: ".jaira", sets: [set("project", "", "ask-first", { lines: 18 })], buckets: [] },
-    { scope: "runtime", label: "runtime", buckets: [], sets: [{ id: "runtime", name: "runtime", bucket: "", scope: "runtime", file: "this task's answers, for this run", lines: 2, icon: "history", inStack: true }] },
+    { scope: "runtime", label: "runtime", buckets: [], sets: [{ id: "runtime", name: "runtime", bucket: "", scope: "runtime", file: "this task's answers, for this conversation", lines: 2, icon: "history", inStack: true }] },
   ],
 };
 
@@ -360,7 +360,7 @@ describe("the stack panel's set list (2026-11-14)", () => {
         buckets: [{ name: "control", path: "control", buckets: [], sets: [described("built in", "control", "ask-first", "ask before starting anything")] }],
       },
       { scope: "project", layer: "project", label: ".jaira", sets: [], buckets: [{ name: "app", path: "app", buckets: [], sets: [set("project", "app", "build", { lines: 6 })] }] },
-      { scope: "runtime", label: "runtime", buckets: [], sets: [{ id: "runtime", name: "runtime", bucket: "", scope: "runtime", file: "this task's answers, for this run", lines: 2, icon: "history", inStack: true }] },
+      { scope: "runtime", label: "runtime", buckets: [], sets: [{ id: "runtime", name: "runtime", bucket: "", scope: "runtime", file: "this task's answers, for this conversation", lines: 2, icon: "history", inStack: true }] },
     ],
   };
   const shape = (groups: ReturnType<typeof setListOf>): string[] => groups.flatMap((group) => [`${group.label}${group.near ? " (beside it)" : ""}`, ...group.rows.map((row) => `  ${row.id} — ${row.hint}${row.current ? " ✓" : ""}`)]);

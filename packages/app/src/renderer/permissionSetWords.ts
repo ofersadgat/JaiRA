@@ -3,7 +3,7 @@
  * standing sentences of the shell, `script` and the command runners. One table for every place a line is
  * drawn: Settings' permission sets, a state's Tools field, the composer's Tools card.
  */
-import { PLACE_ANYWHERE, SMART_FUNCTION, TOOL_SPECS, isFunctionMode, type PermissionMode, type PermissionSetMode, type PlaceKind } from "@jaira/shared/browser";
+import { PLACE_ANYWHERE, PLACE_UNPROTECTED, SMART_FUNCTION, TOOL_SPECS, isFunctionMode, type PermissionMode, type PermissionSetMode, type PlaceKind } from "@jaira/shared/browser";
 import { PATHS } from "./iconPaths";
 
 type IconName = keyof typeof PATHS;
@@ -66,6 +66,9 @@ export const NAMED_PLACE_WORDS: Readonly<Record<string, string>> = {
   "~": "your home folder",
 };
 
+/** The one branch place with a name: what the settings do not protect. */
+export const UNPROTECTED_WORDS = "any unprotected branch";
+
 /**
  * The places a credential is kept in, as the add-a-place menu's `credential files` writes them —
  * §7.1's list, the one what ships asks about in every set.
@@ -77,6 +80,7 @@ export function placeWordsOf(kind: PlaceKind, place: string): string | undefined
   const text = place.trim();
   if (text === PLACE_ANYWHERE) return kind === "branch" ? "every other branch" : "everywhere else";
   if (Object.hasOwn(NAMED_PLACE_WORDS, text)) return NAMED_PLACE_WORDS[text];
+  if (text === PLACE_UNPROTECTED) return UNPROTECTED_WORDS;
   if (kind === "path" && CREDENTIAL_PLACES.includes(text)) return "credentials";
   if (kind === "site" && text.startsWith("*.")) return "its subdomains";
   return undefined;

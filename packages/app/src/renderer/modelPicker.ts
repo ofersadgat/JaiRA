@@ -371,7 +371,7 @@ export const pickerWide = (phone: boolean, composer: number, window: number): bo
 
 /**
  * Where the single column stands: the pins and routes, one route's families, or one family's versions —
- * and, where several models are asked (decision 0036), the list of them and one's thinking levels.
+ * and, where several models are asked (decision 0040), the list of them and one's thinking levels.
  */
 export type PickerAt = { at: "asking" } | { at: "thinking" } | { at: "routes" } | { at: "families"; route: string } | { at: "versions"; route: string; family: string };
 

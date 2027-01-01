@@ -15,6 +15,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageCli } from "../../app/packageCli.mjs";
+import { buildSandbox } from "../../app/buildSandbox.mjs";
 import { buildTailnet, replaceLoaded, TAILNET_ADDON, TAILNET_OUT } from "../../app/buildTailnet.mjs";
 import { prune, RUNTIME_MODULES, installedVersion } from "../../app/runtimeModules.mjs";
 
@@ -120,6 +121,8 @@ export async function stageEngine(engine, { arch, version, reuseModules = false,
       replaceLoaded(`${placed}.next`, placed);
     }
   } else console.warn("engine: no Tailscale was built (build:main says why): this engine runs without it");
+  // What holds an agent's commands (decision 0036). Not over one a command is running in now.
+  buildSandbox(join(engine, "sandbox"), arch);
   writeFileSync(
     join(engine, "jaira.cmd"),
     ["@echo off", "rem JaiRA for Windows' command line: the CLI on the Node this install ships (decision 0034 §2).", "setlocal", '"%~dp0node.exe" "%~dp0cli\\jaira.mjs" %*', "exit /b %ERRORLEVEL%", ""].join("\r\n"),

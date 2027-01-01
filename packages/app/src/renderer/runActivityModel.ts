@@ -13,6 +13,16 @@ export function clockOf(at: number | undefined): string {
   return at === undefined || at === 0 ? "" : new Date(at).toLocaleTimeString();
 }
 
+/** A moment ahead, no longer than it has to be: `09:00` today, `Fri 09:00` within the week, else with its date. */
+export function momentOf(at: number, now = Date.now()): string {
+  const day = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0);
+  const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days === 0) return time;
+  const date = days > 0 && days < 7 ? new Date(at).toLocaleDateString(undefined, { weekday: "short" }) : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  return `${date} ${time}`;
+}
+
 /** `2.4 s`, `1 m 12 s`, `14 h 32 m` — past an hour the seconds are noise, and 872 minutes is a sum to do. */
 export function durationOf(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
@@ -44,6 +54,7 @@ export type Activity =
   | { kind: "forward" }
   | { kind: "stopping"; where: string }
   | { kind: "listening"; listening: readonly string[] }
+  | { kind: "asleep"; until: string }
   | { kind: "going"; waiting: boolean; where: string }
   | { kind: "stopped"; where: string; tone: string; said: string; resuming: boolean; verb: string; hint: string }
   | { kind: "none" };
@@ -76,6 +87,7 @@ export function activityOf(
   if (detail.status === "stopping") return { kind: "stopping", where };
   const listening = !waiting && detail.status === "running" && (detail.listening?.length ?? 0) > 0 && node?.operation?.status !== "running" && node?.status !== "waiting_for_user";
   if (listening) return { kind: "listening", listening: detail.listening! };
+  if (!waiting && detail.status === "running" && detail.asleepUntil !== undefined) return { kind: "asleep", until: momentOf(detail.asleepUntil) };
   if (going) return { kind: "going", waiting, where };
   const stopped = stoppedAction(detail);
   if (stopped === undefined || !can.rerun) return { kind: "none" };

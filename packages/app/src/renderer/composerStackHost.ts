@@ -46,7 +46,7 @@ export interface ComposerStack {
   /** What the whole stack comes to: what the Tools card draws. */
   map: PermissionSet;
   layers: LayerSegment[];
-  runtime: Readonly<Record<string, "allow" | "deny">>;
+  runtime: Readonly<Record<string, string>>;
   /** What a tree read about this stack is asked with — `null` with no host. */
   treeRequest: PermissionSetTreeRequest | null;
   /** Keep a new form as the conversation's. */

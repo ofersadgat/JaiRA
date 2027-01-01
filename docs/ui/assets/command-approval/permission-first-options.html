@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approval card options</title>
+<meta name="claude:search" content="Working mock-ups of JaiRA's approval card. Each row sets its own permission to allow, ask, deny or auto, and how long that row is kept. Four versions of the Allow and Deny buttons give both the same choices. The reader can try each on one live card, or compare them side by side below.">
+<meta name="doc" content="ui/components/command-approval">
+<meta name="state" content="permission-first-options">
+<meta name="captured" content="2026-12-30">
+<meta name="reflects" content="proposed">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f6fa, #0f1017); --panel: light-dark(#fff, #171923); --panel-2: light-dark(#eef0f6, #12141c); --panel-3: light-dark(#e9ebf4, #212536);
+  --line: light-dark(#e0e3ec, #2a2f41); --text: light-dark(#121526, #e8e9f3); --dim: light-dark(#5a5f7a, #9a9eb8);
+  --accent: light-dark(#4a4fd1, #9ea2ff); --fill: light-dark(#4a4fd1, #5a5fe0); --ok: light-dark(#13794a, #5fd49a); --warn: light-dark(#8f5f00, #f2c35b); --bad: light-dark(#c4302b, #ff7b72);
+  --p1: light-dark(#3f76d4, #6e9df0); --p2: light-dark(#b57a1c, #d7a145);
+  --lift: 0 14px 40px light-dark(rgba(24,30,42,.18), rgba(0,0,0,.55));
+  --app: "DM Sans", "Segoe UI", system-ui, sans-serif; --data: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.5 var(--app); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 200px; }
+h1 { font-size: 32px; line-height: 1.1; margin: 0 0 8px; font-weight: 650; }
+h2 { font-size: 22px; line-height: 1.2; margin: 64px 0 4px; font-weight: 650; }
+.lede { color: var(--dim); max-width: 68ch; margin: 0 0 22px; font-size: 15px; }
+code { font-family: var(--data); font-size: .92em; overflow-wrap: anywhere; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+svg.down { width: 11px; height: 11px; opacity: .6; stroke-width: 2.2; }
+
+/* the live card and what it is made of */
+.live { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 720px); gap: 32px; align-items: start; }
+.pick { border: 0; padding: 0; margin: 0 0 20px; } .pick legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.pick label { display: flex; gap: 9px; align-items: center; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--dim); }
+.pick label:hover { background: var(--panel-3); } .pick label:has(:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-weight: 500; }
+.pick input { accent-color: var(--fill); margin: 0; width: 15px; height: 15px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 28px; margin-top: 22px; align-items: start; }
+.opt h3 { font-size: 16px; font-weight: 650; margin: 0 0 2px; } .opt > p { color: var(--dim); margin: 0 0 12px; }
+.opt h3 small { font-weight: 500; font-size: 12.5px; color: var(--accent); margin-left: 6px; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.card > h4 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; margin: 0 0 12px; } .card > h4 svg { width: 16px; height: 16px; color: var(--dim); } .card > h4 span { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: auto; }
+.line { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: 500 13px/1.7 var(--data); overflow-wrap: anywhere; margin: 0 0 12px; color: var(--dim); }
+.line span { color: var(--text); background: color-mix(in srgb, var(--h) 13%, transparent); border-radius: 4px; padding: 1px 3px; }
+.part { display: flex; align-items: center; gap: 8px; font: 600 13px var(--data); margin: 12px 0 5px; overflow-wrap: anywhere; } .part i { width: 9px; height: 9px; border-radius: 2px; background: var(--h); flex: none; }
+
+/* a permission */
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 9px; margin-top: 3px; background: color-mix(in srgb, var(--m, var(--dim)) 9%, transparent); transition: background .15s; }
+.row > svg { color: var(--dim); } .row .say { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; } .row .in { color: var(--dim); padding: 0 3px; }
+.row .why { grid-column: 2 / -1; color: var(--dim); font-size: 13px; padding-left: 7px; }
+.m-ask, .m-open { --m: var(--warn); } .m-allow { --m: var(--ok); } .m-deny { --m: var(--bad); } .m-fn { --m: var(--accent); }
+.word { display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; background: none; border-radius: 7px; padding: 4px 7px; min-height: 30px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.word.at { font: 500 12.5px var(--data); } .word:hover, .word[aria-expanded=true] { background: var(--panel); border-color: var(--line); }
+.mode { display: inline-flex; align-items: center; gap: 6px; border: 1px solid color-mix(in srgb, var(--m) 38%, transparent); background: var(--panel); color: var(--m); font-weight: 600; font-size: 13px; border-radius: 8px; padding: 4px 9px; min-height: 32px; white-space: nowrap; }
+.mode:hover, .mode[aria-expanded=true] { border-color: var(--m); }
+.mode .fn, .item .fn { font-family: var(--data); font-size: .93em; }
+
+/* one menu, for every choice */
+.has { position: relative; display: inline-flex; }
+.menu { position: absolute; z-index: 9; top: calc(100% + 5px); left: 0; width: max-content; min-width: 220px; max-width: min(360px, calc(100vw - 48px)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--lift); padding: 5px; font: 400 14px/1.4 var(--app); }
+.menu.end { left: auto; right: 0; } .menu.up { top: auto; bottom: calc(100% + 5px); }
+.menu p { margin: 0; padding: 7px 10px 3px; color: var(--dim); font-size: 12.5px; } .menu p:not(:first-child) { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; }
+.item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 10px; align-items: center; width: 100%; text-align: left; border: 0; background: none; border-radius: 7px; padding: 7px 10px; }
+.item:hover, .item:focus-visible { background: var(--panel-3); outline: 0; } .item > svg { color: var(--m, var(--dim)); } .item b { font-weight: 500; overflow-wrap: anywhere; } .item[aria-checked=true] b { font-weight: 650; }
+.item .tick { grid-column: 3; color: var(--accent); } .item small { grid-column: 2; color: var(--dim); font-size: 12.5px; } .item.plain { grid-template-columns: minmax(0, 1fr) auto; } .item.plain small { grid-column: 1; } .item.plain .tick { grid-column: 2; grid-row: 1; }
+
+/* the foot */
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 7px 16px; min-height: 38px; font-weight: 600; }
+.btn.go { background: var(--fill); border-color: var(--fill); color: #fff; } .btn.no { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); } .btn.go.stop { background: light-dark(#c4302b, #b8352f); border-color: transparent; }
+.btn:hover { filter: brightness(1.06); } .btn em { font-style: normal; font-weight: 400; opacity: .82; }
+.split { display: inline-flex; } .split > .btn { border-radius: 9px 0 0 9px; } .split .has .btn { border-radius: 0 9px 9px 0; padding: 7px 11px; border-left: 1px solid rgba(255,255,255,.28); } .split .down { opacity: 1; }
+.links { margin-left: auto; } .link { border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 500; padding: 6px 4px; }
+.fine { color: var(--dim); font-size: 13px; margin: 10px 0 0; } .fine.warn { color: var(--warn); } .fine.bad { color: var(--bad); }
+.rules { margin-top: 10px; background: var(--panel-2); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; } .rules code { display: block; line-height: 1.65; }
+.split .has .btn.no { border-left-color: color-mix(in srgb, var(--bad) 30%, transparent); } .btn.no em { opacity: .9; }
+.mode em { font-style: normal; font-weight: 400; } .mode em::before { content: "· "; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 9px 8px; } .menu:has(.chips) { width: 330px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: none; border-radius: 7px; padding: 4px 10px; min-height: 32px; font-size: 13px; font-weight: 500; } .chip:hover { background: var(--panel-3); }
+.chip[aria-checked=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.item.back { grid-template-columns: auto 1fr; border-bottom: 1px solid var(--line); border-radius: 7px 7px 0 0; margin-bottom: 4px; } .item.back b { font-weight: 600; }
+.bar { display: inline-flex; } .bar > .btn, .bar .has .btn { border-radius: 0; margin-left: -1px; } .bar > .btn:first-child { border-radius: 9px 0 0 9px; margin-left: 0; } .bar .has .btn { border-radius: 0 9px 9px 0; font-weight: 500; } .bar .btn.no { border-color: var(--line); }
+.for { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); margin-right: 4px; } .pickr { font-weight: 500; padding-inline: 12px; color: var(--text); }
+.presses { display: grid; gap: 6px; margin-top: 16px; } .press { display: grid; grid-template-columns: 96px 1fr 1.5fr 1.5fr; border: 1px solid color-mix(in srgb, var(--m) 35%, transparent); border-radius: 9px; }
+.press > b { display: flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--m); font-weight: 600; } .press button:not(.item) { width: 100%; border: 0; border-left: 1px solid color-mix(in srgb, var(--m) 25%, transparent); background: none; min-height: 38px; padding: 4px 8px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.press button:not(.item):hover { background: color-mix(in srgb, var(--m) 12%, transparent); } .press > .has:last-child > button { border-radius: 0 8px 8px 0; }
+.rules small { display: block; color: var(--dim); font-size: 12.5px; } .rules div + div { margin-top: 8px; }
+.done { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); } .done strong { color: var(--m); }
+@media (max-width: 900px) { .live { grid-template-columns: minmax(0, 1fr); gap: 10px; } .picks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  main { padding-inline: 12px; } .picks { grid-template-columns: 1fr; gap: 0; } .card { padding: 13px; } .split { flex: 1 1 100%; } .split > .btn { flex: 1; } .foot > .btn { flex: 1; } .links { flex-basis: 100%; margin: 0; } .bar, .for { flex: 1 1 100%; margin: 0; } .bar > .btn { flex: 1; } .for .has { flex: 1; } .pickr { width: 100%; justify-content: space-between; } .press { grid-template-columns: 1fr 1.6fr 1.6fr; font-size: 13px; } .press > b { grid-column: 1 / -1; padding: 6px 12px 2px; } .press > b + button { border-left: 0 !important; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Approval card options</h1>
+<p class="lede">Each row can now be answered on its own: press its button to set the permission and how long that row is kept. What is left to choose is the Allow and Deny pair. The command and paths are samples.</p>
+<div class="live">
+  <div class="picks" id="picks"></div>
+  <div class="card" id="live"></div>
+</div>
+<h2>Four ways to give Deny what Allow has</h2>
+<p class="lede">All start on this conversation. A permission set changes only if you choose one.</p>
+<div class="grid" id="g1"></div>
+</main>
+<script>
+{
+const P = {
+  shield: "M12 3l7 3v6c0 4-3 6.6-7 9-4-2.4-7-5-7-9V6Z", lock: "M6 11h12v9H6zM9 11V7a3 3 0 0 1 6 0v4", unlocked: "M6 11h12v9H6zM9 11V7a3 3 0 0 1 5.9-.7",
+  star: "m12 3 2.6 5.6 6.1.8-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.4l6.1-.8Z", down: "m6 9 6 6 6-6", next: "m9 6 6 6-6 6", back: "m15 6-6 6 6 6", tick: "m5 12 5 5 9-10",
+  read: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z", write: "M4 20h4L19 9l-4-4L4 16Z", push: "M12 20V6M6 11l6-6 6 6",
+};
+const svg = (n, c = "") => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${c || n}"><path d="${P[n]}"/></svg>`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// The modes, in the words of the permission set card. `rule` is what a set's file holds.
+const MODES = {
+  allow: { icon: "unlocked", word: "allow", hint: "goes ahead without asking", tone: "allow", rule: "allow" },
+  ask: { icon: "lock", word: "ask", hint: "stop and ask before each call", tone: "ask", rule: "ask" },
+  deny: { icon: "shield", word: "deny", hint: "refused every time", tone: "deny", rule: "deny" },
+  auto: { icon: "star", word: "auto", hint: "decides each call, and may ask you", tone: "fn", rule: "smart", g: "A function decides" },
+  shared: { icon: "star", word: "shared-only", hint: "a function of this project", tone: "fn", rule: "shared-only", fn: true, g: "A function decides" },
+};
+const UNSET = { icon: "lock", word: "asks", tone: "open" };
+const modeWord = (m) => (m.fn ? `<span class="fn">${m.word}</span>` : m.word);
+
+const FILES = ["read_file", "glob", "grep", "edit", "write_file"];
+const place = (v, t = v) => ({ v, t });
+const need = (icon, whats, prep, places) => ({ icon, whats, prep, places });
+const PORTS = [place("../shared/ports.json"), place("../shared"), place("**", "anywhere")];
+const READ = need("read", [["Read files", ["read_file"]], ["Only sed", ["sed"]], ["All file access", FILES]], "in", PORTS);
+const WRITE = need("write", [["Write files", ["edit", "write_file"]], ["Only sed", ["sed"]], ["All file access", FILES]], "in", PORTS);
+const PUSH = need("push", [["Push", ["git push", "git_push"]], ["Only git push", ["git push"]], ["Push and merge", ["git push", "git_push", "git_merge"]]], "to", [place("claude/ports"), place("claude/**"), place("$UNPROTECTED", "any unprotected branch"), place("**", "any branch")]);
+const SED = { hue: "p1", text: "sed -i 's/8080/9090/' ../shared/ports.json" }, GIT = { hue: "p2", text: "git push origin claude/ports" };
+const SETS = [
+  { name: "ask-first", who: "this project", t: "everyone in this project", file: ".jaira/permission-sets/ask-first.json" }, { name: "ask-first", who: "you, this project", t: "only you, in this project", file: "your own copy for this project" },
+  { name: "ask-first", who: "all projects", t: "every project", file: "~/.jaira/permission-sets/ask-first.json" }, { name: "ask-first", who: "this machine", t: "every project on this machine", file: "a copy for this machine" },
+  { name: "build-safe", who: "this project", t: "everything that uses build-safe", file: ".jaira/permission-sets/project/build-safe.json" },
+];
+const PAIRS = [
+  ["A", "Two matching buttons", "Each says what it will do, and each has its own arrow. You can allow for the conversation and deny just once. The widest."],
+  ["B", "One bar, one scope", "The scope is written once and belongs to both. Compact, but allow and deny always share it."],
+  ["C", "Scope first, then the answer", "Reads in order: answer for this conversation, allow or deny. Both buttons stay plain."],
+  ["D", "One press for both", "Every answer is in view, so nothing has to be set first. Two lines tall, and easier to press the wrong one."],
+];
+const cards = {};
+const fresh = () => ({ mode: {}, what: {}, at: {}, own: {}, scope: { go: "chat", no: "chat" }, open: null, sub: false, rules: false, done: null });
+function make(id, pair, parts) { cards[id] = { id, pair, parts, ...fresh() }; }
+const rowsOf = (c) => c.parts.flatMap(([cmd, needs]) => needs.map((n) => ({ ...n, cmd }))).map((r, k) => ({ ...r, k, w: r.whats[c.what[k] ?? 0], p: r.places[c.at[k] ?? 0], m: MODES[c.mode[k]] ?? null }));
+
+// How long an answer is kept: "call", "chat", or the index of a permission set.
+const isSet = (s) => s !== "call" && s !== "chat";
+const scopeName = (s) => (s === "call" ? "once" : s === "chat" ? "this conversation" : `${SETS[s].name}, ${SETS[s].who}`);
+const kept = (s) => (s === "call" ? "this call only" : s === "chat" ? "for this conversation" : `added to ${SETS[s].name}, ${SETS[s].who}`);
+const setItems = (g) => SETS.map((s, k) => ({ v: String(k), t: `<code>${s.name}</code>, ${s.who}`, hint: s.t, g }));
+const scopeItems = () => [{ v: "call", t: "Once", hint: "this call only; nothing is kept" }, { v: "chat", t: "This conversation", hint: "until it ends" }, ...setItems("Change a permission set")];
+
+// --- one menu for every choice ---
+function itemsHtml(items, cur, attr) {
+  let g;
+  return items.map((i) => { const head = i.g !== g && i.g ? `<p>${i.g}</p>` : ""; g = i.g; return `${head}<button class="item ${i.icon ? "" : "plain"} ${i.tone ? `m-${i.tone}` : ""}" role="menuitemradio" aria-checked="${i.v === cur}" data-${attr}="${esc(i.v)}">${i.icon ? svg(i.icon) : ""}<b>${i.t}</b>${i.v === cur ? svg("tick") : ""}${i.hint ? `<small>${i.hint}</small>` : ""}</button>`; }).join("");
+}
+function menu(c, key, btn, inside, cls = "") {
+  const open = c.open === key;
+  return `<span class="has">${btn.replace("<button", `<button data-open="${key}" aria-haspopup="menu" aria-expanded="${open}"`)}${open ? `<div class="menu ${cls}" role="menu">${inside()}</div>` : ""}</span>`;
+}
+const modeItems = () => Object.entries(MODES).map(([v, m]) => ({ v, t: modeWord(m), hint: m.hint, icon: m.icon, tone: m.tone, g: m.g }));
+
+// A row's menu: its mode, and how long this row alone is kept.
+function rowMenu(c, r) {
+  const own = c.own[r.k];
+  if (c.sub) return `<button class="item back" data-back>${svg("back")}<b>Keep this row in</b></button>${itemsHtml(setItems(""), own, "own")}`;
+  const chip = (v, t, on) => `<button class="chip" role="menuitemradio" aria-checked="${on}" data-own="${v}">${t}</button>`;
+  return `${itemsHtml(modeItems(), c.mode[r.k], "mode")}<p>Keep this row for</p><div class="chips">${chip("same", "Same as the rest", !own)}${chip("call", "Once", own === "call")}${chip("chat", "This conversation", own === "chat")}<button class="chip" role="menuitem" data-sub aria-checked="${!!own && isSet(own)}">${own && isSet(own) ? `${SETS[own].name}, ${SETS[own].who}` : "Permission set"}${svg("next", "down")}</button></div>`;
+}
+function rowHtml(c, r) {
+  const m = r.m ?? UNSET, own = c.own[r.k];
+  const what = menu(c, `what${r.k}`, `<button class="word">${r.w[0]}${svg("down")}</button>`, () => itemsHtml(r.whats.map(([t], v) => ({ v: String(v), t, hint: v === 0 ? "what this call asked for" : v === 1 ? "narrower: other tools still ask" : "wider than this call asked for" })), String(c.what[r.k] ?? 0), "what"));
+  const where = menu(c, `at${r.k}`, `<button class="word at">${esc(r.p.t)}${svg("down")}</button>`, () => itemsHtml(r.places.map((p, v) => ({ v: String(v), t: esc(p.t) })), String(c.at[r.k] ?? 0), "at"));
+  const short = own ? `<em>${own === "call" ? "once" : own === "chat" ? "this conversation" : SETS[own].name}</em>` : "";
+  const button = `<button class="mode m-${m.tone}" aria-label="Permission: ${m.word}${own ? `, kept ${kept(own)}` : ""}">${svg(m.icon)}${modeWord(m)}${short}${svg("down")}</button>`;
+  const does = r.m ? { allow: "Goes ahead", ask: "You answer this call, and are asked again next time", deny: "Refused, and the command with it", auto: "auto decides", shared: "shared-only decides" }[c.mode[r.k]] : "ask-first asks";
+  const keeps = own ? `${r.m ? ", " : ". Your answer is kept "}${isSet(own) && r.m ? `and changes ${SETS[own].name} for ${SETS[own].t}` : isSet(own) ? `in ${SETS[own].name} for ${SETS[own].t}` : own === "call" && !r.m ? "for this call only" : kept(own)}` : "";
+  return `<div class="row m-${m.tone}">${svg(r.icon)}<div class="say">${what}<span class="in">${r.prep}</span>${where}</div>${menu(c, `mode${r.k}`, button, () => rowMenu(c, r), "end")}<span class="why">${does}${c.mode[r.k] === "ask" ? "" : keeps}</span></div>`;
+}
+
+// What the main button does, from how the rows are set.
+function outcome(c) {
+  const rows = rowsOf(c), some = rows.some((r) => r.m), unset = rows.some((r) => !r.m);
+  if (rows.some((r) => r.m?.tone === "deny")) return { verb: "Refuse", stop: true, note: "One part is denied, so the whole command is refused." };
+  if (rows.some((r) => !r.m || r.m.tone === "ask")) return { verb: "Allow", asks: true, note: some && unset ? "Allow and Deny answer the rows you have not set." : "" };
+  if (rows.some((r) => r.m.tone === "fn")) return { verb: "Continue", note: "A function decides before this runs." };
+  return { verb: "Run", note: "" };
+}
+// The rules an answer keeps, by where they go. Refusing never grants: a row nobody set then keeps nothing.
+function keeps(c, given, scope) {
+  const out = new Map(), stop = given === "allow" && outcome(c).stop;
+  rowsOf(c).filter((r) => r.m || !stop).forEach((r) => {
+    const s = c.own[r.k] ?? scope, m = r.m ?? MODES[given]; if (s === "call") return;
+    if (!out.has(s)) out.set(s, new Set());
+    r.w[1].forEach((l) => out.get(s).add(r.p.v === "**" ? `"${l}": "${m.rule}"` : `"${l}": { "${r.p.v}": "${m.rule}" }`));
+  });
+  return out;
+}
+const rulesHtml = (map) => (map.size ? `<div class="rules">${[...map].map(([s, l]) => `<div><small>${s === "chat" ? "This conversation" : `${SETS[s].name}, ${SETS[s].who}: ${SETS[s].file}`}</small>${[...l].map((x) => `<code>${esc(x)}</code>`).join("")}</div>`).join("")}</div>` : `<div class="rules"><small>Nothing is kept.</small></div>`);
+
+function footHtml(c) {
+  const o = outcome(c), go = `btn go${o.stop ? " stop" : ""}`, { go: g, no: n } = c.scope;
+  const cancel = `<button class="btn" data-end="cancel">Cancel</button>`, link = `<span class="links"><button class="link" data-rules aria-expanded="${c.rules}">${c.rules ? "Hide" : "Show"} rules</button></span>`;
+  const pick = (slot) => () => itemsHtml(scopeItems(), c.scope[slot], `scope-${slot}`);
+  const split = (slot, verb, cls) => `<span class="split"><button class="${cls}" data-end="${slot}">${verb}<em>${scopeName(c.scope[slot])}</em></button>${menu(c, `scope-${slot}`, `<button class="${cls}" aria-label="${verb}: how long to keep it">${svg("down")}</button>`, pick(slot), "end")}</span>`;
+  let main;
+  if (c.pair === "A") main = `<div class="foot">${split("go", o.verb, go)}${o.asks ? split("no", "Deny", "btn no") : cancel}${link}</div>`;
+  else if (c.pair === "B") main = `<div class="foot"><span class="bar"><button class="${go}" data-end="go">${o.verb}</button>${o.asks ? `<button class="btn no" data-end="no">Deny</button>` : ""}${menu(c, "scope-both", `<button class="btn">${scopeName(g)}${svg("down")}</button>`, () => itemsHtml(scopeItems(), g, "scope-both"), "end")}</span>${o.asks ? "" : cancel}${link}</div>`;
+  else if (c.pair === "C") main = `<div class="foot"><span class="for">Answer for ${menu(c, "scope-both", `<button class="btn pickr">${g === "call" ? "this call only" : scopeName(g)}${svg("down")}</button>`, () => itemsHtml(scopeItems(), g, "scope-both"))}</span><button class="${go}" data-end="go">${o.verb}</button>${o.asks ? `<button class="btn no" data-end="no">Deny</button>` : cancel}${link}</div>`;
+  else {
+    const line = (slot, verb, tone) => `<div class="press m-${tone}"><b>${svg(slot === "no" ? "shield" : "unlocked")}${verb}</b><button data-now="${slot}|call">Once</button><button data-now="${slot}|chat">This conversation</button>${menu(c, `scope-${slot}`, `<button>Permission set${svg("down")}</button>`, () => itemsHtml(setItems(`${verb}, and change`), "", `now-${slot}`), "end")}</div>`;
+    main = `<div class="presses">${line("go", o.verb, o.stop ? "deny" : o.verb === "Continue" ? "fn" : "allow")}${o.asks ? line("no", "Deny", "deny") : ""}</div>${o.asks ? "" : `<div class="foot">${cancel}</div>`}`;
+  }
+  const warn = c.pair === "D" ? [] : c.pair === "A" ? [[o.verb, g], ...(o.asks ? [["Deny", n]] : [])] : [["This", g]];
+  const changes = warn.filter(([, s]) => isSet(s)).map(([v, s]) => `<p class="fine warn">${v} changes ${SETS[s].t}: ${esc(SETS[s].file)}</p>`).join("");
+  return `${main}${changes}${o.note ? `<p class="fine${o.stop ? " bad" : ""}">${o.note}</p>` : ""}${c.rules && c.pair !== "D" ? (o.asks ? `<p class="fine">If you allow:</p>` : "") + rulesHtml(keeps(c, "allow", g)) : ""}`;
+}
+function draw(id, focus) {
+  const c = cards[id], box = document.getElementById(id), rows = rowsOf(c); let k = 0;
+  const line = c.parts.map(([cmd]) => `<span style="--h:var(--${cmd.hue})">${esc(cmd.text)}</span>`).join(" && ");
+  const parts = c.parts.map(([cmd, needs]) => `${c.parts.length > 1 ? `<div class="part" style="--h:var(--${cmd.hue})"><i></i>${esc(cmd.text)}</div>` : ""}${needs.map(() => rowHtml(c, rows[k++])).join("")}`).join("");
+  const d = c.done, end = d ? `<div class="done m-${d.tone}"><strong>${d.title}</strong><span>${d.how}</span><span class="links"><button class="link" data-again>Start over</button></span></div>${d.map.size ? rulesHtml(d.map) : ""}` : footHtml(c);
+  box.innerHTML = `<h4>${svg("shield")}Approve this command?<span>Bash</span></h4><div class="line">${line}</div><div${d ? ' inert style="opacity:.7"' : ""}>${parts}</div>${end}`;
+  const m = c.open && box.querySelector(".menu");
+  if (m) {
+    const r = m.getBoundingClientRect(), x = m.parentElement.getBoundingClientRect().left;
+    if (r.left < 10) { m.style.right = "auto"; m.style.left = `${10 - x}px`; } else if (r.right > innerWidth - 10) m.style.left = `${innerWidth - 10 - r.width - x}px`;
+    (focus && m.querySelector(focus) || m.querySelector("[aria-checked=true]") || m.querySelector("button")).focus({ preventScroll: true }); m.scrollIntoView({ block: "nearest" });
+  } else if (focus) box.querySelector(focus)?.focus({ preventScroll: true });
+}
+function finish(c, how, scope) {
+  const o = outcome(c), rows = rowsOf(c), map = how === "cancel" ? new Map() : keeps(c, how === "no" ? "deny" : "allow", scope);
+  const refused = how !== "go" || !!o.stop, fn = !refused && rows.some((r) => r.m?.tone === "fn"), all = [...new Set(rows.map((r) => c.own[r.k] ?? scope))];
+  c.done = { tone: refused ? "deny" : fn ? "fn" : "allow", title: refused ? "Refused" : fn ? "A function is checking it" : "Running", how: how === "cancel" ? "nothing kept" : all.length > 1 ? "rows kept for different times" : kept(all[0]), map }; c.open = null;
+}
+
+const BOTH = [[SED, [READ, WRITE]], [GIT, [PUSH]]];
+make("live", "A", BOTH);
+Object.assign(cards.live, { mode: { 0: "allow" }, own: { 0: "call" } });
+PAIRS.forEach(([v]) => make(`pair${v}`, v, [[SED, [WRITE]]]));
+document.getElementById("g1").innerHTML = PAIRS.map(([v, t, say]) => `<div class="opt"><h3>${v}. ${t}${v === "A" ? "<small>My pick</small>" : ""}</h3><p>${say}</p><div class="card" id="pair${v}"></div></div>`).join("");
+document.getElementById("picks").innerHTML = `<fieldset class="pick"><legend>Allow and Deny</legend>${PAIRS.map(([v, w]) => `<label><input type="radio" name="pair" id="pick-${v}" value="${v}"${v === "A" ? " checked" : ""}>${v}. ${w}</label>`).join("")}</fieldset>`;
+Object.keys(cards).forEach((id) => draw(id));
+
+document.getElementById("picks").addEventListener("change", (e) => { const c = cards.live; c.pair = e.target.value; c.open = null; c.scope.no = c.scope.go; draw("live"); });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".card button"), id = b?.closest(".card").id;
+  Object.values(cards).forEach((c) => { if (c.open && c.id !== id) { c.open = null; c.sub = false; draw(c.id); } });
+  const c = cards[id]; if (!c) return;
+  const d = b.dataset, was = c.open, k = was?.match(/\d+$/)?.[0]; let focus = was ? `[data-open="${was}"]` : null;
+  if (d.open) { c.open = was === d.open ? null : d.open; c.sub = false; focus = c.open ? null : `[data-open="${d.open}"]`; }
+  else if (d.sub !== undefined) { c.sub = true; focus = null; }
+  else if (d.back !== undefined) { c.sub = false; focus = "[data-sub]"; }
+  else if (d.own) { if (d.own === "same") delete c.own[k]; else c.own[k] = d.own; focus = isSet(d.own) && d.own !== "same" ? "[data-sub]" : `[data-own="${d.own}"]`; c.sub = false; }
+  else {
+    c.open = null;
+    if (d.mode) c.mode[k] = d.mode;
+    else if (d.what) c.what[k] = +d.what;
+    else if (d.at) c.at[k] = +d.at;
+    else if (d.scopeGo) c.scope.go = d.scopeGo;
+    else if (d.scopeNo) c.scope.no = d.scopeNo;
+    else if (d.scopeBoth) c.scope.go = c.scope.no = d.scopeBoth;
+    else if (d.rules !== undefined) { c.rules = !c.rules; focus = "[data-rules]"; }
+    else if (d.now || d.nowGo || d.nowNo) { const [slot, s] = d.now ? d.now.split("|") : d.nowGo ? ["go", d.nowGo] : ["no", d.nowNo]; finish(c, slot, s); focus = "[data-again]"; }
+    else if (d.end) { finish(c, d.end, c.scope[d.end] ?? "call"); focus = "[data-again]"; }
+    else if (d.again !== undefined) { Object.assign(c, fresh()); focus = "[data-end], [data-now]"; }
+  }
+  draw(id, focus);
+});
+document.addEventListener("keydown", (e) => {
+  const c = Object.values(cards).find((x) => x.open); if (!c) return;
+  if (e.key === "Escape" || e.key === "Tab") { const f = `[data-open="${c.open}"]`; c.open = null; c.sub = false; draw(c.id, f); if (e.key === "Escape") e.preventDefault(); return; }
+  if (!e.key.startsWith("Arrow")) return;
+  const items = [...document.querySelectorAll(`#${c.id} .menu button`)], i = items.indexOf(document.activeElement); e.preventDefault();
+  items[(i + (/Down|Right/.test(e.key) ? 1 : -1) + items.length) % items.length].focus();
+});
+}
+</script>
+</body>
+</html>

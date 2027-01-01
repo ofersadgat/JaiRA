@@ -1,12 +1,12 @@
 ---
-id: engineering/decisions/0036-one-message-asked-of-several-models
+id: engineering/decisions/0040-one-message-asked-of-several-models
 type: decision
 status: built
 updated: 2026-12-30
 decides_for: [ui/components/composer, ui/components/composer-setting-chip, ui/components/model-cascade, ui/components/concurrent-band]
 ---
 
-# 0036. One message asked of several models: each other model answers in a copy of the conversation, and one answer is gone on with
+# 0040. One message asked of several models: each other model answers in a copy of the conversation, and one answer is gone on with
 
 ## The person's words
 

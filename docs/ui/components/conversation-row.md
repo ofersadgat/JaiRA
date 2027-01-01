@@ -27,6 +27,7 @@ One line in the sidebar's list of conversations: a 7px dot at the left, filled b
 
 - **Line.** App text at the app base, padded 4px by 8px with 6px corners, parts 6px apart, on the sidebar's `--panel-2` ground.
 - **Mark.** A 7px circle that never shrinks: a 1px `--line` ring when read, filled `--accent` when the newest reply came after the person last read it. Both states keep the same size, so titles stay aligned.
+- **Unsent text.** A 12px pencil badge on the mark's lower right corner while the conversation's message box holds words that were not sent, on any of the person's devices. Its tooltip says `Unsent text in its message box`. The open conversation has none: its words are in the box on screen.
 - **Title.** Takes the spare width and ends in an ellipsis. A forked conversation starts with an 11px fork glyph in a 70% mix of `--accent` into `--dim`, 4px before the words.
 - **Project chip.** At the root only, before the time: the project's name in the data face at 0.79 of the data size, on a 16% wash of the project's hue with a 5px dot in the hue, fully rounded. The shared root wears grey.
 - **Time.** At the far right in `.app-secondary`: `now`, then minutes, hours and days. While the conversation is answering, a 12px turning ring in `--accent` stands in its place. A conversation that has not started shows what it is doing there instead: a 12px clock in `--warn` while it waits for a workspace with room (`Waiting for a workspace with room`), a turning ring in `--dim` while it is being placed (`Finding somewhere for it to run`).

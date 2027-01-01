@@ -281,6 +281,15 @@ export default async function greet(who: string) {
 - The browser lists the script as the workflow it is, and opens the script to
   edit it; the states it generates (`greet/call_0`, a phase, a fan-out) are
   never files, and are not listed.
+- `label` names a step: `llm("…", { label: "Draft" })` is the state
+  `greet/draft`, whatever calls are added above it. Without one it is
+  `call_<n>`, numbered in the order written.
+- `try … finally` works around calls as it does in JavaScript. Stopping a run
+  does not run the `finally`: a stopped run can be resumed, and is still in the
+  `try`.
+- `await sleep("2 days")`, or `await sleep({ until: "2027-01-04T09:00" })`, is a
+  step that waits. It ends at that moment whether or not JaiRA was open meanwhile; if
+  it was closed, the run goes on when it next opens.
 - A script and a state file defining the same state is an error — keep one.
 - A `.ts` without a `meta` among the workflows is a helper a script imports,
   not a workflow. A mount that names one by id still compiles it.
@@ -1813,6 +1822,64 @@ entry with the missing input named; what to do about a skipped producer is the
 author's decision (an `optional` input, a default, or a rule on the outcome).
 
 ---
+
+### 7.5 Waiting for an event: `on_event`
+
+`on_event(name, filter?)` waits for something to happen, and is that event:
+`{ name, payload, at }`. Automations (Settings → Tools → Automations) are rules
+of this form in one built-in workflow, and any workflow may have its own.
+Unlike `on_user_event` it is never answered `false` for being unattended.
+
+| Event | Its filter |
+| --- | --- |
+| `git.*`, `merge_request.*`, `pipeline.*` | `branch`, `remote`, `author`, `source_branch`, `target_branch`, each a glob or a list, as the event has them |
+| `task.finished`, `task.failed` | none |
+| `schedule.due` | `every`, or `at` with `days` |
+| `webhook.received` | `hook`, the webhook's name |
+
+#### At a time: `schedule.due`
+
+```jsonc
+{ "name": "mornings", "when": "on_event('schedule.due', { at: '09:00', days: 'mon-fri' })", "to": "triage" }
+{ "name": "hourly",   "when": "on_event('schedule.due', { every: '1h' })",                    "to": "sync" }
+```
+
+- `every` is a minute or longer, and is counted from when the rule was first
+  waited on. `at` is one time or a list, in this computer's time zone. `days` is
+  `mon-fri`, `weekdays`, `sat`, or a day of the month such as `1`; without it,
+  every day.
+- JaiRA has to be open. What passed while it was closed is ONE run when it
+  opens, and `payload.missed` says how many more went by. A time of day more
+  than 12 hours late is skipped.
+- `payload.date` is the day it was due.
+
+#### When something calls: `webhook.received`
+
+```jsonc
+{ "name": "deployed", "when": "on_event('webhook.received', { hook: 'deploys' })", "to": "check", "inputs": { "env": ".event.payload.body.env" } }
+```
+
+The automation's line shows the webhook's address, and so does
+`jaira webhook deploys`. Send a `POST` there; `payload` is
+`{ hook, method, query, headers, body, delivery_id? }`, with `body` read as JSON
+or a form when it is one, and as text otherwise.
+
+- **Whoever has the address can call it.** Keep it as you would a password.
+  *New address*, or `--new-address`, ends the old one.
+- **It is reached from this computer, and from your tailnet if you use one.**
+  For a service on the internet you publish it yourself, and only `/hook`: the
+  same port also answers your other machines. With Tailscale's Funnel, use a port
+  nothing else is served on, since Funnel makes everything on a port public:
+  `tailscale funnel --https=10000 --set-path=/hook http://127.0.0.1:47318/hook`,
+  with the port from the address JaiRA shows for `47318`. The public address is
+  then your machine's name, `:10000`, and the same path.
+- **The answers:** 202, it is kept and will be handled, even if JaiRA closes
+  first; 200 with `duplicate`, that delivery was taken already; 503, no rule
+  waits for this webhook; 404, no such address; 413, over 1 MiB; 429, more than
+  60 in a minute.
+- **What the body says is somebody else's words.** A prompt that includes it is
+  reading untrusted text. Give the step that reads it no more permission than it
+  needs.
 
 ## 8. Binding forms
 

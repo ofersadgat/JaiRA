@@ -219,7 +219,7 @@ export function Sheet({ children, dark }: { children: ReactNode; dark: boolean }
  * between the thread and the box, so the thread's fade into the ground is its own.
  *
  *   the words           row, centred, gap 8, app 11.5/12.5, --dim, tabular
- *   the mark            the pulse; waiting for you, or to ask the model again: the pause mark (13, --warn); checking with auto: the
+ *   the mark            the pulse; waiting for you, or to ask the model again: the pause mark (13, --warn; asleep, --dim); checking with auto: the
  *                       star (13, --accent)
  *   the verb            600, --accent (waiting for you, retrying: --warn)
  *   what it is on       the data voice, one line
@@ -227,7 +227,7 @@ export function Sheet({ children, dark }: { children: ReactNode; dark: boolean }
  */
 function LiveStatusWords({ status, grow }: { status: LiveStatus; grow: boolean }): JSX.Element {
   const t = useTokens();
-  const since = status.kind === "writing" || status.kind === "working" || status.kind === "retrying" ? undefined : status.since;
+  const since = status.kind === "writing" || status.kind === "working" || status.kind === "retrying" || status.kind === "asleep" ? undefined : status.since;
   // A retry counts down to its next try, off the same clock.
   const elapsed = useElapsed(status.kind === "retrying" ? status.nextAt : since, true);
   const figure = statusFigureOf(status, elapsed);
@@ -235,8 +235,8 @@ function LiveStatusWords({ status, grow }: { status: LiveStatus; grow: boolean }
   const what = statusWhatOf(status);
   return (
     <>
-      {tone === "you" || tone === "retry" ? <Icon name="pause" size={13} color={String(t.v("warn"))} /> : tone === "check" ? <Icon name="star" size={13} color={String(t.v("accent"))} /> : <Pulse />}
-      <Txt spec={{ ...LIVE_FACE, weight: 600, color: tone === "you" || tone === "retry" ? "warn" : "accent" }} flexShrink={0}>
+      {tone === "asleep" ? <Icon name="pause" size={13} color={String(t.v("dim"))} /> : tone === "you" || tone === "retry" ? <Icon name="pause" size={13} color={String(t.v("warn"))} /> : tone === "check" ? <Icon name="star" size={13} color={String(t.v("accent"))} /> : <Pulse />}
+      <Txt spec={{ ...LIVE_FACE, weight: 600, color: tone === "asleep" ? "dim" : tone === "you" || tone === "retry" ? "warn" : "accent" }} flexShrink={0}>
         {statusVerbOf(status)}
       </Txt>
       {what !== "" || grow ? (

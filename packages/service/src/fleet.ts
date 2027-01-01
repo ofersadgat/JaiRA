@@ -254,6 +254,14 @@ export class Fleet {
     return machineIdentity(this.options.baseDir);
   }
 
+  /** Where this engine's own listener is reached: on this machine, and on the tailnet while it is on one. */
+  listenedAt(): { local?: string; tailnet?: string } {
+    return {
+      ...(this.loopbackPort !== undefined ? { local: `http://127.0.0.1:${this.loopbackPort}` } : {}),
+      ...(this.tailnetState.state === "on" && this.tailnetState.url !== undefined ? { tailnet: this.tailnetState.url.replace(/\/$/, "") } : {}),
+    };
+  }
+
   /** This machine as others remember it. */
   selfPeer(): PeerMachine {
     const me = this.identity();
@@ -1017,6 +1025,13 @@ export class Fleet {
     const door = await this.port().door(base);
     if (door === base) return engineUrl;
     return `${door.replace(/^http/, "ws")}${parts[3] ?? "/engine"}`;
+  }
+
+  /** A path on another machine's listener (a phone's stream, decision 0039), as this process can reach it. */
+  async addressOn(machineId: string, path: string): Promise<string> {
+    const url = this.known().find((m) => m.id === machineId)?.url;
+    if (url === undefined) throw new Error(`${this.labelOf(machineId)} has not said where it can be reached`);
+    return this.reachable(url.replace(/\/engine$/, path));
   }
 
   // --- pairing, the shown side ------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connectEngine, whoAt } from "@jaira/service/engineClient";
 import { claimEngine, type EngineHost } from "@jaira/service/engineHost";
 import { listenNetwork, type NetworkListener } from "@jaira/service/engineNet";
+import { WEBHOOK_BODY_LIMIT, type WebhookRequest } from "@jaira/service/webhooks";
 import { machineIdentity, machineTags, updateMachineIdentity } from "@jaira/service/machine";
 import { MachineTokens } from "@jaira/service/machineTokens";
 
@@ -76,6 +77,30 @@ describe("the engine's network listener", () => {
     expect((await fetch(`${at}/artifact/${token}/project/Other.dc.html`)).status).toBe(404);
     expect((await fetch(`${at}/artifact/nope/project/Main.dc.html`)).status).toBe(404);
     expect((await fetch(`${at}/_blob/ffff`)).status).toBe(404);
+  });
+
+  it("hands a webhook's request over whole, and says no to what is not one", async () => {
+    await net!.close();
+    const got: WebhookRequest[] = [];
+    net = await listenNetwork({
+      host: host!,
+      identity: () => machineIdentity(base),
+      version: "0.2.0",
+      port: 0,
+      webhook: (request) => (got.push(request), { status: 202, said: { ok: true } }),
+    });
+    const at = `http://127.0.0.1:${net.port}/hook/w-1/deploys/tok_en-1`;
+    const answer = await fetch(`${at}?env=live`, { method: "POST", headers: { "content-type": "application/json", "X-Thing": "1" }, body: '{"é":1}' });
+    expect(answer.status).toBe(202);
+    expect(await answer.json()).toEqual({ ok: true });
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ workspace: "w-1", hook: "deploys", token: "tok_en-1", method: "POST", query: { env: "live" }, headers: { "x-thing": "1" } });
+    expect(got[0]!.body.toString("utf8")).toBe('{"é":1}');
+    // A page opened, a path of another shape, a body past the limit: none is handed over.
+    expect((await fetch(at)).status).toBe(405);
+    expect((await fetch(`http://127.0.0.1:${net.port}/hook/w-1/deploys`, { method: "POST" })).status).toBe(404);
+    expect((await fetch(at, { method: "POST", body: "x".repeat(WEBHOOK_BODY_LIMIT + 1) }).then((r) => r.status, () => 413))).toBe(413);
+    expect(got).toHaveLength(1);
   });
 
   it("admits a paired machine by its token, and carries large messages both ways", async () => {

@@ -33,6 +33,9 @@ import type {
   InstallCommandShown,
   GitCliName,
 } from "./executors";
+import type { ProtectedBranchesView } from "./config";
+import type { SandboxStatusView } from "./sandbox";
+import type { CommandDescription, DescriptionReach } from "./commandUses";
 import type { ForgeBranch, ForgeSignInOutcome, ForgeSignInPending, ForgeSignInStart, ForgeSignOutOutcome, RemoteStatusView } from "./forge";
 import type { ForgeRepositoriesView, WorkspaceCheckout, WorkspaceCreateRequest, WorkspaceFinished, WorkspacePlan, WorkspacePlanRequest, WorkspaceProgress } from "./workspaces";
 import type { JairaSettings } from "./settings";
@@ -57,7 +60,8 @@ import type { PermissionSetDecl } from "./permissionSets";
 import type { McpDetectedSource, McpToolsReport } from "./mcp";
 import type { PermissionSetsView, PermissionSetWriteKind } from "./permissionSetSettings";
 import type { OwnPermissionSet, PermissionSetScope, PermissionSetTree, PermissionSetTreeSet, PermissionStackView } from "./permissionSetTree";
-import type { EventsStatusView } from "./repoWatch";
+import type { MachinePhones, PhoneButton, PhoneStream } from "./phones";
+import type { EventsStatusView, WebhookAddress } from "./repoWatch";
 import type {
   BoardView,
   ChatThreadView,
@@ -224,6 +228,8 @@ export interface PendingApproval {
    * Absent when the call was judged by no stack (a state lowered before stacks, the built-ins alone).
    */
   layers?: ApprovalLayer[];
+  /** The project's own permission functions — what a row of the card can be handed to, beside auto. */
+  functions?: string[];
   /**
    * The layer "Add to" starts on (§2.8): this project's newest standing layer for the bucket, else the
    * set that asked, else the newest layer that can be written. Absent when none can.
@@ -300,9 +306,20 @@ export interface ApprovalLayer {
 /** How long an approval answer applies (upstream's PermissionScope). */
 export type ApprovalScope = "once" | "session" | "workflow-run" | "always";
 
+/** What a person said a command does with its files, and where to keep it. */
+export interface DescribeCommandRequest {
+  project?: ProjectRef;
+  /** The conversation: whose word it is for `conversation`, and whose waiting calls are judged again. */
+  taskId: string;
+  command: string;
+  description: CommandDescription | null;
+  reach: DescriptionReach;
+}
+
 export interface SubmitApprovalRequest {
   requestId: string;
-  decision: "allow" | "deny";
+  /** `continue`: a row was handed to a permission function, which is asked now (see {@link answers}). */
+  decision: "allow" | "deny" | "continue";
   /** Defaults to `once` — the narrowest answer. */
   scope?: ApprovalScope;
   /**
@@ -1956,6 +1973,8 @@ export interface IpcContract {
    */
   "draft:get": { request: { key: string; taskId?: string; project?: string }; response: { text: string; at: number } | null };
   "draft:put": { request: { key: string; taskId?: string; text: string; project?: string }; response: void };
+  /** The conversations, by task id, whose composer holds words not sent — on every machine: the mark on a conversation's row. */
+  "draft:list": { request: void; response: string[] };
   /**
    * Where a window stands, kept for its device (decision 0018 §9): written as it moves; read by a window
    * opening with nothing of its own, which stands where the device's most recently used one did.
@@ -2251,7 +2270,7 @@ export interface IpcContract {
    */
   "chat:cancel": { request: { taskId: string; project?: string }; response: { canceled: boolean } };
   /**
-   * Go on with ONE of the models a conversation is being asked of (decision 0036): `with` is the task it
+   * Go on with ONE of the models a conversation is being asked of (decision 0040): `with` is the task it
    * answered in — the conversation itself, or one of its copies (`TaskMeta.asked`). The others are stopped
    * and kept, to read; the next message goes to this one alone. Answers with the task that is the
    * conversation from here: the copy, when a copy was chosen, which takes the conversation's name and
@@ -2281,6 +2300,12 @@ export interface IpcContract {
    * in it again takes it up from there. `ended: false` for one that is not a program, or already ended.
    */
   "chat:end": { request: { taskId: string; project?: string }; response: { ended: boolean } };
+  /** The phones this machine and the paired ones hold (decision 0039). Looked for at each ask. */
+  "phone:list": { request: void; response: MachinePhones[] };
+  /** Start or stop an emulator, or press one of a phone's own buttons. `machine` absent: this one. */
+  "phone:act": { request: { machine?: string; phone: string; act: PhoneButton | "start" | "stop" }; response: null };
+  /** Watch a phone: where its picture comes from and the touches go. `look`: the picture alone. */
+  "phone:watch": { request: { machine?: string; phone: string; look?: boolean }; response: PhoneStream };
   /**
    * A task's terminals (decision 0028): every command its agents ran through JaiRA's `shell`, and
    * every one the person ran in its workspace, that the engine still keeps — oldest first. This
@@ -2896,13 +2921,15 @@ export interface IpcContract {
    * those `keys` name (`width`, or `width @ place`, as {@link PermissionStackView.runtime} lists them),
    * or every one when `keys` is absent (`clear`). Answers what is kept after.
    */
-  "permissionSets:forgetRuntime": { request: { project?: ProjectRef; taskId: string; keys?: string[] }; response: Record<string, "allow" | "deny"> };
+  "permissionSets:forgetRuntime": { request: { project?: ProjectRef; taskId: string; keys?: string[] }; response: Record<string, string> };
   /**
    * What Settings → Tools → Events shows (decision 0010 §2): the project's git remotes from its own
    * `.git/config` — or the shared root's, with no project named — each with its connection and how
    * the repository watcher stands with it, and what has arrived per event. Read-only; asks no forge.
    */
   "events:status": { request: { project?: ProjectRef; machine?: string }; response: EventsStatusView };
+  /** Where one of a project's webhooks is reached (decision 0038); `renew` gives it a new address, ending the old one. */
+  "events:webhook": { request: { project?: ProjectRef; machine?: string; hook: string; renew?: boolean }; response: WebhookAddress };
   /**
    * The notices the events tasks posted in this process, oldest first — the backlog a window reads
    * once before following `notice:posted`. Machine-wide: every open project's, and Shared's.
@@ -3143,6 +3170,15 @@ export interface IpcContract {
   /** The repositories every signed-in forge connection can reach, for Open's project list. */
   "forge:repositories": { request: { search?: string; machine?: string }; response: ForgeRepositoriesView };
   /** A forge repository's branches. */
+  /**
+   * Say what a command does with its files (`commandUses.ts`) — `null` takes back what was said there.
+   * It allows nothing: calls waiting on the person are judged again by it, and redrawn.
+   */
+  "permissions:describeCommand": { request: DescribeCommandRequest; response: void };
+  /** What the project protects now, and what each source said — Settings' protected branches. */
+  "permissions:protectedBranches": { request: { project?: ProjectRef }; response: ProtectedBranchesView };
+  /** Which sandboxes can hold a command on the machine asked (decision 0036), and why one cannot. */
+  "sandbox:status": { request: { machine?: string }; response: SandboxStatusView };
   "forge:branches": { request: { host: string; project: string; machine?: string }; response: ForgeBranch[] };
   /** A workspace's branches, what is uncommitted in it, and who else is at work there (the composer's branch menu). */
   "workspace:branches": { request: { project: string; asking?: string }; response: WorkspaceBranches };
@@ -3238,6 +3274,7 @@ export const IPC_CHANNELS = [
   "lazy:value",
   "draft:get",
   "draft:put",
+  "draft:list",
   "window:keep",
   "window:last",
   "layout:get",
@@ -3282,6 +3319,9 @@ export const IPC_CHANNELS = [
   "chat:queueAct",
   "task:interrupt",
   "chat:end",
+  "phone:list",
+  "phone:act",
+  "phone:watch",
   "terminal:list",
   "terminal:read",
   "terminal:input",
@@ -3372,6 +3412,7 @@ export const IPC_CHANNELS = [
   "permissionSets:saveStack",
   "permissionSets:forgetRuntime",
   "events:status",
+  "events:webhook",
   "notices:list",
   "desktop:driving",
   "desktop:stop",
@@ -3490,6 +3531,9 @@ export const IPC_CHANNELS = [
   "placement:view",
   "files:browse",
   "forge:repositories",
+  "permissions:describeCommand",
+  "permissions:protectedBranches",
+  "sandbox:status",
   "forge:branches",
   "workspace:branches",
   "workspace:switchBranch",

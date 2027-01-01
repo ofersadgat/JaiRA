@@ -1,5 +1,5 @@
 /**
- * One message asked of several models (decision 0036), in the real app with scripted answers (it spends
+ * One message asked of several models (decision 0040), in the real app with scripted answers (it spends
  * nothing): the composer's `+`, the answers beside each other, "Reply to all", and going on with one. What
  * each piece works out is `askedModels.test.ts`'s and `askSeveralModels.test.ts`'s; this is that a press
  * does what it says, and what it looks like.

@@ -221,12 +221,12 @@ describe("what the person answered for this run, read back from the record", () 
     const remembered = approvalResultEntries("approve_1", "t1", { decision: "allow", scope: "workflow-run", remember: ["git"], by: "person", waitedMs: 1 }, 2).record;
     const once = approvalCallEntries("approve_2", "t2", { tool: "shell", command: "ls", parts }, 3).record;
     const onceAnswer = approvalResultEntries("approve_2", "t2", { decision: "allow", scope: "once", by: "person", waitedMs: 1 }, 4).record;
-    expect(rememberedAnswersOf([call, remembered, once, onceAnswer])).toEqual([{ parts, decision: "allow", remember: ["git"] }]);
+    expect(rememberedAnswersOf([call, remembered, once, onceAnswer])).toEqual([{ parts, decision: "allow", remember: ["git"], at: 2 }]);
   });
 
   it("is each ROW answered past its call, as the one part it was about — a deny as well as an allow, at its place", () => {
-    const part = (subject: string, widths: string[], within?: number): object => ({ span: { start: 0, end: 1 }, matched: [], text: subject, kind: "command", subject, verdict: "asks", decidedBy: { source: "permissionSet", reason: "" }, widths, ...(within !== undefined ? { within } : {}) });
-    const parts = { line: "npm run build", dialect: "posix", verdict: "asks", parts: [part("runner:npm", ["runner:npm"]), part("npm run build", ["npm run build", "npm"], 0), part("script", ["script"], 1)] } as never;
+    const part = (subject: string, widths: string[], within?: number, at?: string): object => ({ span: { start: 0, end: 1 }, matched: [], text: subject, kind: "command", subject, verdict: "asks", decidedBy: { source: "permissionSet", reason: "" }, widths, ...(within !== undefined ? { within } : {}), ...(at !== undefined ? { where: { kind: "path", at, widths: [{ width: "folder", place: at }] } } : {}) });
+    const parts = { line: "npm run build", dialect: "posix", verdict: "asks", parts: [part("runner:npm", ["runner:npm"]), part("npm run build", ["npm run build", "npm"], 0, "packages"), part("script", ["script"], 1)] } as never;
     const call = approvalCallEntries("approve_1", "t1", { tool: "shell", command: "npm run build", parts }, 1).record;
     const rows = [
       { part: 0, decision: "allow" as const, reach: "once" as const },
@@ -236,14 +236,21 @@ describe("what the person answered for this run, read back from the record", () 
     const answered = approvalResultEntries("approve_1", "t1", { decision: "deny", scope: "workflow-run", answers: rows, by: "person", waitedMs: 1 }, 2).record;
     const read = rememberedAnswersOf([call, answered]);
     // The once row is not remembered; each other row alone, judged under nothing (`within` dropped).
-    expect(read.map((r) => [(r.parts as unknown as { parts: Array<{ subject: string; within?: number }> }).parts, r.decision, r.remember, r.place])).toEqual([
-      [[{ ...(part("npm run build", ["npm run build", "npm"]) as object) }], "allow", ["npm"], "packages"],
-      [[{ ...(part("script", ["script"]) as object) }], "deny", [], undefined],
+    expect(read.map((r) => [(r.parts as unknown as { parts: Array<{ subject: string; within?: number }> }).parts, r.decision, r.lines, r.at])).toEqual([
+      [[{ ...(part("npm run build", ["npm run build", "npm"], undefined, "packages") as object) }], "allow", { npm: { packages: "allow" } }, 2],
+      [[{ ...(part("script", ["script"]) as object) }], "deny", { script: { "**": "deny" } }, 2],
     ]);
     // And the hub remembers them again as the person left them.
     const hub = new ApprovalHub();
     hub.rememberAgain("t1", read as never);
     expect(hub.grants("t1").list()).toEqual({ "npm @ packages": "allow", script: "deny" });
+    // What was let go of after it was given stays let go of; what was given since does not.
+    const after = new ApprovalHub();
+    after.rememberAgain("t1", read, { keys: { script: 3, "npm @ packages": 1 } });
+    expect(after.grants("t1").list()).toEqual({ "npm @ packages": "allow" });
+    const none = new ApprovalHub();
+    none.rememberAgain("t1", read, { all: 2 });
+    expect(none.grants("t1").list()).toEqual({});
   });
 });
 

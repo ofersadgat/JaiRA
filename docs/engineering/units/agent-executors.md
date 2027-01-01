@@ -7,8 +7,8 @@ implements: [product/bring-your-own-models-and-agents, product/work-inside-wsl, 
 layer: core
 owns_contracts: []
 requires: [engineering/units/process-exec, engineering/units/secret-chain, engineering/units/host-tools]
-implemented_by: [packages/runtime/src/agents.ts, packages/runtime/src/agentTools.ts, packages/runtime/src/genericAgent.ts, packages/runtime/src/executors.ts]
-verified_by: [packages/runtime/test/agents.test.ts, packages/runtime/test/agentToolPlan.test.ts, packages/runtime/test/codexBridge.e2e.test.ts, packages/runtime/test/genericAgent.test.ts, packages/runtime/test/genericBridge.e2e.test.ts, packages/runtime/test/executors.test.ts, packages/cli/test/genericAgent.e2e.test.ts]
+implemented_by: [packages/runtime/src/agentHold.ts, packages/runtime/src/agents.ts, packages/runtime/src/agentTools.ts, packages/runtime/src/genericAgent.ts, packages/runtime/src/executors.ts]
+verified_by: [packages/runtime/test/agentHold.test.ts, packages/runtime/test/agents.test.ts, packages/runtime/test/agentToolPlan.test.ts, packages/runtime/test/codexBridge.e2e.test.ts, packages/runtime/test/genericAgent.test.ts, packages/runtime/test/genericBridge.e2e.test.ts, packages/runtime/test/executors.test.ts, packages/cli/test/genericAgent.e2e.test.ts]
 siblings: [engineering/units/model-routing, engineering/units/executor-tree, engineering/units/tool-policy, engineering/units/process-claims]
 ---
 
@@ -95,6 +95,7 @@ It deliberately does not own:
 | Codex cannot finish the bridge's handshake within 30 s | the server is `required`, so codex refuses to start and exits 1 with `required MCP servers failed to initialize` | run the state again | the state fails |
 | Codex's installed version reads the MCP override differently from 0.147.0 | measured against 0.147.0 only; a version that ignored `approval_mode = "approve"` would cancel every call again, and the agent would say so in its answer | re-measure with a real run against the new version, as the 2026-09-22 note of decision 0007 describes | the agent reports its tool calls cancelled |
 | A state declares no permission set, or runs from a snapshot pinned before the list form was removed | no permission set marks on its block, so the call reaches the agent untouched: claude keeps every built-in under the gate, codex its configured sandbox | write a permission set on the state; start a pinned task again | the agent has its own tools |
+| The sandbox is on ([0036](../decisions/0036-sandbox.md)) | no agent keeps a shell of its own, with a permission set or none: `withHeldTools` hands over JaiRA's, codex is started with `CODEX_SEALED` and does not read the person's `config.toml`, and a CLI whose tools cannot be switched off is refused | turn the sandbox off to run such an agent | the agent runs its commands through JaiRA's shell |
 | A probe names an executor that does not exist | the app refuses `unknown executor '<name>'` | none | an error notice |
 
 ## The one budget is the probe's timeout

@@ -36,7 +36,9 @@ import {
   type ProcessRow,
   type ReadSettingsRequest,
   type ScreenPicture,
+  type ScreenElement,
   type ScreenshotRequest,
+  type ScreenTextRequest,
   type ServiceAction,
   type ServiceRow,
   type SoftwareKind,
@@ -706,6 +708,82 @@ switch ([string]$A.action) {
 const WINDOW_PID = `
 ${DESK_TYPE}
 Out-Result @{ pid = [JairaDesk]::PidOf([long]$A.windowId); exists = [JairaDesk]::Exists([long]$A.windowId) }
+`;
+
+/**
+ * What a window tells a screen reader (UI Automation): each named control inside the region, once. On a
+ * whole monitor only what is not covered: the window at a control's middle has to be its own. A window
+ * that does not answer is left out rather than waited for past the script's own time.
+ */
+const SCREEN_TEXT = `
+${DESK_TYPE}
+${DPI_AWARE}
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+public static class JairaRead {
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int max);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  public static bool More;
+  // A box that hides what is typed, by either of the ways Windows has to say so: its reader's word, and the box's own style.
+  static bool Hides(AutomationElement.AutomationElementInformation c) {
+    if (c.IsPassword) return true;
+    var h = new IntPtr(c.NativeWindowHandle); if (h == IntPtr.Zero) return false;
+    var name = new System.Text.StringBuilder(256); GetClassName(h, name, 256);
+    if (name.ToString().IndexOf("edit", StringComparison.OrdinalIgnoreCase) < 0) return false;
+    if ((GetWindowLong(h, -16) & 0x20) != 0) return true;
+    IntPtr shown; return SendMessageTimeout(h, 0xD2, IntPtr.Zero, IntPtr.Zero, 2, 200, out shown) == IntPtr.Zero || shown != IntPtr.Zero;
+  }
+  public static List<object[]> Read(IntPtr[] tops, bool uncovered, double left, double top, double right, double bottom, int limit) {
+    var rows = new List<object[]>(); var seen = new HashSet<string>(); More = false;
+    var cache = new CacheRequest(); cache.AutomationElementMode = AutomationElementMode.Full;
+    foreach (var p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty, AutomationElement.IsPasswordProperty, AutomationElement.NativeWindowHandleProperty, AutomationElement.IsValuePatternAvailableProperty }) cache.Add(p);
+    foreach (var h in tops) {
+      AutomationElementCollection found;
+      try { using (cache.Activate()) found = AutomationElement.FromHandle(h).FindAll(TreeScope.Subtree, Automation.ControlViewCondition); } catch { continue; }
+      foreach (AutomationElement e in found) {
+        try {
+          var c = e.Cached; var r = c.BoundingRectangle;
+          if (c.IsOffscreen || r.IsEmpty) continue;
+          double x = r.X + r.Width / 2, y = r.Y + r.Height / 2;
+          if (x < left || y < top || x >= right || y >= bottom) continue;
+          bool hides = Hides(c);
+          // Its name too: some programs name a box by what is in it.
+          string text = hides ? "(hidden)" : (c.Name ?? "");
+          if (!hides && (bool)e.GetCachedPropertyValue(AutomationElement.IsValuePatternAvailableProperty)) {
+            string held = ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).Current.Value ?? "";
+            if (held.Length > 0 && held != text) text = text.Length > 0 ? text + ": " + held : held;
+          }
+          text = text.Trim(); if (text.Length == 0) continue; if (text.Length > 500) text = text.Substring(0, 500) + "\u2026";
+          if (uncovered) { var at = GetAncestor(WindowFromPoint(new POINT { X = (int)x, Y = (int)y }), 2); if (at != h) continue; }
+          string kind = c.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant();
+          if (!seen.Add(text + "|" + (int)x + "|" + (int)y)) continue;
+          if (rows.Count >= limit) { More = true; return rows; }
+          rows.Add(new object[] { kind, text, (int)Math.Round(x), (int)Math.Round(y) });
+        } catch { }
+      }
+    }
+    return rows;
+  }
+}
+'@
+$tops = @()
+if ($null -ne $A.windowId) {
+  if (-not [JairaDesk]::Exists([long]$A.windowId)) { Out-Refusal "there is no window $($A.windowId) — list_windows lists them"; return }
+  $tops = @([IntPtr][long]$A.windowId)
+} else {
+  $tops = @(foreach ($line in [JairaDesk]::List()) { $f = $line -split '\\|', 9; if ($f[3] -ne '1') { [IntPtr][long]$f[0] } })
+}
+$g = $A.region
+$rows = [JairaRead]::Read([IntPtr[]]$tops, ($null -eq $A.windowId), [double]$g.x, [double]$g.y, [double]($g.x + $g.width), [double]($g.y + $g.height), [int]$A.limit)
+Out-Result @{ more = [JairaRead]::More; elements = @(foreach ($r in $rows) { @{ kind = $r[0]; text = $r[1]; x = $r[2]; y = $r[3] } }) }
 `;
 
 const SCREENSHOT = `
@@ -2042,6 +2120,11 @@ Out-Result @{ exit_code = 0; output = $(if ($now.Count -gt 0) { 'installed now: 
         ...(shot.stale === true ? { stale: true } : {}),
       };
     });
+  }
+
+  async screenText(request: ScreenTextRequest): Promise<{ elements: ScreenElement[]; more: boolean }> {
+    const read = await ps<{ elements: ScreenElement | ScreenElement[] | null; more: boolean }>(SCREEN_TEXT, request, { timeoutMs: 45_000 });
+    return { elements: listOf<ScreenElement>(read.elements), more: read.more };
   }
 
   async input(steps: readonly InputStep[], guarded: readonly number[], options: InputOptions = {}): Promise<InputDone> {

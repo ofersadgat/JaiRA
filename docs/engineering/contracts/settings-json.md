@@ -175,6 +175,8 @@ Resolving an overlay into a tree and what each level does belong to [executor-tr
 | `artifacts.askAboveBytes` | non-negative integer | no, default `4194304` | producing more than this asks a person; `0` never asks |
 | `processes.stopIdleAfterMinutes` | non-negative integer | no, default `0` | stop a session's background process idle this many minutes: nothing in its tree listens on a port, it has used no CPU, and nothing runs in the task; `0` never ([decision 0032](../decisions/0032-background-commands.md), ruling 9) |
 | `processes.backgroundLimit` | non-negative integer | no, default `0` | how many background processes a session may have running; past it `run_in_background` is refused and the running ones listed; `0` no limit |
+| `sandbox.provider` | `"off"` or `"mxc"` | no, default `"off"` | what holds the commands JaiRA's own shell runs to their permission set while they run ([decision 0036](../decisions/0036-sandbox.md)); one that cannot be held is refused, never run without it |
+| `sandbox.limits.reading`, `.writing`, `.sites`, `.localhost`, `.clipboard` | boolean | no, default `true` | `false` switches that one limit off. A name it does not know is refused |
 | `project.icon` | non-empty string, or `false` | no | the picture that stands for the project wherever it is named: a file in it, as a path from its root (`.svg`, `.png`, `.webp`, `.jpg`, `.gif`, at most 256 KiB), or `false` for none, its two letters; absent, the engine looks in the places an icon conventionally lives (`.jaira`, the root, `assets`, `public`, `static`, `resources`, `icons`, `build`, `electron`, `src-tauri/icons`, `app`, `src/app`, `src/assets`, `docs`, `.github`, then the same under each of `packages/*` and `apps/*`) for a file named `icon`, `app-icon`, `logo`, `apple-touch-icon` or `favicon`; a named file that is missing or not a picture is no icon, not the one that would have been found |
 | `storage.journal`, `storage.conversations`, `storage.tasks`, `storage.artifacts` | `"file"` or `"db"` | no, default `"db"` | `file` also writes that concern to files as each change is saved, and imports them at open when they moved; `db` keeps it in the database alone, which is the truth either way ([decision 0018](../decisions/0018-one-truth-per-side.md) §11). The retired `"both"` is read as `"file"`; the modes are [storage-policy](../units/storage-policy.md) |
 | `storage.format` | `"claude"` or `"codex"` | no, default `"claude"` | the line shape a file-backed conversation is written in |
@@ -218,6 +220,8 @@ A command rule has no place here. What a command may run is a line under the `sh
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `permissions.layers.<bucket>` | `string[]` | no | references, oldest first: `["$/permission-sets/project/build-safe"]` |
+| `permissions.protectedBranches` | `{defaultBranch?: boolean, forge?: boolean, also?: string[]}` | no | what `$UNPROTECTED` leaves out: the default branch and those GitLab or GitHub protects, both on unless `false`, and `also`, names and prefixes: `["develop", "release/**"]` |
+| `permissions.commands.<command>` | `{first?, last?, words?, flags?}` | no | what a command does with its files, each `none`, `read`, `write`, `read-write` or `run`, and a flag also `switch`: `{"pandoc": {"words": "read", "flags": {"-o": "write"}}}`. It allows nothing |
 
 ### The integrations block names forges, never holds a token, and refuses what it does not know
 

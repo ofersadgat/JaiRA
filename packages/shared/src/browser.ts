@@ -51,6 +51,8 @@ export * from "./unifiedDiff";
 export * from "./grammars";
 export * from "./userEvents";
 export * from "./events";
+export * from "./eventGuards";
+export * from "./schedules";
 export * from "./automations";
 export * from "./repoWatch";
 export * from "./adopt";
@@ -69,15 +71,20 @@ export * from "./permissionSets";
 export * from "./securityProfiles";
 export * from "./permissionLayers";
 export * from "./permissionSetTree";
+export * from "./machineAddress";
+export * from "./phones";
 export * from "./places";
 export * from "./commandRunners";
 export * from "./mcp";
 export * from "./permissionSetBuckets";
 export * from "./commandParts";
+export * from "./permissionAnswers";
+export * from "./commandUses";
 export * from "./shellCommand";
 export * from "./shellVariables";
 export * from "./terminals";
 export * from "./processes";
+export * from "./sandbox";
 export * from "./shellTables";
 export * from "./systemCommands";
 export * from "./changeLog";
@@ -92,6 +99,8 @@ export { DEFAULT_SMART_PROMPT } from "./config";
 // Which events are on — what Settings → Tools → Events and Automations read of the merged document.
 export { isEventEnabled, enabledEvents, type JairaEventsConfig, type JairaEventSetting, type EnabledEvent } from "./config";
 export type { JairaEngineConfig } from "./config";
+// Which branches a project protects — Settings → Tools → Protected branches.
+export { mergeConfigLayers, protectedBranchProblem, protectedBranchesOf, type ProtectedBranchesConfig, type ProtectedBranchesView } from "./config";
 // Which workflow a conversation runs (decision 0021) — the Chat room and Settings → Runs read it.
 export { DEFAULT_CONVERSATIONS, conversationWorkflowOf, type JairaConversationsConfig } from "./config";
 // An agent's shell setting, checked where it is chosen as where it is read (decision 0030).

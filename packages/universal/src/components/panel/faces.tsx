@@ -9,6 +9,7 @@ import { ProcessGlyph } from "../process/ProcessBits";
 import { ProcessCard, useTerminalProcess } from "../process/ProcessCard";
 import { ProcessTaskView } from "../process/ProcessTaskView";
 import { TerminalView } from "../terminal/TerminalView";
+import { PhonesTab } from "../phone/PhonesTab";
 import { TerminalsTab } from "../terminal/TerminalsTab";
 import { runningOf } from "../terminal/useTerminal";
 import { View } from "@tamagui/core";
@@ -471,6 +472,8 @@ export function faceOf(host: FaceHost, entry: PanelEntry, headOnly = false): Pan
             return <HeldView held={host.held} onOpen={(item) => pushPreview(host, item as PinnedValue)} onDrop={(item) => host.unhold(item as PinnedValue)} dropIcon={(item) => dropIcon(host)(item as PinnedValue)} />;
           case "terminals":
             return <TerminalsTab taskId={detail.taskId} project={project} onOpen={(terminal) => host.onStack((was) => push(was, terminalEntryOf({ ...terminal, project })))} />;
+          case "phones":
+            return <PhonesTab taskId={detail.taskId} />;
           case "configuration":
             // The conversation is the main view's already, so "open it" has nowhere else to go.
             return isEventsTask(detail) ? host.automationsOf(project, () => undefined) : null;
@@ -489,11 +492,12 @@ export function faceOf(host: FaceHost, entry: PanelEntry, headOnly = false): Pan
           tab("changes", "Changes"),
           tab("held", "Held", host.held.length > 0 ? { count: host.held.length } : {}),
           terminalsTab(runningOf(terminals.listOf(entry.taskId))),
+          tab("phones", "Phones"),
           ...(isEventsTask(detail) ? [tab("configuration", "Automations")] : []),
         ],
         tab: entry.tab,
         body: body(),
-        scroll: entry.tab !== "steps" || detail === null,
+        scroll: (entry.tab !== "steps" && entry.tab !== "phones") || detail === null,
       };
     }
 
@@ -514,9 +518,12 @@ export function faceOf(host: FaceHost, entry: PanelEntry, headOnly = false): Pan
             <ChangesPanel taskId={entry.taskId} project={project} signal={`${detail?.status}:${detail?.timeline.length}`} onOpenTask={(taskId) => openTask(host, taskId, project)} />
           ) : entry.tab === "terminals" ? (
             <TerminalsTab taskId={entry.taskId} project={project} onOpen={(terminal) => host.onStack((was) => push(was, terminalEntryOf({ ...terminal, project })))} />
+          ) : entry.tab === "phones" ? (
+            <PhonesTab taskId={entry.taskId} />
           ) : (
             <HeldView held={host.held} onOpen={(item) => pushPreview(host, item as PinnedValue)} onDrop={(item) => host.unhold(item as PinnedValue)} dropIcon={(item) => dropIcon(host)(item as PinnedValue)} />
           ),
+        scroll: entry.tab !== "phones",
       };
     }
 

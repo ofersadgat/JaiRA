@@ -461,7 +461,7 @@ export function PermissionBoard({ board, order, onToggle, onCommit, onLayers, on
                   if (act === "remove") return layers.holdsLines(layer) ? setLayerAsk({ kind: "remove", layer }) : runLayer(() => layers.remove(layer), `${layer.label} taken off this conversation.`);
                   if (act === "save") return setLayerAsk({ kind: "save", layer, name: "", where: layers.saveTo.find((each) => each.layer === "project")?.layer ?? layers.saveTo[0]?.layer });
                   if (act === "clear") return runLayer(() => layers.clear(), "This conversation's own lines cleared.");
-                  if (act === "forget") return runLayer(() => layers.forget(), "This run's answers forgotten.");
+                  if (act === "forget") return runLayer(() => layers.forget(), "This conversation's answers forgotten.");
                   if (act === "unpin") return runLayer(() => layers.unpin(layer), `${layer.label} unpinned from this project.`);
                 }}
               />
@@ -1258,7 +1258,7 @@ function LayerHead({
     ...(acts.move ? [{ act: "earlier" as const, words: "Move earlier" }, { act: "later" as const, words: "Move later" }] : []),
     ...(acts.save && host.saveTo.length > 0 ? [{ act: "save" as const, words: "Save as a set…" }] : []),
     ...(acts.clear ? [{ act: "clear" as const, words: "Clear its lines" }] : []),
-    ...(acts.forget ? [{ act: "forget" as const, words: "Forget this run's answers" }] : []),
+    ...(acts.forget ? [{ act: "forget" as const, words: "Forget this conversation's answers" }] : []),
     ...(acts.unpin ? [{ act: "unpin" as const, words: "Unpin from this project" }] : []),
     ...(acts.remove ? [{ act: "remove" as const, words: "Remove from this conversation", bad: true }] : []),
   ];

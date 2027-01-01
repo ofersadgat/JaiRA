@@ -2,13 +2,13 @@
 id: ui/components/markdown-view
 type: ui-component
 status: shipped
-updated: 2026-10-01
+updated: 2026-12-30
 realizes: [ux/patterns/one-document-several-readings, ux/patterns/fold-to-a-summary-expand-in-place, ux/patterns/absence-is-stated]
 serves: [product/read-what-work-produced, product/chat-with-agents, product/keep-process-and-description-in-step]
 surfaces: [ui/surfaces/files-view, ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context, ui/surfaces/context-panel, ui/surfaces/gate-modal, ui/surfaces/settings-appearance]
 reuses: [ui/components/value-view, ui/components/code-view]
-implemented_by: [packages/universal/src/components/Markdown.tsx, packages/app/src/renderer/markdownParse.ts, packages/app/src/renderer/markdown.tsx]
-verified_by: [packages/app/test/markdown.test.ts, packages/app/test/documents.test.ts, packages/app/shots/parityWorld.mts#files-markdown, packages/app/shots/parityWorld.mts#conversation, packages/client/src/specimens/registry.tsx#markdown, packages/client/src/specimens/valueSpecimens.tsx#markdown-images]
+implemented_by: [packages/universal/src/components/Markdown.tsx, packages/universal/src/components/MathShape.tsx, packages/app/src/renderer/markdownParse.ts, packages/app/src/renderer/mathParse.ts, packages/app/src/renderer/mathTypeset.ts, packages/app/src/renderer/mathSelection.ts, packages/app/src/renderer/markdown.tsx]
+verified_by: [packages/app/test/markdown.test.ts, packages/app/test/math.test.ts, packages/app/test/mathSelection.test.ts, packages/app/test/documents.test.ts, packages/app/shots/parityWorld.mts#files-markdown, packages/app/shots/parityWorld.mts#conversation, packages/client/src/specimens/registry.tsx#markdown, packages/client/src/specimens/registry.tsx#markdown-math, packages/client/src/specimens/valueSpecimens.tsx#markdown-images]
 mockups: [ui/assets/markdown-view/empty.html, ui/assets/markdown-view/success.html, ui/assets/markdown-view/front-matter.html]
 siblings: [ui/components/markdown-editor, ui/components/artifact-pane, ui/components/message]
 ---
@@ -34,14 +34,16 @@ Rendered markdown in the app's sans face: sized-down bold headings, paragraphs, 
 - **Links.** `--accent`, underlined. A bare web address in the text becomes a link.
 - **Fenced blocks.** A block in a language the app can read holds that value's own reading: coloured code with its reading switch floating over the top right corner, a table for CSV, a patch for a diff, a nested document for markdown. A block with no language, or one the app does not know, is its source in a `--bg` box with a 1px `--line` border and 6px corners.
 
+- **Math.** TeX between `$…$` or `\(…\)` is set in its line of text, on the baseline, in the text's colour and a little larger than it. Between `$$…$$` or `\[…\]`, or in a ```` ```math ```` block, it is set in the middle of the column with 10px under it, and one wider than the column scrolls sideways. A dollar that is a price or a variable (`$5 and $10`, `$HOME`) stays a dollar. A ```` ```latex ```` block is source being quoted, and is drawn as source.
+
 ## Every text renders, so the only other state is a file with nothing in it
 
 | State | Rendered as | Mockup |
 | --- | --- | --- |
 | empty | In the Files view, a file holding only whitespace reads `This file is empty.` in `--dim`. | [empty.html](../assets/markdown-view/empty.html) |
-| loading | Cannot occur: the text is parsed and drawn in one step. A fenced block whose colouring is still loading shows its text plainly in the same box, as [code-view](code-view.md) draws it. | |
+| loading | Cannot occur: the text is parsed and drawn in one step. The first formula in a window is its source for the moment the typesetter takes to load. A fenced block whose colouring is still loading shows its text plainly in the same box, as [code-view](code-view.md) draws it. | |
 | partial | Cannot occur: an answer still arriving is shown by its conversation as plain text, and becomes this view once it settles. | |
-| error | Cannot occur: every text renders. Raw HTML in the source shows as literal text, a link to anything but a web, mail or relative address is `--accent` text that goes nowhere, and an image from anywhere but a web, data or relative address is left out. | |
+| error | Cannot occur: every text renders. TeX that cannot be read is shown as it was written, in the code face. Raw HTML in the source shows as literal text, a link to anything but a web, mail or relative address is `--accent` text that goes nowhere, and an image from anywhere but a web, data or relative address is left out. | |
 | success | The whole document, front matter closed. | [success.html](../assets/markdown-view/success.html) |
 | front matter | The disclosure opened: the header as a YAML value in its `Code` reading, the body continuing under it. | [front-matter.html](../assets/markdown-view/front-matter.html) |
 
@@ -52,7 +54,9 @@ Rendered markdown in the app's sans face: sized-down bold headings, paragraphs, 
 | Click a link | Opens the address in a new window | The window opens |
 | Click `front matter`, or Enter or Space on it | Opens or closes the header | The disclosure triangle turns and the header appears or goes |
 | A fenced block's reading switch | Draws that block another way, as [value-view](value-view.md) describes | The block redraws in place |
-| Drag across the text | Selects it, straight through fenced code | The system selection |
+| Drag across the text | Selects it, straight through fenced code and formulas; a formula it ends in is taken whole | The system selection, the formulas in its colour too |
+| Click a formula | Selects all of it | The formula takes the selection's colour |
+| Copy a selection with formulas in it | Copies each as the TeX it was written as, a ```` ```math ```` block between `$$`s | None |
 
 ## The view's own copy is one label and one statement
 
