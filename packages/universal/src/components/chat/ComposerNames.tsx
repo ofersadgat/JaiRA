@@ -1,8 +1,10 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
 import { ScrollView, View as RNView, type HostInstance } from "react-native";
 import { View } from "@tamagui/core";
-import type { ChatAskedView } from "@jaira/shared/browser";
-import type { Leading, Moved, NameGroup } from "@jaira/ui/chatNames";
+import type { JsonValue } from "@declarative-ai/json";
+import type { ChatAskedView, ChatRunView } from "@jaira/shared/browser";
+import { choicesOf, needsOf, type Leading, type Moved, type NameGroup } from "@jaira/ui/chatNames";
+import { RunInputsDialog } from "./RunInputsDialog";
 import type { FloatRect } from "@jaira/ui/floatPlace";
 import { Button, MenuLayer, NO_STACK, Press, Txt, useTokens } from "@mist-weaver-framework/ui";
 import { Float } from "../floats/Float";
@@ -16,6 +18,8 @@ import { Icon, type IconName } from "../panel/Icon";
  *                 at the right, 11.5/12.5 --dim; the one Enter takes on --accent 9%
  *   the line      over the foot: row, gap 8, padding 2 15 4, app 11.5/12.5 --dim, the arrow --accent; what
  *                 asks nobody --warn. A name nothing has: --warn, and what to do about it beside it
+ *                 What a workflow still needs: the arrow, the words, a ghost button for each of a few
+ *                 choices, and "All its inputs…", which opens them in a dialog
  *   a name kept   a pill after the thinking chip, one for each name laid over the model: 26 tall, gap 5,
  *                 padding 0 4 0 9, --accent 9%, app 11.5/12.5, × 18
  *   a move        a rule across with words in it, app 11.5/12.5 --dim, the names 600 --text
@@ -28,7 +32,7 @@ export function NamesMenu({ groups, files, onName, onFile }: { groups: readonly 
         <View key={group.heading} flexDirection="column">
           <Heading>{group.heading}</Heading>
           {group.rows.map((row) => (
-            <Row key={row.says} icon={ICONS[group.heading] ?? (group.heading.startsWith("Models") ? "model" : "sliders")} name={row.name} words={row.words} on={row.says === first} onPress={() => onName(row.says)} />
+            <Row key={row.says} icon={row.words.startsWith("runs ") ? "workflow" : ICONS[group.heading] ?? (group.heading.startsWith("Models") ? "model" : "sliders")} name={row.name} words={row.words} on={row.says === first} onPress={() => onName(row.says)} />
           ))}
         </View>
       ))}
@@ -40,7 +44,7 @@ export function NamesMenu({ groups, files, onName, onFile }: { groups: readonly 
   );
 }
 
-const ICONS: Readonly<Record<string, IconName>> = { "Permission sets": "shield" };
+const ICONS: Readonly<Record<string, IconName>> = { "Permission sets": "shield", Workflows: "workflow" };
 
 function Heading({ children }: { children: string }): JSX.Element {
   return (
@@ -68,7 +72,28 @@ function Row({ icon, name, words, on, onPress }: { icon: IconName; name: string;
 }
 
 /** What sending it does, or the name that stops it. */
-export function AskedLine({ leading, asked, plain, onNear, onPlain }: { leading: Leading | undefined; asked: ChatAskedView | undefined; plain: boolean; onNear: () => void; onPlain: () => void }): JSX.Element | null {
+export function AskedLine({
+  leading,
+  asked,
+  plain,
+  files,
+  given,
+  onGive,
+  onNear,
+  onPlain,
+}: {
+  leading: Leading | undefined;
+  asked: ChatAskedView | undefined;
+  plain: boolean;
+  /** How many files go with the message. */
+  files: number;
+  /** What the box was asked for, of the workflow's inputs. */
+  given: Readonly<Record<string, JsonValue>>;
+  onGive: (inputs: Record<string, JsonValue>) => void;
+  onNear: () => void;
+  onPlain: () => void;
+}): JSX.Element | null {
+  const [asking, setAsking] = useState<ChatRunView>();
   const t = useTokens();
   const words = { voice: "app" as const, scale: 11.5 / 12.5 };
   const unknown = plain ? undefined : leading?.unknown;
@@ -97,6 +122,43 @@ export function AskedLine({ leading, asked, plain, onNear, onPlain }: { leading:
     );
   }
   if (asked?.refused !== undefined) return line("alert", "bad", <Txt spec={{ ...words, color: "bad" }} flexShrink={1}>{asked.refused}</Txt>);
+  const run = asked?.run;
+  if (run !== undefined) {
+    const needs = needsOf(run, files);
+    const file = needs.find((input) => input.from === "files");
+    const [first] = needs.filter((input) => input !== file);
+    const said = Object.entries(given).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+    const all = run.inputs.some((input) => input.from !== "text" && input.from !== "files") && (first !== undefined || said.length > 0);
+    return (
+      <>
+        {line(
+          "arrow",
+          "accent",
+          <>
+            <Txt spec={{ ...words, color: "dim" }} flexShrink={1}>
+              {needs.length === 0 ? asked!.line : first !== undefined ? `${run.workflow} also needs ${needs.map((input) => (input === file ? "a file" : input.name)).join(" and ")}.` : `${run.workflow} needs a file: attach one.`}
+              {needs.length === 0 && said.length > 0 ? ` With ${said.join(", ")}.` : ""}
+              {needs.length === 0 && asked!.warns !== undefined ? <Txt spec={{ ...words, color: "warn" }}>{` ${asked!.warns}`}</Txt> : null}
+            </Txt>
+            {first !== undefined
+              ? choicesOf(first).map(({ word, value }) => (
+                  <Button key={word} kind="ghost" onPress={() => onGive({ ...given, [first.name]: value })} font={words} paddingVertical={3} paddingHorizontal={10}>
+                    {word}
+                  </Button>
+                ))
+              : null}
+            {all ? (
+              <Press onPress={() => setAsking(run)} label="All its inputs…" paddingVertical={3} paddingHorizontal={6} borderRadius={6}>
+                {({ hovered }) => <Txt spec={{ ...words, color: hovered ? "text" : "dim" }}>All its inputs…</Txt>}
+              </Press>
+            ) : null}
+          </>,
+          true,
+        )}
+        {asking !== undefined ? <RunInputsDialog run={asking} onClose={() => setAsking(undefined)} onUse={onGive} /> : null}
+      </>
+    );
+  }
   if (asked?.line === undefined) return null;
   return line(
     "arrow",

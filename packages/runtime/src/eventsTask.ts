@@ -29,7 +29,7 @@
 import { hostFunction, type CapabilityRegistry, type ExecServices, type FunctionInputs, type FunctionResult, type HostCapabilities, type InlineFamily, type ResolvedValue, type Signature } from "@declarative-ai/exec";
 import type { WorkflowMetrics } from "@declarative-ai/hw";
 import type { JsonValue } from "@declarative-ai/json";
-import { eventSummary, isEventName, type EventDelivery } from "@jaira/shared";
+import { eventSummary, isEventName, type EventDelivery, type NamedTask } from "@jaira/shared";
 
 export const START_TASK = "start_task";
 export const NOTIFY = "notify";
@@ -41,6 +41,8 @@ export interface EventsTaskStart {
   title?: string;
   /** Started on its own (`top_level: true`) rather than as the calling state's child. */
   topLevel: boolean;
+  /** A conversation's message named the workflow (decision 0041 §7): what the conversation is told of it, and what its steps are asked with. */
+  named?: NamedTask;
   /** The event, when the call named one — else the host reads the calling instance's own `.inputs.event`. */
   event?: EventDelivery;
 }
@@ -79,6 +81,7 @@ export const START_TASK_SIGNATURE: Signature<InlineFamily> = {
     title: { kind: "text", optional: true, schema: { type: "string" } },
     top_level: { kind: "json", optional: true, schema: { type: "boolean" } },
     event: { kind: "json", optional: true },
+    named: { kind: "json", optional: true, schema: { type: "object" } },
   },
   output: {
     name: "started",
@@ -128,12 +131,15 @@ export function checkStartTask(inputs: FunctionInputs): EventsTaskStart | { erro
   const top = inputs["top_level"];
   if (top !== undefined && top !== null && typeof top !== "boolean") return { error: `${START_TASK}: 'top_level' is true or false` };
   const event = eventOf(inputs["event"]);
+  const named = inputs["named"];
+  if (named !== undefined && named !== null && (typeof named !== "object" || Array.isArray(named) || typeof (named as { message?: unknown }).message !== "string")) return { error: `${START_TASK}: 'named' says which message named the workflow` };
   return {
     workflow: workflow.trim(),
     ...(given !== undefined && given !== null ? { inputs: given as Record<string, JsonValue> } : {}),
     ...(typeof title === "string" && title.trim().length > 0 ? { title: title.trim() } : {}),
     topLevel: top === true,
     ...(event !== undefined ? { event } : {}),
+    ...(named !== undefined && named !== null ? { named: named as unknown as NamedTask } : {}),
   };
 }
 

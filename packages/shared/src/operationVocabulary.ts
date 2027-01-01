@@ -15,6 +15,7 @@
  * but they are display strings ABOUT the vocabulary — `slotTypes.ts` already carries the same kind of
  * thing for the same reason, and the schema reference panel wants exactly these words.
  */
+import type { JsonValue } from "@declarative-ai/json";
 import type { PermissionSetChoice } from "./permissionSetBuckets";
 import type { AliasDoc, FamilyDoc } from "@declarative-ai/llm/names";
 import type { ChatPermissionSetDecl } from "./permissionSets";
@@ -433,6 +434,30 @@ export interface ChatSettings {
    * @engine
    */
   also?: readonly AlsoModel[];
+  /**
+   * The workflow THIS message starts instead of being answered (decision 0041 §7): it was named in it, or
+   * what the conversation asks comes to one. Of one message, never the conversation's: not kept with the
+   * rest. From a window, only `inputs` is read, as what was asked for in the box.
+   */
+  run?: NamedRun;
+}
+
+/** A workflow a message names, and what it is started with. */
+export interface NamedRun {
+  workflow: string;
+  inputs: Record<string, unknown>;
+  /** Kept with the task it becomes, for what the conversation is told of it: {@link TaskMeta.named}. */
+  named?: NamedTask;
+}
+
+/** How a task was named in a conversation's message. */
+export interface NamedTask {
+  /** The message, as it was typed. */
+  message: string;
+  /** Which of its outputs is the answer: `.outputs.notes`. Absent, all of them. */
+  output?: string;
+  /** What its steps are asked with where they say nothing themselves. */
+  steps?: Record<string, unknown>;
 }
 
 /** One other model a conversation's messages are asked of — see {@link ChatSettings.also}. */
@@ -473,6 +498,8 @@ export interface NamedModelView {
   effort?: string;
   /** Why nothing answers it. */
   refused?: string;
+  /** The workflow it comes to, in place of a model. */
+  workflow?: string;
 }
 
 /**
@@ -491,6 +518,24 @@ export interface ChatAskedView {
   line?: string;
   /** What it may then do with nobody asked. */
   warns?: string;
+  /** The workflow it starts, with what each of its inputs gets. */
+  run?: ChatRunView;
+}
+
+/** A workflow a message would start, as the composer asks for what it still needs. */
+export interface ChatRunView {
+  workflow: string;
+  inputs: ChatRunInput[];
+}
+
+export interface ChatRunInput {
+  name: string;
+  schema: JsonValue;
+  description?: string;
+  required: boolean;
+  /** What it gets, and from where: the message's words, what went with it, the alias, or the person asked. */
+  from?: "text" | "files" | "alias" | "given";
+  value?: JsonValue;
 }
 
 /** The names a chat's @ may say (`chat:names`): what the composer's menu lists, and reads an @ by. */
@@ -498,6 +543,8 @@ export interface ChatNamesView {
   aliases?: Record<string, AliasDoc>;
   families?: Record<string, FamilyDoc>;
   permissionSets: string[];
+  /** The workflows a message may start, and how many inputs each takes. */
+  workflows?: Array<{ id: string; inputs: number; label?: string }>;
   /** Those of them under which an ordinary command and a file change run with nobody asked. */
   loose: string[];
   routes: string[];
@@ -538,7 +585,7 @@ export type ChatLiveState = "idle" | "steerable" | "busy";
 /** What the composer renders: the settings a message would run under, and where each came from. */
 export interface ChatPlanView {
   settings: ChatSettings;
-  origin: Record<Exclude<keyof ChatSettings, "also">, SettingOrigin>;
+  origin: Record<Exclude<keyof ChatSettings, "also" | "run">, SettingOrigin>;
   /** The state whose operation supplied the inherited half. Absent ⇒ nothing did. */
   from?: string;
   /**

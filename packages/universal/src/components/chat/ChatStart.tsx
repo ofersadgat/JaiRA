@@ -138,7 +138,7 @@ export function ChatStart({ surface }: { surface: ChatSurface }): JSX.Element {
           several
           placeholder="Ask for a change, or a question about the code…"
           draftKey={`chat:new:${project ?? ""}`}
-          onSend={(message) => void surface.onNew(message, overrides, runAs ?? undefined)}
+          onSend={(message, run) => void surface.onNew(message, run === undefined ? overrides : { ...overrides, run }, runAs ?? undefined)}
           {...(start.disabled && runAs === null ? { disabled: "choose what this conversation runs, above" } : {})}
           stack={{ project }}
           names={{ project, stateId: runs }}

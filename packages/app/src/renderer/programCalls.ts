@@ -16,7 +16,7 @@
  */
 import { createContext, type ReactNode } from "react";
 import type { JsonValue } from "@declarative-ai/json";
-import { holdsSentMessage, readCall, type ChatCallPlace, type InstanceNode, type OperationRecordView } from "@jaira/shared/browser";
+import { holdsSentMessage, readCall, withoutNamedRuns, type ChatCallPlace, type InstanceNode, type OperationRecordView } from "@jaira/shared/browser";
 import { CALL_RENDERERS, functionNameOf, lookup, roleOf, visibilityOf, withOverrides, type CallRegistry, type CallView, type RendererEntry, type RendererId } from "./callRenderers";
 import type { EventEntry, MessageEntry, ToolEntry, TranscriptEntry } from "./transcript";
 import { askingInstanceOf } from "./stateSurfaceModel";
@@ -229,14 +229,14 @@ function toolOf(call: ProgramCall, name: string = call.label): ToolEntry {
  * What one call adds to the thread, drawn by `entry` — nothing when the thread already says it
  * (`says`, asked of the message it took or the prompt it answered).
  */
-function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: string) => boolean, everyStep: boolean): TranscriptEntry[] {
+function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: string) => boolean, everyStep: boolean, opened?: ProgramCall): TranscriptEntry[] {
   switch (entry.renderer) {
     case "none":
       return everyStep ? [toolOf(call)] : [];
     case "message": {
       const text = objectOf(call.result)?.["text"];
       // The wait, as a step of its own, where every step is asked for: what it was answered with is its result.
-      if (typeof text !== "string" || says(text)) return everyStep ? [toolOf(call)] : [];
+      if (typeof text !== "string" || says(withoutNamedRuns(text).said)) return everyStep ? [toolOf(call)] : [];
       const message: MessageEntry = { kind: "message", role: "user", at: call.endedAt ?? call.at, text, call: call.operationId };
       return everyStep ? [toolOf(call), message] : [message];
     }
@@ -247,8 +247,10 @@ function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: str
       // A call of its own — a check, a classifier: a row, with what it answered.
       return [toolOf(call)];
     }
-    case "child-run":
-      return [toolOf(call, "start_task")];
+    case "child-run": {
+      const row = toolOf(call, "start_task");
+      return call === opened ? [{ kind: "message", role: "user", at: call.at, text: namedOf(call)! }, row] : [row];
+    }
     case "told": {
       const text = objectOf(call.result)?.["text"];
       if (typeof text !== "string") return [toolOf(call)];
@@ -259,6 +261,21 @@ function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: str
     case "tool":
       return [toolOf(call)];
   }
+}
+
+/** The message a `start_task` answers (decision 0041 §7), where one named the workflow. */
+export const namedOf = (call: ProgramCall): string | undefined => {
+  const message = call.fn === "start_task" ? objectOf(call.args["named"])?.["message"] : undefined;
+  return typeof message === "string" ? message : undefined;
+};
+
+/**
+ * The call that answered the message the conversation opened with by starting a workflow: no `input()` took
+ * that message and no reply's record holds it, so it is drawn from here, over the run it started.
+ */
+export function openedByRun(calls: readonly ProgramCall[]): ProgramCall | undefined {
+  const first = calls.find((call) => call.fn === "input" || call.fn === "llm" || namedOf(call) !== undefined);
+  return first !== undefined && namedOf(first) !== undefined ? first : undefined;
 }
 
 /**
@@ -334,10 +351,11 @@ export function weaveProgramCalls(
   entries = datedByCalls(entries, calls);
   if (places !== undefined) return wovenByPlace(entries, calls, view, registry, everyStep, places);
   const held = heldMessages(entries);
+  const opened = openedByRun(calls);
   const added: TranscriptEntry[] = [];
   for (const call of calls) {
     const entry = rendererOf(call, view, registry, everyStep);
-    if (entry !== undefined) added.push(...entriesOfCall(call, entry, (text) => held.has(text.trim()), everyStep));
+    if (entry !== undefined) added.push(...entriesOfCall(call, entry, (text) => held.has(text.trim()), everyStep, opened));
   }
   return wovenByTime(entries, added);
 }
@@ -382,13 +400,14 @@ function wovenByPlace(entries: readonly TranscriptEntry[], calls: readonly Progr
   /** The person's messages drawn with no place in the record yet — sent from here, not recorded. */
   const unplaced = entries.filter((entry): entry is MessageEntry => entry.kind === "message" && entry.role === "user" && entry.turn === undefined && entry.call === undefined && entry.text !== undefined);
   const taken = new Map<TranscriptEntry, string>();
+  const opened = openedByRun(calls);
   for (const call of calls) {
     const entry = rendererOf(call, view, registry, everyStep);
     if (entry === undefined) continue;
     const place = places.of[call.operationId];
     if (place?.turn !== undefined) {
       if (place.turn < places.first) continue;
-      const drawn = entriesOfCall(call, entry, () => place.said === true, everyStep);
+      const drawn = entriesOfCall(call, entry, () => place.said === true, everyStep, opened);
       if (drawn.length > 0) placed.push({ turn: place.turn, after: place.after === true, entries: drawn });
       continue;
     }
@@ -399,7 +418,7 @@ function wovenByPlace(entries: readonly TranscriptEntry[], calls: readonly Progr
       taken.set(copy, call.operationId);
       return true;
     };
-    since.push(...entriesOfCall(call, entry, says, everyStep));
+    since.push(...entriesOfCall(call, entry, says, everyStep, opened));
   }
   // In the thread's order: by turn, and at one turn what stands before its message first. Stable, so
   // calls at one place keep the order they were made in.

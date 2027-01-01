@@ -7,7 +7,7 @@ import type { JsonValue } from "@declarative-ai/json";
 import type { InputProvenance } from "./adopt";
 import type { StoredConnectUndo } from "./connect";
 import type { CommandDescription } from "./commandUses";
-import type { ChatSettings, ReasoningDecl } from "./operationVocabulary";
+import type { ChatSettings, NamedTask, ReasoningDecl } from "./operationVocabulary";
 
 export type TaskStatus =
   | "queued"
@@ -93,6 +93,8 @@ export interface TaskMeta {
    * or the Chat view, which makes the task a CONVERSATION (decision 0021) — see {@link isConversation}.
    */
   startedBy?: TaskStartedBy;
+  /** Started by a message of its conversation that named it (decision 0041 §7): what the conversation is told of it. */
+  named?: NamedTask;
   /**
    * A task JaiRA keeps for itself rather than one a person made: `events` is a project's events task
    * (decision 0010 §4), found by this marker and its workflow, and supervised — never started by hand.

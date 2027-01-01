@@ -7,7 +7,7 @@
  * as it is sent. The call itself takes the @s off the message and puts a template round it (`withNames`).
  */
 import { MAX_ASKED_MODELS, PERMISSION_SET_LAYERS_KEY, PERMISSION_SET_REF_KEY, type AlsoModel, type ChatSettings } from "@jaira/shared";
-import { movedBy, readMentions, type Facts, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
+import { movedBy, readMentions, resolveNames, type AliasDoc, type CallSet, type Facts, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
 
 /** One model an @ asks. */
 export interface ChatAsk {
@@ -19,11 +19,22 @@ export interface ChatAsk {
   permissions?: { set: string; from: string };
 }
 
+/** A workflow names come to, in place of a model (decision 0041 §7). */
+export interface AskedRun {
+  workflow: string;
+  /** How its inputs and its answer are fitted, where an alias says. */
+  doc?: AliasDoc;
+  /** What its steps are asked with where they say nothing themselves. */
+  steps: CallSet;
+  /** A family chose it: what the conversation asks from here is the family, which may choose a model next. */
+  chosen: boolean;
+}
+
 export type AskedByNames =
-  /** The conversation's settings from here. */
-  | { settings: ChatSettings; asks: ChatAsk[]; goesOn?: never }
+  /** The conversation's settings from here; with `run`, this message starts that workflow. */
+  | { settings: ChatSettings; asks: ChatAsk[]; run?: AskedRun; goesOn?: never }
   /** One of the models being asked already, by its id (`own`: the conversation's own): it goes on alone. */
-  | { goesOn: string; asks: ChatAsk[]; settings?: never }
+  | { goesOn: string; asks: ChatAsk[]; settings?: never; run?: never }
   | { refused: string };
 
 /** The conversation's own model among those asked. */
@@ -51,6 +62,17 @@ function under(settings: ChatSettings, moved: Moved): ChatSettings {
   return next;
 }
 
+/** The workflow `written` comes to now; nothing where it is a model, or can't be told. */
+export function askedRun(written: string | readonly Piece[] | undefined, names: Names, facts: Facts = {}): AskedRun | { refused: string } | undefined {
+  if (written === undefined || written === "") return undefined;
+  const out = resolveNames(written, names, { facts, check: "none", bare: true });
+  if ("refused" in out || out.workflow === undefined) return undefined;
+  const { permissions, tools, ...steps } = out.set;
+  const holds = permissions !== undefined ? "permissions" : tools !== undefined ? "tools" : undefined;
+  if (holds !== undefined) return { refused: `'${out.from[holds] ?? holds}' says what may be done, and ${out.workflow.name} is a workflow: its own steps say that` };
+  return { workflow: out.workflow.name, ...(out.workflow.doc !== undefined ? { doc: out.workflow.doc } : {}), steps, chosen: out.picks.length > 0 };
+}
+
 const naming = (pieces: readonly Piece[]): string[] => pieces.filter((piece) => piece.kind !== "permissions").map((piece) => piece.name);
 
 /** Which of the models asked now an @ names: the one, and only one, whose names hold all of it. */
@@ -74,6 +96,16 @@ export function askedByNames(message: string, settings: ChatSettings, options: {
   const each: Array<{ written: string; pieces: Piece[]; moved: Moved }> = [];
   for (const mention of mentions) {
     if ("unknown" in mention) return undefined;
+    const run = askedRun(mention.pieces, names, facts);
+    if (run !== undefined) {
+      if ("refused" in run) return run;
+      if (mentions.length > 1) return { refused: `'${mention.written}' starts the workflow ${run.workflow}, which is asked by itself: take the other names out` };
+      // A workflow answers this message and no other: the conversation keeps the model it has.
+      if (!run.chosen) return { settings, asks: [{ written: mention.written, says: [] }], run };
+      const moved = movedBy(settings.model ?? options.declared, mention.pieces, names, facts);
+      if ("refused" in moved) return moved;
+      return { settings: under(settings, moved), asks: [{ written: mention.written, says: moved.says }], run };
+    }
     const moved = movedBy(settings.model ?? options.declared, mention.pieces, names, facts);
     if ("refused" in moved) return moved;
     each.push({ written: mention.written, pieces: mention.pieces, moved });

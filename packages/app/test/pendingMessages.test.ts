@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { threadPart, type ChatThreadView, type SessionTurn } from "@jaira/shared/browser";
-import { pendingMessagesOf, threadHolds, type SentMessage } from "../src/renderer/chatThreadModel";
+import { pendingMessagesOf, threadHolds, unanswered, type SentMessage } from "../src/renderer/chatThreadModel";
 
 /** A conversation whose person speaks at the turns `said` names; the agent works between. */
 function conversation(length: number, said: Record<number, string>): ChatThreadView {
@@ -50,4 +50,11 @@ describe("the messages drawn as on their way", () => {
     const thread = conversation(20, { 0: "mock it up" });
     expect(pendingMessagesOf(thread, ["and then"], [{ text: "and then", from: 20 }])).toEqual(["and then"]);
   });
+});
+
+it("is not on its way once a workflow answered it, which no record of a reply will say", () => {
+  const sent: SentMessage = { text: "@release/notes x", from: 4, named: 1 };
+  expect(unanswered([sent], ["@release/notes x"])).toEqual([sent]);
+  expect(unanswered([sent], ["@release/notes x", "@release/notes x"])).toEqual([]);
+  expect(unanswered([{ text: "hello", from: 4 }], ["@release/notes x"])).toHaveLength(1);
 });

@@ -3,8 +3,9 @@
  * lists, which name nothing has, what a chip changed meanwhile leaves, and the line where a conversation
  * moved. What the @s DO is the engine's answer (`chat:asked`), not worked out here.
  */
+import type { JsonValue } from "@declarative-ai/json";
 import { readMentions, splitField, type AliasDoc, type Names } from "@declarative-ai/llm/names";
-import type { ChatNamesView, ChatSettings, NamedModelView } from "@jaira/shared/browser";
+import type { ChatNamesView, ChatRunInput, ChatRunView, ChatSettings, NamedModelView } from "@jaira/shared/browser";
 
 export const namesOfView = (view: ChatNamesView): Names => ({
   ...(view.aliases !== undefined ? { aliases: view.aliases } : {}),
@@ -12,6 +13,7 @@ export const namesOfView = (view: ChatNamesView): Names => ({
   permissionSets: view.permissionSets,
   routes: view.routes,
   models: view.models,
+  ...(view.workflows !== undefined ? { workflows: view.workflows.map((one) => one.id) } : {}),
 });
 
 /** The @s a draft starts with. */
@@ -60,7 +62,7 @@ export interface NameGroup {
 const FIELDS: Readonly<Record<string, string>> = { system: "instructions", prompt: "message", reasoning: "thinking", permissions: "permissions", tools: "tools", outputSchema: "answer's shape" };
 const fieldWords = (doc: AliasDoc): string => Object.keys(doc.set ?? {}).map((field) => FIELDS[field] ?? "limits").filter((word, at, all) => all.indexOf(word) === at).join(", ");
 
-const comesTo = (now: NamedModelView | undefined): string => (now === undefined ? "" : now.refused !== undefined ? now.refused : [now.model?.slice((now.route?.length ?? -1) + 1), now.effort].filter((word) => word !== undefined && word !== "").join(", "));
+const comesTo = (now: NamedModelView | undefined): string => (now === undefined ? "" : now.refused !== undefined ? now.refused : now.workflow !== undefined ? `runs ${now.workflow}` : [now.model?.slice((now.route?.length ?? -1) + 1), now.effort].filter((word) => word !== undefined && word !== "").join(", "));
 
 /** The newest first, as their own names count: `claude-opus-5-6` before `claude-opus-4-1`, whichever route each is on. */
 const byNewest = (models: readonly string[]): string[] => {
@@ -81,7 +83,17 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
   const slash = query.lastIndexOf("/");
   const under = slash < 0 ? "" : query.slice(0, slash);
   const before = under === "" ? undefined : splitField(under, names);
-  if (before !== undefined && ("unknown" in before || (before.pieces.length === 1 && before.pieces[0]!.kind === "model" && !view.models.includes(under)))) return [];
+  // A workflow's own id has slashes: what is typed is matched against all of it.
+  const ids = query.toLowerCase();
+  const workflows: NameGroup = {
+    heading: "Workflows",
+    rows: [...(view.workflows ?? [])]
+      .filter(({ id }) => id.toLowerCase().includes(ids))
+      .sort((a, b) => Number(!a.id.toLowerCase().startsWith(ids)) - Number(!b.id.toLowerCase().startsWith(ids)))
+      .slice(0, SHOWN)
+      .map(({ id, inputs }) => ({ says: id, name: id, words: inputs === 0 ? "no inputs" : `${inputs} input${inputs === 1 ? "" : "s"}` })),
+  };
+  if (before !== undefined && ("unknown" in before || (before.pieces.length === 1 && before.pieces[0]!.kind === "model" && !view.models.includes(under)))) return workflows.rows.length > 0 ? [workflows] : [];
   const typed = query.slice(slash + 1).toLowerCase();
   const found = (all: readonly string[]): string[] =>
     all
@@ -103,6 +115,7 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
         ? [
             { heading: "Aliases", rows: found(aliases.map(([name]) => name)).map(aliasRow) },
             { heading: "Families", rows: found(Object.keys(view.families ?? {})).map(family) },
+            workflows,
             { heading: "Models as they come", rows: [...found(view.routes), ...(typed === "" ? [] : found(byNewest(view.models)))].map((name) => row(name, view.routes.includes(name) ? "a route" : "")) },
             sets,
           ]
@@ -112,6 +125,22 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
             { heading: "Change the model", rows: [...found(aliases.filter(([, doc]) => starts(doc)).map(([name]) => name)).map(aliasRow), ...found(Object.keys(view.families ?? {})).map(family)] },
           ];
   return groups.filter((group) => group.rows.length > 0);
+}
+
+// --- a workflow's inputs --------------------------------------------------------------------------------
+
+/** What the workflow still needs of whoever sends it: with nothing attached, a file it needs too. */
+export const needsOf = (run: ChatRunView, files: number): ChatRunInput[] => run.inputs.filter((input) => input.required && (input.from === undefined || (input.from === "files" && files === 0)));
+
+/** Whether it may go: nothing is missing, and the words it needs are there. */
+export const mayStart = (run: ChatRunView, rest: string, files: number): boolean => needsOf(run, files).length === 0 && (rest.trim() !== "" || !run.inputs.some((input) => input.required && input.from === "text"));
+
+/** An input's values where it has few enough to be buttons. */
+export function choicesOf({ schema }: ChatRunInput): Array<{ word: string; value: JsonValue }> {
+  const shape = (schema ?? {}) as { enum?: JsonValue[]; type?: unknown };
+  if (shape.type === "boolean") return [{ word: "yes", value: true }, { word: "no", value: false }];
+  const all = Array.isArray(shape.enum) ? shape.enum : [];
+  return all.length > 0 && all.length <= 4 ? all.map((value) => ({ word: typeof value === "string" ? value : JSON.stringify(value), value })) : [];
 }
 
 /** Whether an @ at `at` of a draft is one of those it starts with: only @s, and what parts them, stand before it. */

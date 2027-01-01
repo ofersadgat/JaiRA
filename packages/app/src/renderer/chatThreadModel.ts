@@ -5,7 +5,7 @@
  * host's, reached through `jump`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, ChatUnsent, SessionTurn, SessionView, TaskStatus } from "@jaira/shared/browser";
+import type { ApprovalScope, ChatPlanView, ChatSettings, ChatThreadView, ChatUnsent, NamedRun, SessionTurn, SessionView, TaskStatus } from "@jaira/shared/browser";
 import { keepDraft, useKeptDraft } from "./composerDrafts";
 import { openingOf, titleOf } from "./chatWorkflow";
 import type { ChatSurface, RewindOutcome } from "./chatSurface";
@@ -18,7 +18,7 @@ import { agentTitleOf, entriesOf, journalFor, liveStatusOf, type LiveTail, type 
 import { contextNowOf, contextTotalOf } from "./runConversationModel";
 import { conversationAnswering, isProgramConversation, openingRunAnswering, stillRunningIn } from "./childRunModel";
 import { askDrawnAtItsCall } from "./approvalCall";
-import { programCallsOf, weaveProgramCalls, type ProgramCall } from "./programCalls";
+import { namedOf, openedByRun, programCallsOf, weaveProgramCalls, type ProgramCall } from "./programCalls";
 import type { OperationRecordView, QueuedMessageView } from "@jaira/shared/browser";
 import { holdsSentMessage, joinThread } from "@jaira/shared/browser";
 import type { CutSide, EditMessage, MessageAt } from "./transcriptViewTypes";
@@ -56,6 +56,8 @@ export const KEPT = "";
 export interface SentMessage {
   text: string;
   from: number;
+  /** How many runs here this same message had started when it was sent: one more, and it was answered ({@link unanswered}). */
+  named?: number;
 }
 
 /** The turn after the last one the thread holds; with no thread, one nothing is past. */
@@ -68,6 +70,13 @@ function withoutLast(sent: readonly SentMessage[], text: string): readonly SentM
   const at = sent.map((m) => m.text).lastIndexOf(text);
   return sent.filter((_, k) => k !== at);
 }
+
+/**
+ * `sent` less the messages a workflow answered since each went (decision 0041 §7): no reply's record will hold
+ * one, and the call that took it draws it. `named`: every message a run here was started by.
+ */
+export const unanswered = (sent: readonly SentMessage[], named: readonly string[]): readonly SentMessage[] => sent.filter((m) => saidOf(named, m.text) <= (m.named ?? 0));
+const saidOf = (named: readonly string[], text: string): number => named.filter((one) => one === text).length;
 
 /** "Holds", not "equals": the engine can add its background processes' ends to what it delivers. */
 function saidIn(thread: ChatThreadView | null, text: string): boolean {
@@ -315,6 +324,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   /** The task this conversation went on as, where a message's @ chose one of those being asked. */
   const [wentOn, setWentOn] = useState<string | null>(null);
   const [sent, setSent] = useState<readonly SentMessage[]>([]);
+  /** The messages that started a workflow here, each as often as it did. */
+  const namedRef = useRef<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
   /**
    * Why the thread could not be read, while it cannot. Said rather than swallowed: a conversation
@@ -465,8 +476,10 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * box keeps it). Never dropped: a send that went nowhere used to empty the box all the same, and the
    * words were gone (2026-11-26).
    */
-  const send = (message: string): boolean => {
+  const send = (message: string, run?: NamedRun): boolean => {
     const instanceId = thread?.instanceId;
+    // What the box was asked for, of the workflow the message starts, goes with it and is kept nowhere.
+    const under: ChatSettings = run === undefined ? overrides : { ...overrides, run };
     if (instanceId === undefined) {
       // Nothing here to say it to. A conversation that will never run — it ended without a run, or
       // cannot be read — hands the message to a new conversation in this project, the start page's
@@ -475,7 +488,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       setError(null);
       setSending((n) => n + 1);
       void surface
-        .onNew(message, overrides)
+        .onNew(message, under)
         .then((started) => {
           if (started === null) setDraft(message);
         })
@@ -490,7 +503,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       // thread has nothing to show for it and nothing pending to keep. Before the message it opened
       // with there is nothing to share: that is simply a new conversation, under these settings.
       setSending((n) => n + 1);
-      const started = armed.side === "start" ? surface.onNew(message, overrides) : surface.onFork(taskId, armed.seq, message, overrides, project);
+      const started = armed.side === "start" ? surface.onNew(message, under) : surface.onFork(taskId, armed.seq, message, under, project);
       void started.finally(() => setSending((n) => Math.max(0, n - 1)));
       return true;
     }
@@ -498,7 +511,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     // in its text, so what the agent is told is what the person sees sent.
     const yours = armed?.kind === "edit" ? [] : terminals.takeYours(taskId);
     if (yours.length > 0) message = `${message}\n\n${yourCommandsNote(yours)}`;
-    deliver(instanceId, message, armed?.kind === "edit" ? armed.at : undefined);
+    deliver(instanceId, message, armed?.kind === "edit" ? armed.at : undefined, undefined, under);
     return true;
   };
   /**
@@ -506,11 +519,11 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * ({@link resendUnsent}) — in another message's place where `at` names one. `refused`: the engine
    * would not take it at all, which is said under the box.
    */
-  const deliver = (instanceId: string, message: string, at: string | undefined, refused?: () => void): void => {
+  const deliver = (instanceId: string, message: string, at: string | undefined, refused?: () => void, under: ChatSettings = overrides): void => {
     setSending((n) => n + 1);
     // In another message's place it lands there; else after everything the thread holds.
     const replaces = at === undefined ? undefined : thread?.points.find((point) => point.at === at)?.turn;
-    setSent((was) => [...was, { text: message, from: replaces ?? endOfThread(thread) }]);
+    setSent((was) => [...was, { text: message, from: replaces ?? endOfThread(thread), named: saidOf(namedRef.current, message) }]);
     // Sending re-pins. Typing into the box is the clearest possible statement that the live edge is
     // where you are, whatever you had scrolled up to read while composing.
     jump.current();
@@ -518,7 +531,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       taskId,
       instanceId,
       message,
-      overrides,
+      overrides: under,
       ...(project !== undefined ? { project } : {}),
       ...(at !== undefined ? { branchAt: at } : {}),
     })
@@ -722,6 +735,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
   const recordsHeld = useView("run:records", program ? recordsRequest : null);
   const records = useMemo<Record<string, OperationRecordView>>(() => Object.fromEntries((recordsHeld.value ?? []).map((row) => [row.recordId, row])), [recordsHeld.value]);
   const programCalls = useMemo(() => (program ? programCallsOf(surface.detail?.instances[0], records) : []), [program, surface.detail?.instances, records]);
+  namedRef.current = useMemo(() => programCalls.flatMap((call) => namedOf(call) ?? []), [programCalls]);
   /**
    * The messages the conversation did not take (`ChatThreadView.unsent`), drawn under the thread as
    * not sent — each with Send again, Edit and Delete, as a queued message is drawn ({@link unsentShownOf}).
@@ -746,8 +760,10 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
      */
     // The opening message of a run this window did not start (a conversation that waited, and was
     // started by the engine when room opened) is the task's own input, until the record holds it.
-    const opening = surface.opening ?? (thread === null && surface.detail?.status === "running" ? openingMessage : null);
-    const outstanding = opening === null ? sent : [{ text: opening, from: 0 }, ...sent];
+    // One a workflow answered is drawn with the run it started (`openedByRun`).
+    const opening = openedByRun(programCalls) !== undefined ? null : (surface.opening ?? (thread === null && surface.detail?.status === "running" ? openingMessage : null));
+    const going = unanswered(sent, namedRef.current);
+    const outstanding = opening === null ? going : [{ text: opening, from: 0 }, ...going];
     // The messages that never reached the conversation and are on their way to it again, said where
     // they were sent. One not on its way is drawn under the thread as not sent (`unsentHere`), and one
     // the conversation holds is its own turn. One sent here and failing is the same message, said once.
@@ -761,7 +777,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
       surface.live ?? afterglow,
       pending,
     );
-  }, [thread, surface.journal, surface.live, afterglow, surface.opening, surface.detail?.status, openingMessage, sent, unsentHere]);
+  }, [thread, surface.journal, surface.live, afterglow, surface.opening, surface.detail?.status, openingMessage, sent, unsentHere, programCalls]);
   /** "Every step" — the task view's offer of the program at the level of its calls (decision 0033 §1). */
   const [everyStep, setEveryStep] = useState(false);
   /**

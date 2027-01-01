@@ -11,90 +11,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "./driver.mjs";
 import { NativeApp } from "./nativeDriver.mjs";
-import { drawn, says, settle } from "./parityWorld.mjs";
+import { electronPane, nativePane, type Pane } from "./chatPane.mjs";
+import { drawn, settle } from "./parityWorld.mjs";
 import { buildWorld } from "./world.mjs";
 
 const OUT = join(import.meta.dirname, "out", "chat-names");
 const LOOK = process.argv.includes("--dark") ? "dark" : "light";
 const TITLE = "What does the queue do when the server is down?";
+const CHAT = { title: TITLE, answer: "It keeps the job", look: LOOK };
 const ASKED = { first: "does retry() ever give up?", plain: "what does @checker look for?", other: "and where is the wait set?", both: "would ten tries be too many?", on: "show me the failing call" };
-
-/** One window, as this drives it. */
-interface Pane {
-  name: string;
-  open(): Promise<void>;
-  type(text: string): Promise<void>;
-  clear(): Promise<void>;
-  enter(): Promise<void>;
-  press(text: string): Promise<void>;
-  shows(text: string): Promise<boolean>;
-  /** Something named by its label, really there. */
-  labelled(label: string): Promise<boolean>;
-  until(text: string): Promise<void>;
-  shot(name: string): Promise<void>;
-}
-
-const electron = (app: App): Pane => {
-  const until = (text: string): Promise<void> => app.until(says(text), `"${text}"`, 120);
-  return {
-    name: "electron",
-    open: async () => {
-      await app.clickText("Chat");
-      await until(TITLE);
-      await app.clickText(TITLE);
-      await until("It keeps the job");
-    },
-    type: async (text) => {
-      await app.evaluate(`document.querySelector("textarea").focus()`);
-      await app.type(text);
-      await settle(700);
-    },
-    clear: async () => {
-      await app.evaluate(`(() => { const box = document.querySelector("textarea"); box.focus(); box.select(); })()`);
-      await app.press("Backspace", 8);
-      await settle(400);
-    },
-    enter: async () => {
-      await app.press("Enter", 13);
-      await settle(300);
-    },
-    press: async (text) => {
-      await app.clickText(text);
-      await settle(500);
-    },
-    shows: (text) => app.evaluate<boolean>(says(text)),
-    labelled: (label) => app.evaluate<boolean>(`[...document.querySelectorAll('[aria-label="${label}"]')].some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && e.closest('[aria-hidden="true"]') === null; })`),
-    until,
-    shot: (name) => app.shot(`${name}-${LOOK}-electron`, undefined, false),
-  };
-};
-
-const windows = (n: NativeApp): Pane => ({
-  name: "native",
-  open: async () => {
-    await n.says("Chat", 90);
-    await n.press({ text: "Chat" });
-    await n.press({ text: TITLE });
-    await n.says("It keeps the job", 40);
-  },
-  type: async (text) => {
-    await n.typeInto("Reply", text);
-    await settle(700);
-  },
-  clear: async () => {
-    for (let i = 0; i < 90; i++) await (n as unknown as { ask(line: string): Promise<string> }).ask("key 8");
-    await settle(500);
-  },
-  enter: () => n.key(13),
-  press: async (text) => {
-    await n.press({ text });
-    await settle(500);
-  },
-  shows: (text) => n.shows(text),
-  labelled: async (label) => (await n.find({ label })).length > 0,
-  until: (text) => n.says(text, 40),
-  shot: (name) => n.shot(`${name}-${LOOK}-native`),
-});
 
 async function main(): Promise<void> {
   const failures: string[] = [];
@@ -199,8 +124,8 @@ async function main(): Promise<void> {
       await pane.shot("9-gone-on");
       await app.ipc("task:stop", { taskId: made.taskId }).catch(() => undefined);
     };
-    if (!process.argv.includes("--native")) await run(electron(app));
-    if (!process.argv.includes("--electron")) await run(windows((native = await NativeApp.launch(world, { out: OUT, width: 1640, height: 900 }))));
+    if (!process.argv.includes("--native")) await run(electronPane(app, CHAT));
+    if (!process.argv.includes("--electron")) await run(nativePane((native = await NativeApp.launch(world, { out: OUT, width: 1640, height: 900 })), CHAT));
   } catch (error) {
     await app.shot(`failed-${LOOK}-electron`, undefined, false).catch(() => undefined);
     await native?.shot(`failed-${LOOK}-native`).catch(() => undefined);

@@ -55,6 +55,7 @@ export interface CreateTaskInput {
   documentId?: string;
   /** What started this task ON ITS OWN, when the events task did — see `TaskMeta.startedBy`. A child it started carries `origin` instead. */
   startedBy?: TaskStartedBy;
+  named?: TaskMeta["named"];
   /** A task JaiRA keeps for itself — see `TaskMeta.system`. */
   system?: TaskMeta["system"];
   id?: string;
@@ -84,6 +85,7 @@ export function createTask(project: Project, input: CreateTaskInput, nowMs = Dat
     ...(input.dependsOn !== undefined && input.dependsOn.length > 0 ? { dependsOn: input.dependsOn } : {}),
     ...(input.chatSettings !== undefined ? { chatSettings: input.chatSettings } : {}),
     ...(input.startedBy !== undefined ? { startedBy: input.startedBy } : {}),
+    ...(input.named !== undefined ? { named: input.named } : {}),
     ...(input.system !== undefined ? { system: input.system } : {}),
   };
   if (project.runtime.get(meta.id)) throw refusal(log, `task '${meta.id}' already exists`, { taskId: meta.id });

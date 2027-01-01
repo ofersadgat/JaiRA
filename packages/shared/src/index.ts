@@ -68,6 +68,7 @@ export * from "./permissionAnswers";
 export * from "./shellCommand";
 export * from "./shellVariables";
 export * from "./terminals";
+export * from "./namedRuns";
 export * from "./attachedFiles";
 export * from "./processes";
 export * from "./sandbox";

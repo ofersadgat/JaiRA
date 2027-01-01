@@ -17,6 +17,7 @@ import {
   type PermissionSet,
   type ReasoningEffort,
   type WritableSetLayer,
+  type NamedRun,
 } from "@jaira/shared/browser";
 import { ASK_LIST, NEW_MODEL, OWN_MODEL, NAMES_ALONE, askNamesOf, askSlotsOf, canAskMore, newAskId, withModelAdded, withModelChanged, withModelDropped, type AskName } from "@jaira/ui/askedModels";
 import { effortsOf } from "@jaira/ui/modelPicker";
@@ -60,7 +61,7 @@ import { SaveStack, StackBar, StackPanel, ToolsSwitch, useOpenSettingsTools, typ
 import { ToolsBody } from "./ComposerTools";
 import { ModelPicker } from "./ModelPicker";
 import { AskedLine, NamesMenu, OverPills } from "./ComposerNames";
-import { changedUnder, nameMenuOf, startsAt, withNear, withoutName } from "@jaira/ui/chatNames";
+import { changedUnder, mayStart, nameMenuOf, startsAt, withNear, withoutName } from "@jaira/ui/chatNames";
 import { useAskedNames, type NamesHost } from "@jaira/ui/chatNamesHost";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
@@ -186,7 +187,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   overrides: ChatSettings;
   onOverrides: (next: ChatSettings) => void;
   /** Send it: `false` when nothing took it, so the box keeps what was typed; anything else empties it. */
-  onSend: (message: string) => boolean | void;
+  /** `run`: the workflow the message starts, with what the box was asked for of its inputs. */
+  onSend: (message: string, run?: NamedRun) => boolean | void;
   onStop?: (() => void) | undefined;
   /**
    * End the conversation: while nothing is answering and the box is empty, Stop stands where Send was
@@ -227,7 +229,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const draft = value ?? own;
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
   // The names it starts with: what they make of the settings is what every chip shows, before it is sent.
-  const { view: namesView, leading, asked: heard } = useAskedNames(namesHost, draft, given);
+  const standing = givenPlan?.settings.model;
+  const { view: namesView, leading, asked: heard, given: filled, give } = useAskedNames(namesHost, draft, given, standing !== undefined && givenPlan?.effective.names?.[standing]?.workflow !== undefined ? standing : undefined);
   const overrides = heard?.settings ?? given;
   const plan = useMemo(() => (heard?.plan === undefined ? givenPlan : { ...heard.plan, ...(givenPlan !== null ? { live: givenPlan.live } : {}) }), [heard?.plan, givenPlan]);
   const { onOverrides } = useSteadyHandlers({
@@ -273,7 +276,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const shell = useShellOrNull();
   const down = off ? undefined : routeDownOf(route, shell?.state.probes);
   // Names alone say who is asked and not what; one that nothing has is settled first.
-  const unsaid = (leading?.unknown !== undefined && !plain) || heard?.refused !== undefined || (leading !== undefined && leading.rest.trim() === "" && files.length === 0);
+  const unsaid = (leading?.unknown !== undefined && !plain) || heard?.refused !== undefined || (heard?.run !== undefined ? !mayStart(heard.run, leading?.rest ?? draft, files.length) : leading !== undefined && leading.rest.trim() === "" && files.length === 0);
   const canSend = canSendOf(disabled, busy, joinable, down) && !unsaid;
   // Down, the model chip says who and what is wrong (its title still names the route), and a half joined
   // to it fixes it there: Sign in, or Check again (design B, 2026-12-04). No shell to act through, no half.
@@ -315,7 +318,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     const message = withFiles(said.trim(), files);
     if (message === "" || !canSend) return false;
     // Emptied only once it went somewhere: a send nothing took used to clear the box all the same.
-    if (onSend(message) === false) return false;
+    const run = heard?.run !== undefined && Object.keys(filled).length > 0 ? { workflow: heard.run.workflow, inputs: filled } : undefined;
+    if (onSend(message, run) === false) return false;
     setDraft("");
     setFiles([]);
     setMention(null);
@@ -758,6 +762,13 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               leading={leading}
               asked={heard}
               plain={plain}
+              files={files.length}
+              given={filled}
+              onGive={(inputs) => {
+                give(inputs);
+                // Back to the words: Enter sends it from there.
+                box.current?.focus();
+              }}
               onNear={() => {
                 if (leading?.unknown !== undefined) setDraft(withNear(draft, leading.unknown));
               }}

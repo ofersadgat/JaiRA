@@ -1,7 +1,7 @@
 /** What the composer makes of the @s a message starts with (decision 0041 §6). */
 import { describe, expect, it } from "vitest";
 import type { ChatNamesView } from "@jaira/shared/browser";
-import { changedUnder, leadingOf, movedBetween, nameMenuOf, namesOfView, startsAt, withNear, withoutName } from "../src/renderer/chatNames";
+import { changedUnder, choicesOf, leadingOf, mayStart, movedBetween, nameMenuOf, namesOfView, needsOf, startsAt, withNear, withoutName } from "../src/renderer/chatNames";
 
 const view: ChatNamesView = {
   aliases: {
@@ -79,4 +79,30 @@ it("a move says what came, what stayed and what it was", () => {
   expect(movedBetween("opus_deep/checker", "checker/local_coder", names)).toEqual({ to: "local_coder", by: [], still: ["checker"], was: "opus_deep" });
   expect(movedBetween("opus_deep", "opus_deep/checker", names)).toEqual({ to: "opus_deep", by: ["checker"], still: [] });
   expect(movedBetween("opus_deep", "opus_deep", names)).toBeUndefined();
+});
+
+describe("a workflow among the names", () => {
+  const more: ChatNamesView = {
+    ...view,
+    aliases: { ...view.aliases, release_notes: { from: { workflow: "release/notes" } } },
+    workflows: [{ id: "release/notes", inputs: 3 }, { id: "release/check", inputs: 1 }, { id: "tidy", inputs: 0 }],
+    now: { ...view.now, release_notes: { over: [], workflow: "release/notes" } },
+  };
+  it("is in the menu under its own id, slashes and all, and under an alias", () => {
+    const listed = (query: string) => nameMenuOf(more, query).map(({ heading, rows }) => [heading, ...rows.map((row) => `${row.name}: ${row.words}`)]);
+    expect(listed("rel")).toEqual([["Aliases", "release_notes: runs release/notes"], ["Workflows", "release/notes: 3 inputs", "release/check: 1 input"]]);
+    expect(listed("release/n")).toEqual([["Workflows", "release/notes: 3 inputs"]]);
+    expect(listed("tidy")).toEqual([["Workflows", "tidy: no inputs"]]);
+    expect(leadingOf("@release/notes the phone view", namesOfView(more))).toEqual({ head: "@release/notes ", rest: "the phone view" });
+  });
+  it("is sent once nothing it needs is missing", () => {
+    const audience = { name: "audience", schema: { type: "string", enum: ["users", "developers"] }, required: true };
+    const run = { workflow: "release/notes", inputs: [{ name: "request", schema: { type: "string" }, required: true, from: "text" as const }, { name: "pictures", schema: { type: "array" }, required: true, from: "files" as const }, audience] };
+    expect(needsOf(run, 0).map((input) => input.name)).toEqual(["pictures", "audience"]);
+    expect(needsOf(run, 1).map((input) => input.name)).toEqual(["audience"]);
+    expect(choicesOf(audience).map((one) => one.word)).toEqual(["users", "developers"]);
+    expect(choicesOf({ ...audience, schema: { type: "boolean" } }).map((one) => one.value)).toEqual([true, false]);
+    const filled = { ...run, inputs: run.inputs.slice(0, 2) };
+    expect([mayStart(run, "x", 1), mayStart(filled, "x", 1), mayStart(filled, " ", 1)]).toEqual([false, true, false]);
+  });
 });

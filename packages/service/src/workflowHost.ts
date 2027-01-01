@@ -47,6 +47,7 @@ import {
   type ConnectMissingInput,
   type ConnectSupplied,
   type InputProvenance,
+  type NamedTask,
   type InputsMissing,
   type MoveInput,
   type MoveResult,
@@ -104,6 +105,8 @@ export interface StartChildRequest {
   title?: string;
   inputs: Record<string, JsonValue>;
   provenance: Record<string, InputProvenance>;
+  /** The conversation's message that named it (decision 0041 §7), when one did. */
+  named?: NamedTask;
   /** The conversation's instance whose call started it — the reply that used the tool. */
   instanceId?: string;
 }

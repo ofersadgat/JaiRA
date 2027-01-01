@@ -176,6 +176,19 @@ describe("a program's calls", () => {
   });
 });
 
+describe("a workflow a message started", () => {
+  const started = (named?: object) => ({ instanceId: "s/start", operationId: "s/start#1", fn: "start_task", label: "start_task", at: 5, endedAt: 6, status: "completed", args: { workflow: "release/notes", inputs: {}, ...(named !== undefined ? { named } : {}) }, result: { task_id: "t" } }) as never;
+  const said = (calls: readonly unknown[]) => weaveProgramCalls([], calls as never, "chat").map((entry) => (entry.kind === "message" ? entry.text : entry.kind));
+  it("draws the message it opened with, which no reply's record holds, over the run", () => {
+    expect(said([started({ message: "@release/notes x" })])).toEqual(["@release/notes x", "tool"]);
+    expect(said([started()])).toEqual(["tool"]);
+  });
+  it("draws a later one off the wait that took it, once", () => {
+    const wait = { instanceId: "s/input", operationId: "s/input#1", fn: "input", label: "input", at: 1, endedAt: 2, status: "completed", args: {}, result: { text: "@release/notes x" } };
+    expect(said([wait, started({ message: "@release/notes x" })])).toEqual(["@release/notes x", "tool"]);
+  });
+});
+
 describe("woven into the thread", () => {
   const calls = programCallsOf(root, records);
   const shape = (entries: TranscriptEntry[]): string[] => entries.map((e) => (e.kind === "message" ? `${e.role}:${e.text}` : e.kind === "tool" ? `tool:${e.name}` : e.kind === "event" ? `event:${e.text}` : e.kind));

@@ -58,6 +58,12 @@ export interface ChatSettings {
    * lowered block still arrives as.
    */
   permissionSet?: ChatPermissionSetDecl;
+  /**
+   * The workflow THIS message starts instead of being answered (decision 0041 §7): it was named in it, or
+   * what the conversation asks comes to one. Of one message, never the conversation's: not kept with the
+   * rest. From a window, only `inputs` is read, as what was asked for in the box.
+   */
+  run?: NamedRun;
 }
 
 /** An effort LEVEL and/or a token BUDGET — models differ in which they accept, so both are carried. */
@@ -169,6 +175,14 @@ export type ToolImplementation = "app" | "native";
  */
 export type ChatPermissionSetDecl = string | ChatPermissionStackDecl;
 
+/** A workflow a message names, and what it is started with. */
+export interface NamedRun {
+  workflow: string;
+  inputs: Record<string, unknown>;
+  /** Kept with the task it becomes, for what the conversation is told of it: {@link TaskMeta.named}. */
+  named?: NamedTask;
+}
+
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 
 export type PermissionMode = "allow" | "deny" | "ask";
@@ -193,6 +207,16 @@ export interface ChatPermissionStackDecl {
   $unsaved?: Record<string, PermissionSetDecl>;
   /** The tools layer's own lines, by subject. */
   [subject: string]: PermissionSetEntryDecl | string[] | Record<string, PermissionSetDecl> | undefined;
+}
+
+/** How a task was named in a conversation's message. */
+export interface NamedTask {
+  /** The message, as it was typed. */
+  message: string;
+  /** Which of its outputs is the answer: `.outputs.notes`. Absent, all of them. */
+  output?: string;
+  /** What its steps are asked with where they say nothing themselves. */
+  steps?: Record<string, unknown>;
 }
 
 /** A permission set as AUTHORED, references already followed: subject → entry. */

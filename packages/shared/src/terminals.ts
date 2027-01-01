@@ -9,6 +9,7 @@
  * typed set between {@link YOU_OPEN} and {@link YOU_CLOSE} (a pipe does not echo, so the engine writes
  * it in for the screen).
  */
+import { withoutNamedRuns } from "./namedRuns";
 import type { CommandDialect } from "./shellCommand";
 
 /** Who ran a terminal's command: an agent's `shell` call, or the person (decision 0028, ruling 8). */
@@ -114,6 +115,8 @@ export function withEndedProcesses(message: string, notes: readonly string[]): s
  */
 export function holdsSentMessage(held: string | undefined, sent: string): boolean {
   if (held === undefined) return false;
+  if (held === sent) return true;
+  held = withoutNamedRuns(held).said;
   if (held === sent) return true;
   if (!held.startsWith(`${sent}\n\n`)) return false;
   const rest = held.slice(sent.length + 2);

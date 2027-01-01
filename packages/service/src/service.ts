@@ -59,13 +59,14 @@ import {
   type LoadedState,
   type WorkflowBundle,
   type VersionSource,
+  evaluateExpression,
 } from "@declarative-ai/hw";
 import { durationMs, MAX_TIMER_MS, SLEEP_FUNCTION } from "@declarative-ai/hw/script";
 import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { movedBy, readMentions, resolveNames, splitField, stackText, tryNames, type Facts, type Names, type Piece } from "@declarative-ai/llm/names";
+import { fillInputs, movedBy, readAnswer, readMentions, readOutput, resolveNames, splitField, stackText, tryNames, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -200,6 +201,7 @@ import {
   taskSummaries,
   workflowRoots,
   bundleFor,
+  stateShapeOf,
   readPermissionSets,
   projectRun,
   eventsOf,
@@ -409,6 +411,8 @@ import {
   reasoningViewOf,
   namesIn,
   askedByNames,
+  askedRun,
+  type AskedRun,
   withPermissionSet,
   chatNamesIn,
   OWN_ASKED,
@@ -971,7 +975,7 @@ import type {
 import { changeLogOf, EMPTY_CHANGE_LOG, toolDisplayOf, type TaskChangeLog } from "@jaira/shared";
 import { ensureLocalSettingsIgnored, forgetRepositoryIdentity, personalProjectSettingsFileOf, readRepositoryIdentities, readRepositoryIdentity } from "@jaira/persistence";
 import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
-import { splitAttached, type ChatAskedView, type ChatNamesView, type NamedModelView } from "@jaira/shared";
+import { splitAttached, toldOf, withNamedRuns, type ChatAskedView, type NamedRun, type NamedRunNote, type ChatNamesView, type NamedModelView } from "@jaira/shared";
 import { askedNow, MAX_ASKED_MODELS, settingsForAlso, settingsForProgram, type AlsoModel, type AskedModel } from "@jaira/shared";
 import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
@@ -2268,7 +2272,7 @@ export class AppService {
     if ("refused" in out) return { ...view, refused: out.refused };
     const effort = (out.set["reasoning"] as { effort?: unknown } | undefined)?.effort;
     const said = { ...view, ...(typeof effort === "string" ? { effort } : {}) };
-    if (out.model === undefined) return { ...said, refused: `${asked} is a workflow` };
+    if (out.model === undefined) return { ...said, workflow: out.workflow!.name };
     const where = facts.canAnswer?.(out.model);
     if (where === undefined || !where.available) return { ...said, model: out.model, ...(routeOfModel(out.model) !== undefined ? { route: routeOfModel(out.model)! } : {}), ...(where !== undefined ? { refused: where.why } : {}) };
     return { ...said, model: out.model.startsWith(`${where.route}/`) ? out.model : `${where.route}/${out.model}`, route: where.route };
@@ -3072,6 +3076,7 @@ export class AppService {
     const made = await this.startChildOf(open, fromTask, {
       state: request.workflow,
       ...(request.title !== undefined ? { title: request.title } : {}),
+      ...(request.named !== undefined ? { named: request.named } : {}),
       inputs: inputs as Record<string, JsonValue>,
       provenance: Object.fromEntries(Object.keys(inputs).map((name) => [name, { via: "bound" as const }])),
       ...(caller.instanceId !== undefined ? { instanceId: caller.instanceId } : {}),
@@ -3103,6 +3108,7 @@ export class AppService {
       title: request.title ?? request.state,
       workflow: request.state,
       ...(Object.keys(request.inputs).length > 0 ? { inputs: request.inputs, inputProvenance: request.provenance } : {}),
+      ...(request.named !== undefined ? { named: request.named } : {}),
       origin: { kind: "started", taskId: fromTask, key: at.key, ...(at.occurrence !== 0 ? { occurrence: at.occurrence } : {}), index, state: { stateId: at.stateId, path: at.path } },
     });
     mirrorStarted(project, fromTask, at, meta);
@@ -7857,12 +7863,15 @@ export class AppService {
     if (meta === undefined || !isConversation(meta)) return request;
     const said = Object.values(meta.inputs ?? {}).filter((value): value is string => typeof value === "string");
     const opening = said.length === 1 ? said[0]! : undefined;
-    if (opening === undefined || !opening.trimStart().startsWith("@")) return request;
+    if (opening === undefined) return request;
     const declared = chatPlanFor([bundleFor(open.project, meta.workflow)?.states[meta.workflow]], {}).settings.model;
-    const asked = this.askedBy(open, opening, request.overrides ?? {}, declared);
-    if (asked === undefined) return request;
-    if ("refused" in asked) throw this.refusal("run", asked.refused);
-    return { ...request, named: true, ...(asked.settings !== undefined ? { overrides: asked.settings } : {}) };
+    const { run: given, ...own } = request.overrides ?? {};
+    const asked = opening.trimStart().startsWith("@") ? this.askedBy(open, opening, own, declared) : undefined;
+    if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
+    const overrides = asked?.settings ?? own;
+    const run = this.runNamed(open, opening, asked?.run, overrides.model ?? declared, given?.inputs);
+    if (asked === undefined && run === undefined) return given === undefined ? request : { ...request, overrides };
+    return { ...request, named: true, overrides: { ...overrides, ...(run !== undefined ? { run } : {}) } };
   }
 
   /**
@@ -8538,6 +8547,7 @@ export class AppService {
         // Who asks: the person, in a conversation; the workflow, in a run.
         askedBy: isConversation(started.meta) ? { kind: "person" } : { kind: "workflow", name: started.bundle.rootId },
         ...(isConversation(started.meta) ? { chat: { open, taskId } } : {}),
+        ...(started.meta.named?.steps !== undefined ? { unsaid: started.meta.named.steps } : {}),
       }),
       // The DEFAULT executor's tree, resolved from what this machine can actually do. The startup
       // check is what makes that adaptive: without it a derived route lands on whichever adapter is
@@ -9489,15 +9499,26 @@ export class AppService {
     // a stack of its own).
     const kept = open.project.tasks.tryRead(request.taskId)?.chatSettings;
     if (kept !== undefined) request = { ...request, overrides: { ...kept, ...(request.overrides ?? {}) } };
+    const typed = origin.by === undefined && origin.now !== true && origin.named !== true;
+    // What the box was asked for, of a workflow the message names: read with it, and never the conversation's.
+    const given = request.overrides?.run?.inputs;
+    if (typed && given !== undefined) {
+      const { run: _asked, ...own } = request.overrides!;
+      request = { ...request, overrides: own };
+    }
     // The @s it starts with (decision 0041 §6): its names are the conversation's settings from here.
-    if (origin.by === undefined && origin.now !== true && origin.named !== true && request.message.trimStart().startsWith("@") && this.isProgramConversation(open, request.taskId)) {
-      const asked = this.askedBy(open, request.message, request.overrides ?? {}, this.declaredModelOf(open, request));
+    if (typed && this.isProgramConversation(open, request.taskId)) {
+      const declared = this.declaredModelOf(open, request);
+      const asked = request.message.trimStart().startsWith("@") ? this.askedBy(open, request.message, request.overrides ?? {}, declared) : undefined;
       if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
       if (asked?.goesOn !== undefined) return this.goOnWith(open, request, asked.goesOn);
       if (asked !== undefined) {
         request = { ...request, overrides: asked.settings };
         this.changeChatSettings({ taskId: request.taskId, overrides: asked.settings!, ...(request.project !== undefined ? { project: request.project } : {}) });
       }
+      // A workflow answers it (§7): started by the conversation's own program, in place of a reply.
+      const run = this.runNamed(open, request.message, asked?.run, request.overrides?.model ?? declared, given);
+      if (run !== undefined) request = { ...request, overrides: { ...(request.overrides ?? {}), run } };
     }
     // The person writing again is what lets a task they stopped use the mouse and keyboard again.
     if (origin.by !== "host") {
@@ -9509,7 +9530,7 @@ export class AppService {
     // here). Known to be SPENT ⇒ the message waits for the reset instead of being refused —
     // deterministic, from the reading, never a guess. "Send now anyway" and the reset itself send with
     // `now`, which skips this; so does an edit, which is a rewind the person asked for.
-    if (origin.now !== true && request.branchAt === undefined && this.isProgramConversation(open, request.taskId)) {
+    if (origin.now !== true && request.branchAt === undefined && request.overrides?.run === undefined && this.isProgramConversation(open, request.taskId)) {
       const account = this.messageAccountOf(open, request);
       const reading = account !== undefined ? this.limits.board.state(account).reading : undefined;
       if (account !== undefined && isSpent(reading)) {
@@ -9563,13 +9584,83 @@ export class AppService {
   private askedBy(open: ProjectSession, message: string, settings: ChatSettings, declared: string | undefined): ReturnType<typeof askedByNames> {
     const names = this.chatNamesOf(open);
     const out = askedByNames(message, settings, { names, facts: this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }), ...(declared !== undefined ? { declared } : {}) });
-    if (out === undefined || "refused" in out || readMentions(message, names).rest.trim() !== "") return out;
+    if (out === undefined || "refused" in out || out.run !== undefined || readMentions(message, names).rest.trim() !== "") return out;
     return { refused: "write something after the names: they say who is asked, and not what" };
   }
 
   /** Every name a chat in this project may say. */
   private chatNamesOf(open: ProjectSession): Names {
-    return chatNamesIn(open.project.config, readPermissionSets(open.project.paths).map((set) => set.id));
+    return { ...chatNamesIn(open.project.config, readPermissionSets(open.project.paths).map((set) => set.id)), workflows: this.namedWorkflows(open).map((one) => one.id) };
+  }
+
+  /** The workflows a message may start: every root there is that can be started, less what JaiRA runs for itself. */
+  private namedWorkflows(open: ProjectSession): Array<{ id: string; label?: string }> {
+    return this.workflowBrowserOf(open)
+      .workflows.filter((entry) => entry.disabled !== true && !/^(?:session$|system\/|improve\/)/.test(entry.rootId))
+      .map((entry) => ({ id: entry.rootId, ...(entry.label !== undefined ? { label: entry.label } : {}) }));
+  }
+
+  /** What a workflow takes and gives back, as it declares them; nothing where it can't be read. */
+  private signatureOf(open: ProjectSession, workflow: string): { shape: ReturnType<typeof stateShapeOf>; signature: WorkflowSignature; defaults: Record<string, JsonValue | undefined> } | undefined {
+    const bundle = bundleFor(open.project, workflow);
+    const root = bundle?.states[bundle.rootId];
+    if (root === undefined) return undefined;
+    const shape = stateShapeOf(root);
+    const schema = (slot: { schema?: JsonValue }): Record<string, unknown> => (slot.schema !== null && typeof slot.schema === "object" && !Array.isArray(slot.schema) ? (slot.schema as Record<string, unknown>) : {});
+    return {
+      shape,
+      defaults: Object.fromEntries(Object.keys(shape.inputs).map((name) => [name, root.slotMeta?.[`inputs.${name}`]?.default])),
+      signature: {
+        inputs: Object.fromEntries(Object.entries(shape.inputs).map(([name, slot]) => [name, { schema: schema(slot), required: slot.optional !== true }])),
+        outputs: Object.fromEntries(Object.entries(shape.outputs).map(([name, slot]) => [name, { schema: schema(slot) }])),
+      },
+    };
+  }
+
+  /**
+   * The workflow `message` starts, with its inputs filled: the one its @ names, or the one that what the
+   * conversation asks comes to now. Refused while it still needs something: nobody is there to ask later.
+   */
+  private runNamed(open: ProjectSession, message: string, named: AskedRun | undefined, model: string | undefined, given?: Record<string, unknown>): NamedRun | undefined {
+    const names = this.chatNamesOf(open);
+    const run = named ?? askedRun(model, names, this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }));
+    if (run === undefined) return undefined;
+    if ("refused" in run) throw this.refusal("run", run.refused);
+    const read = this.signatureOf(open, run.workflow);
+    if (read === undefined) throw this.refusal("run", `there is no workflow '${run.workflow}' here that can be started`);
+    const { text, files } = splitAttached(message);
+    const sent = { text: readMentions(text, names).rest.trim(), files: files === "" ? [] : files.split(/\n\n(?=Attached: )/) };
+    const filled = fillInputs(run.doc, read.signature, sent, Object.fromEntries(Object.entries(given ?? {}).filter(([name]) => Object.hasOwn(read.signature.inputs, name))));
+    if (filled.missing.length > 0) throw this.refusal("run", `${run.workflow} also needs ${filled.missing.join(" and ")}`);
+    const output = run.doc?.output ?? readOutput(read.signature);
+    return { workflow: run.workflow, inputs: filled.inputs, named: { message, ...(output !== undefined ? { output } : {}), ...(Object.keys(run.steps).length > 0 ? { steps: run.steps } : {}) } };
+  }
+
+  /**
+   * A message as the conversation's model is given it: with what the workflows its earlier messages started
+   * have come to since (decision 0041 §7). Told once each time one's standing changes, read off what the
+   * conversation already holds, so a message taken back takes back what it told.
+   */
+  private withNamedRunsOf(open: ProjectSession, taskId: string, message: string): string {
+    const runs = open.project.tasks.list().filter((meta) => meta.named !== undefined && meta.origin?.kind === "started" && meta.origin.taskId === taskId);
+    if (runs.length === 0) return message;
+    const told = (this.wholeThread({ taskId, project: this.refOfSession(open) })?.session.turns ?? []).flatMap((turn) => (turn.role === "user" && typeof turn.text === "string" ? [turn.text] : [])).join("\n");
+    const notes = runs.map((meta) => this.namedRunNote(open, meta)).filter((note) => !toldOf(told, note));
+    return withNamedRuns(message, notes);
+  }
+
+  private namedRunNote(open: ProjectSession, meta: ReturnType<Project["tasks"]["read"]>): NamedRunNote {
+    const row = open.project.runtime.get(meta.id);
+    const at = { task: meta.id, workflow: meta.workflow, message: meta.named!.message };
+    if (row?.status === "failed") return { ...at, standing: "failed", said: reasonOf(row.failureJson) ?? "" };
+    if (row?.status === "canceled" || row?.status === "interrupted") return { ...at, standing: "stopped" };
+    if (row?.status !== "completed") return { ...at, standing: "running" };
+    try {
+      const answer = readAnswer(meta.named!.output, JSON.parse(row.outputsJson ?? "{}") as Record<string, unknown>, (expression, scope) => evaluateExpression(expression, scope));
+      return { ...at, standing: "done", said: typeof answer === "string" ? answer : (JSON.stringify(answer, null, 2) ?? "") };
+    } catch (e) {
+      return { ...at, standing: "done", said: `its answer could not be read: ${(e as Error).message}` };
+    }
   }
 
   /** One of the models being asked goes on alone, and is sent the message that named it. */
@@ -9603,6 +9694,7 @@ export class AppService {
       loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
       routes: [...(names.routes ?? [])],
       models: [...(names.models ?? [])],
+      workflows: this.namedWorkflows(open).map((one) => ({ ...one, inputs: Object.keys(this.signatureOf(open, one.id)?.signature.inputs ?? {}).length })),
       now: Object.fromEntries(now),
     };
   }
@@ -9616,7 +9708,8 @@ export class AppService {
       taskId !== undefined ? this.chatPlan({ taskId, instanceId, overrides, ...(request.project !== undefined ? { project: request.project } : {}) }) : this.chatStartPlan({ overrides, ...(request.stateId !== undefined ? { stateId: request.stateId } : {}), ...(request.project !== undefined ? { project: request.project } : {}) });
     const declared = taskId !== undefined ? this.declaredModelOf(open, { taskId, instanceId, ...(request.project !== undefined ? { project: request.project } : {}) }) : planOf({})?.settings.model;
     // Asked of the @s alone, whatever follows them: the same while the message is being written.
-    const asked = askedByNames(request.message, given, { names: this.chatNamesOf(open), facts: this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }), ...(declared !== undefined ? { declared } : {}) });
+    const { run: _inputs, ...own } = given;
+    const asked = askedByNames(request.message, own, { names: this.chatNamesOf(open), facts: this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }), ...(declared !== undefined ? { declared } : {}) });
     if (asked === undefined) return null;
     if ("refused" in asked) return { says: [], refused: asked.refused };
     const says = [...new Set(asked.asks.flatMap((one) => one.says))];
@@ -9630,6 +9723,30 @@ export class AppService {
     }
     const settings = asked.settings!;
     const plan = planOf(settings);
+    if (asked.run !== undefined) {
+      const { run } = asked;
+      const read = this.signatureOf(open, run.workflow);
+      if (read === undefined) return { says: [], refused: `${run.workflow} can't be started: it could not be read` };
+      // The words and the files are the box's to say: here they stand for whatever it holds.
+      const filled = fillInputs(run.doc, read.signature, { text: "…", files: ["…"] }, request.overrides?.run?.inputs);
+      const keeps = settings.model ?? declared;
+      return {
+        settings,
+        ...(plan !== null ? { plan } : {}),
+        says,
+        run: {
+          workflow: run.workflow,
+          inputs: Object.entries(read.shape.inputs).map(([name, slot]) => {
+            const from = filled.from[name];
+            const value = from === "alias" || from === "given" ? filled.inputs[name] : undefined;
+            const unsaid = read.defaults[name];
+            return { name, schema: unsaid !== undefined && slot.schema !== null && typeof slot.schema === "object" && !Array.isArray(slot.schema) ? { ...slot.schema, default: unsaid } : (slot.schema ?? {}), ...(slot.description !== undefined ? { description: slot.description } : {}), required: slot.optional !== true, ...(from !== undefined ? { from } : {}), ...(value !== undefined ? { value: value as JsonValue } : {}) };
+          }),
+        },
+        line: run.chosen && given.model === settings.model ? `${keeps} starts ${run.workflow} now.` : run.chosen ? `Moves this chat to ${keeps}, which starts ${run.workflow} now.` : `Starts ${run.workflow} in this chat.${keeps !== undefined ? ` The chat stays on ${keeps}.` : ""}`,
+        ...(filled.textLost === true ? { warns: "It takes no words: what you type after its name is not given to it." } : {}),
+      };
+    }
     const count = asked.asks.length;
     const loose = asked.asks.flatMap(({ permissions }, index) => {
       const own = index === 0 ? settings : settingsForAlso(settings, settings.also![index - 1]!);
@@ -9703,8 +9820,10 @@ export class AppService {
     const taskId = request.taskId;
     const own = request.overrides !== undefined ? settingsForProgram(request.overrides) : undefined;
     this.sentUnder(taskId, own);
+    // A message a workflow answers reaches no model, so it is told of nothing and asked of no other.
+    const message = own?.run === undefined ? this.withNamedRunsOf(open, taskId, request.message) : request.message;
     const answer: JsonValue = {
-      text: request.message,
+      text: message,
       ...(own !== undefined && Object.keys(own).length > 0 ? { settings: own as unknown as JsonValue } : {}),
     };
     const live = open.hub.list().find((r) => r.component === INPUT_FUNCTION && (r.taskId ?? open.requestTask.get(r.requestId)) === taskId);
@@ -9723,7 +9842,7 @@ export class AppService {
     }
     // The other models it is asked of (decision 0040) are asked as the conversation takes the message:
     // here when it waits for one, and by `drainQueued` when it is held behind a reply.
-    if (live !== undefined || stored !== undefined) this.askOtherModels(open, taskId, request.message, request.overrides);
+    if (live !== undefined || stored !== undefined) this.askOtherModels(open, taskId, message, request.overrides);
     if (live !== undefined) {
       // A lesson that changed the conversation's workflow while it waited is taken NOW, from the wait
       // (decision 0029 §3): `input()` is the boundary every version shares, and the wait has done
@@ -10047,7 +10166,7 @@ export class AppService {
    */
   private askOtherModels(open: ProjectSession, taskId: string, message: string, settings: ChatSettings | undefined): void {
     const meta = open.project.tasks.tryRead(taskId);
-    if (meta === undefined || meta.origin?.kind === "compare") return;
+    if (meta === undefined || meta.origin?.kind === "compare" || settings?.run !== undefined) return;
     const also = (settings?.also ?? []).slice(0, MAX_ASKED_MODELS - 1);
     const now = askedNow(meta.asked);
     if (also.length === 0 && now.length === 0) return;
@@ -10296,9 +10415,10 @@ export class AppService {
     const session = this.sessions.get(key);
     const head = session === undefined ? undefined : this.queued.first(session.key, taskId);
     if (session === undefined || head === undefined) return;
-    const answer: JsonValue = { text: head.text, ...(head.settings !== undefined ? { settings: settingsForProgram(head.settings) as unknown as JsonValue } : {}) };
+    const message = head.settings?.run === undefined ? this.withNamedRunsOf(session, taskId, head.text) : head.text;
+    const answer: JsonValue = { text: message, ...(head.settings !== undefined ? { settings: settingsForProgram(head.settings) as unknown as JsonValue } : {}) };
     try {
-      this.askOtherModels(session, taskId, head.text, head.settings);
+      this.askOtherModels(session, taskId, message, head.settings);
     } catch (e) {
       // The conversation still answers: a message already taken is not held back for the others.
       this.log({ level: "error", source: "run", message: `the other models could not be asked: ${(e as Error).message}`, project: key, taskId, ...stackDetail(e) });
@@ -10852,7 +10972,7 @@ export class AppService {
     return stackForOldPin(meta, open.project.paths.snapshotsDir, open.project.db) as unknown as ChatSettings["permissionSet"] | undefined;
   }
 
-  private keepChatSettings(open: ProjectSession, taskId: string, given: ChatSettings): void {
+  private keepChatSettings(open: ProjectSession, taskId: string, { run: _one, ...given }: ChatSettings): void {
     const meta = open.project.tasks.tryRead(taskId);
     if (meta === undefined) return;
     // A conversation pinned to its set by the name it had before the presets moved keeps that set,
@@ -12308,6 +12428,14 @@ export class AppService {
 
   /** `browseWorkflows` is a lint of every root; a drag asks once per column, so the answer is kept for the length of one. */
   private readonly connectBrowsers = new Map<string, { at: number; browser: WorkflowBrowser }>();
+  /** The workflows there are, read again at most every three seconds: a move and a typed @ each ask several times over. */
+  private workflowBrowserOf(open: ProjectSession): WorkflowBrowser {
+    const kept = this.connectBrowsers.get(open.key);
+    if (kept !== undefined && Date.now() - kept.at < 3000) return kept.browser;
+    const browser = this.browseWorkflowsIn(open);
+    this.connectBrowsers.set(open.key, { at: Date.now(), browser });
+    return browser;
+  }
 
   /**
    * CONNECT ("task:connect"): send a task to a state — see `persistence/connect.ts`, which holds the
@@ -12336,13 +12464,7 @@ export class AppService {
         await this.resumeTask({ taskId, project: open.dir });
       },
       ask: (question) => this.askMoveQuestion(open, question),
-      browser: () => {
-        const kept = this.connectBrowsers.get(open.key);
-        if (kept !== undefined && Date.now() - kept.at < 3000) return kept.browser;
-        const browser = this.browseWorkflowsIn(open);
-        this.connectBrowsers.set(open.key, { at: Date.now(), browser });
-        return browser;
-      },
+      browser: () => this.workflowBrowserOf(open),
       adopt: (adopt) => this.adoptTask(adopt),
       move: (move) => this.moveTask(move),
       fastForward: (forward) => this.fastForwardTask(forward),
@@ -19876,6 +19998,8 @@ export class AppService {
       askedBy?: Facts["askedBy"];
       /** The conversation these calls are of: its names, and what its permission stack allows. */
       chat?: { open: ProjectSession; taskId: string };
+      /** What its calls are asked with where they say nothing themselves. */
+      unsaid?: Record<string, unknown>;
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
       onOutcome?: AgentOutcomeObserver;
     } = {},
@@ -19916,6 +20040,7 @@ export class AppService {
       // The names a model field may hold, and what a family's lines may ask: which models this machine can
       // run — every CONFIGURED route, judged by the last check — and what each account has left.
       names: {
+        ...(opts.unsaid !== undefined ? { unsaid: () => opts.unsaid! } : {}),
         names: () => (opts.chat !== undefined ? this.chatNamesOf(opts.chat.open) : namesIn(config)),
         facts: () => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy),
         ...(opts.chat !== undefined ? this.typedCalls(opts.chat.open, opts.chat.taskId) : {}),

@@ -16,7 +16,7 @@ import { askedCallOf, isApprovalCall, isIdle } from "@jaira/ui/workSummary";
 import { ApprovalAskContext, WorkLookContext } from "@jaira/ui/workSummaryContext";
 import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { useValuePanel } from "@jaira/ui/valuePanel";
-import { contextDropped, type ContextReading } from "@jaira/shared/browser";
+import { contextDropped, withoutNamedRuns, type ContextReading } from "@jaira/shared/browser";
 import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
 import { useCanHover } from "@mist-weaver-framework/ui";
@@ -33,6 +33,7 @@ import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
 import { SELECTABLE } from "@mist-weaver-framework/ui";
 import { saidParts } from "@jaira/ui/chatNames";
+import { listed } from "@jaira/ui/runConversationModel";
 import { MessageNamesContext } from "@jaira/ui/chatNamesHost";
 import { MoveSeam } from "../chat/ComposerNames";
 import { MarkedBlock, usePageMark } from "../chat/pageMarks";
@@ -829,7 +830,9 @@ function Message({
 }): JSX.Element {
   const t = useTokens();
   const said = entry.text !== undefined && entry.text.length > 0;
-  const value = entry.output !== undefined ? entry.output.value : (entry.text ?? "");
+  // What the app told the model of the workflows this conversation started is not the person's words.
+  const told = entry.role === "user" && entry.by === undefined && entry.text !== undefined ? withoutNamedRuns(entry.text) : undefined;
+  const value = entry.output !== undefined ? entry.output.value : (told?.said ?? entry.text ?? "");
   // A reading somebody picked on the rail, and a type somebody asserted — the rail's; absent, the
   // first reading of what JaiRA detected.
   const [picked, setPicked] = useState<ViewId | null>(null);
@@ -935,9 +938,15 @@ function Message({
           borderColor={(doomed ? t.v("line") : t.mix(t.v("accent"), sent ? 30 : 24, t.v("line"))) as never}
           backgroundColor={(doomed ? t.v("panel-2") : t.mix(t.v("accent"), sent ? 5 : 13, t.v("panel"))) as never}
           maxWidth="100%"
+          {...(told !== undefined && told.told.length > 0 ? { alignSelf: "flex-end" } : {})}
         >
           {said ? body : <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "dim" }}>(empty)</Txt>}
         </View>
+        {told !== undefined && told.told.length > 0 ? (
+          <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "dim" }} marginTop={4}>
+            {`Sent with what ${listed(told.told)} came to`}
+          </Txt>
+        ) : null}
         {rail}
       </Reach>
     );

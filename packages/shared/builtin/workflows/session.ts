@@ -9,6 +9,10 @@
  * 0029 §3): a lesson that changes how it answers reaches the very next message, as long as what is alive
  * across the wait (the conversation, the counts, the chosen settings) is the same in both versions.
  *
+ * A message that names a workflow (`@release/notes …`, decision 0041 §7) is answered by that workflow: it is
+ * started as the conversation's own task and the conversation waits for the next message at once. What it
+ * answers is told to the next reply by the app.
+ *
  * Everything here is ordinary code: change what is checked, when the improver runs, or turn it off, by
  * copying this file into a layer above and editing it — or let a lesson do that.
  *
@@ -69,28 +73,37 @@ export default async function session(
   while (text !== null) {
     const picked = (chosen ?? {}) as ChatSettings;
     let replied = false;
-    try {
-      // Typed here, not inferred: `conv` feeds this call and is assigned from it, which in a loop is a
-      // circle TypeScript will not infer through.
-      const reply: { session: { id: string } | null } = await llm({
-        prompt: text,
-        system: SYSTEM,
-        session: conv,
-        withSession: true,
-        label: "reply",
-        config: { model: picked.model, reasoning: picked.reasoning },
-      });
-      conv = reply.session;
-      replied = true;
-    } catch (stopped) {
-      // The person stopped the reply, or it failed: the conversation goes on, waiting for what they
-      // say next, rather than ending — AFTER this message, which the failed call recorded with what it
-      // said (`session`), so the person's words stay in the conversation and the next reply reads them.
-      const failed = stopped as { session?: { id: string } };
-      if (failed.session !== undefined) conv = failed.session;
-      replied = false;
+    if (picked.run !== undefined) {
+      const named = picked.run;
+      try {
+        await start_task({ workflow: named.workflow, title: named.workflow, inputs: named.inputs, named: named.named });
+      } catch (stopped) {
+        // It could not be started: its row says why, and the conversation waits for the next message.
+      }
+    } else {
+      try {
+        // Typed here, not inferred: `conv` feeds this call and is assigned from it, which in a loop is a
+        // circle TypeScript will not infer through.
+        const reply: { session: { id: string } | null } = await llm({
+          prompt: text,
+          system: SYSTEM,
+          session: conv,
+          withSession: true,
+          label: "reply",
+          config: { model: picked.model, reasoning: picked.reasoning },
+        });
+        conv = reply.session;
+        replied = true;
+      } catch (stopped) {
+        // The person stopped the reply, or it failed: the conversation goes on, waiting for what they
+        // say next, rather than ending — AFTER this message, which the failed call recorded with what it
+        // said (`session`), so the person's words stay in the conversation and the next reply reads them.
+        const failed = stopped as { session?: { id: string } };
+        if (failed.session !== undefined) conv = failed.session;
+        replied = false;
+      }
     }
-    turns = turns + 1;
+    if (picked.run === undefined) turns = turns + 1;
     if (replied && improve && turns > 1) {
       // Strict, per message: only a clear-cut correction is acted on now (decision 0029 §6). The
       // improver runs on its own, so the conversation never waits for it.
