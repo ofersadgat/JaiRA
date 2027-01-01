@@ -2,7 +2,7 @@
 id: ui/components/composer
 type: ui-component
 status: shipped
-updated: 2026-10-02
+updated: 2026-12-31
 realizes: [ux/patterns/button-says-what-will-happen, ux/patterns/pick-from-what-exists, ux/patterns/arm-the-cut-then-confirm, ux/patterns/second-deliberate-step-for-irreversible]
 serves: [product/chat-with-agents, product/steer-agents-mid-task, product/rewind-to-where-it-went-wrong, product/try-another-direction]
 surfaces: [ui/surfaces/chat-view, ui/surfaces/run-conversation, ui/surfaces/task-context]
@@ -15,7 +15,7 @@ siblings: [ui/components/activity-strip, ui/components/composer-setting-chip, ui
 
 # Composer
 
-A rounded message box inside a thin grey ring on the page ground: attached files as small pills above the text, and under it a row of borderless chips naming the model, thinking, permissions and tools, then a paperclip and a round blue send arrow, with a red square stop beside it while a turn runs.
+A rounded message box inside a thin grey ring on the page ground: attached files as small pills above the text, and under it a row of borderless chips naming the model, thinking, permissions and tools, then a paperclip and a round blue send arrow, with a round red stop beside it while something runs: a square on it stops the reply, a power sign the whole workflow.
 
 ## A composer is the one place a message is typed into a conversation
 
@@ -31,7 +31,8 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 - **Pills.** Above the text when files are attached, wrapping, 6px apart: a paperclip glyph, the name, a dim note when only the name will go, and a `×`. Each pill is `--panel-2` with a 1px `--line` edge, fully rounded, at most 260px wide.
 - **Text.** The app face at 13.5/12.5 of the app size with line height 1.55, placeholder in `--tok-hint`. It starts 54px tall and grows with its content to 40% of the window height, then scrolls.
 - **Mention list.** While a path is being typed after `@`, a `--panel` card with a lifted shadow and 10px corners just above the shell, holding up to eight matching project paths, each centred on its line in the app face.
-- **Footer.** Left to right: the four [composer-setting-chip](composer-setting-chip.md)s, an amber note when a setting cannot be known before the run, the free space, the live words, the 26px paperclip in `--dim`, the 30px round `--bad` stop with a `--panel` square, and the 30px round `--accent` send with a `--panel` arrow that greys to `--panel-2` when nothing can be sent.
+- **Footer.** Left to right: the four [composer-setting-chip](composer-setting-chip.md)s, an amber note when a setting cannot be known before the run, the free space, the live words, the 26px paperclip in `--dim`, the 30px round stop, and the 30px round `--accent` send with a `--panel` arrow that greys to `--panel-2` when nothing can be sent.
+- **Stop.** One button with three looks. Its fill says whether something is running, and its mark what a press ends: solid `--bad` with a 10px `--panel` square stops the reply or the step in flight, and the conversation goes on; solid `--bad` with a 16px `--panel` power sign stops the whole workflow; an outline in `--bad` with a `--bad` power sign ends a conversation that is waiting, where nothing runs.
 - **Banner.** When a chat message's edit, fork or rewind is armed, one line above the ring on a 10% wash of `--accent`, or of `--bad` for a rewind: the sentence in `--dim` ending in an ellipsis, a ghost `Cancel`, and for a rewind a filled red `Rewind`.
 
 ## Every state keeps the ring and changes the buttons at the end of the footer
@@ -43,8 +44,9 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 | partial | Cannot occur: the text and the attachments go as one message or not at all. | |
 | composing | Typed text lights the send button, and attachments alone light it too. Attached files stand as pills; one over 200,000 bytes or not text carries its note and sends only its name. Typing `@` at the start of a word, in a conversation with a project, opens the mention list. A drag over the composer turns the ring solid `--accent`. | [composing.html](../assets/composer/composing.html) |
 | busy | In a chat thread or a run's conversation state: the stop and the send side by side, and `joins this turn` in `--accent` or `waits for this turn` in `--dim` with a pulse, saying what a message sent now does. The box that starts a conversation greys its send while the conversation is created and offers no stop. | [busy.html](../assets/composer/busy.html) |
+| waiting | A conversation that waits for its next message, with nothing typed: the outlined power sign stands where send does, and the first letter typed puts send back. Drawn third in the empty mockup. | [empty.html](../assets/composer/empty.html) |
 | success | Sending clears the box and every pill at once, and the composer turns busy while the turn runs. | [busy.html](../assets/composer/busy.html) |
-| disabled | The whole shell `--panel-2`, the reason as the placeholder, and the box, the paperclip and drops refused. A chat that can no longer be continued keeps a greyed send; a run with no state chosen yet that is still going shows the stop alone. A conversation that waits for a workspace keeps its chips live: each changes what its first message will run under. | [disabled.html](../assets/composer/disabled.html) |
+| disabled | The whole shell `--panel-2`, the reason as the placeholder, and the box, the paperclip and drops refused. A chat that can no longer be continued keeps a greyed send; a run with no state chosen yet that is still going shows the workflow's stop alone. A conversation that waits for a workspace keeps its chips live: each changes what its first message will run under. | [disabled.html](../assets/composer/disabled.html) |
 | error | A failed send puts the message in `--bad` on a 12% `--bad` wash above the ring, and the typed text stays. A setting that is an expression adds `{fields} is an expression here` in `--warn` after the chips. | [error.html](../assets/composer/error.html) |
 | armed | A banner above the ring. Edit puts the old text in the box with `Say this instead…`; fork empties it with `Start the new conversation with…`; rewind empties it and waits for `Rewind`. The [chat view](../surfaces/chat-view.md) fades what a rewind would delete. | [armed.html](../assets/composer/armed.html) |
 
@@ -60,7 +62,10 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 | Files dragged over, then dropped | Reads each file | Solid `--accent` ring, then a pill per file |
 | Paperclip | Opens the system's file picker for several files | A pill per file |
 | `×` on a pill | Removes that file | The pill is gone |
-| Stop | Stops the turn in flight; in a run that is running or asking, cancels the task | The host's status line changes |
+| Stop, a square | Stops the reply or the step in flight; a program goes on to its next | The host's status line changes |
+| Stop, a power sign | In a run that is running or asking, cancels the task | The host's status line changes |
+| End, an outlined power sign | Ends the conversation that waits | The conversation is over and its composer greyed |
+| Ctrl with `+`, `−` or `0`, or Ctrl and the wheel over the conversation | Zooms the whole conversation, the composer with it ([chat view](../surfaces/chat-view.md)) | Everything in it grows or shrinks, and a pill says how large it is |
 | A chip | Opens its popover, as [composer-setting-chip](composer-setting-chip.md) describes | The popover above the chip |
 | `Cancel` on a banner | Disarms and empties the box | The banner is gone |
 | `Rewind` on a banner | Deletes from the cut | The banner is gone and the thread ends at the cut |
@@ -72,7 +77,7 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 | Placeholder | `Ask for more changes…` in a run · `Ask for a change, or a question about the code…` to start a chat · `Reply…` · `Say this instead…` · `Start the new conversation with…` |
 | Disabled placeholder | `This conversation cannot be continued.` · `Select a run to continue its conversation.` · `Finding somewhere for this conversation to run…` · `This conversation starts when a workspace has room.` |
 | Send tooltip | `Enter to send, Shift+Enter for a new line` · `Enter to send — this joins the turn in flight` while busy |
-| Send, stop and paperclip names | `Send` · `Stop` with tooltip `Stop this turn` · `Attach files` |
+| Send, stop and paperclip names | `Send` · `Stop` with tooltip `Stop what is running now` · `Stop the workflow` · `End` with tooltip `End this conversation` · `Attach files` |
 | Live words | `joins this turn` · `waits for this turn` |
 | Pill | `{name}` · note `{n} KB — too large to include` · `{type} — not text` or `binary — not text` · `could not be read` or the read's own message · tooltip `{note}` or `{n} characters` · `×` named `Remove {name}` |
 | Expression note | `{field} is an expression here` · `{field}, {field} are an expression here` |

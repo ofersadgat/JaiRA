@@ -51,6 +51,7 @@ import { ImageDiff, type ImageLayout } from "./ImageDiff";
 import type { PendingSelection } from "./noteSelection";
 import { NoteComposer, NoteList, PlainBox } from "./ReviewNotes";
 import { SettledBy } from "./SettledBy";
+import { useChatZoom } from "../chat/ZoomBox";
 import { SourceMark } from "./SourceMark";
 import { Toggle } from "@mist-weaver-framework/ui";
 
@@ -117,6 +118,7 @@ export function ChangesetReview({
 }): JSX.Element {
   const t = useTokens();
   const win = useWindowDimensions();
+  const zoom = useChatZoom();
   const parsed = useMemo((): { changeset?: Changeset; error?: string } => {
     const found = changesetInputOf(inputs);
     return found.changeset === undefined ? { error: found.error ?? "no input holds a changeset" } : { changeset: found.changeset };
@@ -202,7 +204,7 @@ export function ChangesetReview({
     readOnly ? { disabled: true, opacity: 1, ...(kind === "primary" ? { boxShadow: t.v("sheen") } : {}) } : { onPress: press };
 
   const chooser = (
-    <Scroller t={t} maxHeight={narrow ? win.height * 0.3 : undefined} testID="review-chooser" box={{ backgroundColor: t.v("bg"), borderRadius: 8, ...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object), ...(narrow ? {} : { width: 260, flexShrink: 0 }) }}>
+    <Scroller t={t} maxHeight={narrow ? (win.height * 0.3) / zoom : undefined} testID="review-chooser" box={{ backgroundColor: t.v("bg"), borderRadius: 8, ...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object), ...(narrow ? {} : { width: 260, flexShrink: 0 }) }}>
       {changeset.changes.map((c, i) => (
         <ChooserRow
           key={c.id}

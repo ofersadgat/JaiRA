@@ -11,6 +11,7 @@ import { Paper } from "../chat/Paper";
 import { ApprovalSurface } from "../floats/ApprovalSurface";
 import { GateSurface } from "../panel/Gate";
 import { Empty, InlineHost, type TranscriptSource } from "../panel/RunTranscript";
+import { ZoomBox } from "../chat/ZoomBox";
 
 /**
  * A subagent's conversation, read off its host's session — a subagent of a task's run (the Tasks room's
@@ -24,7 +25,15 @@ import { Empty, InlineHost, type TranscriptSource } from "../panel/RunTranscript
  *
  *   the whole          column, flex 1; the page flex 1
  */
-export function SidechainConversation({
+export function SidechainConversation(props: Parameters<typeof SidechainPage>[0]): JSX.Element {
+  return (
+    <ZoomBox taskId={props.detail?.taskId}>
+      <SidechainPage {...props} />
+    </ZoomBox>
+  );
+}
+
+function SidechainPage({
   step,
   detail,
   source,

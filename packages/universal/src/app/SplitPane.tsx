@@ -41,6 +41,7 @@ import { PANE, PANEL_RAIL, paneDefault, paneOf } from "@jaira/ui/uiState";
 import { Splitter } from "../components/files/Splitter";
 import { anchorRectOf } from "../components/floats/anchor";
 import { ContextMenu, type MenuAt } from "../components/Menu";
+import { ZoomPlace, ZoomRow, zoomBoxIn } from "../components/chat/ZoomBox";
 import { PagePress } from "@mist-weaver-framework/ui";
 import { panelOnStack } from "../components/panel/panelBridge";
 import { PanelEmpty } from "../components/panel/PanelViews";
@@ -351,6 +352,7 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
   const close = (): void => splitView.set(closePane(splitView.get(), pane));
   const onMenu = (e: GestureResponderEvent): void => {
     const carried = isRoom(top) ? roomEntry() : top;
+    const zoomed = zoomBoxIn(`${pane}:${isRoom(top) ? "room" : "top"}`);
     setMenu({
       ...menuPointOf(e),
       items: [
@@ -372,6 +374,7 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
             }
           },
         },
+        ...(zoomed !== undefined ? [{ label: "Zoom", separator: true, control: <ZoomRow taskId={zoomed} /> }] : []),
         { label: "Close this pane", separator: true, disabled: !splitOn, onSelect: close },
       ],
     });
@@ -405,10 +408,12 @@ function Pane({ pane, room, roomBox, narrow, width, lead, gutter }: { pane: numb
           {room !== null ? (
             // The room, kept mounted under what is put on top of it: back finds it where it was.
             <View flex={1} minWidth={0} minHeight={0} position="relative" {...roomBox} {...((!isRoom(top) ? { display: "none" } : {}) as object)}>
-              {room}
+              <ZoomPlace.Provider value={`${pane}:room`}>{room}</ZoomPlace.Provider>
             </View>
           ) : null}
-          {isRoom(top) ? null : face === null ? <PanelEmpty>Opening…</PanelEmpty> : <PaneBody key={bodyKeyOf(top)} entry={top} face={face} onOpen={(entry) => splitView.set(openInPane(splitView.get(), pane, entry))} />}
+          <ZoomPlace.Provider value={`${pane}:top`}>
+            {isRoom(top) ? null : face === null ? <PanelEmpty>Opening…</PanelEmpty> : <PaneBody key={bodyKeyOf(top)} entry={top} face={face} onOpen={(entry) => splitView.set(openInPane(splitView.get(), pane, entry))} />}
+          </ZoomPlace.Provider>
         </View>
       </PagePress.Provider>
       {menu !== null ? <ContextMenu anchor={menu} onClose={() => setMenu(null)} /> : null}

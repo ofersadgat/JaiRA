@@ -111,6 +111,8 @@ export interface VerbHost {
  * The verbs every task-shaped entry carries, as icons. A task `asking` — waiting on the person for a gate,
  * an approval or a question, though the app closed under its run — is not stopped: it carries what a
  * running one does (Cancel), never Resume or Start again, which would ask over the question it is waiting on.
+ * Cancel ends the whole workflow, so its mark is the composer's for that (`StopButton`): the power sign, and
+ * not the square, which stops the reply or the step being made.
  */
 export function taskVerbsOf(host: VerbHost, detail: TaskDetail, project: string | undefined, adopt: boolean, asking = false): PanelVerb[] {
   const action = stoppedAction(detail);
@@ -119,7 +121,7 @@ export function taskVerbsOf(host: VerbHost, detail: TaskDetail, project: string 
   if (!live) {
     verbs.push({ icon: "play", label: action?.verb ?? (detail.runs.length > 0 ? "Re-run" : "Start"), primary: true, onClick: () => host.startAgain(detail.taskId) });
   }
-  if (live || detail.status === "interrupted") verbs.push({ icon: "stop", label: "Cancel", onClick: () => host.cancel(detail.taskId) });
+  if (live || detail.status === "interrupted") verbs.push({ icon: "power", label: "Cancel", onClick: () => host.cancel(detail.taskId) });
   if (detail.runs.length > 0 && !live) {
     verbs.push({
       icon: "pencil",

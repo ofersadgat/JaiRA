@@ -10,6 +10,7 @@ import { Button } from "@mist-weaver-framework/ui";
 import { ValueView } from "../panel/ValueView";
 import { HELD_QUOTE, reselect, useFlatText, useHoveredNote, useNoteHighlights, useSelectionInside } from "./noteSelection";
 import { NoteComposer, NoteList, dataKey } from "./ReviewNotes";
+import { useChatZoom } from "../chat/ZoomBox";
 
 /**
  * One artifact, read and — where the state allows it — written, with the review's notes on top. Which
@@ -130,9 +131,10 @@ export function ArtifactPane({
 export function ArtifactWell({ marginTop = 12, wellRef, held, children }: { marginTop?: number; wellRef?: { current: unknown }; held?: string; children: JSX.Element }): JSX.Element {
   const t = useTokens();
   const win = useWindowDimensions();
+  const zoom = useChatZoom();
   const box = {
     marginTop,
-    maxHeight: win.height * 0.46,
+    maxHeight: (win.height * 0.46) / zoom,
     backgroundColor: t.v("bg") as never,
     borderRadius: 8,
     ...(edge(t, { top: 1, right: 1, bottom: 1, left: 1 }) as object),

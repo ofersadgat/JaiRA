@@ -10,6 +10,7 @@ import { useSchemaCheck, useTouched } from "@jaira/ui/schemaForm/check";
 import { checkBlocker } from "@jaira/ui/schemaForm/model";
 import type { Schema } from "@jaira/ui/schemaForm/types";
 import { ENTER_KEEPS_FOCUS, Txt, font, lengthToken, viewScrollbarProps } from "@mist-weaver-framework/ui";
+import { localRect } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../form/SchemaForm";
 import { Button } from "@mist-weaver-framework/ui";
@@ -176,8 +177,8 @@ function Details({ rows }: { rows: ReadonlyArray<{ label: string; value: string 
                 alignSelf="flex-start"
                 {...((isWeb ? { whiteSpace: "nowrap" } : { numberOfLines: 1 }) as object)}
                 onLayout={(e: { nativeEvent: { layout: { width: number } }; target?: unknown }) => {
-                  const el = e.target as { getBoundingClientRect?: () => DOMRect } | undefined;
-                  const w = isWeb && typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect().width : e.nativeEvent.layout.width;
+                  const el = e.target as HTMLElement | undefined;
+                  const w = isWeb && typeof el?.getBoundingClientRect === "function" ? localRect(el).width : e.nativeEvent.layout.width;
                   setWidths((was) => (Math.abs((was[i] ?? 0) - w) < 0.01 ? was : { ...was, [i]: w }));
                 }}
               >

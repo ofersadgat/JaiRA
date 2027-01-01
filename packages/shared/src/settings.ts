@@ -196,6 +196,11 @@ export interface JairaUiState {
    * keeps its place, so one on a machine that is offline comes back where it was.
    */
   projectOrder?: string[];
+  /**
+   * How large a conversation is drawn, by its task id: 1.25 is 125% (`chatZoom.ts`; the person,
+   * 2026-12-31). Absent: as it is. In the order they were last picked, {@link CHAT_ZOOM_LIMIT} at most.
+   */
+  zoom?: Record<string, number>;
 }
 
 export interface JairaSettings {
@@ -901,6 +906,8 @@ export function clampSize(key: keyof typeof SIZE_LIMITS, size: number): number {
  */
 /** How many projects' places `ui.projectOrder` keeps. */
 export const PROJECT_ORDER_LIMIT = 500;
+/** How many conversations' `ui.zoom` is kept. */
+export const CHAT_ZOOM_LIMIT = 500;
 
 /** A layout as kept — a settings document's `ui`, or a device's own (decision 0018 §9) — with what is not one dropped. */
 export function parseUiState(raw: unknown): JairaUiState {
@@ -947,6 +954,8 @@ export function parseUiState(raw: unknown): JairaUiState {
     const order = [...new Set(doc["projectOrder"].filter((k): k is string => typeof k === "string" && k.length > 0 && k.length < 4096))].slice(0, PROJECT_ORDER_LIMIT);
     if (order.length > 0) ui.projectOrder = order;
   }
+  const zoom = Object.entries(objectOf(doc["zoom"])).filter((e): e is [string, number] => typeof e[1] === "number" && e[1] >= 0.5 && e[1] <= 3 && e[1] !== 1);
+  if (zoom.length > 0) ui.zoom = Object.fromEntries(zoom.slice(-CHAT_ZOOM_LIMIT));
   return ui;
 }
 

@@ -7,6 +7,7 @@ import { CallGateContext, CallInterruptContext } from "@jaira/ui/programCalls";
 import type { LiveTail, TranscriptEntry } from "@jaira/ui/transcript";
 import type { ArtifactSurface, EditMessage } from "@jaira/ui/transcriptViewTypes";
 import { PLAIN_SCROLLER, scrollbarProps } from "@mist-weaver-framework/ui";
+import { localRect } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Transcript } from "../panel/SessionTranscript";
 import { DayChip } from "../panel/TranscriptMarks";
@@ -193,8 +194,8 @@ export function AgentPage({
     if (isWeb) {
       const box = scrollNode();
       if (box === null || !(node instanceof Element) || !node.isConnected) return false;
-      const rect = node.getBoundingClientRect();
-      go(rect.top - box.getBoundingClientRect().top + box.scrollTop, rect.height, box.clientHeight);
+      const rect = localRect(node);
+      go(rect.top - localRect(box).top + box.scrollTop, rect.height, box.clientHeight);
       return true;
     }
     const inside = scrollWindow.window.content();
@@ -235,11 +236,11 @@ export function AgentPage({
   const readDay = (): void => {
     const box = (scroller.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
     if (box === null || box === undefined || typeof box.querySelectorAll !== "function") return;
-    const top = box.getBoundingClientRect().top;
+    const top = localRect(box).top;
     let found: string | null = null;
     const stamped = Array.from(box.querySelectorAll<HTMLElement>("[data-day]"));
     for (const node of stamped) {
-      if (node.getBoundingClientRect().top - top > 30) break;
+      if (localRect(node).top - top > 30) break;
       found = node.dataset["day"] ?? found;
     }
     // None passed under the chip yet: the day of the first one under it — a function of where the page
@@ -267,7 +268,7 @@ export function AgentPage({
       const node = scrollNode();
       // An anchor gone from the page (another conversation opened in it) stands nowhere: not at its top.
       if (node === null || !(anchor instanceof Element) || !anchor.isConnected) return;
-      found(anchor.getBoundingClientRect().top - node.getBoundingClientRect().top);
+      found(localRect(anchor).top - localRect(node).top);
       return;
     }
     const content = scrollWindow.window.content();

@@ -412,6 +412,19 @@ subpixel text where the DOM renderer had it, so:
   probe is the page's, the page grows a scrollbar, and the window is laid out ten pixels narrower.
 - The window's ground is the page's (`body`, `windowPage.web.ts`), not a box of the shell's.
 
+**A zoomed conversation**
+
+A conversation is drawn in `chat/ZoomBox.tsx`, on the framework's `Zoom`: CSS `zoom` on web, and in JaiRA for
+Windows a view named `zoom:<z>`, whose subtree our patches to React Native lay out and draw at a larger scale
+(`patches/windows` in mist-weaver-framework). Inside one, a component's own points are not the window's:
+
+- A box measured in the window (`getBoundingClientRect`, `measureInWindow`, a pointer's `clientX`) is in the
+  window's points. To place something inside the conversation by it, take it through the framework's
+  `localRect`; to place a float, use it as it is.
+- A length taken from `useWindowDimensions` is divided by `useChatZoom()` before it sizes something inside.
+- Floats stand outside the zoom and are drawn at 100%, on every platform.
+- Look at it at 80% and 150% in both windows: `shots/chat-zoom.mts` and `shots/chat-zoom-native.mts`.
+
 **Keys and controls**
 
 - **react-native-web's text boxes stop a key from bubbling** (`stopPropagation()` on every keydown): a

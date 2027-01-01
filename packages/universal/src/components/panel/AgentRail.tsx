@@ -10,6 +10,7 @@ import type { ArtifactSurface } from "@jaira/ui/transcriptViewTypes";
 import { secondsOf } from "@jaira/ui/workSummary";
 import { useNow } from "@jaira/ui/workSummaryContext";
 import { useCanHover } from "@mist-weaver-framework/ui";
+import { localRect } from "@mist-weaver-framework/ui";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { ChildRunLine } from "../chat/ChildRun";
@@ -283,8 +284,8 @@ const NO_ORIGIN = { x: 0, y: 0 };
  */
 function measureFlat(content: Measurable, mark: Measurable, els: Map<string, { el: unknown }>, then: (size: { w: number; h: number }, rects: Map<string, Rect>, origin: { x: number; y: number }) => void): void {
   if (typeof content.getBoundingClientRect === "function" && typeof mark.getBoundingClientRect === "function") {
-    const c = content.getBoundingClientRect();
-    const m = mark.getBoundingClientRect();
+    const c = localRect(content as Boxed);
+    const m = localRect(mark as Boxed);
     measureAll(mark, els, (_size, rects) => then({ w: m.width, h: c.top + c.height - m.top }, rects, { x: m.left - c.left, y: m.top - c.top }));
     return;
   }
@@ -300,6 +301,7 @@ function measureFlat(content: Measurable, mark: Measurable, els: Map<string, { e
   );
 }
 
+type Boxed = Parameters<typeof localRect>[0];
 type Measurable = {
   getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };
   measureLayout?: (relativeTo: unknown, ok: (x: number, y: number, w: number, h: number) => void, fail?: () => void) => void;
@@ -309,9 +311,9 @@ type Measurable = {
 function measureAll(col: Measurable, els: Map<string, { el: unknown }>, then: (size: { w: number; h: number }, rects: Map<string, Rect>) => void): void {
   const rects = new Map<string, Rect>();
   if (typeof col.getBoundingClientRect === "function") {
-    const c = col.getBoundingClientRect();
+    const c = localRect(col as Boxed);
     for (const [key, { el }] of els) {
-      const r = (el as Measurable).getBoundingClientRect?.();
+      const r = typeof (el as Measurable).getBoundingClientRect === "function" ? localRect(el as Boxed) : undefined;
       if (r !== undefined) rects.set(key, { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height });
     }
     then({ w: c.width, h: c.height }, rects);

@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { steadyMemo } from "@mist-weaver-framework/ui";
+import { zoomOfElement } from "@mist-weaver-framework/ui";
 import { Pressable, type GestureResponderEvent } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { CAP, MID, bumpPath, centresFor, forkPath, gutterWidth, insideOf, joinPath, lanesOf, lobePath, needsFan, paletteOf, railOf, stackPaint, stacksOf, type RailLane, type RailRow, type RailStep } from "@jaira/ui/rail";
@@ -195,7 +196,9 @@ export function RailedRows({
     const geo = geoAt(Number(gut.getAttribute("data-rail-gut")));
     if (geo === undefined) return { hit: null, inGutter: true };
     const box = gut.getBoundingClientRect();
-    return { hit: hitOf(geo, centres, columns, e.clientX - box.left, e.clientY - box.top), inGutter: true };
+    // The pointer and the rect are the window's; the lanes' geometry is the rail's own (`Zoom`).
+    const zoom = zoomOfElement(gut);
+    return { hit: hitOf(geo, centres, columns, (e.clientX - box.left) / zoom, (e.clientY - box.top) / zoom), inGutter: true };
   };
   const web = isWeb
     ? {

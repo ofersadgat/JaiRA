@@ -4,6 +4,7 @@ import { isWeb } from "@tamagui/core";
 import type { InstanceNode } from "@jaira/shared/browser";
 import { stepBlockOf, stepOf, stepsAt, type BlockSpan } from "@jaira/ui/programCalls";
 import type { TranscriptEntry } from "@jaira/ui/transcript";
+import { localRect } from "@mist-weaver-framework/ui";
 
 /** A drawn block of the thread, by the moments it spans (`data-from`, `data-to`, `SessionTranscript.tsx`). */
 interface DrawnBlock extends BlockSpan {
@@ -65,13 +66,13 @@ export function useStepBookmarks(
     if (here === undefined || box === undefined) return;
     const blocks = blocksIn(box);
     if (blocks.length === 0) return;
-    const top = box.getBoundingClientRect().top;
+    const top = localRect(box).top;
     const height = box.clientHeight;
     let at: DrawnBlock | undefined;
     let first: DrawnBlock | undefined;
     let last: DrawnBlock | undefined;
     for (const block of blocks) {
-      const rect = block.el.getBoundingClientRect();
+      const rect = localRect(block.el);
       const y = rect.top - top;
       if (y <= height / 2) at = block;
       if (y + rect.height >= 0 && y <= height) {
@@ -127,7 +128,7 @@ export function useStepBookmarks(
     if (block === undefined) return;
     served.current = focus.at;
     letGo();
-    const y = block.el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 12;
+    const y = localRect(block.el).top - localRect(box).top + box.scrollTop - 12;
     scroller.current?.scrollTo({ y: Math.max(0, y), animated: true });
     // Lit for 1.2s, as a run's sheet is when a bookmark lands on it.
     block.el.animate?.([{ boxShadow: `0 0 0 2px ${accent}` }, { boxShadow: `0 0 0 2px ${accent}`, offset: 0.6 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200, easing: "ease-out" });

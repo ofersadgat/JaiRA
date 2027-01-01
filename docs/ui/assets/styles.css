@@ -12979,6 +12979,15 @@ button.ts-source-link:hover:not(:disabled) {
   border-radius: 2px;
   background: var(--panel);
 }
+/* The whole workflow's stop, and (outlined) the end of a conversation that waits. */
+.cx-stop.is-workflow {
+  color: var(--panel);
+}
+.cx-stop.is-end {
+  background: var(--panel);
+  color: var(--bad);
+  border: 1.5px solid var(--bad);
+}
 
 /* `@` completion, above the box it is completing into: a list that pushed the box down would move
    the words being typed while they are being typed. */

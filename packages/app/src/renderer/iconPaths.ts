@@ -36,7 +36,7 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   | "typeProse" | "typePlain" | "typeCode" | "typeData" | "typeTable" | "typeChanges" | "typeMedia"
   | "pin" | "adopt" | "play" | "stop" | "back" | "info" | "external" | "arrow" | "pause"
   | "eyeOff" | "layers" | "placeMain" | "placeSplit" | "placePanel" | "flip"
-  | "download" | "upload" | "merge" | "pointer" | "camera" | "gear" | "package" | "power" | "clipboard" | "repo" | "user" | "sliders" | "any" | "plus" | "phone" | "recents", string[]> = {
+  | "download" | "upload" | "merge" | "pointer" | "camera" | "gear" | "package" | "power" | "clipboard" | "repo" | "user" | "sliders" | "any" | "plus" | "minus" | "phone" | "recents", string[]> = {
   terminal: ["M4 17l6-6-6-6", "M12 19h8"],
   read: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"],
   write: ["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"],
@@ -210,6 +210,7 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   // A phone (decision 0039), and the button there that shows its open apps.
   phone: ["M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2Z", "M11 18.5h2"],
   recents: ["M7 5.5h10a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 17V7A1.5 1.5 0 0 1 7 5.5Z"],
+  // Stop a whole workflow, or end a conversation, where `stop`'s square stops one reply; a phone's own button.
   power: ["M12 3v8", "M6.3 7a8 8 0 1 0 11.4 0"],
   clipboard: ["M9 4h6v3H9Z", "M9 5.5H6v15h12v-15h-3"],
   repo: ["M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z", "M5 17a3 3 0 0 1 3-3h11"],
@@ -217,6 +218,7 @@ export const PATHS: Record<WorkIconName | "chevron" | "check" | "cross" | "send"
   sliders: ["M4 7h10", "M18 7h2", "M16 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z", "M4 17h2", "M10 17h10", "M8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"],
   any: ["M12 4v16", "M5 8l14 8", "M19 8 5 16"],
   plus: ["M12 5v14", "M5 12h14"],
+  minus: ["M5 12h14"],
 };
 
 /**

@@ -659,6 +659,16 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
       Hide();
       return;
     }
+    // In a zoomed chat (the framework's `Zoom`) the page is as much larger as what is round it: the
+    // component's own scale over its window's.
+    const float windowScale = static_cast<float>(GetDpiForWindow(m_host)) / 96.0f;
+    const double zoom = windowScale > 0 && view.LayoutMetrics().PointScaleFactor > 0
+        ? static_cast<double>(view.LayoutMetrics().PointScaleFactor / windowScale)
+        : 1.0;
+    if (m_controller && std::abs(zoom - m_zoom) > 0.001) {
+      m_controller->put_ZoomFactor(zoom);
+      m_zoom = zoom;
+    }
     // Nothing moved (a layout that left it where it was): nothing is asked of the window.
     if (m_placed && EqualRect(&at, &m_at) && EqualRect(&shown, &m_shownAt)) return;
     int width = at.right - at.left;
@@ -668,8 +678,7 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
     HRGN region = nullptr;
     if (!EqualRect(&shown, &at)) region = CreateRectRgn(shown.left - at.left, shown.top - at.top, shown.right - at.left, shown.bottom - at.top);
     if (!m_holes.empty()) {
-      float scale = view.LayoutMetrics().PointScaleFactor;
-      if (scale <= 0) scale = 1;
+      const float scale = windowScale > 0 ? windowScale : 1;
       for (auto const &hole : m_holes) {
         RECT cut{
             static_cast<LONG>(std::floor(hole.x * scale)),
@@ -709,6 +718,8 @@ struct JairaWebViewComponentView : public winrt::implements<JairaWebViewComponen
     m_hiddenPage = m_controller != nullptr;
   }
 
+  /** What the page was last told to be drawn at (`put_ZoomFactor`): 1 is a page's own. */
+  double m_zoom{1.0};
   HWND m_parent{nullptr};
   HWND m_host{nullptr};
   winrt::com_ptr<ICoreWebView2CompositionController> m_composition;
