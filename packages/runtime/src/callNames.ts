@@ -9,7 +9,7 @@
 import type { NamesOptions } from "@declarative-ai/promptop";
 import { everyModel, type Names } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
-import { agentPromptRouteNames } from "./modelRoutes";
+import { agentPromptRouteNames, knownModels } from "./modelRoutes";
 
 export type CallNames = NamesOptions;
 
@@ -21,6 +21,11 @@ export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executo
     ...(families !== undefined ? { families } : {}),
     routes: [...new Set([...MODEL_ROUTE_KEYS, ...Object.keys(agentPromptRouteNames(config.agents)), ...Object.keys(config.executors)])],
   };
+}
+
+/** Every name a chat's @ may say: those, this machine's models and the project's permission sets. */
+export function chatNamesIn(config: Parameters<typeof namesIn>[0], permissionSets: readonly string[]): Names {
+  return { ...namesIn(config), models: knownModels().map((model) => model.id), permissionSets };
 }
 
 /** The name a prompt's config asks: its model, over the older `configRef` of a frozen workflow. */

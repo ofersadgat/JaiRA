@@ -141,6 +141,7 @@ export function ChatStart({ surface }: { surface: ChatSurface }): JSX.Element {
           onSend={(message) => void surface.onNew(message, overrides, runAs ?? undefined)}
           {...(start.disabled && runAs === null ? { disabled: "choose what this conversation runs, above" } : {})}
           stack={{ project }}
+          names={{ project, stateId: runs }}
           // With no project open this runs in JaiRA's own root, which has no "this project" to keep in.
           saveLayers={keepLayersOf(surface.hasProject)}
           tray={<EnvironmentBar view={env.view} stage={env.stage} onChoose={env.onChoose} />}

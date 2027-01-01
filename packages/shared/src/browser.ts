@@ -83,6 +83,7 @@ export * from "./commandUses";
 export * from "./shellCommand";
 export * from "./shellVariables";
 export * from "./terminals";
+export * from "./attachedFiles";
 export * from "./processes";
 export * from "./sandbox";
 export * from "./shellTables";

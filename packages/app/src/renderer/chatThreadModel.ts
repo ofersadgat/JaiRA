@@ -312,6 +312,8 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
    * first, and with a boolean the composer went idle the moment either of them landed.
    */
   const [sending, setSending] = useState(0);
+  /** The task this conversation went on as, where a message's @ chose one of those being asked. */
+  const [wentOn, setWentOn] = useState<string | null>(null);
   const [sent, setSent] = useState<readonly SentMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   /**
@@ -524,6 +526,12 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
         // WAITING for the allowance: held until the reset (drawn from the waiting list below, not as
         // a pending turn), or refused for it — then the refusal's own line, with "Try again at …",
         // says so instead of an error.
+        // One of several was named and goes on: the conversation from here is that one's task.
+        if (result.goesOn !== undefined) {
+          setSent((was) => withoutLast(was, message));
+          setWentOn(result.goesOn);
+          return;
+        }
         // Queued for the next `input()`: drawn from the queue now, not as a pending turn.
         if (result.queued !== undefined) {
           setSent((was) => withoutLast(was, message));
@@ -1168,6 +1176,7 @@ export function useChatThread(surface: ChatSurface, jump: MutableRefObject<() =>
     /** Whether it is a program's conversation (decision 0029), and its calls' records: which model answered what. */
     program,
     records,
+    wentOn,
     reading,
     earlier,
     queued,

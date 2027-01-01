@@ -4,7 +4,7 @@
  * `packages/universal/src/components/chat/ComposerCards.tsx`; what the model picker works out is
  * `modelPicker.ts`'s.
  */
-import type { WritableSetLayer } from "@jaira/shared/browser";
+import { withAttached, type WritableSetLayer } from "@jaira/shared/browser";
 
 /** What each thinking level buys, so the word is not the only thing to go on. */
 export const EFFORT_HINTS: Record<string, string> = {
@@ -151,9 +151,7 @@ export function fileFromText(name: string, size: number, type: string, text: str
  * four attachments is how an instruction gets skimmed past.
  */
 export function withFiles(text: string, files: readonly ComposerFile[]): string {
-  if (files.length === 0) return text;
-  const blocks = files.map((file) => (file.text === undefined ? `Attached: ${file.name} (${file.note ?? "not included"})` : `Attached: ${file.name}\n\`\`\`\n${file.text}\n\`\`\``));
-  return [text, ...blocks].filter((part) => part !== "").join("\n\n");
+  return withAttached(text, files);
 }
 
 /**

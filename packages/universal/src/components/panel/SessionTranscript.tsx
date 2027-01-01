@@ -31,6 +31,10 @@ import { ValueView } from "./ValueView";
 import { LinkRootContext } from "../links/links";
 import { Markdown } from "../Markdown";
 import { LongText } from "../LongText";
+import { SELECTABLE } from "@mist-weaver-framework/ui";
+import { saidParts } from "@jaira/ui/chatNames";
+import { MessageNamesContext } from "@jaira/ui/chatNamesHost";
+import { MoveSeam } from "../chat/ComposerNames";
 import { MarkedBlock, usePageMark } from "../chat/pageMarks";
 import { FlatPageContext, SheetHeadContext, Slice, SliceLayoutContext, SliceTrunkContext } from "../chat/Paper";
 import { Near, Virtual } from "@mist-weaver-framework/ui";
@@ -596,6 +600,7 @@ function blockRowOf(p: BlockRowProps): JSX.Element | null {
       {before}
       {cutLine}
       {p.dropped !== undefined && context !== undefined ? <CompactionLine derived before={p.dropped.used} after={context.used} window={context.window ?? p.dropped.window} /> : null}
+      {block.role === "user" && block.turn !== undefined ? <MoveAt turn={block.turn} /> : null}
       <Virtual>
         <MarkedBlock span={span} minWidth={0} {...(block.role === "user" ? { alignSelf: "flex-end", maxWidth: "78%" } : {})}>
           <Message
@@ -791,6 +796,12 @@ function WorkBlockView({
   return <WorkSummary entries={entries} working={working} kept={kept} rowOf={rowOf} clock={clockOf} />;
 }
 
+/** The line before a message whose @ moved the conversation (decision 0041 §6), across the page. */
+function MoveAt({ turn }: { turn: number }): JSX.Element | null {
+  const move = useContext(MessageNamesContext)?.moves.get(turn);
+  return move === undefined ? null : <MoveSeam move={move} />;
+}
+
 /**
  * `Message`: something that was said — an instruction as a bubble on the right, an answer as a
  * document, anything else as an aside with a rule down its left. Its reading is `viewsFor`'s first
@@ -836,9 +847,23 @@ function Message({
   const inNote = useContext(InNoteContext);
   const air = (above: number, below: number): { marginTop: number; marginBottom: number } => (inNote ? { marginTop: above, marginBottom: below } : { marginTop: RAIL_AIR, marginBottom: RAIL_AIR });
   const held = rails?.press?.held === true;
+  const called = useContext(MessageNamesContext);
+  const parts = entry.role === "user" && entry.by === undefined && called !== null && typeof value === "string" && value.length < 4000 ? saidParts(value, called.names) : undefined;
   const body =
     view === "markdown" && typeof value === "string" ? (
       <Markdown text={value} scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, inNote ? 12 : 2, 2]} />
+    ) : view === "text" && parts?.some((part) => part.name) === true ? (
+      <Txt spec={{ voice: "app", scale: 13 / 12.5, lineHeight: 1.6, color: "text" }} whiteSpace="pre-wrap" {...({ overflowWrap: "anywhere" } as object)} {...(Platform.OS === "web" ? { lineHeight: "1.6" } : {})} {...SELECTABLE}>
+        {parts.map((part, i) =>
+          part.name ? (
+            <Txt key={i} spec={{ voice: "data", scale: 12 / 12.5, lineHeight: (1.6 * 13) / 12, color: "accent" }} backgroundColor={t.mix(t.v("accent"), 11, "transparent") as never} borderRadius={4}>
+              {part.text}
+            </Txt>
+          ) : (
+            part.text
+          ),
+        )}
+      </Txt>
     ) : view === "text" && typeof value === "string" ? (
       // The line height as a factor (unitless) on web: Blink multiplies it out in float and floors to
       // its layout unit, so five lines of 13 × 1.6 are 103.98 tall, not 104.

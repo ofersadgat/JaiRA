@@ -65,7 +65,7 @@ import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFami
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { resolveNames, tryNames, type Facts } from "@declarative-ai/llm/names";
+import { movedBy, readMentions, resolveNames, splitField, stackText, tryNames, type Facts, type Names, type Piece } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -408,6 +408,10 @@ import {
   catalogStatusView,
   reasoningViewOf,
   namesIn,
+  askedByNames,
+  withPermissionSet,
+  chatNamesIn,
+  OWN_ASKED,
   type PlannedSource,
   JAIRA_TOOLS,
   usableRouteKeys,
@@ -967,6 +971,7 @@ import type {
 import { changeLogOf, EMPTY_CHANGE_LOG, toolDisplayOf, type TaskChangeLog } from "@jaira/shared";
 import { ensureLocalSettingsIgnored, forgetRepositoryIdentity, personalProjectSettingsFileOf, readRepositoryIdentities, readRepositoryIdentity } from "@jaira/persistence";
 import { CONFIG_LAYERS, isProjectLayer } from "@jaira/shared";
+import { splitAttached, type ChatAskedView, type ChatNamesView, type NamedModelView } from "@jaira/shared";
 import { askedNow, MAX_ASKED_MODELS, settingsForAlso, settingsForProgram, type AlsoModel, type AskedModel } from "@jaira/shared";
 import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
@@ -1556,7 +1561,21 @@ type ChatOrigin = {
   by?: "host";
   /** Sent NOW — "Send now anyway", or the reset it waited for — so a spent account does not hold it again. */
   now?: boolean;
+  /** Its settings already hold what its @s say: a copy's message, or one held and sent later. */
+  named?: boolean;
 };
+
+/** What one of the other models is asked under, as its row of `TaskMeta.asked` says it. */
+const askedUnder = (one: AlsoModel): Pick<AskedModel, "model" | "reasoning" | "permissions"> => {
+  const set = one.permissionSet != null ? bottomSetOf(one.permissionSet) : undefined;
+  return { model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}), ...(set !== undefined ? { permissions: set } : {}) };
+};
+
+/** The id of the set a chat's permission stack stands on. */
+function bottomSetOf(node: NonNullable<ChatSettings["permissionSet"]>): string | undefined {
+  const reference = typeof node === "string" ? node : (node.$ref ?? node.layers?.[0]);
+  return reference === undefined ? undefined : permissionSetIdOf(reference);
+}
 
 /** The key of a conversation's own answers, once another model's were chosen over them (`TaskProvenance.key`). */
 const OWN_ANSWER = "own";
@@ -1808,6 +1827,8 @@ const sameDir = (a: string, b: string): boolean => a.replace(/\\/g, "/").replace
 
 export interface StartRunRequest extends Omit<StartTaskRequest, "fake"> {
   fake?: JsonValue | FakeRule[];
+  /** Its settings already hold what its message's @s say. */
+  named?: boolean;
 }
 
 /** How many of the events tasks' notices the service keeps in memory (`AppService.notices`). */
@@ -2221,6 +2242,36 @@ export class AppService {
     if ("refused" in out || out.model === undefined) return undefined;
     const where = this.modelAvailabilityFor(config, secrets)(out.model);
     return where.available ? { model: out.model.startsWith(`${where.route}/`) ? out.model : `${where.route}/${out.model}`, route: where.route } : undefined;
+  }
+
+  /** The route a call asking `asked` goes to: the one it names, or the one its names come to now. */
+  private routeAsked(config: JairaConfigOf, secrets: SecretResolver, asked?: string): string | undefined {
+    const split = asked === undefined ? undefined : splitField(asked, namesIn(config));
+    const names = split !== undefined && "pieces" in split && split.pieces.some((piece) => piece.kind === "alias" || piece.kind === "family");
+    return (names ? undefined : routeOfModel(asked)) ?? this.answersNow(config, secrets, asked)?.route;
+  }
+
+  /** What a model field's names come to now; nothing for one that names a model outright. */
+  private namedModel(config: JairaConfigOf, facts: Facts, asked: string): NamedModelView | undefined {
+    const names = namesIn(config);
+    const split = splitField(asked, names);
+    if ("unknown" in split) return { over: [], refused: `nothing is named ${split.unknown}` };
+    if (split.pieces.length === 1 && (split.pieces[0]!.kind === "model" || split.pieces[0]!.kind === "route")) return undefined;
+    // The last that names a model decides it; the rest are laid with it.
+    const asksOne = (piece: Piece): boolean => {
+      const moved = piece.kind === "alias" ? movedBy(undefined, [piece], names, facts) : undefined;
+      return moved === undefined || "refused" in moved || moved.says.includes("model");
+    };
+    const decides = split.pieces.map(asksOne).lastIndexOf(true);
+    const view = { over: split.pieces.filter((_, index) => index !== decides).map((piece) => piece.name) };
+    const out = resolveNames(asked, names, { type: "text", facts, check: "chosen" });
+    if ("refused" in out) return { ...view, refused: out.refused };
+    const effort = (out.set["reasoning"] as { effort?: unknown } | undefined)?.effort;
+    const said = { ...view, ...(typeof effort === "string" ? { effort } : {}) };
+    if (out.model === undefined) return { ...said, refused: `${asked} is a workflow` };
+    const where = facts.canAnswer?.(out.model);
+    if (where === undefined || !where.available) return { ...said, model: out.model, ...(routeOfModel(out.model) !== undefined ? { route: routeOfModel(out.model)! } : {}), ...(where !== undefined ? { refused: where.why } : {}) };
+    return { ...said, model: out.model.startsWith(`${where.route}/`) ? out.model : `${where.route}/${out.model}`, route: where.route };
   }
 
   /**
@@ -3920,7 +3971,7 @@ export class AppService {
     const session = this.p(project);
     const secrets = this.secretResolver();
     // A model by its route, or a name by what it comes to now.
-    const routeOf = (model?: string): string | undefined => routeOfModel(model) ?? this.answersNow(session.config, secrets, model)?.route;
+    const routeOf = (model?: string): string | undefined => this.routeAsked(session.config, secrets, model);
     const pickedRoute = picked !== undefined ? routeOf(picked) : undefined;
     if (pickedRoute !== undefined) return [accountOfRoute(pickedRoute)];
     const models = new Set<string>();
@@ -4005,7 +4056,7 @@ export class AppService {
    */
   async placeAndStart(request: StartRunRequest): Promise<StartedTask> {
     // `placed` is the engine's to say, never a window's.
-    const { runOn, placed: _never, ...plain } = request;
+    const { runOn, placed: _never, ...plain } = this.startedByNames(request);
     const dir = plain.project;
     const identity = dir !== undefined && parseRemoteProjectKey(dir) === undefined ? this.placementKeyOf(dir) : undefined;
     const members = identity !== undefined ? this.workspacesOf(identity) : [];
@@ -7769,6 +7820,7 @@ export class AppService {
     // rule on {@link startRun}. For a system task those are the shared root's, which is the pairing
     // a workflow that lives in the shared root wants.
     const open = this.session(request.project);
+    request = this.startedByNames(request);
     const bundle = this.overriddenBundle(open, request.taskId, request.overrides);
     // A PROGRAM's root has no one prompt to write them into (decision 0029 §2): the first message's
     // settings are an input it takes, as every later message's are part of what `input()` answers.
@@ -7795,6 +7847,22 @@ export class AppService {
       if (e instanceof ApprovalRequired) this.moduleApprovals.set(request.taskId, [...e.pending]);
       throw e;
     }
+  }
+
+  /** A conversation's start, with what its opening message's @s say in its settings (decision 0041 §6). */
+  private startedByNames(request: StartRunRequest): StartRunRequest {
+    if (request.named === true || (request.project !== undefined && parseRemoteProjectKey(request.project) !== undefined)) return request;
+    const open = this.session(request.project);
+    const meta = open.project.tasks.tryRead(request.taskId);
+    if (meta === undefined || !isConversation(meta)) return request;
+    const said = Object.values(meta.inputs ?? {}).filter((value): value is string => typeof value === "string");
+    const opening = said.length === 1 ? said[0]! : undefined;
+    if (opening === undefined || !opening.trimStart().startsWith("@")) return request;
+    const declared = chatPlanFor([bundleFor(open.project, meta.workflow)?.states[meta.workflow]], {}).settings.model;
+    const asked = this.askedBy(open, opening, request.overrides ?? {}, declared);
+    if (asked === undefined) return request;
+    if ("refused" in asked) throw this.refusal("run", asked.refused);
+    return { ...request, named: true, ...(asked.settings !== undefined ? { overrides: asked.settings } : {}) };
   }
 
   /**
@@ -8469,6 +8537,7 @@ export class AppService {
         memoCache: new SqliteMemoCache(project.db),
         // Who asks: the person, in a conversation; the workflow, in a run.
         askedBy: isConversation(started.meta) ? { kind: "person" } : { kind: "workflow", name: started.bundle.rootId },
+        ...(isConversation(started.meta) ? { chat: { open, taskId } } : {}),
       }),
       // The DEFAULT executor's tree, resolved from what this machine can actually do. The startup
       // check is what makes that adaptive: without it a derived route lands on whichever adapter is
@@ -9045,6 +9114,8 @@ export class AppService {
         this.modelOfRecord(open, request.taskId, context.position),
         tools,
         permissionSets,
+        // Those asked now, and those that answered before: their answers are called by their names still.
+        [...(overrides.also ?? []), ...(open.project.tasks.tryRead(request.taskId)?.asked ?? [])].flatMap((one) => one.model ?? []),
       ),
       available: this.availableFor(open, router, tools, permissionSets, plan.settings),
     };
@@ -9140,7 +9211,7 @@ export class AppService {
       ...plan,
       settings: asked.settings,
       live: "idle",
-      effective: this.effectiveOf(open, router, plan, undefined, tools, permissionSets),
+      effective: this.effectiveOf(open, router, plan, undefined, tools, permissionSets, (request.overrides?.also ?? []).map((one) => one.model)),
       available: this.availableFor(open, router, tools, permissionSets, plan.settings),
     };
   }
@@ -9279,6 +9350,8 @@ export class AppService {
     lastModel: string | undefined,
     tools: readonly ToolChoice[],
     permissionSets: readonly PermissionSetChoice[],
+    /** The other models its messages go to, or went to. */
+    others: readonly string[],
   ): ChatPlanView["effective"] {
     const model =
       plan.settings.model ??
@@ -9292,11 +9365,19 @@ export class AppService {
         // A REAL id, not prose: the chip's icon reads the route off the prefix.
         return route === undefined ? undefined : `${route}/default`;
       })();
+    // The names among the models asked, and what each comes to now: the chips say the model, not its name.
+    const facts = this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" });
+    const names = Object.fromEntries([...new Set([plan.settings.model, ...others])].flatMap((asked) => {
+      const view = asked === undefined ? undefined : this.namedModel(open.project.config, facts, asked);
+      return view === undefined ? [] : [[asked!, view]];
+    }));
+    const own = plan.settings.model === undefined ? undefined : names[plan.settings.model];
     return {
-      ...(model !== undefined ? { model } : {}),
+      ...((own?.model ?? model) !== undefined ? { model: (own?.model ?? model)! } : {}),
+      ...(Object.keys(names).length > 0 ? { names } : {}),
       // No project-level default to read: a call with no `reasoning` gets the model's own. Naming
       // the decider beats printing a value we invented.
-      reasoning: plan.settings.reasoning?.effort ?? "the model's default",
+      reasoning: plan.settings.reasoning?.effort ?? own?.effort ?? "the model's default",
       // The MAP, named as the permission set it exactly is — see `postureOf`. The map is what the executor
       // is handed, so it is the only honest thing to report.
       permissions: postureOf(open.project.config, tools, permissionSets, plan.settings),
@@ -9408,6 +9489,16 @@ export class AppService {
     // a stack of its own).
     const kept = open.project.tasks.tryRead(request.taskId)?.chatSettings;
     if (kept !== undefined) request = { ...request, overrides: { ...kept, ...(request.overrides ?? {}) } };
+    // The @s it starts with (decision 0041 §6): its names are the conversation's settings from here.
+    if (origin.by === undefined && origin.now !== true && origin.named !== true && request.message.trimStart().startsWith("@") && this.isProgramConversation(open, request.taskId)) {
+      const asked = this.askedBy(open, request.message, request.overrides ?? {}, this.declaredModelOf(open, request));
+      if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
+      if (asked?.goesOn !== undefined) return this.goOnWith(open, request, asked.goesOn);
+      if (asked !== undefined) {
+        request = { ...request, overrides: asked.settings };
+        this.changeChatSettings({ taskId: request.taskId, overrides: asked.settings!, ...(request.project !== undefined ? { project: request.project } : {}) });
+      }
+    }
     // The person writing again is what lets a task they stopped use the mouse and keyboard again.
     if (origin.by !== "host") {
       const spoken = `${this.refOfSession(open)}/${request.taskId}`;
@@ -9457,6 +9548,107 @@ export class AppService {
     // is no other way in. A conversation recorded as one prompt answered its opening and ended, as a
     // workflow of one call does (the person, 2026-11-19: "forget the old way").
     throw this.refusal("run", "this conversation takes no more messages: it is not a program that waits for them — start a new conversation");
+  }
+
+  /** The model a conversation's workflow states for its replies, whatever its composer says. */
+  private declaredModelOf(open: ProjectSession, at: { taskId: string; instanceId?: string; project?: string }): string | undefined {
+    try {
+      return chatPlanFor(this.chatContextOf(at.taskId, at.instanceId ?? "", at.project ?? open.key).path, {}).settings.model;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** What a message's @s make of a conversation's settings (`askedByNames`); refused when they are all it says. */
+  private askedBy(open: ProjectSession, message: string, settings: ChatSettings, declared: string | undefined): ReturnType<typeof askedByNames> {
+    const names = this.chatNamesOf(open);
+    const out = askedByNames(message, settings, { names, facts: this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }), ...(declared !== undefined ? { declared } : {}) });
+    if (out === undefined || "refused" in out || readMentions(message, names).rest.trim() !== "") return out;
+    return { refused: "write something after the names: they say who is asked, and not what" };
+  }
+
+  /** Every name a chat in this project may say. */
+  private chatNamesOf(open: ProjectSession): Names {
+    return chatNamesIn(open.project.config, readPermissionSets(open.project.paths).map((set) => set.id));
+  }
+
+  /** One of the models being asked goes on alone, and is sent the message that named it. */
+  private async goOnWith(open: ProjectSession, request: typeof AppService.chatSend, one: string): ReturnType<AppService["deliverChatMessage"]> {
+    const with_ = one === OWN_ASKED ? request.taskId : askedNow(open.project.tasks.tryRead(request.taskId)?.asked).find((each) => each.id === one)?.task;
+    // Not asked yet: nothing of it stands to go on with, so the conversation is simply its from here.
+    if (with_ === undefined) throw this.refusal("run", "that one has not been asked yet: take the others out instead");
+    const { taskId } = await this.continueWith({ taskId: request.taskId, with: with_, project: this.refOfSession(open) });
+    const settings = open.project.tasks.tryRead(taskId)?.chatSettings;
+    const { overrides: _several, ...rest } = request;
+    const sent = { ...rest, taskId, ...(taskId !== request.taskId ? { instanceId: "" } : {}), ...(settings !== undefined ? { overrides: settings } : {}) };
+    // Its own place in line: this one holds the other conversation's.
+    const result = taskId === request.taskId ? await this.deliverChatMessage(open, sent, { named: true }) : await this.sendChatMessage(sent, { named: true });
+    return { ...result, ...(taskId !== request.taskId ? { goesOn: taskId } : {}) };
+  }
+
+  /** The names a message here may start with — see `chat:names`. */
+  chatNames(request: { project?: string }): ChatNamesView {
+    const open = this.session(request.project);
+    const { config } = open.project;
+    const names = this.chatNamesOf(open);
+    const facts = this.factsFor(config, this.secretResolver(open), { kind: "person" });
+    const now = [...Object.keys(names.aliases ?? {}), ...Object.keys(names.families ?? {})].flatMap((name) => {
+      const view = this.namedModel(config, facts, name);
+      return view === undefined ? [] : [[name, view] as const];
+    });
+    return {
+      ...(names.aliases !== undefined ? { aliases: names.aliases } : {}),
+      ...(names.families !== undefined ? { families: names.families } : {}),
+      permissionSets: [...(names.permissionSets ?? [])],
+      loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
+      routes: [...(names.routes ?? [])],
+      models: [...(names.models ?? [])],
+      now: Object.fromEntries(now),
+    };
+  }
+
+  /** What a message's @s would do, before it is sent — see `chat:asked`. */
+  chatAsked(request: { message: string; overrides?: ChatSettings; project?: string; taskId?: string; instanceId?: string; stateId?: string }): ChatAskedView | null {
+    const open = this.session(request.project);
+    const { taskId, instanceId = "" } = request;
+    const given = request.overrides ?? {};
+    const planOf = (overrides: ChatSettings): ChatPlanView | null =>
+      taskId !== undefined ? this.chatPlan({ taskId, instanceId, overrides, ...(request.project !== undefined ? { project: request.project } : {}) }) : this.chatStartPlan({ overrides, ...(request.stateId !== undefined ? { stateId: request.stateId } : {}), ...(request.project !== undefined ? { project: request.project } : {}) });
+    const declared = taskId !== undefined ? this.declaredModelOf(open, { taskId, instanceId, ...(request.project !== undefined ? { project: request.project } : {}) }) : planOf({})?.settings.model;
+    // Asked of the @s alone, whatever follows them: the same while the message is being written.
+    const asked = askedByNames(request.message, given, { names: this.chatNamesOf(open), facts: this.factsFor(open.project.config, this.secretResolver(open), { kind: "person" }), ...(declared !== undefined ? { declared } : {}) });
+    if (asked === undefined) return null;
+    if ("refused" in asked) return { says: [], refused: asked.refused };
+    const says = [...new Set(asked.asks.flatMap((one) => one.says))];
+    if (asked.goesOn !== undefined) {
+      const every = [{ id: OWN_ASKED, model: given.model ?? declared ?? "this chat's model" }, ...(given.also ?? [])];
+      const others = every.filter((one) => one.id !== asked.goesOn).map((one) => one.model);
+      const on = every.find((one) => one.id === asked.goesOn)!;
+      const settings = on.id === OWN_ASKED ? settingsForProgram(given) : settingsForAlso(given, on);
+      const plan = planOf(settings);
+      return { settings, ...(plan !== null ? { plan } : {}), says: ["model"], line: `Goes on with ${on.model}. ${others.join(" and ")} ${others.length === 1 ? "stops, and its" : "stop, and their"} answers stay here to read.` };
+    }
+    const settings = asked.settings!;
+    const plan = planOf(settings);
+    const count = asked.asks.length;
+    const loose = asked.asks.flatMap(({ permissions }, index) => {
+      const own = index === 0 ? settings : settingsForAlso(settings, settings.also![index - 1]!);
+      return permissions !== undefined && this.asksNothing(open, own) ? [`${permissions.from === permissions.set ? permissions.set : `${permissions.from} brings ${permissions.set}, which`} runs commands and changes files without asking.`] : [];
+    });
+    const line = count > 1 ? `Asks ${count}. Each keeps its own settings, and ${count === 2 ? "both" : "all"} work in this chat's folder.` : "Moves this chat to these settings until you change them.";
+    return { settings, ...(plan !== null ? { plan } : {}), says, line, ...(loose.length > 0 ? { warns: [...new Set(loose)].join(" ") } : {}) };
+  }
+
+  /** Whether a chat's stack lets an ordinary command run and an ordinary file change with nobody asked. */
+  private asksNothing(open: ProjectSession, settings: ChatSettings): boolean {
+    const stack = this.chatStackOf(open, settings);
+    if (stack === undefined) return false;
+    const { entries, other } = parsePermissionSet(stack.decl).permissionSet;
+    return ["shell", "edit"].every((tool) => {
+      const entry = entries[tool];
+      if (entry === undefined || entry.kind !== "tool" || entry.unavailable === true) return entry === undefined && other === "allow";
+      return entry.mode === "allow";
+    });
   }
 
   /**
@@ -9510,6 +9702,7 @@ export class AppService {
   ): Promise<(ChatTurnResult & { instanceId: string; index: number; steered?: boolean; queued?: QueuedMessageView; waits?: boolean }) | undefined> {
     const taskId = request.taskId;
     const own = request.overrides !== undefined ? settingsForProgram(request.overrides) : undefined;
+    this.sentUnder(taskId, own);
     const answer: JsonValue = {
       text: request.message,
       ...(own !== undefined && Object.keys(own).length > 0 ? { settings: own as unknown as JsonValue } : {}),
@@ -9682,11 +9875,9 @@ export class AppService {
    * model it names, or what a name (or, with none, the family `text`) comes to now.
    */
   private chatRouteOf(open: ProjectSession, plan: ReturnType<typeof chatPlanFor>, bundle: WorkflowBundle | undefined): string | undefined {
-    const named = routeOfModel(plan.settings.model);
-    if (named !== undefined) return named;
     try {
-      const now = this.answersNow(open.project.config, this.secretResolver(open), plan.settings.model);
-      if (now !== undefined || plan.settings.model !== undefined) return now?.route;
+      const route = this.routeAsked(open.project.config, this.secretResolver(open), plan.settings.model);
+      if (route !== undefined || plan.settings.model !== undefined) return route;
       const router = this.defaultTree(open.project.config, bundle ?? { rootId: "", states: {} }, false, this.secretResolver(open), false).prompt as { routes?: Record<string, JairaPromptNode> };
       return unnamedRouteOf(router.routes);
     } catch {
@@ -9867,12 +10058,12 @@ export class AppService {
     const sends: Array<() => Promise<unknown>> = [];
     also.forEach((one, index) => {
       const overrides = settingsForAlso(settings ?? {}, one);
-      const said: Pick<AskedModel, "model" | "reasoning"> = { model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) };
+      const said = askedUnder(one);
       const standing = asked.findIndex((a) => a.until === undefined && a.id === one.id && open.project.tasks.tryRead(a.task) !== undefined);
       if (standing >= 0) {
         const { task, id, from } = asked[standing]!;
         asked[standing] = { id, task, from, ...said };
-        sends.push(() => this.sendChatMessage({ taskId: task, instanceId: "", message, overrides, project }));
+        sends.push(() => this.sendChatMessage({ taskId: task, instanceId: "", message, overrides, project }, { named: true }));
         return;
       }
       const cut = lastInputAsked(open.project, taskId);
@@ -9883,7 +10074,7 @@ export class AppService {
       asked.push({ id: one.id, task: copy, from: at, ...said });
       sends.push(async () => {
         await this.resumeTask({ taskId: copy, project });
-        await this.sendChatMessage({ taskId: copy, instanceId: "", message, overrides, project });
+        await this.sendChatMessage({ taskId: copy, instanceId: "", message, overrides, project }, { named: true });
       });
     });
     open.project.tasks.write({ ...open.project.tasks.read(taskId), asked });
@@ -9916,8 +10107,8 @@ export class AppService {
         parentTaskId: meta.id,
         origin: { kind: "compare", taskId: meta.id, key: one.id, index },
       });
-      asked.push({ id: one.id, task: copy.id, from: 0, model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) });
-      starts.push(() => this.startTask({ taskId: copy.id, project, overrides, ...(request.fake !== undefined ? { fake: request.fake } : {}) }));
+      asked.push({ id: one.id, task: copy.id, from: 0, ...askedUnder(one) });
+      starts.push(() => this.startTask({ taskId: copy.id, project, overrides, named: true, ...(request.fake !== undefined ? { fake: request.fake } : {}) }));
     });
     open.project.tasks.write({ ...open.project.tasks.read(meta.id), asked });
     this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
@@ -19683,6 +19874,8 @@ export class AppService {
       hold?: AgentHold;
       /** Who asks, for a family's line that says so. */
       askedBy?: Facts["askedBy"];
+      /** The conversation these calls are of: its names, and what its permission stack allows. */
+      chat?: { open: ProjectSession; taskId: string };
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
       onOutcome?: AgentOutcomeObserver;
     } = {},
@@ -19722,12 +19915,41 @@ export class AppService {
       }),
       // The names a model field may hold, and what a family's lines may ask: which models this machine can
       // run — every CONFIGURED route, judged by the last check — and what each account has left.
-      names: { names: () => namesIn(config), facts: () => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy) },
+      names: {
+        names: () => (opts.chat !== undefined ? this.chatNamesOf(opts.chat.open) : namesIn(config)),
+        facts: () => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy),
+        ...(opts.chat !== undefined ? this.typedCalls(opts.chat.open, opts.chat.taskId) : {}),
+      },
       // The named stacks. Each becomes a route keyed by its name, so a state naming `review/…` gets
       // the executor this project built rather than whatever the prefix would otherwise have meant.
       ...(Object.keys(config.executors).length > 0 ? { definitions: config.executors } : {}),
       ...(opts.memoCache !== undefined ? { memoCache: opts.memoCache } : {}),
     };
+  }
+
+  /**
+   * How a conversation's calls that carry what the person typed are told from its workflow's own: it starts
+   * with an @, or it asks the model the chat was last set to. What such a call may do is the chat's own
+   * permission stack, which its names were laid on when they were said.
+   */
+  private typedCalls(open: ProjectSession, taskId: string): Pick<CallNames, "typed" | "filesOf" | "bound"> {
+    const typed: NonNullable<CallNames["typed"]> = (op) => {
+      const model = (op.config as { model?: unknown } | null | undefined)?.model;
+      return (typeof op.user === "string" && op.user.trimStart().startsWith("@")) || (typeof model === "string" && (this.chatModels.get(taskId)?.has(model) === true || open.project.tasks.tryRead(taskId)?.chatSettings?.model === model));
+    };
+    return {
+      typed,
+      filesOf: splitAttached,
+      bound: (op, { permissions, tools }, ctx) =>
+        tools !== undefined ? { refused: "a name says which tools a model has, which a chat's own Tools say here" } : typed(op, ctx) ? op : { refused: `a name holds this call to the permission set '${permissions}', which a workflow's own call can't be held to here` },
+    };
+  }
+  /** The models each conversation's messages were sent under, as they were written. */
+  private readonly chatModels = new Map<string, Set<string>>();
+  private sentUnder(taskId: string, settings: ChatSettings | undefined): void {
+    if (settings?.model === undefined) return;
+    const held = this.chatModels.get(taskId) ?? new Set<string>();
+    this.chatModels.set(taskId, held.add(settings.model));
   }
 
   /**

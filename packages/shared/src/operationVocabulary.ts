@@ -16,6 +16,7 @@
  * thing for the same reason, and the schema reference panel wants exactly these words.
  */
 import type { PermissionSetChoice } from "./permissionSetBuckets";
+import type { AliasDoc, FamilyDoc } from "@declarative-ai/llm/names";
 import type { ChatPermissionSetDecl } from "./permissionSets";
 import {
   SMART_FUNCTION,
@@ -440,6 +441,8 @@ export interface AlsoModel {
   id: string;
   model: string;
   reasoning?: ReasoningDecl;
+  /** The permission set it works under, where that is not the conversation's: `null`, the one the workflow states. */
+  permissionSet?: ChatPermissionSetDecl | null;
 }
 
 /** How many models one message may be asked of, the conversation's own included. */
@@ -453,9 +456,54 @@ export function settingsForProgram(settings: ChatSettings): ChatSettings {
 }
 
 /** The settings one of the other models is asked under: the conversation's own, with its model and thinking in place. */
-export function settingsForAlso(settings: ChatSettings, one: Pick<AlsoModel, "model" | "reasoning">): ChatSettings {
-  const { also: _engine, model: _model, reasoning: _reasoning, ...rest } = settings;
-  return { ...rest, model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) };
+export function settingsForAlso(settings: ChatSettings, one: Pick<AlsoModel, "model" | "reasoning" | "permissionSet">): ChatSettings {
+  const { also: _engine, model: _model, reasoning: _reasoning, permissionSet, ...rest } = settings;
+  const set = one.permissionSet === undefined ? permissionSet : (one.permissionSet ?? undefined);
+  return { ...rest, ...(set !== undefined ? { permissionSet: set } : {}), model: one.model, ...(one.reasoning !== undefined ? { reasoning: one.reasoning } : {}) };
+}
+
+/** What a model field's names come to now (decision 0041): `opus_deep/checker`. */
+export interface NamedModelView {
+  /** The model that would answer, with its route; absent when none can. */
+  model?: string;
+  route?: string;
+  /** The names in it besides the one that decides the model. */
+  over: string[];
+  /** The thinking level its names say. */
+  effort?: string;
+  /** Why nothing answers it. */
+  refused?: string;
+}
+
+/**
+ * What the @s a message starts with would do, asked as it is typed (`chat:asked`, decision 0041 §6).
+ * Absent where it starts with none, or with one that is no name here.
+ */
+export interface ChatAskedView {
+  /** Why it could not be sent. */
+  refused?: string;
+  /** The conversation's settings from that message on, and the plan the composer draws for them. */
+  settings?: ChatSettings;
+  plan?: ChatPlanView;
+  /** The fields its names say, which the box's earlier choices give way to. */
+  says: string[];
+  /** What sending it does, in a sentence. */
+  line?: string;
+  /** What it may then do with nobody asked. */
+  warns?: string;
+}
+
+/** The names a chat's @ may say (`chat:names`): what the composer's menu lists, and reads an @ by. */
+export interface ChatNamesView {
+  aliases?: Record<string, AliasDoc>;
+  families?: Record<string, FamilyDoc>;
+  permissionSets: string[];
+  /** Those of them under which an ordinary command and a file change run with nobody asked. */
+  loose: string[];
+  routes: string[];
+  models: string[];
+  /** What each alias and family comes to now, by name. */
+  now: Record<string, NamedModelView>;
 }
 
 
@@ -509,7 +557,13 @@ export interface ChatPlanView {
    * that answer what they were really asking. Where nothing can be known, the string names the thing
    * that decides — "the model's default", "claude-cli decides" — rather than inventing a value.
    */
-  effective: { model?: string; reasoning: string; permissions: string };
+  effective: {
+    model?: string;
+    reasoning: string;
+    permissions: string;
+    /** What the names among the models asked come to, by how each is written in the settings. */
+    names?: Record<string, NamedModelView>;
+  };
   /**
    * What this machine can actually offer — the choices a control is allowed to present.
    *

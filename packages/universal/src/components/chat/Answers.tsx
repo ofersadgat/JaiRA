@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { AskedModel } from "@jaira/shared/browser";
-import { answersLayoutOf, answersWidthOf, answeredBy, askNamesOf, columnsFit, OWN_MODEL, roundAt, tookOf, type AnswersLayout, type AskName, type Comparison } from "@jaira/ui/askedModels";
+import { answersLayoutOf, answersWidthOf, answeredBy, askNamesOf, heldTo, columnsFit, OWN_MODEL, roundAt, tookOf, type AnswersLayout, type AskName, type Comparison } from "@jaira/ui/askedModels";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
 import type { PickModel } from "@jaira/ui/composerCards";
 import { useChatThread, type ChatThreadModel } from "@jaira/ui/chatThreadModel";
@@ -158,7 +158,10 @@ export function Answers({
   const others = useSyncExternalStore(feeds?.subscribe ?? NO_SUBSCRIBE, read, read);
   const mine = answeredBy(question, own.m.thread?.calls, own.m.records) ?? { model: own.model, ...(own.effort !== undefined ? { effort: own.effort } : {}) };
   const models = own.m.plan?.available.models ?? NO_MODELS;
-  const names = useMemo(() => askNamesOf([{ id: OWN_MODEL, ...mine }, ...(JSON.parse(others) as Array<{ id: string; model: string; effort?: string }>)], models), [mine.model, mine.effort, others, models]); // eslint-disable-line react-hooks/exhaustive-deps
+  const called = own.m.plan?.effective.names;
+  // Each one's permission set is said where any has its own.
+  const ownSet = asked.some((one) => one.permissions !== undefined) ? heldTo(own.m.overrides.permissionSet) : undefined;
+  const names = useMemo(() => askNamesOf([{ id: OWN_MODEL, ...mine, permissions: ownSet }, ...(JSON.parse(others) as Array<{ id: string; model: string; effort?: string; permissions?: string }>)], models, called), [mine.model, mine.effort, others, models, called, ownSet]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = names.length;
   const layout = answersLayoutOf(count, phone || !columnsFit(room, count), chosen);
   return (
@@ -204,11 +207,11 @@ export function Answers({
 
 const BODY = [8, 14, 10, 14] as const;
 
-function whoAnswered(one: AskedModel, feed: Answering | undefined, k: number): { id: string; model: string; effort?: string } {
+function whoAnswered(one: AskedModel, feed: Answering | undefined, k: number): { id: string; model: string; effort?: string; permissions?: string } {
   const round = feed === undefined ? undefined : roundAt(feed.m.entries, feed.m.thread, k);
   const by = round === undefined || feed === undefined ? undefined : answeredBy(round.question, feed.m.thread?.calls, feed.m.records);
   const effort = by !== undefined ? by.effort : one.reasoning?.effort;
-  return { id: one.task, model: by?.model ?? one.model ?? feed?.m.plan?.effective.model ?? "", ...(effort !== undefined ? { effort } : {}) };
+  return { id: one.task, model: by?.model ?? one.model ?? feed?.m.plan?.effective.model ?? "", ...(effort !== undefined ? { effort } : {}), ...(one.permissions !== undefined ? { permissions: one.permissions } : {}) };
 }
 
 /** Off the page's own ways of drawing a thread: an answer is drawn whole, in its sheet, not in slices of the page's. */
@@ -318,7 +321,7 @@ function Sheet({ name, tabbed, at, took, onContinue, children }: { name: AskName
       <View flexDirection="row" alignItems="center" gap={7} minWidth={0} paddingTop={11} paddingHorizontal={14}>
         {tabbed ? (
           <Txt spec={{ ...SMALL, color: "dim", tabular: true }} ellip minWidth={0} flexShrink={1}>
-            {[name.sub, time].filter((word) => word !== undefined && word !== "").join(" · ")}
+            {[name.sub, name.permissions, time].filter((word) => word !== undefined && word !== "").join(" · ")}
           </Txt>
         ) : (
           <>
@@ -327,7 +330,7 @@ function Sheet({ name, tabbed, at, took, onContinue, children }: { name: AskName
               {name.name}
             </Txt>
             <Txt spec={{ ...SMALL, color: "dim" }} ellip minWidth={0} flexShrink={2} flexGrow={1}>
-              {name.sub}
+              {[name.sub, name.permissions].filter((word) => word !== undefined && word !== "").join(" · ")}
             </Txt>
             {time !== undefined ? (
               <Txt spec={{ ...SMALL, color: "dim", tabular: true }} flexShrink={0} numberOfLines={1}>

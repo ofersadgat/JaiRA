@@ -110,6 +110,7 @@ export function StackBar({
   segments,
   collapsed,
   open,
+  loose = false,
   onOpen,
   onLead,
 }: {
@@ -118,6 +119,8 @@ export function StackBar({
   collapsed?: CollapsedStack | undefined;
   /** The segment open, by key. */
   open: string | undefined;
+  /** The set at the bottom came with an @ and asks nobody: said in --warn until the message is sent. */
+  loose?: boolean;
   onOpen: (segment: StackSegment, at: FloatRect) => void;
   /** The shield cap: the whole stack. Absent ⇒ the ruler's copy: drawn to be measured, named nothing and pressed by nobody. */
   onLead?: ((at: FloatRect) => void) | undefined;
@@ -161,9 +164,9 @@ export function StackBar({
           <Segment key={segment.key} t={t} first={false} last={i === segments.length - 1} on={on} title={ruler ? undefined : segmentTitleOf(segment)} label={ruler ? undefined : segment.kind === "layer" ? segment.id : segment.kind} onPress={ruler ? undefined : (at) => onOpen(segment, at)}>
             {(lit) => (
               <>
-                {broken ? <Icon name="alert" size={12} color={String(t.v("warn"))} /> : bottom ? <Icon name={setIconGlyph(segment.icon)} size={12} color={String(t.v(on ? "accent" : "tok-hint"))} /> : null}
+                {broken ? <Icon name="alert" size={12} color={String(t.v("warn"))} /> : bottom ? <Icon name={setIconGlyph(segment.icon)} size={12} color={String(t.v(loose ? "warn" : on ? "accent" : "tok-hint"))} /> : null}
                 {segment.kind === "tools" ? <Icon name="tool" size={12} color={String(t.v(on ? "accent" : "tok-hint"))} /> : null}
-                <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: broken ? "warn" : on ? "accent" : lit ? "text" : "dim" }} numberOfLines={1} flexShrink={0}>
+                <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: broken || (bottom && loose) ? "warn" : on ? "accent" : lit ? "text" : "dim" }} numberOfLines={1} flexShrink={0}>
                   {words}
                 </Txt>
                 {/* The run's answers, in --accent: what this run changed, marked on the lines in the card. */}

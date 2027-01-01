@@ -30,7 +30,9 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 - **Ring.** A 1px ring in `--line` with 22px corners around a `--panel` shell. It turns a 55% mix of `--accent` while anything inside has focus, and solid `--accent` while files are dragged over the composer, without moving the contents.
 - **Pills.** Above the text when files are attached, wrapping, 6px apart: a paperclip glyph, the name, a dim note when only the name will go, and a `×`. Each pill is `--panel-2` with a 1px `--line` edge, fully rounded, at most 260px wide.
 - **Text.** The app face at 13.5/12.5 of the app size with line height 1.55, placeholder in `--tok-hint`. It starts 54px tall and grows with its content to 40% of the window height, then scrolls.
-- **Mention list.** While a path is being typed after `@`, a `--panel` card with a lifted shadow and 10px corners just above the shell, holding up to eight matching project paths, each centred on its line in the app face.
+- **Mention list.** While a path is being typed after `@`, a `--panel` card with a lifted shadow and 10px corners just above the shell, holding up to eight matching project paths, each centred on its line in the app face. In a chat, an `@` that starts the message lists names first (decision 0041), at most 400px wide, under `Aliases`, `Families`, `Models as they come` and `Permission sets`; after a slash, `Laid over {name}`, `Permission sets` and `Change the model`. Each row has its glyph, its name, and at the right in `--dim` what it comes to. It scrolls past 372px.
+- **Where it goes.** A chat message that starts with names has a line over the footer: an `--accent` arrow and `Moves this chat to these settings until you change them.`, with what runs unasked in `--warn`. The chips already show those settings. A name nothing has is said in `--warn`, with `Use {nearest}` and `Send it as plain words`, and send is greyed.
+- **Names over a model.** After the thinking chip, a pill per name laid over the model, `checker ×`; with less room, one glyph with how many, which opens them.
 - **Footer.** Left to right: the four [composer-setting-chip](composer-setting-chip.md)s, an amber note when a setting cannot be known before the run, the free space, the live words, the 26px paperclip in `--dim`, the 30px round `--bad` stop with a `--panel` square, and the 30px round `--accent` send with a `--panel` arrow that greys to `--panel-2` when nothing can be sent.
 - **Several models.** In a chat, a `+` after the model chip adds another model to ask (decision 0040). With two or more the model and thinking chips give way to a pill per model, its mark, name and route, with a `×`, then `+ Model`; with less room names alone, then one chip, `3 models`, whose card `Asking 3` lists each with its thinking. The exact measures are the header of `Composer.tsx`.
 - **Banner.** When a chat message's edit, fork or rewind is armed, one line above the ring on a 10% wash of `--accent`, or of `--bad` for a rewind: the sentence in `--dim` ending in an ellipsis, a ghost `Cancel`, and for a rewind a filled red `Rewind`.
@@ -55,6 +57,8 @@ A rounded message box inside a thin grey ring on the page ground: attached files
 | --- | --- | --- |
 | Enter | Sends the text and every attachment | The box and the pills clear |
 | Shift+Enter | Breaks the line | The box grows |
+| `@` at the start of a chat message | Lists names, then files; `/` lists what goes over the name | The list above the box |
+| `×` on a name's pill | Takes that name off, from the next message | The pill is gone |
 | `@` at the start of a word, with a project | Offers up to eight project paths matching what follows; a space closes it | The list above the box |
 | Enter or a click on a path, list open | Takes that path, Enter always the first | `@{path} ` in the box and the file as a pill |
 | Escape, list open | Closes the list | The list is gone |

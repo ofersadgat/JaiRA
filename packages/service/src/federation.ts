@@ -54,6 +54,8 @@ export const REPLICA_READS = new Set([
   "state:effective",
   // The composer's preview: what a message would go to. Sent, it waits in the outbox.
   "chat:plan",
+  "chat:names",
+  "chat:asked",
 ]);
 
 /** Pushes that are about one machine and mean nothing on another. */

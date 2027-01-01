@@ -46,7 +46,7 @@ import type { TaskFastForwardRequest, TaskFastForwardResult, TaskMoveRequest, Ta
 import type { TaskConnectRequest, TaskConnectResult, TaskConnectUndoRequest, TaskConnectUndoResult } from "./connect";
 import type { InputProvenance, InputSourcesRequest, InputSourcesResponse, TaskAdoptRequest, TaskAdoptResult, TaskOutputRef } from "./adopt";
 import type { ModuleApproval } from "./refusal";
-import type { ChatPlanView, ChatSettings } from "./operationVocabulary";
+import type { ChatAskedView, ChatNamesView, ChatPlanView, ChatSettings } from "./operationVocabulary";
 import type { LimitsView, WaitingItem } from "./usage";
 import type { EnvironmentView, FolderListing, CopyChoice, MachineForm, MachinesView, MachineOrderView, OutboxView, PlacementNote, PlacementView, QueuedPlacement, RunTarget, StartedTask, WorkspaceBranches, WorkspaceChanges, WorkspaceSwitchRequest, WorkspaceSwitchResult, WorkspaceSync, WorkspaceSyncAction, ConversationMoveOut } from "./machines";
 import type { CliCommandStatus, EngineStatus, QuitChoice, QuitState, UpdateBusy, UpdateRestartAnswer, UpdateRestartChoice, UpdateState } from "./updates";
@@ -2218,6 +2218,16 @@ export interface IpcContract {
     request: { stateId?: string; project?: string; overrides?: ChatSettings };
     response: ChatPlanView;
   };
+  /** The names a message here may start with, after an @ (decision 0041 §6). */
+  "chat:names": { request: { project?: string }; response: ChatNamesView };
+  /**
+   * What the @s a message starts with would do, before it is sent: in a conversation (`taskId`), or to one
+   * started from this state. `null` where it starts with none.
+   */
+  "chat:asked": {
+    request: { message: string; overrides?: ChatSettings; project?: string; taskId?: string; instanceId?: string; stateId?: string };
+    response: ChatAskedView | null;
+  };
   /**
    * Send one message into a conversation: the answer to its program's `input()` (decision 0029 §2) —
    * delivered there, steered into the reply in flight, or held for the next `input()`, in the order
@@ -2253,6 +2263,8 @@ export interface IpcContract {
       sessionRef?: string;
       failure?: string;
       steered?: boolean;
+      /** One of the models being asked was named and goes on alone: the conversation from here, where that is another task. */
+      goesOn?: string;
       /** Held for the program's next `input()`, shown until it is taken (decision 0033 §9). */
       queued?: QueuedMessageView;
       /**
@@ -3315,6 +3327,8 @@ export const IPC_CHANNELS = [
   "session:live",
   "chat:plan",
   "chat:startPlan",
+  "chat:names",
+  "chat:asked",
   "chat:send",
   "chat:cancel",
   "chat:continueWith",

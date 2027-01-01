@@ -217,6 +217,8 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "session:live": ((request: Parameters<typeof service.sessionLive>[0]) => service.sessionLive(request)) as Handler,
     "chat:plan": ((request: Parameters<typeof service.chatPlan>[0]) => service.chatPlan(request)) as Handler,
     "chat:startPlan": ((request: Parameters<typeof service.chatStartPlan>[0]) => service.chatStartPlan(request)) as Handler,
+    "chat:names": ((request: Parameters<typeof service.chatNames>[0]) => service.chatNames(request)) as Handler,
+    "chat:asked": ((request: Parameters<typeof service.chatAsked>[0]) => service.chatAsked(request)) as Handler,
     "chat:send": ((request: Parameters<typeof service.sendChatMessage>[0]) => service.sendChatMessage(request)) as Handler,
     "chat:cancel": ((request: Parameters<typeof service.cancelChatTurn>[0]) => service.cancelChatTurn(request)) as Handler,
     "chat:queue": ((request: Parameters<typeof service.listQueued>[0]) => service.listQueued(request)) as Handler,

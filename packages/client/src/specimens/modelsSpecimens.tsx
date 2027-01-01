@@ -1,7 +1,6 @@
 import { useMemo, useState, type JSX } from "react";
 import { namesOver, tryNames, type Facts, type NamesConfig } from "@declarative-ai/llm/names";
-import { withChanges, type ModelOption, type NameTrial, type Standing } from "@mist-weaver-framework/settings-ui/names";
-import { CANNOT } from "@jaira/ui/namesModel";
+import { CANNOT, withChanges, type ModelOption, type NameTrial, type Standing } from "@mist-weaver-framework/settings-ui/names";
 import { NamesSections } from "@jaira/universal";
 import type { Specimen } from "./registry";
 

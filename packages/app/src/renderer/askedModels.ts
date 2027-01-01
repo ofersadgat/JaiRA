@@ -7,7 +7,7 @@
  * The conversation's own model is the FIRST of the list and is kept where it always was
  * (`ChatSettings.model`, `reasoning`); the others are `ChatSettings.also`.
  */
-import { MAX_ASKED_MODELS, type AlsoModel, type AskedModel, type ChatCallPlace, type ChatSettings, type OperationRecordView, type ReasoningDecl } from "@jaira/shared/browser";
+import { MAX_ASKED_MODELS, permissionSetIdOf, type NamedModelView, type AlsoModel, type AskedModel, type ChatCallPlace, type ChatSettings, type OperationRecordView, type ReasoningDecl } from "@jaira/shared/browser";
 import { tierOf, type PickModel } from "./composerCards";
 import { modelNameOf, modelTitleOf } from "./modelPicker";
 import type { TranscriptEntry } from "./transcript";
@@ -27,14 +27,25 @@ export interface AskSlot {
   id: string;
   model: string;
   effort?: string;
+  /** The permission set it is held to, where each has its own. */
+  permissions?: string;
 }
 
-const slotOf = (id: string, model: string, effort: string | undefined): AskSlot => ({ id, model, ...(effort !== undefined ? { effort } : {}) });
+const slotOf = (id: string, model: string, effort: string | undefined, permissions?: string): AskSlot => ({ id, model, ...(effort !== undefined ? { effort } : {}), ...(permissions !== undefined ? { permissions } : {}) });
+/** The set a stack stands on, as it is said beside another's. */
+export const heldTo = (node: unknown): string => setOf(node) ?? "the workflow's own";
+const setOf = (node: unknown): string | undefined => {
+  const bottom = typeof node === "string" ? node : ((node as { layers?: string[] } | null | undefined)?.layers?.[0] ?? (node as { $ref?: string } | null | undefined)?.$ref);
+  return bottom === undefined ? undefined : permissionSetIdOf(bottom);
+};
 const effortOf = (reasoning: ReasoningDecl | undefined): string | undefined => reasoning?.effort;
 
 /** The models a message sent now goes to: the conversation's own, as the plan has it, then the others. */
 export function askSlotsOf(overrides: ChatSettings, current: string, effort: string | undefined): AskSlot[] {
-  return [slotOf(OWN_MODEL, current, effort), ...(overrides.also ?? []).slice(0, MAX_ASKED_MODELS - 1).map((one) => slotOf(one.id, one.model, effortOf(one.reasoning)))];
+  const also = (overrides.also ?? []).slice(0, MAX_ASKED_MODELS - 1);
+  const apart = also.some((one) => one.permissionSet !== undefined);
+  const setFor = (node: unknown): string | undefined => (apart ? heldTo(node) : undefined);
+  return [slotOf(OWN_MODEL, current, effort, setFor(overrides.permissionSet)), ...also.map((one) => slotOf(one.id, one.model, effortOf(one.reasoning), setFor(one.permissionSet === undefined ? overrides.permissionSet : one.permissionSet)))];
 }
 
 /** Whether one more may be asked. */
@@ -63,7 +74,7 @@ export function withModelAdded(settings: ChatSettings, slots: readonly AskSlot[]
 /** A model changed for another, or its level: what is not named stays. */
 export function withModelChanged(settings: ChatSettings, id: string, to: { model?: string; effort?: string | undefined }): ChatSettings {
   if (id === OWN_MODEL) return { ...settings, ...(to.model !== undefined ? { model: to.model } : {}), ...(to.effort !== undefined ? { reasoning: { effort: to.effort } as ReasoningDecl } : {}) };
-  return withAlso(settings, (settings.also ?? []).map((one) => (one.id === id ? alsoOf(id, to.model ?? one.model, to.effort ?? effortOf(one.reasoning)) : one)));
+  return withAlso(settings, (settings.also ?? []).map((one) => (one.id === id ? { ...alsoOf(id, to.model ?? one.model, to.effort ?? effortOf(one.reasoning)), ...(one.permissionSet !== undefined ? { permissionSet: one.permissionSet } : {}) } : one)));
 }
 
 /** A model taken out. The conversation's own is taken out by the next one taking its place. */
@@ -72,8 +83,10 @@ export function withModelDropped(settings: ChatSettings, id: string): ChatSettin
   if (id !== OWN_MODEL) return withAlso(settings, also.filter((one) => one.id !== id));
   const next = also[0];
   if (next === undefined) return settings;
-  const { model: _model, reasoning: _reasoning, ...rest } = settings;
-  return withAlso({ ...rest, model: next.model, ...(next.reasoning !== undefined ? { reasoning: next.reasoning } : {}) }, also.slice(1));
+  const { model: _model, reasoning: _reasoning, permissionSet, ...rest } = settings;
+  const held = next.permissionSet === undefined ? permissionSet : next.permissionSet;
+  const others = also.slice(1).map((one) => (one.permissionSet === undefined && held !== permissionSet ? { ...one, permissionSet: permissionSet ?? null } : one));
+  return withAlso({ ...rest, model: next.model, ...(next.reasoning !== undefined ? { reasoning: next.reasoning } : {}), ...(held != null ? { permissionSet: held } : {}) }, others);
 }
 
 // --- what each is called ----------------------------------------------------------------------------------
@@ -87,6 +100,8 @@ export interface AskName {
   /** Whose it is, as the marks are keyed. */
   maker: string;
   effort?: string | undefined;
+  /** The permission set it is held to, where each has its own. */
+  permissions?: string | undefined;
   /** Its way and its thinking: `claude-cli · high`. */
   sub: string;
   /** What tells it from another of the same name in the list — its route, or its level when that is the same too. */
@@ -94,13 +109,22 @@ export interface AskName {
 }
 
 /** Every model asked, by the name it goes by among the others. */
-export function askNamesOf(slots: readonly { id: string; model: string; effort?: string | undefined }[], models: readonly PickModel[]): AskName[] {
-  const named = slots.map(({ id, model, effort }) => {
+export function askNamesOf(slots: readonly { id: string; model: string; effort?: string | undefined; permissions?: string | undefined }[], models: readonly PickModel[], names: Readonly<Record<string, NamedModelView>> = {}): AskName[] {
+  const named = slots.map(({ id, model, effort: level, permissions }) => {
+    const set = permissions !== undefined ? { permissions } : {};
+    const view = names[model];
+    if (view !== undefined) {
+      // Asked by name: that is what it is called, and the model it comes to now is how it is reached.
+      const { route, maker } = view.model === undefined ? { route: "", maker: "" } : modelNameOf(view.model, models);
+      const effort = level ?? view.effort;
+      return { id, model: view.model ?? model, name: model, route, maker, effort, ...set, sub: [view.refused ?? route, effort].filter((word) => word !== undefined && word !== "").join(" · ") };
+    }
+    const effort = level;
     const { route, maker } = modelNameOf(model, models);
     const own = tierOf(model).leaf;
     // An agent's default is whatever its CLI picks: the agent is the only name it has.
     const name = model === "" ? "No model" : own === "default" || own === "" ? route || model : modelTitleOf(model, models);
-    return { id, model, name, route, maker, effort, sub: [route === name ? "default" : route, effort].filter((word) => word !== undefined && word !== "").join(" · ") };
+    return { id, model, name, route, maker, effort, ...set, sub: [route === name ? "default" : route, effort].filter((word) => word !== undefined && word !== "").join(" · ") };
   });
   return named.map((one, index) => {
     const { effort } = one;

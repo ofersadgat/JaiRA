@@ -161,6 +161,8 @@ export interface AskedModel {
   /** The model and thinking it was last asked under; absent for one asked under the project's default. */
   model?: string;
   reasoning?: ReasoningDecl;
+  /** The permission set it works under, by id, where that is not the conversation's. */
+  permissions?: string;
 }
 
 /** The other models a conversation's next message is still asked of. */

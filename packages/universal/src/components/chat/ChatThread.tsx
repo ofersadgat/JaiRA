@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ContextType, type JSX, type ReactNode } from "react";
 import { View, isWeb } from "@tamagui/core";
 import type { ChatSurface } from "@jaira/ui/chatSurface";
 import { KEPT, armingText, replyPlaceholder, useChatThread } from "@jaira/ui/chatThreadModel";
@@ -12,7 +12,10 @@ import { clockOf } from "@jaira/ui/runActivityModel";
 import { Press, Txt } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { askingCallIdOf, type ProgramCall } from "@jaira/ui/programCalls";
-import { comparePartsOf, comparisonsOf, replyToAll } from "@jaira/ui/askedModels";
+import { answeredBy, comparePartsOf, comparisonsOf, replyToAll } from "@jaira/ui/askedModels";
+import { movesOf, namesOfView } from "@jaira/ui/chatNames";
+import { MessageNamesContext, useChatNames } from "@jaira/ui/chatNamesHost";
+import type { ChatThreadModel } from "@jaira/ui/chatThreadModel";
 import { keepDraft } from "@jaira/ui/composerDrafts";
 import { taskPaneEntryOf, wentOnAs } from "@jaira/ui/splitModel";
 import type { TranscriptEntry } from "@jaira/ui/transcript";
@@ -141,6 +144,11 @@ export function ChatThread({
   useEffect(() => {
     if (copyOf !== undefined && wentFrom.get(m.taskId) !== copyOf) goToRef.current(copyOf);
   }, [copyOf, m.taskId]);
+  // Chosen by an @: the message went to that one, and this page goes with it.
+  useEffect(() => {
+    if (m.wentOn !== null && m.wentOn !== m.taskId) goToRef.current(m.wentOn);
+  }, [m.wentOn, m.taskId]);
+  const messageNames = useMessageNames(m);
   const goOnWith = (answer: string): void => {
     if (surface.onContinueWith === undefined || choosingOne.current) return;
     choosingOne.current = true;
@@ -344,6 +352,7 @@ export function ChatThread({
   return (
     <NoticeActContext.Provider value={m.noticeAct}>
     <PictureSizesContext.Provider value={pictureSizes}>
+    <MessageNamesContext.Provider value={messageNames}>
     <AnswerSources asked={sources} project={m.project} onOpen={surface.onOpen}>
     <View flex={1} minHeight={0} minWidth={0} flexDirection="column" {...lookProps(lookedAt)}>
       {/* On screen is read: the task this conversation is, in every list at once. */}
@@ -571,6 +580,7 @@ export function ChatThread({
           head={saysStatus && m.status !== null && place === "composer" && runs.walkedIn === null && runs.walkedSub === null ? <LiveStatusLine status={m.status} {...jumpIf} /> : undefined}
           usage={{ context: m.lastContext, total: m.contextTotal, onCompact: m.onCompact, cost: m.thread?.costUsd }}
           stack={{ project: m.project, ...(surface.taskId !== null ? { taskId: surface.taskId } : {}) }}
+          {...(m.program && m.queued === undefined && !m.stranded && !m.ended ? { names: { project: m.project, taskId: m.taskId, instanceId: m.thread?.instanceId } } : {})}
           saveLayers={keepLayersOf(surface.hasProject)}
           {...mentions}
         />
@@ -579,9 +589,20 @@ export function ChatThread({
       </View>
     </View>
     </AnswerSources>
+    </MessageNamesContext.Provider>
     </PictureSizesContext.Provider>
     </NoticeActContext.Provider>
   );
+}
+
+/** The names its messages start with, and where each moved the conversation: read only where one starts with an @. */
+function useMessageNames(m: Pick<ChatThreadModel, "project" | "entries" | "thread" | "records">): ContextType<typeof MessageNamesContext> {
+  const said = useMemo(() => m.entries.flatMap((entry) => (entry.kind === "message" && entry.role === "user" && entry.by === undefined && entry.turn !== undefined && entry.text !== undefined ? [{ turn: entry.turn, text: entry.text, model: answeredBy(entry, m.thread?.calls, m.records)?.model }] : [])), [m.entries, m.thread?.calls, m.records]);
+  const view = useChatNames(m.project, m.entries.some((entry) => entry.kind === "message" && entry.role === "user" && entry.text?.trimStart().startsWith("@") === true));
+  const names = useMemo(() => (view === undefined ? undefined : namesOfView(view)), [view]);
+  // Held while it says the same: every message of the page reads it, and a reply coming in makes `said` again.
+  const key = JSON.stringify(said);
+  return useMemo(() => (names === undefined ? null : { names, moves: movesOf(said, names) }), [names, key]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**

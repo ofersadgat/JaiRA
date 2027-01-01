@@ -59,6 +59,9 @@ import { ChipCard, ThinkingBody } from "./ComposerCards";
 import { SaveStack, StackBar, StackPanel, ToolsSwitch, useOpenSettingsTools, type LayerActions, type StackCardHost, type StackDoor } from "./ComposerStack";
 import { ToolsBody } from "./ComposerTools";
 import { ModelPicker } from "./ModelPicker";
+import { AskedLine, NamesMenu, OverPills } from "./ComposerNames";
+import { changedUnder, nameMenuOf, startsAt, withNear, withoutName } from "@jaira/ui/chatNames";
+import { useAskedNames, type NamesHost } from "@jaira/ui/chatNamesHost";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
 import { FigureFace } from "../usage/Figures";
@@ -153,11 +156,11 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *                     22 under the frame's foot, behind it; with one, 10 under the composer, not 14
  */
 const ComposerDrawn = steadyMemo(function ComposerDrawn({
-  plan,
+  plan: givenPlan,
   busy,
   joinable,
-  overrides,
-  onOverrides,
+  overrides: given,
+  onOverrides: onGiven,
   onSend,
   onStop,
   onEnd,
@@ -170,6 +173,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   mentions,
   readMention,
   stack: stackHost,
+  names: namesHost,
   saveLayers,
   several = false,
   comparing = false,
@@ -205,6 +209,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
    * nothing is browsed, pinned or saved.
    */
   stack?: StackHost | undefined;
+  /** Whose message it is, where one may start with names (decision 0041 §6). Absent: an `@` is a file's alone. */
+  names?: NamesHost | undefined;
   /** Where "save this stack as a set" may write; `project` also lets a layer be pinned to the project. */
   saveLayers?: readonly WritableSetLayer[] | undefined;
   /** A message may be asked of several models at once (decision 0040): the `+`. */
@@ -220,6 +226,21 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const [own, setOwn] = useKeptDraft(value === undefined ? draftKey : undefined);
   const draft = value ?? own;
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
+  // The names it starts with: what they make of the settings is what every chip shows, before it is sent.
+  const { view: namesView, leading, asked: heard } = useAskedNames(namesHost, draft, given);
+  const overrides = heard?.settings ?? given;
+  const plan = useMemo(() => (heard?.plan === undefined ? givenPlan : { ...heard.plan, ...(givenPlan !== null ? { live: givenPlan.live } : {}) }), [heard?.plan, givenPlan]);
+  const { onOverrides } = useSteadyHandlers({
+    onOverrides: (next: ChatSettings): void => {
+      if (heard?.settings === undefined) return onGiven(next);
+      const { settings, said } = changedUnder(given, heard.settings, next);
+      if (said) setDraft(leading?.rest ?? draft);
+      onGiven(settings);
+    },
+  });
+  /** The name nothing has that was let go as plain words. */
+  const [plainName, setPlainName] = useState<string>();
+  const plain = leading?.unknown !== undefined && leading.unknown.name === plainName;
   const [focused, setFocused] = useState(false);
   /** The ring is lit only while the window is in front too: behind another window it is grey, as when another pane took the focus. */
   const windowFocused = useWindowFocused();
@@ -251,7 +272,9 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   // and nothing is sent to it until it is back (signed in again, or checked again).
   const shell = useShellOrNull();
   const down = off ? undefined : routeDownOf(route, shell?.state.probes);
-  const canSend = canSendOf(disabled, busy, joinable, down);
+  // Names alone say who is asked and not what; one that nothing has is settled first.
+  const unsaid = (leading?.unknown !== undefined && !plain) || heard?.refused !== undefined || (leading !== undefined && leading.rest.trim() === "" && files.length === 0);
+  const canSend = canSendOf(disabled, busy, joinable, down) && !unsaid;
   // Down, the model chip says who and what is wrong (its title still names the route), and a half joined
   // to it fixes it there: Sign in, or Check again (design B, 2026-12-04). No shell to act through, no half.
   const downWords = down !== undefined ? downChipWords(down) : undefined;
@@ -301,7 +324,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
 
   /** Watch the box for an `@`, and offer paths under the caret (`mentionAt`). */
   const track = (text: string, at: number): void => {
-    if (mentions === undefined) return;
+    if (mentions === undefined && namesHost === undefined) return;
     const found = mentionAt(text, at);
     if (found === null) {
       setMention(null);
@@ -309,7 +332,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     }
     box.current?.measureInWindow((x, y, w, h) => setBoxAt({ left: x, top: y, right: x + w, bottom: y + h }));
     setMention({ at: found.at, query: found.query, paths: [] });
-    void mentions(found.query).then((paths) => setMention((was) => (was !== null && was.at === found.at && was.query === found.query ? { ...was, paths } : was)));
+    void mentions?.(found.query).then((paths) => setMention((was) => (was !== null && was.at === found.at && was.query === found.query ? { ...was, paths } : was)));
   };
   /** Put a path in the box where the `@` was, and attach the file it names: what the box then says. */
   const pick = (path: string, said = draft): string => {
@@ -324,11 +347,24 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     );
     return next;
   };
+  /** Put a name in the box where the `@` was. */
+  const pickName = (says: string, said = draft): string => {
+    if (mention === null) return said;
+    const next = withMention(said, mention, says);
+    setDraft(next);
+    setMention(null);
+    return next;
+  };
+  const nameGroups = mention !== null && namesView !== undefined && startsAt(draft, mention.at) ? nameMenuOf(namesView, mention.query, stack.layers.find((layer) => layer.role === "bottom")?.id) : [];
+  const firstName = nameGroups[0]?.rows[0];
+  const offering = mention !== null && (firstName !== undefined || mention.paths.length > 0);
   /** What goes back in a box its own Enter emptied (`enterEmpties`), when that Enter did not send it. */
   const putBack = useRef<string | null>(null);
   /** Enter on a keyboard: the `@` list's first path while it is open, else the send. */
   const enter = (said = draft): void => {
-    const left = mention !== null && mention.paths.length > 0 ? pick(mention.paths[0]!, said) : send(said) ? "" : said;
+    // A name written whole is not picked again: that Enter sends.
+    const whole = firstName !== undefined && mention?.query === firstName.says && leading !== undefined && leading.rest.trim() !== "";
+    const left = offering && !whole ? (firstName !== undefined ? pickName(firstName.says, said) : pick(mention!.paths[0]!, said)) : send(said) ? "" : said;
     if (enterEmpties && said !== "") putBack.current = left;
   };
   /** Take files in (web: the File API reads them in the page). */
@@ -479,8 +515,15 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   // and as one chip.
   const routes = plan?.available.routes ?? NO_ROUTES;
   const models = plan?.available.models ?? NO_MODELS;
-  const asked = askNamesOf(askSlotsOf(several ? overrides : EMPTY_SETTINGS, current, settings.reasoning?.effort), models);
+  const asked = askNamesOf(askSlotsOf(several ? overrides : EMPTY_SETTINGS, current, settings.reasoning?.effort), models, effective.names);
   const many = asked.length > 1;
+  // The names laid over the one model asked: a pill each, where several have them in their own.
+  const named = settings.model === undefined ? undefined : effective.names?.[settings.model];
+  const over = many || named === undefined ? NO_ROUTES : named.over;
+  const dropName = (name: string): void => {
+    const model = withoutName(settings.model!, name);
+    onOverrides({ ...overrides, model });
+  };
   const addable = several && canAskMore(asked);
   const plusWidth = addable && !many && !folded ? PLUS + 5 : 0;
   const footChips = many ? (["model"] as const) : FOOT_CHIPS;
@@ -494,12 +537,12 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const canDrop = (id: string): boolean => many && !(comparing && id === OWN_MODEL);
   /** The picker on one of the models, one more or the list; pressed again, closed. */
   const askOpener = (key: string) => (at: FloatRect) => setCard((was) => (was?.which === "Model" && was.key === key ? null : { which: "Model", at, key }));
-  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && fixWidth !== undefined && stackMeasured && ruler[modelIcon] !== undefined && footChips.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
+  const measured = footWidth > 0 && controls.width > 0 && ruler["icon"] !== undefined && fixWidth !== undefined && stackMeasured && ruler[modelIcon] !== undefined && (over.length === 0 || (ruler["over:full"] !== undefined && ruler["over:icon"] !== undefined)) && footChips.every((name) => ruler[`${name}:full`] !== undefined && ruler[`${name}:short`] !== undefined);
   // The foot's padding (8 + 7), the gap before the controls, and the figure with its gap.
   const room = footWidth - 15 - (controls.width - controls.words) - 5 - (figure && !many ? figureWidth + 5 : 0) - (many ? 0 : (fixWidth ?? 0)) - plusWidth;
   const fit = !measured
     ? { step: 0 as ChipStep, look: "whole" as const }
-    : footFitOf(room, footChips.map((name) => ({ full: ruler[`${name}:full`]!, short: ruler[`${name}:short`]!, icon: ruler[name === "model" ? modelIcon : "icon"]! })), { full: ruler["stack:full"]!, folded: ruler["stack:folded"]!, collapsed: ruler["stack:collapsed"]! }, 5, noteWords);
+    : footFitOf(room, [...footChips.map((name) => ({ full: ruler[`${name}:full`]!, short: ruler[`${name}:short`]!, icon: ruler[name === "model" ? modelIcon : "icon"]! })), ...(over.length > 0 ? [{ full: ruler["over:full"]!, short: ruler["over:full"]!, icon: ruler["over:icon"]! }] : [])], { full: ruler["stack:full"]!, folded: ruler["stack:folded"]!, collapsed: ruler["stack:collapsed"]! }, 5, noteWords);
   const step = fit.step;
   const shownWords = chipWordsAt(faces, step);
   const shown = downWords !== undefined && (step === 1 || step === 2) ? { ...shownWords, model: downWords.short } : shownWords;
@@ -562,6 +605,13 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                   </View>
                 )),
               )}
+              {over.length > 0
+                ? (["full", "icon"] as const).map((look) => (
+                    <View key={`over:${look}`} onLayout={measure(`over:${look}`)}>
+                      <OverPills names={over} folded={look === "icon"} onDrop={NO_PRESS} />
+                    </View>
+                  ))
+                : null}
               <View onLayout={measure("stack:full")}>
                 <StackBar segments={whole} open={undefined} onOpen={NO_OPEN} />
               </View>
@@ -619,12 +669,17 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 return;
               }
               setDraft(next);
-              track(next, caret + (next.length - draft.length));
+              const at = Math.max(0, Math.min(next.length, caret + (next.length - draft.length)));
+              // The web's box says where its caret is at a key or a press, and not for what is pasted or composed.
+              if (isWeb) setCaret(at);
+              track(next, at);
             }}
             onSelectionChange={(e) => {
               const at = e.nativeEvent.selection.end;
               caretSeen.current = true;
               setCaret(at);
+              // Typed fast, a letter is tracked at the caret of the one before it: here it is where it is.
+              if (mention !== null && at !== mention.at + 1 + mention.query.length) track(draftRef.current, at);
             }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
@@ -644,7 +699,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
             onKeyPress={(e) => {
               const key = e.nativeEvent as unknown as { key: string; shiftKey?: boolean };
               if (!isDesktop) return;
-              if (mention !== null && mention.paths.length > 0 && key.key === "Escape") {
+              if (offering && key.key === "Escape") {
                 (e as unknown as { preventDefault?: () => void }).preventDefault?.();
                 setMention(null);
                 return;
@@ -697,6 +752,18 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               {draft === "" || draft.endsWith("\n") ? `${draft} ` : draft}
             </RNText>
           ) : null}
+          {/* Not under the open list, which stands where the box was before the line lifted it. */}
+          {offering ? null : (
+            <AskedLine
+              leading={leading}
+              asked={heard}
+              plain={plain}
+              onNear={() => {
+                if (leading?.unknown !== undefined) setDraft(withNear(draft, leading.unknown));
+              }}
+              onPlain={() => setPlainName(leading?.unknown?.name)}
+            />
+          )}
           {/* One line at every width: the chips' words drop in steps as the room narrows (`chipStepOf`).
               Folded, the model's chip and ⋯, the model's chip giving way. */}
           <View flexDirection="row" alignItems="center" gap={5} paddingTop={5} paddingRight={7} paddingBottom={7} paddingLeft={8} minWidth={0} onLayout={(e) => setFootWidth(e.nativeEvent.layout.width)}>
@@ -742,6 +809,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                     <Reads of={cards} as={(card) => card?.which === "Thinking"}>
                       {(open) => <Chip t={t} {...chipLooks.thinking} label="Thinking" value={chips.thinking} words={shown.thinking} open={open} onOpen={opener("Thinking")} floor={ruler["icon"]} />}
                     </Reads>
+                    {over.length > 0 ? <OverPills names={over} folded={step >= 2} onDrop={dropName} /> : null}
                   </>
                 )}
                 {/* A foot narrower than the icons alone: the bar's end is cut, under the controls' edge,
@@ -752,6 +820,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                       <StackBar
                         segments={bar}
                         collapsed={fit.look === "collapsed" ? collapsed : undefined}
+                        loose={heard?.warns !== undefined && !many}
                         open={openKey}
                         onOpen={openSegment}
                         // The shield: the whole picture. The stack collapsed: a row per layer, as `⋯ n` opens.
@@ -867,16 +936,10 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
           onClose={() => setFull(false)}
         />
       ) : null}
-      {mention !== null && mention.paths.length > 0 && boxAt !== null ? (
+      {mention !== null && offering && boxAt !== null ? (
         <MenuLayer onClose={() => setMention(null)}>
-          <Float anchor={boxAt} side="above" align="start" offset={4} width={boxAt.right - boxAt.left} maxHeight={240} padding={4} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={10} backgroundColor={t.v("panel") as never} {...({ boxShadow: "0px 8px 24px rgba(0, 0, 0, 0.18)", overflowY: "auto" } as object)}>
-            {mention.paths.slice(0, 8).map((path) => (
-              <Press key={path} onPress={() => pick(path)} paddingVertical={4} paddingHorizontal={8} borderRadius={6} box={({ hovered }) => ({ backgroundColor: hovered ? t.v("panel-2") : "transparent" })}>
-                <Txt spec={{ voice: "app", scale: 12 / 12.5 }} ellip>
-                  {path}
-                </Txt>
-              </Press>
-            ))}
+          <Float anchor={boxAt} side="above" align="start" offset={4} width={nameGroups.length > 0 ? Math.min(400, boxAt.right - boxAt.left) : boxAt.right - boxAt.left} padding={4} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={10} backgroundColor={t.v("panel") as never} {...({ boxShadow: "0px 8px 24px rgba(0, 0, 0, 0.18)" } as object)}>
+            <NamesMenu groups={nameGroups} files={mention.paths.slice(0, nameGroups.length > 0 ? 4 : 8)} onName={(says) => pickName(says)} onFile={(path) => pick(path)} />
           </Float>
         </MenuLayer>
       ) : null}
@@ -914,8 +977,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 note={down !== undefined ? <DownNote down={down} /> : undefined}
                 routes={routes}
                 models={models}
-                current={current}
-                effort={settings.reasoning?.effort}
+                current={named?.model ?? current}
+                effort={settings.reasoning?.effort ?? named?.effort}
               />
             ) : null}
             {card?.which === "Thinking" ? (
@@ -923,7 +986,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 <ThinkingBody
                   takes={thinking?.reasoning !== false}
                   levels={thinking?.levels ?? REASONING_EFFORTS.map((level) => ({ level, description: undefined }))}
-                  effort={settings.reasoning?.effort}
+                  effort={settings.reasoning?.effort ?? named?.effort}
                   defaultLevel={thinking?.defaultLevel}
                   footer={levelsFooter(thinking)}
                   onPick={(level) => set({ reasoning: { effort: level as ReasoningEffort } })}
@@ -988,7 +1051,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
       </Reads>
     </View>
   );
-}, ["stack", "saveLayers"]);
+}, ["stack", "saveLayers", "names"]);
 
 /** The card open, and the box it was opened from — for the stack, the segment's key and what its panel opens on (none: the tools segment's card). */
 type OpenCard = { which: "Model" | "Thinking" | "Tools" | "account" | "context" | "stack"; at: FloatRect; key?: string; door?: StackDoor };
@@ -1197,6 +1260,14 @@ function ModelPill({ t, one, words, down, open, onOpen, onDrop }: { t: Tokens; o
             <Txt spec={{ ...PILL_NAME, weight: 400, color: "dim" }} ellip maxWidth={150}>
               {small}
             </Txt>
+          ) : null}
+          {words && one.permissions !== undefined ? (
+            <>
+              <Icon name="shield" size={12} color={String(t.v("tok-hint"))} />
+              <Txt spec={{ ...PILL_NAME, weight: 400, color: "dim" }} ellip maxWidth={120}>
+                {one.permissions}
+              </Txt>
+            </>
           ) : null}
         </Press>
         {onDrop !== undefined ? (

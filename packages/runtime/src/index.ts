@@ -120,6 +120,7 @@ export * from "./agentOutcome";
 export * from "./executorStack";
 export * from "./executorTree";
 export * from "./callNames";
+export * from "./chatNames";
 export * from "./chatOperation";
 export * from "./chatTurn";
 export * from "./liveHandles";

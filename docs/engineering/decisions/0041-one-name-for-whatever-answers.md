@@ -240,6 +240,18 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   Both read the stacks, so an @ typed on the phone works before its menu is drawn.
 - **Done when** round 8's five chat screens are driven by script in both windows, with a model switch in the
   middle of a conversation between two providers.
+- **As built.** The window asks `chat:names` for what the menu lists and `chat:asked` for where a draft goes; the
+  same function (`askedByNames`) reads the message when it is sent. `withNames` takes the @s off and wraps the
+  message as the call is made, so `session.ts` is as it was and the record keeps what was typed.
+- A name that is a whole start (an alias with its own model, a family, an agent) takes the place of the start
+  before it; what was laid over that one stays. So `@other_coder` after `@opus_deep/checker` asks
+  `checker/other_coder`.
+- A chip changed while an @ is typed has the last word on its own field: the @s leave the box, and what else they
+  brought is kept. A chip about something they do not say is changed under them, and they stay.
+- One of several models named alone goes on, and the others stop (`chat:send` answers `goesOn`).
+- A chat runs under the permission set its chip shows: a name's set is taken when the name is said, not read again
+  from a family's line later. Under a set that asks nobody, the line and the chip say so before Send.
+- The @ is tinted in the sent message, not while it is typed: the box is one plain text in both windows.
 
 ### 7. A workflow by name (JaiRA, framework)
 

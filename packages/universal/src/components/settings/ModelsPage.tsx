@@ -7,6 +7,7 @@ import { modelFactsOf } from "@jaira/ui/llmConfigModel";
 import { useModelParameters } from "@jaira/ui/modelParameters";
 import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
 import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
+import { useChatNames } from "@jaira/ui/chatNamesHost";
 import { useShell } from "../../app/shell";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -93,9 +94,12 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
   const saves = useRef(actions);
   saves.current = actions;
   const last = useRef<Promise<void>>(Promise.resolve());
+  // A permission set is a name too: none here may be called what one is.
+  const view = useChatNames(undefined, true);
+  const sets = view === undefined ? undefined : JSON.stringify(view.permissionSets);
   const port = useMemo<NamesPort>(() => {
     const models = modelOptionsOf(availability, catalog);
-    const names = namesHere(config, availability, models);
+    const names = { ...namesHere(config, availability, models), ...(sets !== undefined ? { permissionSets: JSON.parse(sets) as string[] } : {}) };
     const standing = standingOf(availability);
     return {
       names,
@@ -111,9 +115,10 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
       useModelFacts: useFactsOf,
       aboutModel: aboutModelOf(names, standing),
       cannot: CANNOT,
+      startsWith: "message",
       layerWord: layerWordOf(layer),
     };
-  }, [config, layer, catalog, availability]);
+  }, [config, layer, catalog, availability, sets]);
   return <NamesSections {...port} />;
 }
 
