@@ -360,14 +360,25 @@ inline std::string Narrow(std::wstring const &wide) {
 
 /**
  * Files as the window's script reads them (openFilesDialog, a drop): a JSON array of
- * `{ name, size, text? }`, `text` the file's UTF-8 when it is at most `maxText` bytes.
+ * `{ name, size, text?, data? }`, `text` the file's UTF-8 when it is at most `maxText` bytes, and
+ * `data`, for a picture, all of it in base64 (`MAX_PICTURE`: what the engine keeps one of).
  */
+constexpr long long MAX_PICTURE = 30LL * 1024 * 1024;
+inline bool IsPicturePath(std::wstring const &path) {
+  for (auto end : {L".png", L".jpg", L".jpeg", L".gif", L".webp", L".avif", L".bmp"}) {
+    size_t length = wcslen(end);
+    if (path.size() > length && _wcsicmp(path.c_str() + path.size() - length, end) == 0) return true;
+  }
+  return false;
+}
+
 inline std::string FilesJson(std::vector<std::wstring> const &paths, int maxText) {
   struct Picked {
     std::string name;
     long long size{0};
     bool hasText{false};
     std::string text;
+    std::string data;
   };
   std::vector<Picked> list;
   for (auto const &path : paths) {
@@ -378,7 +389,19 @@ inline std::string FilesJson(std::vector<std::wstring> const &paths, int maxText
     LARGE_INTEGER size{};
     if (handle != INVALID_HANDLE_VALUE && GetFileSizeEx(handle, &size)) {
       file.size = size.QuadPart;
-      if (size.QuadPart <= maxText) {
+      if (IsPicturePath(path)) {
+        if (size.QuadPart > 0 && size.QuadPart <= MAX_PICTURE) {
+          std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
+          DWORD got = 0;
+          DWORD chars = 0;
+          if (ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr) && got == bytes.size() &&
+              CryptBinaryToStringA(reinterpret_cast<BYTE const *>(bytes.data()), got, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr, &chars)) {
+            file.data.assign(chars, '\0');
+            CryptBinaryToStringA(reinterpret_cast<BYTE const *>(bytes.data()), got, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, file.data.data(), &chars);
+            file.data.resize(chars);
+          }
+        }
+      } else if (size.QuadPart <= maxText) {
         std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
         DWORD got = 0;
         if (bytes.empty() || ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr)) {
@@ -425,6 +448,7 @@ inline std::string FilesJson(std::vector<std::wstring> const &paths, int maxText
     if (i > 0) json += ",";
     json += "{\"name\":" + quote(list[i].name) + ",\"size\":" + std::to_string(list[i].size);
     if (list[i].hasText) json += ",\"text\":" + quote(list[i].text);
+    if (!list[i].data.empty()) json += ",\"data\":\"" + list[i].data + "\"";
     json += "}";
   }
   json += "]";

@@ -43,7 +43,7 @@ const countOf = (source: CatalogSourceView): string | undefined => {
 export function catalogSourcesOf(view: CatalogStatusView | null, now: number, keyed: (route: string) => boolean): CatalogSource[] {
   const rows = (view?.sources ?? [])
     .filter((source) => !WITHIN_ANOTHER.has(source.name) || (source.name === PICTURES && source.state === "failed"))
-    .map((source) => {
+    .map((source): CatalogSource => {
       const route = SOURCE_BRAND[source.name] ?? source.name;
       const setUp = SET_UP[route] ?? "agent";
       const { state, say } = catalogRowOf(source, now);

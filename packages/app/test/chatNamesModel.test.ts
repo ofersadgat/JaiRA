@@ -110,6 +110,11 @@ it("a sent message's @ further in asked someone only where the chat moved to it,
   }
 });
 
+it("a message answered with a picture moved nothing, though the chat was asked under a name for the first time", () => {
+  const names = namesOfView({ ...view, families: { ...view.families, image: { type: "image", lines: [{ then: "openai/gpt-image-2" }] } } });
+  expect([...movesOf([{ turn: 0, text: "@image a fox", model: "everyday" }, { turn: 2, text: "@local_coder hi", model: "local_coder" }], names).keys()]).toEqual([2]);
+});
+
 describe("a workflow among the names", () => {
   const more: ChatNamesView = {
     ...view,

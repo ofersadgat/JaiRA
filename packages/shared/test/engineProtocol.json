@@ -152,6 +152,8 @@
     "permissionSets:stack",
     "permissionSets:tree",
     "permissionSets:write",
+    "picture:keep",
+    "picture:read",
     "placement:change",
     "placement:machineOrder",
     "placement:queue",

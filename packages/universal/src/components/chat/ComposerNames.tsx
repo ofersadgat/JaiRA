@@ -44,7 +44,7 @@ export function NamesMenu({ groups, files, onName, onFile }: { groups: readonly 
   );
 }
 
-const ICONS: Readonly<Record<string, IconName>> = { "Permission sets": "shield", Workflows: "workflow" };
+const ICONS: Readonly<Record<string, IconName>> = { "Permission sets": "shield", Workflows: "workflow", "Pictures in this chat": "clip" };
 
 function Heading({ children }: { children: string }): JSX.Element {
   return (
@@ -77,6 +77,7 @@ export function AskedLine({
   asked,
   plain,
   files,
+  wantsPicture,
   given,
   onGive,
   onNear,
@@ -87,6 +88,8 @@ export function AskedLine({
   plain: boolean;
   /** How many files go with the message. */
   files: number;
+  /** It starts from a picture and has none: the chat never had one, or the person took it out. */
+  wantsPicture?: "none" | "taken out" | undefined;
   /** What the box was asked for, of the workflow's inputs. */
   given: Readonly<Record<string, JsonValue>>;
   onGive: (inputs: Record<string, JsonValue>) => void;
@@ -122,6 +125,7 @@ export function AskedLine({
     );
   }
   if (asked?.refused !== undefined) return line("alert", "bad", <Txt spec={{ ...words, color: "bad" }} flexShrink={1}>{asked.refused}</Txt>);
+  if (wantsPicture !== undefined) return line("clip", "warn", <Txt spec={{ ...words, color: "warn" }} flexShrink={1}>{wantsPicture === "none" ? "Attach the picture to change: this chat has none yet." : "Attach the picture to change."}</Txt>);
   const run = asked?.run;
   if (run !== undefined) {
     const needs = needsOf(run, files);

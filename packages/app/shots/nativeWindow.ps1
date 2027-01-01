@@ -11,6 +11,7 @@
 #   char <code>             a character to what has the keyboard's focus in it
 #   key <vk>                a key pressed and let go
 #   ctrlkey <vk>            the same with Control held, for the window's own thread alone
+#   pick <pid> <file>       the file given to the file dialog that is open, and the dialog's Open pressed
 #   tooltip <pid>           the size of the tooltip showing, or none
 #   shot <file>
 $ErrorActionPreference = "Stop"
@@ -91,6 +92,17 @@ public class W {
     PostMessage(f, 0x0100, (IntPtr)vk, (IntPtr)1); System.Threading.Thread.Sleep(120); PostMessage(f, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); System.Threading.Thread.Sleep(60);
     SetKeyboardState(was); AttachThreadInput(me, t, false); return "ok";
   }
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  public static string Pick(uint pid, string file) {
+    IntPtr dialog = IntPtr.Zero, box = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(128); GetClassName(h, s, 128); if (p == pid && IsWindowVisible(h) && s.ToString() == "#32770") dialog = h; return true; }, IntPtr.Zero);
+    if (dialog == IntPtr.Zero) return "none";
+    // The box for a file's name, by the number Windows has always given it.
+    EnumChildWindows(dialog, (h, l) => { var s = new StringBuilder(128); GetClassName(h, s, 128); if (s.ToString() == "Edit" && GetDlgCtrlID(h) == 1148) box = h; return true; }, IntPtr.Zero);
+    if (box == IntPtr.Zero) return "none";
+    SendMessage(box, 0x000C, IntPtr.Zero, file); PostMessage(dialog, 0x0111, (IntPtr)1, IntPtr.Zero); return "ok";
+  }
   public static string Tooltip(uint pid) {
     string said = "none";
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
@@ -122,6 +134,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "char" { [W]::Char([int]$p[1]) }
       "key" { [W]::Key([int]$p[1]) }
       "ctrlkey" { [W]::CtrlKey([int]$p[1]) }
+      "pick" { [W]::Pick([uint32]$p[1], $line.Substring(6 + $p[1].Length)) }
       "tooltip" { [W]::Tooltip([uint32]$p[1]) }
       "shot" { [W]::Shot($line.Substring(5)) }
     }

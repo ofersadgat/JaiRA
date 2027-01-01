@@ -16,7 +16,7 @@ import { askedCallOf, isApprovalCall, isIdle } from "@jaira/ui/workSummary";
 import { ApprovalAskContext, WorkLookContext } from "@jaira/ui/workSummaryContext";
 import { approvalCallIndex } from "@jaira/ui/approvalCall";
 import { useValuePanel } from "@jaira/ui/valuePanel";
-import { contextDropped, withoutNamedRuns, type ContextReading } from "@jaira/shared/browser";
+import { contextDropped, splitPictures, withoutNamedRuns, type ContextReading } from "@jaira/shared/browser";
 import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, useHover } from "@mist-weaver-framework/ui";
 import { useCanHover } from "@mist-weaver-framework/ui";
@@ -36,6 +36,7 @@ import { saidParts } from "@jaira/ui/chatNames";
 import { listed } from "@jaira/ui/runConversationModel";
 import { MessageNamesContext } from "@jaira/ui/chatNamesHost";
 import { MoveSeam } from "../chat/ComposerNames";
+import { SaidPictures } from "../chat/SaidPictures";
 import { MarkedBlock, usePageMark } from "../chat/pageMarks";
 import { FlatPageContext, SheetHeadContext, Slice, SliceLayoutContext, SliceTrunkContext } from "../chat/Paper";
 import { Near, Virtual } from "@mist-weaver-framework/ui";
@@ -832,7 +833,10 @@ function Message({
   const said = entry.text !== undefined && entry.text.length > 0;
   // What the app told the model of the workflows this conversation started is not the person's words.
   const told = entry.role === "user" && entry.by === undefined && entry.text !== undefined ? withoutNamedRuns(entry.text) : undefined;
-  const value = entry.output !== undefined ? entry.output.value : (told?.said ?? entry.text ?? "");
+  const whole = entry.output !== undefined ? entry.output.value : (told?.said ?? entry.text ?? "");
+  // A picture is said in words, which a model reads; here it is drawn, under what else was said.
+  const { text: words, pictures } = useMemo(() => (typeof whole === "string" ? splitPictures(whole) : { text: "", pictures: [] }), [whole]);
+  const value = pictures.length > 0 ? words : whole;
   // A reading somebody picked on the rail, and a type somebody asserted — the rail's; absent, the
   // first reading of what JaiRA detected.
   const [picked, setPicked] = useState<ViewId | null>(null);
@@ -852,8 +856,8 @@ function Message({
   const held = rails?.press?.held === true;
   const called = useContext(MessageNamesContext);
   const parts = entry.role === "user" && entry.by === undefined && called !== null && typeof value === "string" && value.length < 4000 ? saidParts(value, called.names, entry.turn !== undefined ? called.moves.get(entry.turn) : undefined) : undefined;
-  const body =
-    view === "markdown" && typeof value === "string" ? (
+  const written =
+    pictures.length > 0 && words === "" ? null : view === "markdown" && typeof value === "string" ? (
       <Markdown text={value} scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, inNote ? 12 : 2, 2]} />
     ) : view === "text" && parts?.some((part) => part.name) === true ? (
       <Txt spec={{ voice: "app", scale: 13 / 12.5, lineHeight: 1.6, color: "text" }} whiteSpace="pre-wrap" {...({ overflowWrap: "anywhere" } as object)} {...(Platform.OS === "web" ? { lineHeight: "1.6" } : {})} {...SELECTABLE}>
@@ -874,6 +878,15 @@ function Message({
     ) : (
       <ValueView value={value} hint={reading.hint} view={view} chrome={false} />
     );
+  const body =
+    pictures.length === 0 ? (
+      written
+    ) : (
+      <View flexDirection="column" gap={words === "" ? 0 : 6} minWidth={0}>
+        {written}
+        <SaidPictures pictures={pictures} turn={entry.turn} mine={entry.role === "user"} />
+      </View>
+    );
   // The rail's room, which is the gap to the next message: invisible at rest. A row of 21px controls. With the host's controls it
   // shows under the pointer, or — with no pointer that hovers — once the message is pressed.
   const rail =
@@ -882,7 +895,7 @@ function Message({
     ) : (
       <MessageRail
         entry={entry}
-        value={value}
+        value={whole}
         reading={reading}
         onPick={setPicked}
         picked={picked !== null}

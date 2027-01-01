@@ -92,8 +92,8 @@ alias editor differently, round 9 is right. Steps 1 to 11 are built, and topodif
   models (`claude-cli/opus`). So a stack is split by the longest name that exists, never at every slash.
 - **Frozen workflows say `configRef`.** Snapshots cannot be rewritten, so it stays readable, as a name under
   the call's own `model`. Nothing new writes it.
-- **Nothing makes a picture.** No call in declarative-ai returns an image, and the framework's `image-models`
-  selects, mattes, fills and reads depth. Image families have nothing to choose from until step 12.
+- **Nothing made a picture** before step 12. No call in declarative-ai returned an image, and the framework's
+  `image-models` selects, mattes, fills and reads depth.
 - **Most of the rest exists**: `isSubschema` (declarative-ai `validate`) for signatures, each account's
   allowance (the service's limits board), free graphics memory (`hardware.ts`, NVIDIA only), `ChildRunLine` and
   `WaitPills`, the copies of 0040, and the framework's engine, hub and speech code.
@@ -429,6 +429,18 @@ Walked through with the person on 2027-01-01, then asked for: "Do step 12, then 
   that asks `image`. There is no new tool.
 - Inklings and topodiff say, as they do now, that they can't answer with a picture.
 - **Done when** the same `image` family gives a picture from a chat, a step and a script, with its cost.
+- **As built.** The call is declarative-ai's `llm/pictures.ts`, and which models answer it, with which settings and at
+  what price, is its catalog's. JaiRA ships two families, `image` and `image_edit`, which ask OpenRouter where its key
+  is there, else OpenAI, and one workflow, `picture`.
+- A message says its pictures in words (`pictureLine`), so a model, the record and a copy all read the same, and the
+  conversation draws them. What made one and its cost come from the record beside it (`ChatThreadView.made`).
+- A picture is kept among its task's artifacts, under `pictures/`; one a person attaches, in `attached/` beside the
+  tasks. The engine reads and sends only what is kept in one of the two.
+- A prompt whose only output is a picture asks for one without saying so again in its operation.
+- **A call cut off in flight is asked again** when its run is picked up, and may be paid for twice: a provider has no
+  name for a picture it was making. One that came back is not.
+- **Found on the way.** The thread showed a message without the @name it was sent with. OpenAI had no row in Sources,
+  and so nowhere for its key.
 
 ### 13. Pictures made on this machine
 

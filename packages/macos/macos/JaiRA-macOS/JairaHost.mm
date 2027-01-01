@@ -88,14 +88,23 @@ static NSTask *ShellTask(NSString *commandLine, NSString *cwd) {
 - (void)emit:(NSString *)name body:(id)body;
 @end
 
-/** The files as the script takes them: each one's name and size, and its text when it is text no longer than `maxText`. */
+// A picture goes whole, in base64, up to what the engine keeps one of (JaiRA for Windows' `MAX_PICTURE`).
+static const NSInteger MAX_PICTURE = 30 * 1024 * 1024;
+static BOOL IsPicture(NSURL *url) {
+  return [@[@"png", @"jpg", @"jpeg", @"gif", @"webp", @"avif", @"bmp"] containsObject:url.pathExtension.lowercaseString];
+}
+
+/** The files as the script takes them: each one's name and size, its text when it is text no longer than `maxText`, and a picture's `data`. */
 static NSString *FilesJson(NSArray<NSURL *> *urls, NSInteger maxText) {
   NSMutableArray *files = [NSMutableArray new];
   for (NSURL *url in urls) {
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     NSMutableDictionary *file = [@{@"name": url.lastPathComponent ?: @"", @"size": size ?: @0} mutableCopy];
-    if (size != nil && size.integerValue <= maxText) {
+    if (IsPicture(url)) {
+      NSData *data = size != nil && size.integerValue <= MAX_PICTURE ? [NSData dataWithContentsOfURL:url] : nil;
+      if (data.length > 0) file[@"data"] = [data base64EncodedStringWithOptions:0];
+    } else if (size != nil && size.integerValue <= maxText) {
       NSData *data = [NSData dataWithContentsOfURL:url];
       NSString *text = data == nil ? nil : [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
       if (text != nil) file[@"text"] = text;

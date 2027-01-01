@@ -5,7 +5,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import { SPEECH_ROUTE, countedMentions, splitField, type AliasDoc, type Mention, type Names } from "@declarative-ai/llm/names";
-import type { ChatNamesView, ChatRunInput, ChatRunView, ChatSettings, NamedModelView } from "@jaira/shared/browser";
+import type { ChatNamesView, ChatRunInput, ChatRunView, ChatSettings, NamedModelView, SaidPicture } from "@jaira/shared/browser";
 
 export const namesOfView = (view: ChatNamesView): Names => ({
   ...(view.aliases !== undefined ? { aliases: view.aliases } : {}),
@@ -139,6 +139,13 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
   return groups.filter((group) => group.rows.length > 0);
 }
 
+/** The chat's pictures an @ may name, the newest first: one a later picture took the name of is that later one. */
+export function pictureMenuOf(pictures: readonly SaidPicture[], query: string): NameGroup[] {
+  const typed = query.toLowerCase();
+  const names = [...new Set([...pictures].reverse().map((picture) => picture.name))].filter((name) => name.toLowerCase().includes(typed)).slice(0, SHOWN);
+  return names.length === 0 ? [] : [{ heading: "Pictures in this chat", rows: names.map((name) => ({ says: name, name, words: "sends it again" })) }];
+}
+
 // --- a workflow's inputs --------------------------------------------------------------------------------
 
 /** What the workflow still needs of whoever sends it: with nothing attached, a file it needs too. */
@@ -206,7 +213,7 @@ function sentMentions(text: string, names: Names, move: Moved | undefined): Ment
   });
 }
 
-/** Where the conversation moved, by the turn of the message whose one @ moved it. */
+/** Where the conversation moved, by the turn of the message whose one @ moved it. One that only answered (a picture) moved nothing. */
 export function movesOf(messages: readonly AskedMessage[], names: Names): Map<number, Moved> {
   const moves = new Map<number, Moved>();
   let before: string | undefined;
@@ -214,7 +221,9 @@ export function movesOf(messages: readonly AskedMessage[], names: Names): Map<nu
     if (model === undefined) continue;
     const moved = text.includes("@") ? movedBetween(before, model, names) : undefined;
     const mentions = sentMentions(text, names, moved);
-    if (moved !== undefined && mentions.length === 1 && "pieces" in mentions[0]!) moves.set(turn, moved);
+    const only = mentions.length === 1 ? mentions[0]! : undefined;
+    const now = moved === undefined ? "" : `/${[moved.to, ...moved.by, ...moved.still].join("/")}/`;
+    if (moved !== undefined && only !== undefined && "pieces" in only && only.pieces.some((piece) => now.includes(`/${piece.name}/`))) moves.set(turn, moved);
     before = model;
   }
   return moves;

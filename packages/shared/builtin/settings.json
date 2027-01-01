@@ -38,6 +38,14 @@
           { "when": { "canAnswer": "antigravity-cli/default" }, "then": "antigravity-cli/default" },
           { "then": "muse-code/default" }
         ]
+      },
+      "image": {
+        "type": "image",
+        "lines": [{ "when": { "canAnswer": "openrouter/google/gemini-nano-banana-3" }, "then": "openrouter/google/gemini-nano-banana-3" }, { "then": "openai/gpt-image-2.6-sunburst" }]
+      },
+      "image_edit": {
+        "type": "image_edit",
+        "lines": [{ "when": { "canAnswer": "openrouter/google/gemini-nano-banana-3" }, "then": "openrouter/google/gemini-nano-banana-3" }, { "then": "openai/gpt-image-2.6-sunburst" }]
       }
     }
   },

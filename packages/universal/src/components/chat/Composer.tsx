@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from "react";
 import { Keyboard, Modal, Platform, Text as RNText, TextInput, View as RNView, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import { tip } from "@mist-weaver-framework/ui";
@@ -21,7 +21,7 @@ import {
 } from "@jaira/shared/browser";
 import { ASK_LIST, NEW_MODEL, OWN_MODEL, NAMES_ALONE, askNamesOf, askSlotsOf, canAskMore, newAskId, withModelAdded, withModelChanged, withModelDropped, type AskName } from "@jaira/ui/askedModels";
 import { effortsOf } from "@jaira/ui/modelPicker";
-import { fileFromText, mentionAt, withFiles, withMention, type ComposerFile } from "@jaira/ui/composerCards";
+import { mentionAt, withFiles, withMention, type ComposerFile } from "@jaira/ui/composerCards";
 import { useKeptDraft } from "@jaira/ui/composerDrafts";
 import { canSendOf, chipValuesOf, chipWordsAt, composerFactsOf, downChipWords, downFixWordsOf, mapOfSettings, routeDownOf, routeOf, sendTitleOf, shortChipWords, type ChipStep, type RouteDown } from "@jaira/ui/composerModel";
 import { commandGroupsOf, type Parked } from "@jaira/ui/composerPermissionSet";
@@ -61,8 +61,12 @@ import { SaveStack, StackBar, StackPanel, ToolsSwitch, useOpenSettingsTools, typ
 import { ToolsBody } from "./ComposerTools";
 import { ModelPicker } from "./ModelPicker";
 import { AskedLine, NamesMenu, OverPills } from "./ComposerNames";
-import { changedUnder, mayStart, nameMenuOf, startsAt, withNear, withoutName } from "@jaira/ui/chatNames";
+import { changedUnder, mayStart, nameMenuOf, pictureMenuOf, startsAt, withNear, withoutName } from "@jaira/ui/chatNames";
 import { useAskedNames, type NamesHost } from "@jaira/ui/chatNamesHost";
+import { isPictureFile, PICTURE_MOST, receivedFiles } from "@jaira/ui/keptPictures";
+import type { PickedFile } from "@mist-weaver-framework/ui";
+import type { SaidPicture } from "@jaira/shared/browser";
+import { PictureThumb } from "./SaidPictures";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
 import { FigureFace } from "../usage/Figures";
@@ -78,6 +82,40 @@ const NO_MODELS: ChatPlanView["available"]["models"] = [];
 
 /** The box's height from a text measured beside it, not from the box (JaiRA for Windows: see the box's `onLayout`). */
 const MEASURED = Platform.OS === "windows";
+
+const NO_PICTURES: readonly SaidPicture[] = [];
+
+/** A file's bytes as base64, as the browser writes them: off the page's thread, and of any size. */
+const base64Of = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^[^,]*,/, ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/** One thing going with the message: what it is called, what is to be said of it, and its × where it can be taken out. */
+function FileChip({ name, note, title, picture, project, onRemove }: { name: string; note?: string | undefined; title: string; picture?: string | undefined; project: string | undefined; onRemove: (() => void) | undefined }): JSX.Element {
+  const t = useTokens();
+  return (
+    <View flexDirection="row" alignItems="center" gap={5} maxWidth={260} minHeight={24} paddingTop={2} paddingRight={onRemove === undefined ? 9 : 4} paddingBottom={2} paddingLeft={picture !== undefined ? 4 : 7} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} backgroundColor={t.v("panel-2") as never} {...(tip(title) as object)}>
+      {picture !== undefined ? <PictureThumb path={picture} project={project} /> : <Icon name="clip" size={12} color={String(t.v("dim"))} />}
+      <Txt spec={{ voice: "app", scale: 11.5 / 12.5 }} ellip minWidth={0} flexShrink={1}>
+        {name}
+      </Txt>
+      {note !== undefined ? (
+        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }} ellip minWidth={0} flexShrink={1}>
+          {note}
+        </Txt>
+      ) : null}
+      {onRemove !== undefined ? (
+        <Press onPress={onRemove} label={`Remove ${name}`} paddingHorizontal={4} flexShrink={0}>
+          {({ hovered }) => <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: hovered ? "text" : "dim" }}>×</Txt>}
+        </Press>
+      ) : null}
+    </View>
+  );
+}
 
 /**
  * Where the box is measured, it is always its tallest and this cuts it to the draft's height. React
@@ -182,6 +220,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   readMention,
   stack: stackHost,
   names: namesHost,
+  pictures = NO_PICTURES,
   saveLayers,
   several = false,
   comparing = false,
@@ -222,6 +261,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   stack?: StackHost | undefined;
   /** Whose message it is, where one may start with names (decision 0041 §6). Absent: an `@` is a file's alone. */
   names?: NamesHost | undefined;
+  /** The pictures this conversation has said, oldest first: an `@` names one of them. */
+  pictures?: readonly SaidPicture[] | undefined;
   /** Where "save this stack as a set" may write; `project` also lets a layer be pinned to the project. */
   saveLayers?: readonly WritableSetLayer[] | undefined;
   /** A message may be asked of several models at once (decision 0040): the `+`. */
@@ -241,7 +282,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
   // The names it starts with: what they make of the settings is what every chip shows, before it is sent.
   const standing = givenPlan?.settings.model;
-  const { view: namesView, leading, asked: heard, given: filled, give } = useAskedNames(namesHost, draft, given, standing !== undefined && givenPlan?.effective.names?.[standing]?.workflow !== undefined ? standing : undefined);
+  const { view: namesView, leading, asked: heard, given: filled, give } = useAskedNames(namesHost, draft, given, standing !== undefined && givenPlan?.effective.names?.[standing]?.workflow !== undefined ? standing : undefined, pictures.at(-1)?.path);
   const overrides = heard?.settings ?? given;
   const plan = useMemo(() => (heard?.plan === undefined ? givenPlan : { ...heard.plan, ...(givenPlan !== null ? { live: givenPlan.live } : {}) }), [heard?.plan, givenPlan]);
   const { onOverrides } = useSteadyHandlers({
@@ -262,6 +303,13 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const [boxWidth, setBoxWidth] = useState(0);
   /** What is going with the message: dropped files, and mentioned ones — part of the draft. */
   const [files, setFiles] = useState<ComposerFile[]>([]);
+  // A name that starts from a picture takes the chat's last one where none is attached, shown as attached.
+  const standIn = files.some((file) => file.picture !== undefined || file.coming !== undefined) ? undefined : heard?.picture;
+  const standKey = standIn?.from.map((picture) => picture.path).join("\n") ?? "";
+  const [takenOut, setTakenOut] = useState<string>();
+  const stood = standIn === undefined || (standIn.needed && takenOut === standKey) ? NO_PICTURES : standIn.from;
+  const wantsPicture = standIn?.needed === true && stood.length === 0 ? (standIn.from.length > 0 ? "taken out" : "none") : undefined;
+  const keptFor = namesHost?.project ?? stackHost?.project;
   /** The `@` completion: what is being typed after it, where it started, and what matched. */
   const [mention, setMention] = useState<{ at: number; query: string; paths: string[] } | null>(null);
   const [caret, setCaret] = useState(0);
@@ -287,7 +335,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   const shell = useShellOrNull();
   const down = off ? undefined : routeDownOf(route, shell?.state.probes);
   // Names alone say who is asked and not what; one that nothing has is settled first.
-  const unsaid = (leading?.unknown !== undefined && !plain) || heard?.refused !== undefined || (heard?.run !== undefined ? !mayStart(heard.run, leading?.rest ?? draft, files.length) : leading !== undefined && leading.rest.trim() === "" && files.length === 0);
+  const unsaid = (leading?.unknown !== undefined && !plain) || heard?.refused !== undefined || files.some((file) => file.coming !== undefined) || wantsPicture !== undefined || (heard?.run !== undefined ? !mayStart(heard.run, leading?.rest ?? draft, files.length) : leading !== undefined && leading.rest.trim() === "" && (files.length === 0 || heard?.picture !== undefined));
   const canSend = canSendOf(disabled, busy, joinable, down) && !unsaid;
   // Down, the model chip says who and what is wrong (its title still names the route), and a half joined
   // to it fixes it there: Sign in, or Check again (design B, 2026-12-04). No shell to act through, no half.
@@ -326,13 +374,14 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
 
   /** Send what is typed (`said`: the box's own words, where its Enter hands them over): whether it went. */
   const send = (said = draft): boolean => {
-    const message = withFiles(said.trim(), files);
+    const message = withFiles(said.trim(), [...files, ...stood.map(({ name, path }) => ({ name, picture: path }))]);
     if (message === "" || !canSend) return false;
     // Emptied only once it went somewhere: a send nothing took used to clear the box all the same.
     const run = heard?.run !== undefined && Object.keys(filled).length > 0 ? { workflow: heard.run.workflow, inputs: filled } : undefined;
     if (onSend(message, run) === false) return false;
     setDraft("");
     setFiles([]);
+    setTakenOut(undefined);
     setMention(null);
     return true;
   };
@@ -370,28 +419,58 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     setMention(null);
     return next;
   };
-  const nameGroups = mention !== null && namesView !== undefined && startsAt(draft, mention.at, namesView.counts) ? nameMenuOf(namesView, mention.query, stack.layers.find((layer) => layer.role === "bottom")?.id) : [];
+  const nameGroups = mention === null ? [] : [...(namesView !== undefined && startsAt(draft, mention.at, namesView.counts) ? nameMenuOf(namesView, mention.query, stack.layers.find((layer) => layer.role === "bottom")?.id) : []), ...(namesHost !== undefined ? pictureMenuOf(pictures, mention.query) : [])];
   const firstName = nameGroups[0]?.rows[0];
   const offering = mention !== null && (firstName !== undefined || mention.paths.length > 0);
   /** What goes back in a box its own Enter emptied (`enterEmpties`), when that Enter did not send it. */
   const putBack = useRef<string | null>(null);
+  /** An Enter that came with letters not drawn yet, held until they are. */
+  const owed = useRef<string | null>(null);
   /** Enter on a keyboard: the `@` list's first path while it is open, else the send. */
   const enter = (said = draft): void => {
+    // The list and the names are still those of the older draft: judged by them, "@image a fox" picks @image again.
+    if (said !== draft) {
+      owed.current = said;
+      if (enterEmpties) putBack.current = said;
+      setDraft(said);
+      return;
+    }
     // A name written whole is not picked again: that Enter sends.
-    const whole = firstName !== undefined && mention?.query === firstName.says && leading !== undefined && leading.rest.trim() !== "";
+    const whole = firstName !== undefined && mention?.query === firstName.says && (leading === undefined || leading.rest.trim() !== "");
     const left = offering && !whole ? (firstName !== undefined ? pickName(firstName.says, said) : pick(mention!.paths[0]!, said)) : send(said) ? "" : said;
     if (enterEmpties && said !== "") putBack.current = left;
+  };
+  useEffect(() => {
+    const said = owed.current;
+    owed.current = null;
+    if (said === null || said !== draft) return;
+    // Whether the box has still to say it was emptied.
+    const coming = putBack.current !== null;
+    enter(said);
+    if (!coming) putBack.current = null;
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Files read: a picture's place is held while it is kept. */
+  const receive = (read: readonly PickedFile[]): void => {
+    const { now, later } = receivedFiles(read, keptFor);
+    setFiles((was) => [...was, ...now]);
+    for (const one of later) void one.then(({ coming, file }) => setFiles((was) => was.map((each) => (each.coming === coming ? file : each))));
   };
   /** Take files in (web: the File API reads them in the page). */
   const take = (list: FileList | null): void => {
     if (list === null) return;
-    void Promise.all([...list].map(async (file) => fileFromText(file.name, file.size, file.type, file.size > 200_000 ? undefined : await file.text()))).then((taken) => setFiles((was) => [...was, ...taken]));
+    void Promise.all(
+      [...list].map(async (file): Promise<PickedFile> => {
+        const { name, size, type } = file;
+        if (isPictureFile(file)) return { name, size, type, ...(size <= PICTURE_MOST ? { data: await base64Of(file) } : {}) };
+        return { name, size, type, ...(size > 200_000 ? {} : { text: await file.text() }) };
+      }),
+    ).then(receive);
   };
   /** From the picker. */
   const attach = (): void => {
     // The window's own picker, where it has one (JaiRA for Windows): the same reading as web's.
     if (pickFiles !== undefined) {
-      void pickFiles(200_000).then((picked) => setFiles((was) => [...was, ...picked.map((f) => fileFromText(f.name, f.size, f.type, f.text))]));
+      void pickFiles(200_000).then(receive);
       return;
     }
     if (!isWeb || typeof document === "undefined") return;
@@ -404,7 +483,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   /** Dropped on the composer: the frame is --accent while a file is over it. */
   const [dropping, setDropping] = useState(false);
   // Off the DOM (JaiRA for Windows) the window hears the drag, and the composer says where it stands.
-  const fileDrop = useFileDropZone(setDropping, (dropped) => setFiles((was) => [...was, ...dropped.map((f) => fileFromText(f.name, f.size, f.type, f.text))]), off);
+  const fileDrop = useFileDropZone(setDropping, receive, off);
   // The WHOLE composer is the drop target: a file aimed at the box and dropped on the page behind it
   // is one Electron answers by navigating the window to it. `dragover` must be prevented or the drop
   // never fires.
@@ -651,19 +730,21 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               ) : null}
             </View>
           </View>
-          {files.length > 0 ? (
+          {files.length > 0 || stood.length > 0 ? (
             <View flexDirection="row" flexWrap="wrap" gap={6} paddingTop={9} paddingHorizontal={12}>
+              {stood.map((picture) => (
+                <FileChip key={picture.path} name={picture.name} title="The last picture in this chat" picture={picture.path} project={keptFor} onRemove={standIn?.needed === true ? () => setTakenOut(standKey) : undefined} />
+              ))}
               {files.map((file, i) => (
-                <View key={`${file.name}:${i}`} flexDirection="row" alignItems="center" gap={5} maxWidth={260} paddingTop={2} paddingRight={4} paddingBottom={2} paddingLeft={7} borderWidth={1} borderStyle="solid" borderColor={t.v("line") as never} borderRadius={999} backgroundColor={t.v("panel-2") as never} {...(tip(file.note ?? `${(file.text ?? "").length} characters`) as object)}>
-                  <Icon name="clip" size={12} color={String(t.v("dim"))} />
-                  <Txt spec={{ voice: "app", scale: 11.5 / 12.5 }} ellip minWidth={0} flexShrink={1}>
-                    {file.name}
-                  </Txt>
-                  {file.note !== undefined ? <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{file.note}</Txt> : null}
-                  <Press onPress={() => setFiles(files.filter((_, at) => at !== i))} label={`Remove ${file.name}`} paddingHorizontal={4} flexShrink={0}>
-                    {({ hovered }) => <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: hovered ? "text" : "dim" }}>×</Txt>}
-                  </Press>
-                </View>
+                <FileChip
+                  key={`${file.name}:${i}`}
+                  name={file.name}
+                  note={file.coming !== undefined ? "attaching…" : file.note}
+                  title={file.note ?? (file.picture !== undefined || file.coming !== undefined ? "A picture" : `${(file.text ?? "").length} characters`)}
+                  picture={file.picture}
+                  project={keptFor}
+                  onRemove={() => setFiles(files.filter((_, at) => at !== i))}
+                />
               ))}
             </View>
           ) : null}
@@ -774,6 +855,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               asked={heard}
               plain={plain}
               files={files.length}
+              wantsPicture={wantsPicture}
               given={filled}
               onGive={(inputs) => {
                 give(inputs);

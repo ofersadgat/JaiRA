@@ -137,7 +137,7 @@ describe("the models that make pictures", () => {
   it("are listed with what each does and what a picture costs, and never offered to hold a chat", () => {
     expect(pictureModelsIn(t)).toEqual([
       { id: "openai/gpt-image-9", types: ["image", "image_edit"], price: "$30 a million picture tokens" },
-      { id: "openrouter/a/both", types: ["text", "image", "image_edit"], price: "from $0.04 a picture" },
+      { id: "openrouter/a/both", types: ["image", "image_edit", "text"], price: "from $0.04 a picture" },
     ]);
     expect(nativeModelIds(t)).toEqual(["gpt-9"]);
   });

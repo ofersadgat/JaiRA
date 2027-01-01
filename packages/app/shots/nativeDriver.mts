@@ -227,6 +227,18 @@ export class NativeApp {
     throw new Error(`still waiting for ${what} after ${seconds} s`);
   }
 
+  /** Every text in the window, as React holds it: what to read where a wait ran out. */
+  words(): Promise<string> {
+    return this.evaluate<string>(`(function () {
+      var hook = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__, said = [];
+      hook.renderers.forEach(function (_, id) { hook.getFiberRoots(id).forEach(function (root) {
+        var stack = [root.current];
+        while (stack.length) for (var f = stack.pop(); f; f = f.sibling) { if (f.tag === 6) said.push(f.memoizedProps); if (f.child) stack.push(f.child); }
+      }); });
+      return said.join(" | ");
+    })()`);
+  }
+
   shows(text: string): Promise<boolean> {
     return this.find({ text, starts: true }).then((found) => found.length > 0);
   }
@@ -413,6 +425,12 @@ export class NativeApp {
   async type(text: string): Promise<void> {
     for (const c of text) if ((await this.ask(`char ${c.codePointAt(0)}`)) !== "ok") throw new Error("nothing in the native window has the keyboard");
     await sleep(300);
+  }
+
+  /** The file dialog a press has opened, given this file and told to open it. */
+  async pickFile(path: string): Promise<void> {
+    await this.until(async () => (await this.ask(`pick ${this.exe.pid} ${path}`)) === "ok", "the file dialog");
+    await sleep(600);
   }
 
   /** A key by its virtual code: 13 Enter, 27 Escape. */

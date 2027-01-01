@@ -28,7 +28,7 @@ const ROUTES: Record<string, JairaPromptNode> = {
 describe("the built-in settings layer", () => {
   it("ships a document the strict parser accepts: names that come to something, and the judge on simple", () => {
     const config = parseConfig(JSON.parse(readFileSync(BUILT_IN, "utf8")));
-    expect(Object.keys(config.models.families ?? {}).sort()).toEqual(["agent", "coder", "planner", "simple", "text"]);
+    expect(Object.keys(config.models.families ?? {}).sort()).toEqual(["agent", "coder", "image", "image_edit", "planner", "simple", "text"]);
     expect(nameProblems({ ...config.models, routes: ["claude-cli", "claude-code", "codex-cli", "opencode", "gemini-cli", "antigravity-cli", "muse-code"] })).toEqual([]);
     for (const alias of Object.values(config.models.aliases ?? {})) expect(alias.set).toEqual({ reasoning: { effort: "high" } });
     expect(config.functions.smart.model).toBe("simple");

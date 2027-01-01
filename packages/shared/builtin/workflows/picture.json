@@ -1,0 +1,25 @@
+{
+  "label": "Make a picture",
+  "description": "Makes one picture from a description, with whatever the `image` family asks: a model that makes pictures, which costs money each time. The picture is kept as a file of the task, and its path is the answer. Say what is in it, its style and its mood in `request`; nothing else is sent.",
+  "inputs": {
+    "request": {
+      "schema": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What the picture is of, in full: its subject, style, mood and framing."
+    }
+  },
+  "outputs": {
+    "picture": {
+      "schema": {
+        "type": "string",
+        "contentMediaType": "image/*"
+      },
+      "description": "The picture, as a file."
+    }
+  },
+  "operation": {
+    "prompt": "{{.inputs.request}}"
+  }
+}

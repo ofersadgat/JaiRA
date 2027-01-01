@@ -124,6 +124,10 @@ export interface ComposerFile {
   text?: string;
   /** Why this file is a name and not a content — "3.4 MB, too large to inline", "not text". */
   note?: string;
+  /** A picture: where it is kept. */
+  picture?: string;
+  /** A picture on its way there, by the number it was given. */
+  coming?: number;
 }
 
 /** As big a file as goes in a message. Past it the name and the size are the honest content. */

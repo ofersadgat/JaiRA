@@ -148,6 +148,15 @@ describe("a message answered with a picture", { timeout: 60_000 }, () => {
     expect(() => service.keepPicture({ name: "notes.png", data: Buffer.from("words").toString("base64") })).toThrow("not a picture");
   });
 
+  it("is made by the workflow that ships for it, as an agent starts it", async () => {
+    const { taskId } = service.createTask({ title: "A hero", workflow: "picture", inputs: { request: "a trail at first light" } });
+    await service.placeAndStart({ taskId, project: dir });
+    await eventually(() => service.listTasks(dir).some((task) => task.taskId === taskId && task.status === "completed"), "the picture", 20_000);
+    expect(images().map((one) => one.body["prompt"])).toEqual(["a trail at first light"]);
+    const made = /[^"]+a-trail-at-first-light\.png/.exec(JSON.stringify(service.taskDetail(taskId)).replaceAll("\\\\", "/"))?.[0];
+    expect(made !== undefined && existsSync(made)).toBe(true);
+  });
+
   it("is what a workflow came to, and the next edit starts from it", async () => {
     const taskId = await started("hello", { model: "chatty" });
     await say(taskId, "@cover the phone view");

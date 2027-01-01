@@ -463,7 +463,7 @@ describe("the built-in settings layer", () => {
     rmSync(join(dir, ".jaira", "settings.json"), { force: true });
     project = openProject(dir, { baseDir: base });
     const { families = {}, aliases = {} } = project.config.models;
-    expect(Object.keys(families).sort()).toEqual(["agent", "coder", "planner", "simple", "text"]);
+    expect(Object.keys(families).sort()).toEqual(["agent", "coder", "image", "image_edit", "planner", "simple", "text"]);
     // Two that compare what is left are two aliases, so each can be set up on its own.
     expect(families["coder"]!.lines).toEqual([{ when: { left: "sol_deep", moreThan: "opus_deep" }, then: "sol_deep" }, { then: "opus_deep" }]);
     expect(aliases["opus_deep"]).toEqual({ from: "claude-opus-5-6", set: { reasoning: { effort: "high" } } });

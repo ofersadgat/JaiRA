@@ -15,6 +15,8 @@ import { askingCallIdOf, type ProgramCall } from "@jaira/ui/programCalls";
 import { answeredBy, comparePartsOf, comparisonsOf, replyToAll } from "@jaira/ui/askedModels";
 import { movesOf, namesOfView } from "@jaira/ui/chatNames";
 import { MessageNamesContext, useChatNames } from "@jaira/ui/chatNamesHost";
+import { MessagePicturesContext } from "@jaira/ui/keptPictures";
+import { splitPictures, type ChatThreadView, type SaidPicture } from "@jaira/shared/browser";
 import type { ChatThreadModel } from "@jaira/ui/chatThreadModel";
 import { keepDraft } from "@jaira/ui/composerDrafts";
 import { taskPaneEntryOf, wentOnAs } from "@jaira/ui/splitModel";
@@ -151,6 +153,7 @@ export function ChatThread({
     if (m.wentOn !== null && m.wentOn !== m.taskId) goToRef.current(m.wentOn);
   }, [m.wentOn, m.taskId]);
   const messageNames = useMessageNames(m);
+  const { pictures, held: picturesHeld } = useMessagePictures(m);
   const goOnWith = (answer: string): void => {
     if (surface.onContinueWith === undefined || choosingOne.current) return;
     choosingOne.current = true;
@@ -355,6 +358,7 @@ export function ChatThread({
     <NoticeActContext.Provider value={m.noticeAct}>
     <PictureSizesContext.Provider value={pictureSizes}>
     <MessageNamesContext.Provider value={messageNames}>
+    <MessagePicturesContext.Provider value={picturesHeld}>
     <AnswerSources asked={sources} project={m.project} onOpen={surface.onOpen}>
     <View flex={1} minHeight={0} minWidth={0} flexDirection="column" {...lookProps(lookedAt)}>
       {/* On screen is read: the task this conversation is, in every list at once. */}
@@ -583,6 +587,7 @@ export function ChatThread({
           usage={{ context: m.lastContext, total: m.contextTotal, onCompact: m.onCompact, cost: m.thread?.costUsd }}
           stack={{ project: m.project, ...(surface.taskId !== null ? { taskId: surface.taskId } : {}) }}
           {...(m.program && m.queued === undefined && !m.stranded && !m.ended ? { names: { project: m.project, taskId: m.taskId, instanceId: m.thread?.instanceId } } : {})}
+          pictures={pictures}
           saveLayers={keepLayersOf(surface.hasProject)}
           {...mentions}
         />
@@ -591,10 +596,21 @@ export function ChatThread({
       </View>
     </View>
     </AnswerSources>
+    </MessagePicturesContext.Provider>
     </MessageNamesContext.Provider>
     </PictureSizesContext.Provider>
     </NoticeActContext.Provider>
   );
+}
+
+/** The pictures its messages say, oldest first, and what made each one it was answered with. */
+function useMessagePictures(m: Pick<ChatThreadModel, "project" | "entries" | "thread">): { pictures: readonly SaidPicture[]; held: ContextType<typeof MessagePicturesContext> } {
+  const found = JSON.stringify(m.entries.flatMap((entry) => (entry.kind === "message" && entry.text !== undefined ? splitPictures(entry.text).pictures : [])));
+  const made = JSON.stringify(m.thread?.made ?? []);
+  return {
+    pictures: useMemo(() => JSON.parse(found) as SaidPicture[], [found]),
+    held: useMemo(() => ({ project: m.project, made: new Map((JSON.parse(made) as NonNullable<ChatThreadView["made"]>).map(({ turn, ...by }) => [turn, by])) }), [m.project, made]),
+  };
 }
 
 /** The names its messages say, and where each moved the conversation: read only where one has an @. */
