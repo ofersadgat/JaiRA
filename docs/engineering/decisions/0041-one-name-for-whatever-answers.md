@@ -2,7 +2,7 @@
 id: engineering/decisions/0041-one-name-for-whatever-answers
 type: decision
 status: accepted
-updated: 2026-12-31
+updated: 2027-01-01
 decides_for: [ui/surfaces/settings-models, ui/surfaces/settings-connections, ui/components/composer, engineering/contracts/settings-json, engineering/units/model-routing]
 ---
 
@@ -10,7 +10,7 @@ decides_for: [ui/surfaces/settings-models, ui/surfaces/settings-connections, ui/
 
 Mockups: the canvas [JaiRA local settings by capability](https://claude.ai/artifact/2UhgCVQji583mgvUukGEzR),
 pages **Version 1, finished** (round 8) and **Alias editor, one form** (round 9). Where the two draw the
-alias editor differently, round 9 is right. Steps 1 to 4 are built (2026-12-31).
+alias editor differently, round 9 is right. Steps 1 to 11 are built, and topodiff is on the same names (2027-01-01).
 
 ## The person's words
 
@@ -165,7 +165,7 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 ### 3. The engines take it; presets move (JaiRA, Inklings, topodiff)
 
 - JaiRA: `wiring.ts`, `service.promptWiring` and `service.modelParameters` use `withNames`. Inklings: `models.ts`.
-  topodiff only parses the block, and names no preset. All three move to one declarative-ai commit.
+  topodiff follows after step 11 (below). All three move to one declarative-ai commit.
 - **Moved to step 5, found while building (2026-12-31):** the move of the files and of what ships. The Models
   pages of JaiRA and Inklings read and write `models.presets`, so moving the files here would leave both pages
   broken until step 5. Until then a preset is read as names each time (`presetsAsNames`), and nothing on disk
@@ -220,8 +220,8 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   the layers below it say; the old blocks are kept in `settings.before-names.json`. A preset called what a route
   is (`local`) becomes `local_model`: `local/qwen` would ask it. A move that would not load is not made.
   The default executor's own call settings become the alias `everyday`, which the file's `text` asks, so they now
-  apply only to a call that names nothing. `@declarative-ai/llm/presets` and the framework's old pane stay until
-  topodiff's page moves. The tools section of an alias waits for step 6, and pictures' and speech's own for 12
+  apply only to a call that names nothing. The framework's old pane went when
+  topodiff's page moved; `@declarative-ai/llm/presets` keeps what reads an old block. The tools section of an alias waits for step 6, and pictures' and speech's own for 12
   and 11. Of a line's conditions, JaiRA knows who asks, what can answer and what is left; message size,
   attachments, the graphics card, being online and an earlier failure are not told to it yet, and a line that
   asks about one does not hold, saying so in Try it.
@@ -316,8 +316,8 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   further in says that no one was asked.
 - Claude's "latest" versions come from the library's catalog, not the table written in `mentions.ts`.
 - **Done when** round 8's Inklings screen works, and a comment by someone else cannot change permissions.
-- **As built.** The framework's `threads/stacks.ts` reads an @ with the library's own resolver when the app hands it
-  its `Names`. Without them the older `@who/with` reading stays, which topodiff uses until its pin moves.
+- **As built.** The framework's `threads/stacks.ts` reads an @ with the library's own resolver over the
+  app's `Names`. The older `@who/with` reading went when topodiff moved.
 - An agent with no name over it asks its usual model. One agent answers: a later one takes an earlier one's place.
 - A tab keeps `stack`. A reply with no @ reads it again, so a family's lines count each time. A tab from before
   this keeps its model and its agent's own permissions.
@@ -332,7 +332,7 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   nothing is read in the files that go with a message.
 - A bare Claude name (`opus`) means the catalog's newest, on the route `@claude` asks.
 
-### 10. Engines, sources, folders, library (all but topodiff)
+### 10. Engines, sources, folders, library
 
 - Connections: an engine is a tile with Install and ▾ for a particular build, as an agent is. Speech engines are
   tiles too. Downloading a model leaves this page.
@@ -379,9 +379,27 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - Speech models, the aliases that start from one and the two families stay on this machine when settings sync.
 - The move: `models.speech.transcribe` and `.speak` become the above, over the same servers and ports; what they said
   is kept in `settings.before-names.json`, beside the presets where a file had both.
-- topodiff keeps the old shape until it takes the new names.
+- topodiff took the new shape with its names, below.
 - Script: `speech-names.mts`, in both windows, over a stand-in for audio.cpp. No real model was heard. Inklings was
   pressed through in a browser the same way.
+
+### topodiff, before step 12
+
+- Asked for on 2027-01-01: "before step 12, we should make sure that topodiff uses this same system as well".
+- **As built.** `host/src/names.ts` holds its names. It ships two families: `review`, which groups a change, names
+  threads and answers in them, and `text`, which is `review`. A review keeps the name it was started with, and
+  each call reads it again.
+- Its comments are read as Inklings' are, with one agent, `claude`, that has no tools. `permissions` and `tools` in
+  a name are refused in words. When `review` groups, a name's instructions are not used: that step has its own.
+- Its settings have the same Models and Connections pages. The one thing of its own is what a new review starts with.
+- `defaultModel`, `models.presets` and the two speech servers are said as names once, when the settings are read; what
+  they said is kept in `settings.before-names.json`.
+- An agent whose tools can't be turned off (Codex, Antigravity, Muse) is sent nothing, as before, and says so when named.
+- **What went with it.** The framework's preset pane, its Local engines, Hugging Face and Speech cards, and the
+  `@who/with` reading; `MentionContext.names` is now required. The @ menu also finds a model by its short name
+  (`@gpt`) where only its whole id says which it is. Inklings' Agents page refuses every taken name before the save does.
+- **Found on the way.** JaiRA's tests could start the Agent SDK's Claude on the person's own sign-in, and one run
+  signed it out. `test/setup.ts` now gives every test a Claude folder of its own.
 
 ### 12. Pictures (declarative-ai, JaiRA)
 

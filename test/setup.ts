@@ -68,6 +68,13 @@ delete process.env["GITLAB_TOKEN"];
 delete process.env["GITHUB_TOKEN"];
 
 /**
+ * Nor the developer's own Claude sign-in. An engine a test opens can start the Agent SDK's Claude to ask what
+ * is left of an account (`limitsRefresh.ts`), and one whose refresh is refused empties `~/.claude`'s
+ * credentials: a run of this suite signed a person's `claude` out that way (2027-01-01).
+ */
+process.env["CLAUDE_CONFIG_DIR"] = join(BASE_DIR, "claude");
+
+/**
  * Every test gives the event loop a turn before the next one starts.
  *
  * A worker tells vitest's main process how its tests are going and waits at most 60 s for the reply,
