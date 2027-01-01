@@ -51,7 +51,7 @@ export function generate() {
   // are written into the file as this package's own are.
   const inShared = (node) => {
     const file = node.getSourceFile().fileName.replace(/\\/g, "/");
-    return file.startsWith(`${SRC}/`) || /\/mist-weaver-framework\/packages\/permissions\/src\//.test(file);
+    return file.startsWith(`${SRC}/`) || /\/mist-weaver-framework\/(\.claude\/worktrees\/[^/]+\/)?packages\/permissions\/src\//.test(file);
   };
   const isLib = (node) => program.isSourceFileDefaultLibrary(node.getSourceFile()) || node.getSourceFile().fileName.includes("/node_modules/typescript/");
 

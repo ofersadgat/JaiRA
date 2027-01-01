@@ -17,7 +17,7 @@ import { Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Disclosure, Field, FieldGrid, Level } from "../form/Field";
 import { FormInput, TextArea } from "../form/inputs";
-import { LlmConfigForm } from "../form/LlmConfigForm";
+import { CallSettingsForm } from "../form/CallSettings";
 import { SchemaForm } from "../form/SchemaForm";
 import { Hint, Stack, Status } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
@@ -154,7 +154,7 @@ function RouterNode({ node, path, ctx }: { node: JairaRouterNode; path: string; 
               />
             </Field>
           </FieldGrid>
-          <LlmConfigForm
+          <CallSettingsForm
             value={withoutModel(node.defaults)}
             disabled={ctx.locked}
             onChange={(next) => {
@@ -242,7 +242,7 @@ function LeafNode({ node, path, ctx }: { node: JairaProviderNode | JairaAgentNod
         </Field>
       </FieldGrid>
       <Level title="Call settings" depth={3} hint="Merged under a state's own config.">
-        <LlmConfigForm value={(node.defaults ?? {}) as LlmConfigDoc} disabled={ctx.locked} onChange={(next) => ctx.set(`${path}.defaults`, Object.keys(next).length === 0 ? undefined : next)} />
+        <CallSettingsForm value={(node.defaults ?? {}) as LlmConfigDoc} disabled={ctx.locked} onChange={(next) => ctx.set(`${path}.defaults`, Object.keys(next).length === 0 ? undefined : next)} />
       </Level>
       <StepStack path={path} steps={node.steps} label="Around this route's calls" ctx={ctx} />
     </Stack>

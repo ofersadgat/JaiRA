@@ -19,7 +19,7 @@
 import { describe, expect, it } from "vitest";
 import type { EffectiveState } from "@jaira/shared/browser";
 import { copyWordsOf } from "../src/renderer/configPanelModel";
-import { modelKnobsSet, simpleFieldShown } from "../src/renderer/operationFieldsModel";
+import { callOf, simpleFieldShown } from "../src/renderer/operationFieldsModel";
 import { SIMPLE_FIELDS } from "../src/renderer/operationForm";
 import { slotValueOf } from "../src/renderer/reading";
 import { defaultChoicesOf, enumValuesOf, slotMoreShown, summarizeSchema } from "../src/renderer/slotTableModel";
@@ -87,8 +87,8 @@ describe("the state's configuration in the side panel", () => {
     expect(shown(true)).toEqual(["Prompt", "Model"]);
     expect(operation.fields["prompt"]).toBe("Extract goals from {{.inputs.issue}}.");
     expect(operation.fields["model"]).toBe("claude-opus-5");
-    // "Model settings" is a fold of boxes nobody tuned here, and a reading does not carry it.
-    expect(modelKnobsSet(operation)).toBe(false);
+    // Nobody tuned the call here, so a reading has no section for it.
+    expect(callOf(operation)).toEqual({});
     // The form over the same block, for the contrast: Search path and the rest are all there.
     expect(shown(false)).toHaveLength(SIMPLE_FIELDS.length);
     expect(shown(false)).toContain("Search path");

@@ -143,6 +143,8 @@ export interface OperationFieldsForm {
    * survives an edit untouched.
    */
   toolsField?: ToolsFieldForm;
+  /** Every key no control here has ({@link OWNED_KEYS}): the call's own, edited as JSON under Advanced. */
+  other: Record<string, unknown>;
 }
 
 export const EMPTY_OPERATION_FIELDS: OperationFieldsForm = {
@@ -156,7 +158,19 @@ export const EMPTY_OPERATION_FIELDS: OperationFieldsForm = {
   conversation: { mode: "", artifacts: "" },
   reasoning: { effort: "", budgetTokens: "" },
   structured: {},
+  other: {},
 };
+
+/**
+ * The keys of a block that have a control, or that only the JSON tab edits: what kind it is, a lowered
+ * `config`, `permissions`. Any other key goes to the call as it is ("the operation IS the call").
+ */
+export const OWNED_KEYS: ReadonlySet<string> = new Set([
+  ...SIMPLE_FIELDS.flatMap((spec) => (spec.alias === undefined ? [spec.key] : [spec.key, spec.alias])),
+  ...JSON_FIELDS.map((spec) => spec.key),
+  ...["input", "output", "session", "fork", "conversation", "reasoning"],
+  ...["kind", "$ref", "body", "script", "config", "configRef", "configName", "permissions"],
+]);
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -238,6 +252,8 @@ export function operationFieldsOf(raw: unknown): OperationFieldsForm {
   }
 
   const reasoning = asRecord(op["reasoning"]);
+  // A level computed elsewhere (`{ "$expr": … }`) is shown as that, and never edited here.
+  if (op["reasoning"] !== undefined && (Object.keys(reasoning).length === 0 || Object.keys(reasoning).some((key) => key.startsWith("$")))) structured["reasoning"] = true;
   // The ONE Tools field, where this block is one it may edit that way. Its `tools` is then the
   // field's, so the list box above must not claim it too — see {@link OperationFieldsForm.toolsField}.
   const toolsField = showsToolsField(op) ? toolsFieldOf(op["tools"]) : undefined;
@@ -261,6 +277,7 @@ export function operationFieldsOf(raw: unknown): OperationFieldsForm {
     },
     structured,
     refs,
+    other: Object.fromEntries(Object.entries(op).filter(([key]) => !OWNED_KEYS.has(key))),
   };
 }
 
@@ -302,6 +319,8 @@ function applySimple(op: Record<string, unknown>, form: OperationFieldsForm): vo
       continue;
     }
     const text = form.fields[spec.name] ?? "";
+    // A list its one-line text cannot say (a line break, a comma) stays as it is until its text changes.
+    if (spec.type === "list" && Array.isArray(op[spec.key]) && listTextOf(op[spec.key]) === text) continue;
     if (text.trim().length === 0) {
       clear(op, spec);
       continue;
@@ -370,8 +389,8 @@ function applyReasoning(op: Record<string, unknown>, reasoning: ReasoningForm): 
 /**
  * Fold the form's fields back into one `operation`/`environment` block.
  *
- * `previous` is merged through, so `input`, `output`, `path` and any provider knob this model has
- * never heard of survive. hw passes an unrecognized field straight to the call config — "the
+ * `previous` is merged through, and a provider knob this model has never heard of is carried in
+ * `other`, so both survive. hw passes an unrecognized field straight to the call config — "the
  * operation IS the call" — so dropping one would silently change what the model is asked to do.
  */
 export function applyOperationFields(previous: unknown, form: OperationFieldsForm): Record<string, unknown> {
@@ -410,8 +429,9 @@ export function applyOperationFields(previous: unknown, form: OperationFieldsFor
 
   applySession(op, form.session);
   applyConversation(op, form.conversation);
-  applyReasoning(op, form.reasoning);
-  return op;
+  if (form.structured["reasoning"] !== true) applyReasoning(op, form.reasoning);
+  for (const key of Object.keys(op)) if (!OWNED_KEYS.has(key) && !(key in form.other)) delete op[key];
+  return Object.assign(op, form.other);
 }
 
 /** True when a block says nothing at all — used to drop an `environment` emptied of its last field. */

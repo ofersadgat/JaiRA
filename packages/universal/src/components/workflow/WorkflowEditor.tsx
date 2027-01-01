@@ -700,6 +700,7 @@ export function WorkflowEditor({
                     targets={targets}
                     path="operation"
                     issues={marks}
+                    inputs={form.inputs.map((row) => row.name)}
                     onChange={(operation) => editForm({ operation })}
                   />
                   {e.offFunction ? <Sub color="warn">{e.namedFunction} is turned off in this project, so it is not registered</Sub> : null}

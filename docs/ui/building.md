@@ -538,7 +538,7 @@ Look here before writing a control. The catalogue of what each looks like is
   `primary`, `danger`), `SettingsCrumb` (Settings' path, in the sheet's head). A section says it is one to `parts.ts`, which is what the sidebar's
   accordion lists. Connections' rows are `connections/Row.tsx` and `Probe.tsx`.
 - **Forms** (`components/form/`): `SchemaForm` (and `registerWidget`), `Field`, `FieldGrid`, `FormInput`,
-  `NumInput`, `TextArea`, `Checkbox`, `Chip` and `PickWell`, `Range`, `LlmConfigForm`.
+  `NumInput`, `TextArea`, `Checkbox`, `Chip` and `PickWell`, `Range`, `CallSettingsForm` (the framework's `CallForm`).
 - **Floats** (`components/floats/`, `MenuLayer`, `Menu.tsx`): `Float`, `ModalBox`, `ContextMenu`,
   `TipLayer`, `Toast`, the dialogs, `ChoiceList` and `ChoiceSteps`.
 - **The transcript** (`components/panel/`): `Transcript` (`SessionTranscript.tsx`), its rows

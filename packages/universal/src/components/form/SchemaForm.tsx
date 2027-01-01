@@ -33,7 +33,7 @@ import { Switch } from "@mist-weaver-framework/ui";
 import { SelectInput } from "../settings/fields";
 import { Deeper, ErrorLine, Field, FieldGrid, Span, useFormSlot } from "./Field";
 import { BoolField, Chip, FormInput, NumberText, PickWell, TextArea } from "./inputs";
-import { LlmConfigWidget } from "./LlmConfigForm";
+import { LlmConfigWidget } from "./CallSettings";
 import { suggestionsFrom } from "@mist-weaver-framework/ui";
 import { RoundText } from "@mist-weaver-framework/ui";
 

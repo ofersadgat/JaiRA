@@ -10,7 +10,7 @@ decides_for: [ui/surfaces/settings-models, ui/surfaces/settings-connections, ui/
 
 Mockups: the canvas [JaiRA local settings by capability](https://claude.ai/artifact/2UhgCVQji583mgvUukGEzR),
 pages **Version 1, finished** (round 8) and **Alias editor, one form** (round 9). Where the two draw the
-alias editor differently, round 9 is right. Nothing here is built.
+alias editor differently, round 9 is right. Steps 1 to 4 are built (2026-12-31).
 
 ## The person's words
 
@@ -197,9 +197,13 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   `ModelAliases.tsx`, and the prompt, tools and model knobs in `OperationFields.tsx`. The old ones are deleted.
   Permission sets borrow `RailDetail` from the old file, so the rail moves too.
 - The step editor keeps what the form has no word for: links, `$expr`, inputs, outputs, session.
-- Beside it, three small forms: an image call, speech to text, text to speech.
+- Beside it, three small forms: an image call, speech to text, text to speech. The two for speech are built; the one
+  for a picture comes with pictures, at the end.
 - **Done when** all of it is drawn in Electron and in JaiRA for Windows, side by side, and every step in the shipped
   workflows opens and saves without a change to its file.
+- **Found while building (2026-12-31):** on Windows a text box reports its own unchanged words as it appears, so
+  opening a step marked it changed, and would have asked where the copy of a built-in one goes. An edit that
+  changes nothing in the document is now no edit (`editedText`, `stateForm.ts`).
 
 ### 5. Families and Aliases (framework, then JaiRA and Inklings)
 

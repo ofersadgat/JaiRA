@@ -2,7 +2,7 @@
 id: ui/components/task-metrics
 type: ui-component
 status: shipped
-updated: 2026-10-01
+updated: 2026-12-31
 realizes: [ux/patterns/context-beside-what-you-stand-on]
 serves: [product/know-what-work-costs]
 surfaces: [ui/surfaces/files-view]
@@ -21,7 +21,7 @@ A `METRICS` section in the Files context panel with its call count at the far ri
 
 **Use when.** The Files view's context panel describes a run on the address, where the section sums that run's own calls under its facts, or a task, where it sums every call the task made above the list of states it ran.
 
-**Do not use when.** One state's cost is shown where the state is: the Files panel's list of states a task ran carries each state's cost, and a folded [letterhead](letterhead.md) carries its own. The task's standing and verbs are [task-panel](task-panel.md), drawn below this section. A state's configuration is [state-inspector](state-inspector.md).
+**Do not use when.** One state's cost is shown where the state is: the Files panel's list of states a task ran carries each state's cost, and a folded [letterhead](letterhead.md) carries its own. The task's standing and verbs are [task-panel](task-panel.md), drawn below this section. A state's configuration is [state-inspector](state-inspector.md). Which model answered a name, and why, is the Outputs tab's `Who answered`: a row for each name a call asked (an alias, a family) with the model that answered and how many calls it did; resting on it says, and pressing it opens, the family's lines in order, each one passed over with its reason, and the name each setting came from (decision 0041).
 
 ## The heading and count read first, then one fact per row in a fixed order
 

@@ -41,7 +41,7 @@ import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { SchemaForm } from "../../form/SchemaForm";
-import { RailDetail } from "../../form/LlmConfigForm";
+import { Deeper } from "../../form/Field";
 import { PermissionsPane as FrameworkPane } from "@mist-weaver-framework/settings-ui";
 import { withJairaLook } from "./look";
 import { Hint, PaneActions, Status } from "../bits";
@@ -55,7 +55,7 @@ import { StackPreview } from "./StackPreview";
  * composer's Tools card is. What the host holds and every write are `permissionSetsHost.ts`'s
  * (`usePermissionSetsHost`). The rail, its bucket headings and the section round it are the framework's
  * (`@mist-weaver-framework/settings-ui`'s `PermissionsPane`, moved there 2026-12-14), in JaiRA's look; the
- * detail is JaiRA's, in the rail detail of `LlmConfigForm.tsx`:
+ * detail is JaiRA's, in `RailDetail` below:
  *
  *   the two columns            the rail 212 | the detail; the rail's corner 7; a detail at least 330
  *                              tall; rail tabs padding 5 9
@@ -385,4 +385,48 @@ function NewPermissionSet({ ats, ...props }: PermissionSetsViewProps & { ats: re
       </PaneActions>
     </RailDetail>
   );
+}
+
+/** The pane beside the rail, with its head: column, gap 12, padding 13 15; the head a column, gap 3, its title app 600 at 13/12.5. */
+function RailDetail({
+  title,
+  hints,
+  line,
+  minHeight,
+  children,
+}: {
+  title: ReactNode;
+  hints: readonly string[];
+  /** A line of the host's under the title, before the hints. */
+  line?: ReactNode;
+  /** The least the pane stands. */
+  minHeight?: number;
+  children?: ReactNode;
+}): JSX.Element {
+  const t = useTokens();
+  const head = title !== "" || hints.length > 0 || line !== undefined;
+  return (
+    <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} flexDirection="column" gap={12} paddingVertical={13} paddingHorizontal={15} {...(minHeight !== undefined ? { minHeight } : {})}>
+      <Deeper>
+      {head ? (
+      <View flexDirection="column" gap={3}>
+        {typeof title === "string" ? (title !== "" ? <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }}>{title}</Txt> : null) : title}
+        {line}
+        {hints.map((hint, i) => (
+          <Txt key={i} spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: "dim" }} maxWidth={chWidth(t, 70)}>
+            {hint}
+          </Txt>
+        ))}
+      </View>
+      ) : null}
+      {children}
+      </Deeper>
+    </View>
+  );
+}
+
+/** `n`ch of the hint's face (DM Sans at 11/12.5). */
+function chWidth(t: ReturnType<typeof useTokens>, n: number): number | string {
+  const size = t.scaled("size-app", 11 / 12.5);
+  return typeof size === "number" ? n * (541.1354 / 62 / 12.875) * size : `${n}ch`;
 }

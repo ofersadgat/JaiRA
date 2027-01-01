@@ -17,7 +17,7 @@ import { Pill } from "../Pill";
 import { Icon } from "../panel/Icon";
 import { Disclosure, Field, FieldGrid } from "../form/Field";
 import { FormInput } from "../form/inputs";
-import { LlmConfigForm } from "../form/LlmConfigForm";
+import { CallSettingsForm } from "../form/CallSettings";
 import { Hint, Mark } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { ExecutorRoutes, ExecutorTree } from "./ExecutorTree";
@@ -107,7 +107,7 @@ function ModelDefaults({ effective, locked, set, layer }: Writer): JSX.Element {
           <FormInput value={model} mono placeholder="a model id, or an alias" disabled={locked} suggest={presets} onChange={(v) => set(`${DEFAULT_ENVIRONMENT}.model`, v === "" ? undefined : v)} />
         </Field>
         <Field label="Call settings" hint={summariseLlmConfig(knobs)} wide>
-          <LlmConfigForm value={knobs} levelsFor={model === "" ? undefined : model} disabled={locked} onChange={(next) => set(DEFAULT_ENVIRONMENT, mergedDefaultsOf(next, model))} />
+          <CallSettingsForm value={knobs} levelsFor={model === "" ? undefined : model} disabled={locked} onChange={(next) => set(DEFAULT_ENVIRONMENT, mergedDefaultsOf(next, model))} />
         </Field>
       </FieldGrid>
     </SettingsSection>

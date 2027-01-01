@@ -427,6 +427,16 @@ function applyTransitions(previous: unknown, rows: TransitionRow[]): unknown[] |
   return out.length > 0 ? out : undefined;
 }
 
+/**
+ * The document's text once the form goes from `was` to `next`, or null when that changes nothing in it.
+ * A text box on Windows reports its own unchanged words as it appears: written out, they would mark a
+ * state changed by opening it, and ask where the copy of a built-in one goes.
+ */
+export function editedText(doc: unknown, was: FormModel, next: FormModel): string | null {
+  const text = JSON.stringify(applyForm(doc, next), null, 2);
+  return text === JSON.stringify(applyForm(doc, was), null, 2) ? null : text;
+}
+
 export function applyForm(doc: unknown, form: FormModel): unknown {
   const state = (doc !== null && typeof doc === "object" && !Array.isArray(doc) ? { ...(doc as Record<string, unknown>) } : {}) as Record<string, unknown>;
   if (form.label) state["label"] = form.label;
@@ -471,6 +481,13 @@ export function applyForm(doc: unknown, form: FormModel): unknown {
   const transitions = applyTransitions(state["transitions"], form.transitions);
   if (transitions) state["transitions"] = transitions;
   else delete state["transitions"];
+
+  // An empty list written out says what an absent one does not (a file's `$ref` merges over it), so one
+  // the form also holds as empty stays as it was written.
+  for (const key of ["inputs", "outputs", "children", "sequence", "transitions"]) {
+    const was = asRecord(doc)[key];
+    if (state[key] === undefined && was !== null && typeof was === "object" && Object.keys(was).length === 0) state[key] = was;
+  }
 
   if (form.operationKind === "ref") {
     const ref = form.operationRef.trim();

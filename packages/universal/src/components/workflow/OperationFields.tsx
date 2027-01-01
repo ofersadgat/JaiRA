@@ -1,8 +1,9 @@
-import { useState, type JSX, type ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import { View } from "@tamagui/core";
 import { NO_ISSUES, fieldClass, type FormIssues } from "@jaira/ui/issues";
-import { reasoningSchemaOf } from "@jaira/ui/llmConfigModel";
-import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
+import { CallForm, PutIn, withHole } from "@mist-weaver-framework/settings-ui";
+import { modelFactsOf } from "@jaira/ui/llmConfigModel";
+import { useModelParameters } from "@jaira/ui/modelParameters";
 import {
   CONVERSATION_MODES,
   JSON_FIELDS,
@@ -22,11 +23,14 @@ import {
   SESSION_NAME_TITLE,
   SESSION_TITLE,
   STRUCTURED_SESSION,
-  modelKnobsSet,
-  reasoningFormOf,
-  reasoningValueOf,
+  RESERVED_KEYS,
+  callOf,
+  callProblemsOf,
+  heldOf,
+  promptsSummaryOf,
   simpleFieldShown,
-  visibleField,
+  toolsSummaryOf,
+  withCall,
   withField,
   withJson,
   withRef,
@@ -34,26 +38,20 @@ import {
 import { useRunReading } from "@jaira/ui/reading";
 import { useToolsFieldData } from "@jaira/ui/toolsFieldModel";
 import { tip } from "@mist-weaver-framework/ui";
-import { Press, Txt, edge } from "@mist-weaver-framework/ui";
-import { useTokens } from "@mist-weaver-framework/ui";
-import { SchemaForm } from "../form/SchemaForm";
 import { Area, Box, FieldName, Pick, SlotOpt, Sub, markOf, useLists, useReadOnly } from "./controls";
 import { LinkInput, LinkPreview, LinkToggle, ReadValue } from "./Links";
 import { RowControls, SlotTable } from "./SlotTable";
 import { ToolsFieldControl } from "./ToolsField";
 
 /**
- * One `operation` or `environment` block of the workflow editor — its simple fields from the shared
- * table (`SIMPLE_FIELDS`), the Tools field, the operation's inputs and output, the session, the
- * conversation and, folded, the model's knobs. Which fields show and what an edit writes are
- * `operationFieldsModel.ts`'s. How it looks:
+ * One `operation` or `environment` block of the workflow editor: which function or model answers, the one
+ * form for a call (`CallForm`: its prompts, which here may also be links, its tools, and what it is asked
+ * with), then what is the step's own: the operation's inputs and output, the session and the conversation.
+ * Which fields show and what an edit writes are `operationFieldsModel.ts`'s. How it looks:
  *
  *   the block            column, gap 8
  *   a field              a column, gap 4: its name (app 11/12.5 --dim 0.04em upper) over the control
  *   the fork switch      app 11/12.5
- *   the model's knobs    a fold: its summary app 11/12.5 --dim, padding 4 0, a ▸ (▾ open) before the
- *                        words; open, a 2px --line on its left, 8 in, 2 out
- *   the reasoning's foot app 11/12.5 --dim
  */
 
 /** A field: its name over its control, and what hangs under it. */
@@ -74,6 +72,8 @@ function SimpleFieldControl({
   issues,
   onChange,
   onLink,
+  label = spec.label,
+  under,
 }: {
   spec: SimpleField;
   form: OperationFieldsForm;
@@ -82,6 +82,9 @@ function SimpleFieldControl({
   issues: FormIssues;
   onChange: (name: string, value: string) => void;
   onLink: (name: string, ref: string | null) => void;
+  label?: string;
+  /** Under the box while it holds words of its own. */
+  under?: ReactNode;
 }): JSX.Element | null {
   const readOnly = useReadOnly();
   const lists = useLists();
@@ -96,7 +99,7 @@ function SimpleFieldControl({
     <Field
       name={
         <View flexDirection="row" alignItems="center">
-          <FieldName>{spec.label}</FieldName>
+          <FieldName>{label}</FieldName>
           {spec.linkable === true ? <LinkToggle linked={linked} disabled={structured} onToggle={(next) => onLink(spec.name, next ? (ref ?? "") : null)} /> : null}
         </View>
       }
@@ -108,6 +111,7 @@ function SimpleFieldControl({
       ) : (
         <Box value={value} onChange={(v) => onChange(spec.name, v)} placeholder={structured ? "" : spec.placeholder} disabled={structured} mark={mark} {...(tip(title) as object)} listed={spec.name === "functionRef" && lists.functions} {...(spec.type === "number" ? { inputMode: "decimal" as const } : {})} />
       )}
+      {structured || linked || readOnly ? null : under}
       {structured ? <Sub>{REF_HINT}</Sub> : null}
       {linked ? <Sub>{LINKED_NOTE}</Sub> : null}
       {linked && ref !== undefined && ref.length > 0 ? <LinkPreview reference={ref} /> : null}
@@ -161,29 +165,13 @@ function ConversationControl({ value, onChange }: { value: ConversationForm; onC
   );
 }
 
-/**
- * "Model settings", folded — a ▸ (▾ open) before the words, and open, a --line down its left.
- * Uncontrolled: `open` is where it starts.
- */
-function ModelKnobs({ open: initial, children }: { open: boolean; children: ReactNode }): JSX.Element {
-  const t = useTokens();
-  const [open, setOpen] = useState(initial);
-  return (
-    <View flexDirection="column" gap={8} {...(open ? { ...edge(t, { left: 2 }), paddingLeft: 8, marginLeft: 2 } : {})}>
-      <Press onPress={() => setOpen(!open)} flexDirection="row" alignItems="center" paddingVertical={4}>
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{`${open ? "▾" : "▸"} Model settings`}</Txt>
-      </Press>
-      {open ? children : null}
-    </View>
-  );
-}
-
 export function OperationFieldsEditor({
   form,
   show,
   targets,
   path,
   issues = NO_ISSUES,
+  inputs = [],
   onChange,
 }: {
   form: OperationFieldsForm;
@@ -192,6 +180,8 @@ export function OperationFieldsEditor({
   bindingListId?: string | undefined;
   path?: string | undefined;
   issues?: FormIssues;
+  /** The state's inputs, by name: what a prompt can be put together from. */
+  inputs?: readonly string[];
   onChange: (form: OperationFieldsForm) => void;
 }): JSX.Element {
   const readOnly = useReadOnly();
@@ -202,28 +192,67 @@ export function OperationFieldsEditor({
   const setField = (name: string, value: string): void => onChange(withField(form, name, value));
   const setJson = (name: string, value: string): void => onChange(withJson(form, name, value));
   const setRef = (name: string, ref: string | null): void => onChange(withRef(form, name, ref));
-  const simple = (spec: SimpleField): JSX.Element => (
-    <SimpleFieldControl key={spec.name} spec={spec} form={form} targets={targets} path={path} issues={issues} onChange={setField} onLink={setRef} />
+  const simple = (spec: SimpleField, more: { label?: string; under?: ReactNode } = {}): JSX.Element => (
+    <SimpleFieldControl key={spec.name} spec={spec} form={form} targets={targets} path={path} issues={issues} onChange={setField} onLink={setRef} {...more} />
   );
+  const named = (name: string): SimpleField => SIMPLE_FIELDS.find((spec) => spec.name === name)!;
+  const holes = inputs.filter((name) => name.trim() !== "").map((name) => ({ hole: `.inputs.${name}`, label: "" }));
+  const toolsSummary = toolsSummaryOf(form);
+  // A function's name leads the block; where a prompt may answer instead (the kind is inherited), it follows.
+  const called = show.function ? (
+    <>
+      {simple(named("functionRef"))}
+      <JsonFieldControl spec={JSON_FIELDS[0]!} form={form} onChange={setJson} />
+    </>
+  ) : null;
   return (
     <View flexDirection="column" gap={8} minWidth={0}>
-      {SIMPLE_FIELDS.filter((spec) => spec.group === "operation")
-        .filter((spec) => visibleField(spec, show, form))
-        .map(simple)}
-      {form.toolsField !== undefined ? (
-        <ToolsFieldControl
-          value={form.toolsField}
-          permissionSets={toolsFieldData.permissionSets}
-          tools={toolsFieldData.tools}
-          readOnly={readOnly}
-          {...(path !== undefined ? { block: path } : {})}
-          onChange={(toolsField) => onChange({ ...form, toolsField })}
-        />
-      ) : null}
-      {SIMPLE_FIELDS.filter((spec) => spec.group === "model" && spec.prominent === true)
-        .filter(() => show.prompt)
-        .map(simple)}
-      {show.function ? <JsonFieldControl spec={JSON_FIELDS[0]!} form={form} onChange={setJson} /> : null}
+      {show.prompt ? null : called}
+      {show.prompt ? simple(named("model")) : null}
+      <CallForm
+        value={callOf(form)}
+        onChange={(next) => onChange(withCall(form, next))}
+        model={modelFactsOf(thinking)}
+        reserved={RESERVED_KEYS}
+        held={heldOf(form)}
+        problems={callProblemsOf(issues, path)}
+        reading={readOnly}
+        {...(show.prompt
+          ? {
+              prompts: {
+                hint: "What this step is told, and what it is asked.",
+                summary: promptsSummaryOf(form),
+                body: (
+                  <View flexDirection="column" gap={13}>
+                    {simple(named("system"), { label: "System prompt" })}
+                    {simple(named("prompt"), {
+                      label: "User prompt",
+                      ...(holes.length > 0 ? { under: <PutIn holes={holes} onPut={(hole) => setField("prompt", withHole(form.fields["prompt"] ?? "", hole))} /> } : {}),
+                    })}
+                  </View>
+                ),
+              },
+            }
+          : {})}
+        tools={{
+          summary: toolsSummary,
+          empty: toolsSummary === "not set",
+          body:
+            form.toolsField !== undefined ? (
+              <ToolsFieldControl
+                value={form.toolsField}
+                permissionSets={toolsFieldData.permissionSets}
+                tools={toolsFieldData.tools}
+                readOnly={readOnly}
+                {...(path !== undefined ? { block: path } : {})}
+                onChange={(toolsField) => onChange({ ...form, toolsField })}
+              />
+            ) : (
+              simple(named("tools"))
+            ),
+        }}
+      />
+      {show.prompt ? called : null}
       <SlotTable
         title="Operation inputs"
         rows={form.input}
@@ -252,23 +281,7 @@ export function OperationFieldsEditor({
         </View>
       )}
       <ConversationControl value={form.conversation} onChange={(conversation) => onChange({ ...form, conversation })} />
-      {readOnly && !modelKnobsSet(form) ? null : (
-        <ModelKnobs open={readOnly}>
-          {SIMPLE_FIELDS.filter((spec) => spec.group === "model" && spec.prominent !== true).map(simple)}
-          {JSON_FIELDS.filter((spec) => spec.group === "model").map((spec) => (
-            <JsonFieldControl key={spec.name} spec={spec} form={form} onChange={setJson} />
-          ))}
-          <Field name="Reasoning">
-            <SchemaForm
-              schema={reasoningSchemaOf(thinking)}
-              value={reasoningValueOf(form.reasoning)}
-              onChange={(next) => onChange({ ...form, reasoning: reasoningFormOf(next) })}
-              ctx={{ path: path === undefined ? "reasoning" : `${path}.reasoning`, disabled: readOnly, reading: readOnly }}
-            />
-            {readOnly ? null : <Sub>{levelsFooter(thinking)}</Sub>}
-          </Field>
-        </ModelKnobs>
-      )}
+      {simple(named("path"))}
     </View>
   );
 }

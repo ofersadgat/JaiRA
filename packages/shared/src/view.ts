@@ -1529,13 +1529,6 @@ export interface TaskSummary {
   childAt?: number;
 }
 
-/**
- * One state instance and the conversation its operation ran in — a row of the task's history.
- *
- * "Every state the executor went through, with its session", which is one half of what selecting a
- * task at a leaf must answer. Derived from the journal: hw puts the position a call ended at on
- * `operation.completed`'s metrics, so the link needed nothing new recorded.
- */
 /** How a name came to the model that answered a call (decision 0041), as the call's record keeps it. */
 export interface NamedAnswer {
   /** The name asked: `coder`, `opus_deep/checker`. */
@@ -1547,6 +1540,13 @@ export interface NamedAnswer {
   picks: NamePick[];
 }
 
+/**
+ * One state instance and the conversation its operation ran in — a row of the task's history.
+ *
+ * "Every state the executor went through, with its session", which is one half of what selecting a
+ * task at a leaf must answer. Derived from the journal: hw puts the position a call ended at on
+ * `operation.completed`'s metrics, so the link needed nothing new recorded.
+ */
 export interface SessionRef {
   instanceId: string;
   stateId: string;

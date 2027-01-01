@@ -5,7 +5,7 @@
  * stays in the component.
  *
  * The three views share one source of truth — the document as text — so switching tabs never loses
- * an edit made in another. Every write goes through `applyForm`, which MERGES rather than rebuilds —
+ * an edit made in another. Every write goes through `applyForm, editedText`, which MERGES rather than rebuilds —
  * see `stateForm` for why that distinction is the whole safety property.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +19,7 @@ import {
   type WorkflowSource,
   type WritableLayer,
 } from "@jaira/shared/browser";
-import { applyForm, EMPTY_FORM, formOf, type BindingRow, type ChildRow, type FormModel, type TransitionRow } from "./stateForm";
+import { applyForm, editedText, EMPTY_FORM, formOf, type BindingRow, type ChildRow, type FormModel, type TransitionRow } from "./stateForm";
 import { copyChoicesOf, overrideTarget, type LayerBarAction } from "./builtInModel";
 import { fieldClass, formIssues, markFor, NO_ISSUES, type FormIssues } from "./issues";
 import type { UiSurface } from "./fileTypes";
@@ -401,7 +401,8 @@ export function useWorkflowEditor(input: WorkflowEditorInput) {
   const editForm = (patch: Partial<FormModel>): void => {
     const next = { ...form, ...patch };
     setForm(next);
-    if (parseError === null) setText(JSON.stringify(applyForm(parsed, next), null, 2));
+    const edited = parseError === null ? editedText(parsed, form, next) : null;
+    if (edited !== null) setText(edited);
   };
 
   /** Copy-on-edit's question: where the copy may go. */
