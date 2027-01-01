@@ -46,7 +46,7 @@ export function standIn({ port = 0, asked = () => undefined, slow = 0 } = {}) {
       asked({ path: request.url, body });
       const json = (value, status = 200) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
       // OpenRouter's address, and OpenAI's, which says no cost.
-      const openai = request.url.endsWith("/images/generations");
+      const openai = /\/images\/(generations|edits)$/.test(request.url);
       if (request.url.endsWith("/images") || openai) {
         if (slow > 0) await new Promise((done) => setTimeout(done, slow));
         if (/forbidden/.test(body.prompt)) return json({ error: { code: 400, message: "This request was refused by the provider's safety system." } }, 400);
