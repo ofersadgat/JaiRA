@@ -66,6 +66,7 @@ import { useAskedNames, type NamesHost } from "@jaira/ui/chatNamesHost";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { AccountCard, ContextCard, SpentLine } from "./UsageCards";
 import { FigureFace } from "../usage/Figures";
+import { useChatZoom } from "./ZoomBox";
 import { BrandIcon } from "../settings/bits";
 import { usePhone } from "../../app/phone";
 import { useShellOrNull } from "../../app/shell";
@@ -149,7 +150,12 @@ function Clip({ height, children }: { height: number; children: ReactNode }): JS
  *                     26 round, the microphone 15, --dim (failed: --bad, the title says why); recording
  *                     --bad with a stop square of --panel; while it is written down, a pulse
  *   send              30 round, --accent, the arrow 16 in --panel; disabled --panel-2, --tok-hint, at
- *                     half opacity; stop --bad, a 10 square (radius 2) of --panel
+ *                     half opacity
+ *   stop              30 round. FILLED --bad while something runs, its mark in --panel; the mark says what
+ *                     is stopped: a 10 square (radius 2), the agent's reply; the power sign 16, the whole
+ *                     workflow. OUTLINED (1.5px --bad on --panel, hovered a --bad wash) with the power sign in --bad: nothing
+ *                     runs, and it ends the conversation (the person, 2026-12-31: "something is running" is
+ *                     the solid colour, and the reply or the workflow is the stop or the power icon)
  *   on a phone        16 → 8 either side. While the keyboard is up the chips fold to the
  *                     model's and a ⋯ that puts the keyboard down to show them all, and the tray steps
  *                     aside (decision 0015, amended 2026-10-04). ⤢ writes in a full screen of its own.
@@ -164,6 +170,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   onOverrides: onGiven,
   onSend,
   onStop,
+  stops = "turn",
   onEnd,
   disabled,
   placeholder,
@@ -190,6 +197,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
   /** `run`: the workflow the message starts, with what the box was asked for of its inputs. */
   onSend: (message: string, run?: NamedRun) => boolean | void;
   onStop?: (() => void) | undefined;
+  /** What `onStop` stops, which the button's mark says: the reply being written, or the whole workflow. */
+  stops?: "turn" | "workflow" | undefined;
   /**
    * End the conversation: while nothing is answering and the box is empty, Stop stands where Send was
    * and ends it. Absent: no Stop then. Enter on an empty box is not this — it sends nothing.
@@ -225,6 +234,8 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
 }): JSX.Element {
   const t = useTokens();
   const win = useWindowDimensions();
+  // Two fifths of the window, in the box's own points (`ZoomBox`).
+  const tallest = (win.height * 0.4) / useChatZoom();
   const [own, setOwn] = useKeptDraft(value === undefined ? draftKey : undefined);
   const draft = value ?? own;
   const setDraft = (next: string): void => (onValue !== undefined ? onValue(next) : setOwn(next));
@@ -656,7 +667,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               ))}
             </View>
           ) : null}
-          <Clip height={Math.max(54, Math.min(height, win.height * 0.4))}>
+          <Clip height={Math.max(54, Math.min(height, tallest))}>
           <TextInput
             ref={box}
             multiline
@@ -723,11 +734,11 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
               paddingHorizontal: 15,
               paddingBottom: 6,
               minHeight: 54,
-              maxHeight: win.height * 0.4,
+              maxHeight: tallest,
               // As tall as what is typed (`field-sizing: content`). On web the property itself: a textarea's
               // `scrollHeight` is never less than its own height, so a height fed back from it only grows.
               // In JaiRA for Windows the box is always its tallest, cut to the draft's height by `Clip`.
-              ...(isWeb ? {} : { height: MEASURED ? win.height * 0.4 : Math.max(54, Math.min(height, win.height * 0.4)) }),
+              ...(isWeb ? {} : { height: MEASURED ? tallest : Math.max(54, Math.min(height, tallest)) }),
               backgroundColor: "transparent",
               borderWidth: 0,
               ...(isWeb ? { outlineStyle: "none", resize: "none", fieldSizing: "content" } : {}),
@@ -917,9 +928,9 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
                 {({ hovered }) => <Icon name="clip" size={15} color={String(t.v(hovered ? "text" : "dim"))} />}
               </Press>
               {busy === true && onStop !== undefined ? (
-                <StopButton t={t} title="Stop this turn" onPress={onStop} />
+                <StopButton t={t} kind={stops} onPress={onStop} />
               ) : ending ? (
-                <StopButton t={t} title="End this conversation" onPress={onEnd!} />
+                <StopButton t={t} kind="end" onPress={onEnd!} />
               ) : null}
               {(busy === true && onStop !== undefined && !canSend) || ending ? null : (
                 <SendButton t={t} spent={spent} title={sendTitleOf(spent, busy, down)} disabled={(draft.trim() === "" && files.length === 0) || !canSend} onPress={() => send()} />
@@ -1454,11 +1465,40 @@ function ContextMeter({ t, context, route, open, onOpen }: { t: Tokens; context:
   );
 }
 
-/** Stop: a --bad circle with a square — the turn's, or (the box empty, nothing answering) the conversation's end. */
-function StopButton({ t, title, onPress }: { t: Tokens; title: string; onPress: () => void }): JSX.Element {
+/** What each Stop is called, and says it does. */
+const STOPS = {
+  turn: { label: "Stop", title: "Stop what is running now" },
+  workflow: { label: "Stop the workflow", title: "Stop the workflow" },
+  end: { label: "End", title: "End this conversation" },
+} as const;
+
+/**
+ * Stop, three ways (the composer's doc comment, "stop"): filled while something runs — a square for the
+ * reply, the power sign for the workflow — and outlined where pressing it ends a conversation that waits.
+ */
+function StopButton({ t, kind, onPress }: { t: Tokens; kind: keyof typeof STOPS; onPress: () => void }): JSX.Element {
+  const { label, title } = STOPS[kind];
+  const running = kind !== "end";
   return (
-    <Press onPress={onPress} label="Stop" title={title} width={30} height={30} flexShrink={0} alignItems="center" justifyContent="center" borderRadius={999} backgroundColor={t.v("bad") as never}>
-      <View width={10} height={10} borderRadius={2} backgroundColor={t.v("panel") as never} />
+    <Press
+      onPress={onPress}
+      label={label}
+      title={title}
+      width={30}
+      height={30}
+      flexShrink={0}
+      alignItems="center"
+      justifyContent="center"
+      borderRadius={999}
+      borderWidth={1.5}
+      borderColor={t.v("bad") as never}
+      box={({ hovered }) => ({ backgroundColor: running ? t.v("bad") : hovered ? t.mix(t.v("bad"), 12, t.v("panel")) : t.v("panel") })}
+    >
+      {kind === "turn" ? (
+        <View width={10} height={10} borderRadius={2} backgroundColor={t.v("panel") as never} />
+      ) : (
+        <Icon name="power" size={16} color={String(t.v(running ? "panel" : "bad"))} />
+      )}
     </Press>
   );
 }

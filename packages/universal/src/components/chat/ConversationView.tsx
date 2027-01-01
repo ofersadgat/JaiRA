@@ -3,6 +3,7 @@ import { isConversation, type TaskDetail } from "@jaira/shared/browser";
 import type { PanelEntry } from "@jaira/ui/panelStack";
 import { subagentEntryOf, taskPaneEntryOf, walkOfEntry } from "@jaira/ui/splitModel";
 import { ChatThread } from "./ChatThread";
+import { ZoomBox } from "./ZoomBox";
 import { usePaneChatSurface, type PaneWalk } from "./surface";
 
 /**
@@ -47,5 +48,9 @@ export function ConversationView({
     },
   };
   const surface = usePaneChatSurface(taskId, project, run, (id, at) => onOpen(taskPaneEntryOf(id, at)), "chat", walk);
-  return <ChatThread surface={surface} key={taskId} />;
+  return (
+    <ZoomBox taskId={taskId} key={taskId}>
+      <ChatThread surface={surface} />
+    </ZoomBox>
+  );
 }

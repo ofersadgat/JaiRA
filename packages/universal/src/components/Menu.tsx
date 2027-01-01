@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { Platform } from "react-native";
 import type { MenuItem } from "@jaira/ui/crumbModel";
 import { View } from "@tamagui/core";
@@ -19,6 +19,7 @@ import { MenuLayer } from "@mist-weaver-framework/ui";
  *   after a separator  a --line above, 4 above that, padding-top 8
  *   an item's note     --dim, app voice at 11/12.5, at most 45%
  *   disabled / danger  --dim / --bad (hovered: --bad ground), and still --bad when disabled
+ *   a control's row    its own (`MenuLine`), padding 1 0; after a separator as an item is, padding-top 5
  *   the title          padding 5 12 4, data voice at 9.5/12, 0.09em, uppercase, --dim (`MenuAt.title`)
  *   an item's action   a small --accent button at the row's right, in place of the note, while the row
  *                      is under the pointer (always where nothing hovers): app 11.5/12.5 600, --panel
@@ -29,10 +30,13 @@ import { MenuLayer } from "@mist-weaver-framework/ui";
  */
 export const MENU_WIDTH = 232;
 
+/** An item, or a control of its own on the row (`ZoomRow`): pressing it leaves the menu open. */
+export type MenuLine = MenuItem | { control: ReactNode; label: string; separator?: boolean };
+
 export interface MenuAt {
   x: number;
   y: number;
-  items: readonly MenuItem[];
+  items: readonly MenuLine[];
   /** A dim caption above the items, for a menu that answers a question rather than offering verbs. */
   title?: string;
 }
@@ -60,7 +64,11 @@ export function ContextMenu({ anchor, onClose }: { anchor: MenuAt; onClose: () =
             {anchor.title}
           </Txt>
         ) : null}
-        {anchor.items.map((item, i) => (
+        {anchor.items.map((item, i) => "control" in item ? (
+          <View key={`${item.label}-${i}`} paddingVertical={1} {...(item.separator === true ? { marginTop: 4, paddingTop: 5, ...edge(t, { top: 1 }) } : {})}>
+            {item.control}
+          </View>
+        ) : (
           <MenuRow key={`${item.label}-${i}`} item={item} onClose={onClose}>
           <Press
             onPress={() => {

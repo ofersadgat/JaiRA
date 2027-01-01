@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Animated, type ScrollViewInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
 import type { BlockSpan } from "@jaira/ui/programCalls";
-import { useTokens } from "@mist-weaver-framework/ui";
+import { localRect, useTokens } from "@mist-weaver-framework/ui";
 
 /**
  * Where a conversation's messages and blocks stand on its page: each says what it is as it is drawn (a
@@ -43,7 +43,6 @@ export interface PageStand {
 }
 
 type Host = {
-  getBoundingClientRect?: () => { top: number; height: number };
   measureLayout?: (to: unknown, ok: (x: number, y: number, w: number, h: number) => void, fail: () => void) => void;
 };
 
@@ -74,10 +73,11 @@ export function usePageMarks(
     if (isWeb) {
       const box = (scroller.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
       if (box === null || box === undefined) return null;
-      const top = box.getBoundingClientRect().top;
+      // In the page's own pixels, which a zoomed conversation's are not the window's (`Zoom`).
+      const top = localRect(box).top;
       for (const [node, mark] of nodes.current) {
-        const rect = (node as Host).getBoundingClientRect?.();
-        if (rect !== undefined) marks.push({ ...mark.current, top: rect.top - top, height: rect.height });
+        const rect = localRect(node as HTMLElement);
+        marks.push({ ...mark.current, top: rect.top - top, height: rect.height });
       }
       return inOrder(box.clientHeight, box.scrollTop);
     }

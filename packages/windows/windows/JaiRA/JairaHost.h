@@ -118,6 +118,17 @@ inline void __cdecl SurfacesReported(uint64_t bytes, uint32_t surfaces, uint64_t
 }
 
 /**
+ * The wheel turned with Control held (this package's patch to React Native for Windows:
+ * `JairaSetZoomWheel`), said to the script as `jairaZoomWheel`: `delta` over nought is away from the
+ * person, larger; `x` and `y` are the window's points. Heard on the UI thread.
+ */
+inline std::function<void(int32_t delta, float x, float y)> g_zoomWheel;
+inline void __cdecl ZoomWheeled(int32_t delta, float x, float y) noexcept {
+  if (g_zoomWheel)
+    g_zoomWheel(delta, x, y);
+}
+
+/**
  * The title row's regions, in the window's client pixels (`setNonClientRegions`), for the content
  * window's hit test below: WinAppSDK's own non-client window is layered with nothing drawn, so the
  * mouse falls through it to the content (the DesktopChildSiteBridge), which says "client" everywhere.
@@ -585,6 +596,17 @@ struct JairaHost {
     if (auto set = reinterpret_cast<SetSurfaceReport>(
             GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaSetSurfaceReport")))
       set(&JairaHostImpl::SurfacesReported);
+    JairaHostImpl::g_zoomWheel = [context](int32_t delta, float x, float y) {
+      winrt::Microsoft::ReactNative::JSValueObject body;
+      body["delta"] = delta;
+      body["x"] = static_cast<double>(x);
+      body["y"] = static_cast<double>(y);
+      Emit(context, L"jairaZoomWheel", std::move(body));
+    };
+    using SetZoomWheel = void(__cdecl *)(void(__cdecl *)(int32_t, float, float));
+    if (auto set = reinterpret_cast<SetZoomWheel>(
+            GetProcAddress(GetModuleHandleW(L"Microsoft.ReactNative.dll"), "JairaSetZoomWheel")))
+      set(&JairaHostImpl::ZoomWheeled);
     // A web view's request for a granted artifact (on the UI thread), to the script that fetches it.
     g_jairaArtifactAsk = [context](int64_t id, std::string token, std::string path) {
       winrt::Microsoft::ReactNative::JSValueObject body;

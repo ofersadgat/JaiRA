@@ -2,7 +2,7 @@
 id: ui/surfaces/chat-view
 type: ui-surface
 status: shipped
-updated: 2026-11-22
+updated: 2026-12-31
 kind: screen
 realizes: [ux/patterns/unattended-run-never-waits-silently, ux/patterns/stream-then-settle, ux/patterns/follow-the-live-edge, ux/patterns/say-what-it-is-doing-and-for-how-long, ux/patterns/show-the-request-not-the-outcome, ux/patterns/arm-the-cut-then-confirm, ux/patterns/second-deliberate-step-for-irreversible, ux/patterns/choose-a-side-where-it-divided]
 serves: [product/nothing-stalls-in-silence, product/chat-with-agents, product/steer-agents-mid-task, product/watch-agents-work-live, product/rewind-to-where-it-went-wrong, product/try-another-direction, product/read-what-work-produced]
@@ -43,7 +43,7 @@ The Chat view starts **`session`** ([decision 0005](../../engineering/decisions/
 | starting | A workspace took it: `Placed` rolled up, `Starting` in progress, the message sent, the bar naming the workspace and its branch. When the workspace that took it is not the one it was asked for in, the room follows it there. | [starting.html](../assets/chat-view/starting.html), [placed.html](../assets/chat-view/placed.html) |
 | loading | The first message stands as a bubble while the conversation is created and read. With nothing yet on the page the sheet reads `Working…` while the conversation runs and `This conversation has not said anything yet.` otherwise. A failed re-read never blanks a thread that was already showing. | [producing.html](../assets/chat-view/producing.html) |
 | thread | The settled conversation and the composer reading `Reply…`. | [thread.html](../assets/chat-view/thread.html) |
-| producing | The answer arrives as plain text and settles into a message. The status line reads `Thinking`, `Answering`, `Writing`, `Running` or `Working`, says who it waits on when it is not the model — `Checking with auto` with the star while a permission function decides whether a call may run, and `Waiting for you` in the waiting amber with the pause mark while the person is asked, both naming the call they are about (`to approve · Fetch page · {url}`) — and has `Jump to live ↓` at its far end once the reader has scrolled away. The composer offers a stop button beside send and says whether a message sent now `joins this turn` or `waits for this turn`. | [producing.html](../assets/chat-view/producing.html) |
+| producing | The answer arrives as plain text and settles into a message. The status line reads `Thinking`, `Answering`, `Writing`, `Running` or `Working`, says who it waits on when it is not the model — `Checking with auto` with the star while a permission function decides whether a call may run, and `Waiting for you` in the waiting amber with the pause mark while the person is asked, both naming the call they are about (`to approve · Fetch page · {url}`) — and has `Jump to live ↓` at its far end once the reader has scrolled away. The composer offers a stop button beside send — red, with a square — and says whether a message sent now `joins this turn` or `waits for this turn`. | [producing.html](../assets/chat-view/producing.html) |
 | armed | Editing, forking or rewinding from a message puts a banner above the box: an `--accent` wash for `Replacing “{first line}” — everything after it is left behind.` with the old text in the box and `Say this instead…`, or for `Forking {before or after} “{first line}” — your next message starts a new conversation from there. This one is not changed.` with an empty box and `Start the new conversation with…`; a `--bad` wash for `Rewind to before “{first line}” — the messages after it are deleted. This cannot be undone.` with `Cancel` and a filled `Rewind`. A rewind fades every message from the cut under `{n} messages below this line will be deleted`. | [armed.html](../assets/chat-view/armed.html) |
 | divided | A forked conversation carries a torn seam reading `forked from: {parent title}, {label}` between what it inherited and its own turns; a deleted parent reads `a task since deleted`. A replaced message divides the thread at a seam reading `fork: {n} of {m} — {label}`, whose menu lists the sides; the side not taken shows no edit verbs and no live tail. Only the newest replacement is drawn, and it takes the place of the origin seam. | [divided.html](../assets/chat-view/divided.html) |
 | error | A send or a start that failed puts its message on a `--bad` wash above the composer. A conversation that can no longer be continued greys the composer with `This conversation cannot be continued.`. | [error.html](../assets/chat-view/error.html) |
@@ -70,6 +70,23 @@ whose role is hidden is not drawn. The person's message is drawn once, by the th
   words, so nothing typed while the window is busy brings a sent message back, or is left out of one.
 - **The box's note** says a message now is queued: "queued for after this turn", or "queued · can join
   this turn" where Send now would join it.
+
+## Zoom draws the whole conversation larger or smaller
+
+Everything in the conversation grows together: text, boxes, gaps, pictures, the composer and the bar under it.
+It is not a text size, which is Settings' and is every window's. What is around the conversation keeps its size
+— the title bar, the sidebar, the side panel, and what floats: menus, cards and tips.
+
+- **The pane's ⋯ menu** has a `Zoom` row: `−`, the size as a percentage, `+`. The menu stays open while it is
+  pressed, and a press on the percentage returns to 100%.
+- **Ctrl with `+`, `−` or `0`** (⌘ on a Mac) steps the conversation last used, and **Ctrl with the wheel** the one
+  under the pointer. A pill over the composer then reads `Zoom {n}%` with `−`, `+` and `Reset`, and goes by itself. The
+  menu shows no pill: it says the size already.
+- **The steps** are 80, 90, 100, 110, 125, 150, 175 and 200%.
+- **It is the conversation's own**, kept on this device across a restart; a new one starts at 100%. A run's
+  conversation in the side panel, and a subagent's, zoom the same way.
+- **The place is kept.** At the live edge it stays there; anywhere else the line being read stays where it was.
+- **Not on a phone**, and not in the native Mac app, whose React Native has no such patch.
 
 ## The list in the sidebar opens a conversation and the conversation marks itself read
 

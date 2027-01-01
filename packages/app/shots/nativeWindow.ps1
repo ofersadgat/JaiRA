@@ -10,6 +10,7 @@
 #   pagekey <vk> <code>     a key to the page that has the keyboard, and the character it writes (0 for none)
 #   char <code>             a character to what has the keyboard's focus in it
 #   key <vk>                a key pressed and let go
+#   ctrlkey <vk>            the same with Control held, for the window's own thread alone
 #   tooltip <pid>           the size of the tooltip showing, or none
 #   shot <file>
 $ErrorActionPreference = "Stop"
@@ -80,6 +81,16 @@ public class W {
   }
   public static string Char(int c) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0102, (IntPtr)c, (IntPtr)1); return "ok"; }
   public static string Key(int vk) { var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; PostMessage(f, 0x0100, (IntPtr)vk, (IntPtr)1); PostMessage(f, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); return "ok"; }
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] s);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] s);
+  public static string CtrlKey(int vk) {
+    var f = Focus(); if (f == IntPtr.Zero) return "nofocus"; uint p; uint t = GetWindowThreadProcessId(f, out p), me = GetCurrentThreadId();
+    AttachThreadInput(me, t, true); var was = new byte[256]; GetKeyboardState(was); var held = (byte[])was.Clone(); held[0x11] = 0x80; held[0xA2] = 0x80; SetKeyboardState(held);
+    PostMessage(f, 0x0100, (IntPtr)vk, (IntPtr)1); System.Threading.Thread.Sleep(120); PostMessage(f, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); System.Threading.Thread.Sleep(60);
+    SetKeyboardState(was); AttachThreadInput(me, t, false); return "ok";
+  }
   public static string Tooltip(uint pid) {
     string said = "none";
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
@@ -110,6 +121,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "pagekey" { [W]::PageKey([int]$p[1], [int]$p[2]) }
       "char" { [W]::Char([int]$p[1]) }
       "key" { [W]::Key([int]$p[1]) }
+      "ctrlkey" { [W]::CtrlKey([int]$p[1]) }
       "tooltip" { [W]::Tooltip([uint32]$p[1]) }
       "shot" { [W]::Shot($line.Substring(5)) }
     }

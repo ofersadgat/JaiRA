@@ -206,6 +206,7 @@ import {
   withSeenAll,
 } from "./uiState";
 import { withPinToggled } from "./modelPicker";
+import { withChatZoom } from "./chatZoom";
 import { noteFold } from "./shellFit";
 import type { RewindOutcome } from "./chatSurface";
 import { ProcessTaskRefused, isProcessTaskRefusal, refusedProcessTask } from "./processTaskModel";
@@ -4047,6 +4048,12 @@ export function useApp() {
        * The write to disk is deferred — see {@link setUi} — so a drag stays a drag.
        */
       setPane: (id: string, size: number) => setUi(withPane(ref.current.settings.ui, id, size)),
+
+      /** Draw a conversation larger or smaller (`chatZoom.ts`), wherever it stands. */
+      setChatZoom: (taskId: string, zoom: number) => {
+        const ui = withChatZoom(ref.current.settings.ui, taskId, zoom);
+        if (ui !== ref.current.settings.ui) setUi(ui);
+      },
 
       /** Open or close a disclosure — the Files editor half, the field reference, "Show effective". */
       // A column opened is one the person wants: kept open in a narrow window (`shellFit.ts`).

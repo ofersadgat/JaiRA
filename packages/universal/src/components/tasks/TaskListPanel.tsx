@@ -14,6 +14,7 @@ import { PLAIN_SCROLLER, Press, Txt, scrollbarProps, useHover } from "@mist-weav
 import { useTokens } from "@mist-weaver-framework/ui";
 import { ListHead, type SortHead } from "../ListHead";
 import { ContextMenu, MENU_WIDTH, type MenuAt } from "../Menu";
+import { Icon } from "../panel/Icon";
 import { dragProps, pressWasDrag } from "../../app/placeDrag";
 import { contextMenuProps, tip } from "@mist-weaver-framework/ui";
 
@@ -216,7 +217,7 @@ function TaskRow({
   const stoppable = card.status === "running" || card.status === "queued" || card.status === "interrupted";
   const ground = (on: boolean): string => String(selected ? t.mix(t.v("accent"), 14, "transparent") : on ? t.v("panel-2") : "transparent");
   const hoverGround = String(selected ? t.mix(t.v("accent"), 14, t.v("panel-2")) : t.v("panel-2"));
-  const tool = (label: string, glyph: string, press: (e: unknown) => void): JSX.Element => (
+  const tool = (label: string, glyph: string | JSX.Element, press: (e: unknown) => void): JSX.Element => (
     <Press
       onPress={press}
       label={`${card.title}: ${label.toLowerCase()}`}
@@ -228,7 +229,7 @@ function TaskRow({
       borderRadius={5}
       box={({ hovered: on }) => ({ backgroundColor: on ? t.v("panel-3") : hoverGround })}
     >
-      <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{glyph}</Txt>
+      {typeof glyph === "string" ? <Txt spec={{ voice: "app", scale: 11 / 12.5, color: "dim" }}>{glyph}</Txt> : glyph}
     </Press>
   );
   return (
@@ -275,7 +276,8 @@ function TaskRow({
       {hovered ? (
         <View position="absolute" right={3} top={2} bottom={2} flexDirection="row" alignItems="center" gap={2}>
           {facts !== undefined ? <ProcessPlaces taskId={card.taskId} project={card.project} /> : null}
-          {stoppable ? tool("Stop", "■", () => onStop()) : null}
+          {/* A workflow's mark is the power sign, as everywhere (`StopButton`); a process is not one. */}
+          {stoppable ? tool("Stop", facts !== undefined ? "■" : <Icon name="power" size={13} color={String(t.v("dim"))} />, () => onStop()) : null}
           {tool("More", "⋯", (e) => {
             const box = anchorRectOf(pressedOn(e));
             if (box !== null) onMenu(box.right - MENU_WIDTH, box.bottom + 4);

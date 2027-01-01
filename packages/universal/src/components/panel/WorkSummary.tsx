@@ -33,6 +33,7 @@ import { outOfView, pageTo, wheelOver, type Edges, type Spot } from "@jaira/ui/s
 import { retryingWordsOf } from "@jaira/ui/liveStatusModel";
 import type { WorkEntry } from "@jaira/ui/transcript";
 import { Press, Txt, edge, faceOf, useHover } from "@mist-weaver-framework/ui";
+import { localRect, zoomOfElement } from "@mist-weaver-framework/ui";
 import { useTokens, type Tokens } from "@mist-weaver-framework/ui";
 import { Pulse } from "@mist-weaver-framework/ui";
 import { RingEdge, shadowOf } from "@mist-weaver-framework/ui";
@@ -335,7 +336,7 @@ function moveAlong(node: HTMLElement): () => void {
     node.style.cursor = "grabbing";
   };
   const onMove = (e: PointerEvent): void => {
-    if (drag !== undefined && drag.id === e.pointerId) node.scrollLeft = drag.left - (e.clientX - drag.x);
+    if (drag !== undefined && drag.id === e.pointerId) node.scrollLeft = drag.left - (e.clientX - drag.x) / zoomOfElement(node);
   };
   const onUp = (e: PointerEvent): void => {
     if (drag === undefined || drag.id !== e.pointerId) return;
@@ -429,7 +430,7 @@ function Chips({ entries, indices, live, follow, rowOf }: Rows & { entries: read
     let x = 0;
     return chips.map((chip, i) => {
       // The width as drawn, fractions kept (`offsetWidth` rounds, and a long row adds the roundings up).
-      const w = drawn !== undefined ? (drawn[i]?.getBoundingClientRect().width ?? 0) : (widths.current.get(chip.key) ?? 0);
+      const w = drawn !== undefined ? (drawn[i] !== undefined ? localRect(drawn[i]).width : 0) : (widths.current.get(chip.key) ?? 0);
       const spot = { x, w };
       x += w + CHIP_GAP;
       return spot;
@@ -496,7 +497,7 @@ function Chips({ entries, indices, live, follow, rowOf }: Rows & { entries: read
     if (row !== null && row !== undefined) {
       for (const [side, end] of [["left", "before"], ["right", "after"]] as const) {
         const count = row.querySelector<HTMLElement>(`:scope > [aria-label^="Show the"][aria-label$=" ${end}"]`);
-        if (count !== null) measured(side)(count.getBoundingClientRect().width);
+        if (count !== null) measured(side)(localRect(count).width);
       }
     }
     fade();

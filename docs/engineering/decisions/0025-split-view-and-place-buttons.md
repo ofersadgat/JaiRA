@@ -57,7 +57,8 @@ column was always one thing: the room's own.
 6. **The side panel follows the focused pane (10).** With the focused pane on a task of its own path,
    the panel is that task's context; on the room, the room's rule as before.
 7. **The pane's ⋯ menu (12)**, the same on either pane: Swap the panes, Only this pane, Move to the
-   side panel, Close this pane.
+   side panel, Close this pane. Over a conversation it also has a Zoom row (2026-12-31,
+   [chat view](../../ui/surfaces/chat-view.md)).
 8. **Closing.** ✕ on EITHER pane closes it, and the other is the only (unsplit) main view with its path
    kept. One rule, one code path (`closePane`).
 9. **Drag (08, 09).** An artifact card's title bar dragged shows three drop zones over the room (Main

@@ -317,9 +317,11 @@ export class NativeApp {
   async doublePress(what: Find | Point): Promise<void> {
     const at = await this.at(what);
     await this.mouse(MOVE, at);
+    // Sent one after another, not waited between: a double press has 300 ms or so to be one.
+    const [x, y] = [Math.round(at.x * this.scale), Math.round(at.y * this.scale)];
     for (let i = 0; i < 2; i++) {
-      await this.mouse(DOWN, at, 1);
-      await this.mouse(UP, at);
+      await this.ask(`mouse ${x} ${y} ${DOWN} 1`);
+      await this.ask(`mouse ${x} ${y} ${UP} 0`);
     }
     await sleep(350);
   }
@@ -332,10 +334,10 @@ export class NativeApp {
     await sleep(350);
   }
 
-  /** The wheel over a point: `turns` notches, down the page when positive. */
-  async wheel(at: Point, turns: number): Promise<void> {
+  /** The wheel over a point: `turns` notches, down the page when positive; `ctrl` with Control held. */
+  async wheel(at: Point, turns: number, ctrl = false): Promise<void> {
     await this.mouse(MOVE, at);
-    for (let i = 0; i < Math.abs(turns); i++) await this.mouse(WHEEL, at, ((turns > 0 ? -120 : 120) & 0xffff) * 0x10000);
+    for (let i = 0; i < Math.abs(turns); i++) await this.mouse(WHEEL, at, ((turns > 0 ? -120 : 120) & 0xffff) * 0x10000 + (ctrl ? 8 : 0));
     await sleep(350);
   }
 
@@ -416,6 +418,13 @@ export class NativeApp {
   /** A key by its virtual code: 13 Enter, 27 Escape. */
   async key(code: number): Promise<void> {
     await this.ask(`key ${code}`);
+    await sleep(300);
+  }
+
+  /** The same with Control held. */
+  async ctrlKey(code: number): Promise<void> {
+    const said = await this.ask(`ctrlkey ${code}`);
+    if (said !== "ok") throw new Error(`the native window took no key: ${said}`);
     await sleep(300);
   }
 

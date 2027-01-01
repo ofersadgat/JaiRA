@@ -43,6 +43,7 @@ import { NoticeActContext } from "@jaira/ui/workSummaryContext";
 import { PictureSizesContext } from "@mist-weaver-framework/ui";
 import { AgentPage, AgentTranscript } from "./AgentPage";
 import { AskSpot } from "./askSpot";
+import { useZoomFoot } from "./ZoomBox";
 import { SeenWhileShown } from "../../app/SeenWhileShown";
 
 /**
@@ -91,6 +92,7 @@ export function ChatThread({
   const look = useLook();
   // Whether the reader let go of the live edge, and "to the live edge": the page's (`AgentPage`).
   const [away, setAway] = useState(false);
+  const onFoot = useZoomFoot();
   const jumpRef = useRef<(to?: string) => void>(() => undefined);
   const jump = (): void => jumpRef.current();
   const m = useChatThread(surface, jumpRef);
@@ -474,7 +476,7 @@ export function ChatThread({
       )}
 
       {/* The box and what stands over it: the pills hang from the top of all of it, painted last. */}
-      <View flexShrink={0} position="relative">
+      <View flexShrink={0} position="relative" {...(onFoot !== undefined ? { onLayout: onFoot } : {})}>
       {/* The thread fading into the ground the box sits on, over its last 18. */}
       <FootFade color={String(t.v("bg"))} />
 

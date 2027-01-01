@@ -6,6 +6,7 @@ import { contextNowOf, contextTotalOf, costOfConversation, lastContextOf, startF
 import { invoke } from "@jaira/ui/store";
 import { ChatError } from "../chat/ChatThread";
 import { Composer } from "../chat/Composer";
+import { ZoomBox, useZoomFoot } from "../chat/ZoomBox";
 import { WaitingLine } from "../chat/Waiting";
 import { OfflineBanner } from "../panel/OfflineBanner";
 import { CutStrip, CxDoing, RunActivity } from "../panel/RunActivity";
@@ -72,9 +73,17 @@ export function RunConversation({
   // A PROGRAM read from its root is one conversation (decision 0033 §1): the Chat view's own thread and
   // composer — its queue, its stop, its edits — drawn at the task view's level of detail.
   if (parent !== undefined && parent === detail.instances[0] && (detail.program === true || isProgramConversation(detail.instances))) {
-    return <ProgramChat detail={detail} source={source} project={project} focus={focus} onHere={onHere} />;
+    return (
+      <ZoomBox taskId={detail.taskId} key={detail.taskId}>
+        <ProgramChat detail={detail} source={source} project={project} focus={focus} onHere={onHere} />
+      </ZoomBox>
+    );
   }
-  return <RunConversationOf detail={detail} parent={parent} source={source} project={project} gate={gate} onGate={onGate} asking={asking} onRerun={onRerun} onResume={onResume} onOpenSidechain={onOpenSidechain} foot={foot} onLayout={onLayout} focus={focus} onHere={onHere} />;
+  return (
+    <ZoomBox taskId={detail.taskId}>
+      <RunConversationOf detail={detail} parent={parent} source={source} project={project} gate={gate} onGate={onGate} asking={asking} onRerun={onRerun} onResume={onResume} onOpenSidechain={onOpenSidechain} foot={foot} onLayout={onLayout} focus={focus} onHere={onHere} />
+    </ZoomBox>
+  );
 }
 
 /**
@@ -130,6 +139,7 @@ function RunConversationOf({
           onCancel: () => setArmed(null),
         }
       : undefined;
+  const onFoot = useZoomFoot();
   // A phone's Steps rail: where the reader is, and where it asked to go when the host keeps no such thing.
   const phone = usePhone();
   const [ownFocus, setOwnFocus] = useState<{ instance: string; at: number } | undefined>(undefined);
@@ -175,7 +185,7 @@ function RunConversationOf({
       {/* What stands under the scroller — the composer's place and the panel's foot. Nothing here asks
           for a layer: the scroller above is painted where it stands (`PLAIN_SCROLLER`), so Chromium gives
           these a layer only by overlap, where they touch it. */}
-      <View flexShrink={0} flexDirection="column">
+      <View flexShrink={0} flexDirection="column" {...(onFoot !== undefined ? { onLayout: onFoot } : {})}>
         <RunComposer detail={detail} instanceId={parent?.instanceId} source={source} project={project} asking={asking} onRerun={onRerun} onResume={onResume} cut={cut} />
         {foot}
       </View>
@@ -352,6 +362,8 @@ export function RunComposer({
         onOverrides={changeOverrides}
         onSend={send}
         onStop={stop}
+        // The same two `stop` chooses between, said by the button's mark.
+        stops={running || asking ? "workflow" : "turn"}
         stack={{ project, taskId }}
         {...(disabled !== undefined ? { disabled } : {})}
       />

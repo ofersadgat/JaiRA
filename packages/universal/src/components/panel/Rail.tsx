@@ -1,8 +1,10 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { contextMenuProps, isDesktop, useMenuPress } from "@mist-weaver-framework/ui";
 import { steadyMemo } from "@mist-weaver-framework/ui";
+import { zoomOfElement } from "@mist-weaver-framework/ui";
 import { Pressable, type GestureResponderEvent, type HostInstance } from "react-native";
 import { View, isWeb } from "@tamagui/core";
+import { useChatZoom } from "../chat/ZoomBox";
 import { CAP, MID, bumpPath, centresFor, forkPath, gutterWidth, insideOf, joinPath, lanesOf, lobePath, needsFan, paletteOf, railOf, stackPaint, stacksOf, type RailLane, type RailRow, type RailStep } from "@jaira/ui/rail";
 import { hiddenExits, type DisplayItem, type VisibleRow } from "@jaira/ui/stepCompaction";
 import { evaluate } from "@mist-weaver-framework/ui";
@@ -208,7 +210,9 @@ export function RailedRows({
     const geo = geoAt(Number(gut.getAttribute("data-rail-gut")));
     if (geo === undefined) return { hit: null, inGutter: true };
     const box = gut.getBoundingClientRect();
-    return { hit: hitOf(geo, centres, columns, e.clientX - box.left, e.clientY - box.top), inGutter: true };
+    // The pointer and the rect are the window's; the lanes' geometry is the rail's own (`Zoom`).
+    const zoom = zoomOfElement(gut);
+    return { hit: hitOf(geo, centres, columns, (e.clientX - box.left) / zoom, (e.clientY - box.top) / zoom), inGutter: true };
   };
   const web = isWeb
     ? {
@@ -304,9 +308,11 @@ interface GutPoint {
 /** A row's gutter off the DOM: pressed and held as a finger does, and followed and right-clicked by a mouse. */
 function Gut({ onPress, onLongPress, onPoint, onMenu, children }: { onPress: (e: GestureResponderEvent) => void; onLongPress: (e: GestureResponderEvent) => void; onPoint: (at: GutPoint | null) => void; onMenu: (at: GutPoint) => void; children: ReactNode }): JSX.Element {
   const host = useRef<HostInstance>(null);
+  // The pointer and the box are the window's; the lanes' geometry is the rail's own (`Zoom`).
+  const zoom = useChatZoom();
   const at = (sx: number, sy: number): GutPoint | null => {
     const box = (host.current as unknown as { getBoundingClientRect?: () => { left: number; top: number } } | null)?.getBoundingClientRect?.();
-    return box === undefined ? null : { x: sx - box.left, y: sy - box.top, sx, sy };
+    return box === undefined ? null : { x: (sx - box.left) / zoom, y: (sy - box.top) / zoom, sx, sy };
   };
   const mouse = isDesktop
     ? {

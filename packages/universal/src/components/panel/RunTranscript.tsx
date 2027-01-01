@@ -30,6 +30,7 @@ import { secondsOf } from "@jaira/ui/workSummary";
 import { ChildRunLine } from "../chat/ChildRun";
 import { tip } from "@mist-weaver-framework/ui";
 import { useSteadyHandlers } from "@mist-weaver-framework/ui";
+import { localRect } from "@mist-weaver-framework/ui";
 import { PLAIN_SCROLLER, Txt, edge, scrollbarProps } from "@mist-weaver-framework/ui";
 import { useLook, useTokens } from "@mist-weaver-framework/ui";
 import { GateSurface } from "./Gate";
@@ -244,8 +245,8 @@ export function RunTranscript({
     if (Platform.OS === "web") {
       const node = scroller.getScrollableNode?.() as HTMLElement | undefined;
       if (node === undefined) return null;
-      const box = node.getBoundingClientRect();
-      return { rows: filed.map(([el, row]) => ({ row, top: (el as HTMLElement).getBoundingClientRect().top - box.top })), height: node.clientHeight, scrolled: node.scrollTop };
+      const box = localRect(node);
+      return { rows: filed.map(([el, row]) => ({ row, top: localRect(el as HTMLElement).top - box.top })), height: node.clientHeight, scrolled: node.scrollTop };
     }
     const at = follow.at.current;
     const rows = await Promise.all(
