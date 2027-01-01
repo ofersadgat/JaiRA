@@ -7,7 +7,7 @@
     ]
   },
   "mist-weaver-framework": {
-    "commit": "c243d575d403855d3280d7317407f85464d8ce06",
+    "commit": "b97af7b6a12f9f9a46c74089c500c49ec1530b2e",
     "sources": [
       "https://gitlab.com/mistlabs/mist-weaver-framework.git",
       "https://github.com/ofersadgat/mist-weaver-framework.git"
