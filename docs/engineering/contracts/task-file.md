@@ -40,6 +40,7 @@ The file is `.jaira/system/tasks/<taskId>.json` in a project and `system/tasks/<
 | `branch` | string | no | the branch a worktree is cut for; refused at creation on the shared root |
 | `parentTaskId` | string | no | the task this one reran, was forked from, was made by in a fan-out, or was adopted by |
 | `origin` | object | no | how a fan-out made the task, or which task adopted it |
+| `named` | `NamedTask` | no | set for a task a name started ([0041](../decisions/0041-one-name-for-whatever-answers.md)): the `message`, the `output` that is its answer, the `steps` settings its steps use where they say nothing, and, where it answers a run's own call, `call: {instanceId, site, asked}`, by which the run finds it again |
 | `split` | array of `{expr: string, index: number}` | no | one entry per `each: "split"` list the task is split on: the wire's expression verbatim and this task's element index; omitted when empty |
 | `dependsOn` | string array | no | ids of tasks that must complete before this one starts; omitted when empty |
 | `chatSettings` | `ChatSettings` | no | what the task's composer is set to — model, reasoning, permission set — as last picked in it, sent or not; what a composer opens with and the next message is sent with. Written by `chat:settings` and by a start or fork that carries settings; copied by a fork; omitted when nothing is picked |

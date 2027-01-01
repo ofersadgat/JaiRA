@@ -159,7 +159,12 @@ export interface InstanceNode {
    * operation and no children of its own — its work is in that task — so a conversation draws it as
    * a line rather than a panel, and a board files the task by it.
    */
-  made?: { taskId: string; kind: "split" | "task" | "adopt" | "started" };
+  made?: {
+    taskId: string;
+    kind: "split" | "task" | "adopt" | "started";
+    /** The call it answers, where a name that call asked came to a workflow (decision 0041 §8): its record's id. */
+    call?: string;
+  };
   /**
    * How each of {@link inputs} was settled (decision 0005 §4) — `bound` by the workflow's wiring,
    * `inferred` by a conversation, `asked` of a person. Per input name; an input with no entry was
@@ -1529,11 +1534,13 @@ export interface TaskSummary {
   childAt?: number;
 }
 
-/** How a name came to the model that answered a call (decision 0041), as the call's record keeps it. */
+/** How a name came to the model, or the workflow, that answered a call (decision 0041), as the call's record keeps it. */
 export interface NamedAnswer {
   /** The name asked: `coder`, `opus_deep/checker`. */
   asked: string;
   model?: string;
+  /** The workflow that answered, in a model's place. */
+  workflow?: string;
   /** Each field the names set, and the name that set it. */
   from: Record<string, string>;
   /** For each family asked: the line that held, and why those before it did not. */

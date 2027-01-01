@@ -184,7 +184,7 @@ export function runMetricsOf(states: readonly SessionRef[]): RunMetricsView | nu
   };
 }
 
-/** One name a run's calls asked, the model it came to, and why: a line each, in words. */
+/** One name a run's calls asked, the model or workflow it came to, and why: a line each, in words. */
 export interface AnsweredRow {
   asked: string;
   model: string;
@@ -197,7 +197,7 @@ export function answeredRowsOf(states: readonly SessionRef[]): AnsweredRow[] {
   const rows = new Map<string, AnsweredRow>();
   for (const { named } of states) {
     if (named === undefined) continue;
-    const row: AnsweredRow = { asked: named.asked, model: named.model ?? "no model answered", calls: 1, why: whyOf(named) };
+    const row: AnsweredRow = { asked: named.asked, model: named.model ?? (named.workflow !== undefined ? `the workflow ${named.workflow}` : "no model answered"), calls: 1, why: whyOf(named) };
     const key = JSON.stringify([row.asked, row.model, row.why]);
     const seen = rows.get(key);
     if (seen !== undefined) seen.calls += 1;

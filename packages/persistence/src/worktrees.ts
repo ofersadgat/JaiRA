@@ -71,7 +71,8 @@ export async function ensureWorkspace(
   // parent's workspace — the worktree the parent's branch materialized, or the project directory
   // where the parent is unbound. It has no branch of its own and never gets one here.
   // So does another model's copy of a conversation (decision 0040): every model works in the same folder.
-  if (meta.origin?.kind === "task" || meta.origin?.kind === "compare") {
+  // And a workflow that answers a call (decision 0041 §8): what it changes is what the step asked for.
+  if (meta.origin?.kind === "task" || meta.origin?.kind === "compare" || (meta.origin?.kind === "started" && meta.named?.call !== undefined)) {
     const parent = project.tasks.tryRead(meta.origin.taskId);
     const parentRow = project.runtime.get(meta.origin.taskId);
     if (parent?.branch !== undefined) {

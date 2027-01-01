@@ -50,6 +50,16 @@ describe("the registry", () => {
     expect(roleOf(CALL_RENDERERS, "conversation_digest")).toBe(ANY);
   });
 
+  it("draws the task that answers a call under its row, whatever the thread already says", () => {
+    const asked = reply("A cover for the phone view", T);
+    const call = asked.calls![0]!.operationId;
+    asked.children = [{ instanceId: "t-cover", stateId: "release/cover", status: "running", index: 0, superseded: false, startedAt: T + 1, children: [], made: { taskId: "t-cover", kind: "started", call } } as never];
+    const root = { instanceId: "root", stateId: "session", status: "running", index: 0, superseded: false, startedAt: T, children: [asked] } as never;
+    const thread = [{ kind: "message", role: "user", at: T, text: "A cover for the phone view" }] as TranscriptEntry[];
+    const woven = weaveProgramCalls(thread, programCallsOf(root, records), "chat");
+    expect(woven.map((entry) => (entry.kind === "tool" ? entry.startedTask : entry.kind))).toEqual(["message", "t-cover"]);
+  });
+
   it("names a call by the function it calls, whatever its transport or reference calls it", () => {
     expect(functionNameOf("mcp__jaira__start_task")).toBe("start_task");
     expect(functionNameOf("user:C:/x/confidence.ts#score")).toBe("score");

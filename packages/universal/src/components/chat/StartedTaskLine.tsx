@@ -223,8 +223,8 @@ export function StartedTaskLine({ taskId, project, nest }: { taskId: string; pro
             <Icon name="chevron" size={13} color={String(t.v("dim"))} />
           </View>
         </Press>
-        {/* The name gives way first (its shrink weighs a hundred times the rest), then the wait and the tail, cut with an ellipsis: nothing runs past the line. */}
-        <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={0} flexShrink={100} title={`${name} — ${here ? "fold it" : "show it here"}`}>
+        {/* The name gives way first (its shrink weighs a hundred times the rest), down to "started" and a few letters of it, then the wait and the tail, cut with an ellipsis: nothing runs past the line, or over the next. */}
+        <Press onPress={toggleOne} onLongPress={longPress("line")} flexDirection="row" alignItems="baseline" gap={8} minWidth={t.scaled("size-app", (11.5 / 12.5) * 8) as number} flexShrink={100} title={`${name} — ${here ? "fold it" : "show it here"}`}>
           <Txt spec={words} flexShrink={0}>
             started
           </Txt>

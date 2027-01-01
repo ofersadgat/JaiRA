@@ -412,7 +412,7 @@ async function tasks(deps: FanOutDeps, request: FanOutRequest): Promise<FanOutOu
 }
 
 /** How a task's row reads as an element's termination. */
-function terminationOf(row: TaskRuntimeRow): ElementTermination {
+export function terminationOf(row: TaskRuntimeRow): ElementTermination {
   const failure = row.failureJson !== undefined ? (JSON.parse(row.failureJson) as Failure) : undefined;
   const outcome: TerminationOutcome =
     row.status === "completed" && (row.outcome === undefined || row.outcome === "success")

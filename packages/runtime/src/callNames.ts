@@ -12,6 +12,7 @@ import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
 import { agentPromptRouteNames, knownModels } from "./modelRoutes";
 
 export type CallNames = NamesOptions;
+export type { WorkflowAsk, WorkflowEnd, WorkflowPort } from "@declarative-ai/promptop";
 
 /** Every name a model field may hold here. */
 export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executors">): Names {
@@ -47,12 +48,13 @@ export function nameServed(
 ): { answers: true; names: boolean } | { answers: false; reason: string } {
   const every = everyModel(asked, names);
   if ("refused" in every) return { answers: false, reason: every.refused };
-  if (every.models.length === 0) return { answers: true, names: false };
-  const refusals: string[] = [];
+  if (every.models.length === 0 && every.workflows.length === 0) return { answers: true, names: false };
+  if (every.workflows.some((workflow) => names.workflows?.includes(workflow))) return { answers: true, names: true };
+  const refusals = every.workflows.map((workflow) => `'${asked}' may come to the workflow '${workflow}', ${names.workflows === undefined ? "which only the app runs for a step" : "and there is none here"}`);
   for (const model of every.models) {
     const answer = served(model);
     if (answer.answers) return { answers: true, names: true };
     refusals.push(answer.reason);
   }
-  return { answers: false, reason: every.models.length === 1 && every.models[0] === asked ? refusals[0]! : `nothing '${asked}' may come to is served here: ${refusals.join("; ")}` };
+  return { answers: false, reason: refusals.length === 1 && (every.models[0] === asked || every.models.length === 0) ? refusals[0]! : `nothing '${asked}' may come to is served here: ${refusals.join("; ")}` };
 }

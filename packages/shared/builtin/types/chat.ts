@@ -209,10 +209,15 @@ export interface ChatPermissionStackDecl {
   [subject: string]: PermissionSetEntryDecl | string[] | Record<string, PermissionSetDecl> | undefined;
 }
 
-/** How a task was named in a conversation's message. */
+/** How a task was named: in a conversation's message, or by the model field of a call it answers. */
 export interface NamedTask {
-  /** The message, as it was typed. */
+  /** The message, as it was typed; for a call, its own words. */
   message: string;
+  /**
+   * The call it answers (decision 0041 §8): which instance of the task that started it, and which of its calls.
+   * The run that made the call waits for it, and one taken up again finds it by this. Absent for a message's.
+   */
+  call?: { instanceId: string; site: number; asked: string };
   /** Which of its outputs is the answer: `.outputs.notes`. Absent, all of them. */
   output?: string;
   /** What its steps are asked with where they say nothing themselves. */

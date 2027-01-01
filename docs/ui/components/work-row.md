@@ -39,6 +39,7 @@ A call a program made that has no renderer of its own — `conversation_digest`,
 is a work row ([decision 0033](../../engineering/decisions/0033-one-view-of-a-run.md)): named by its `renderUI` title or its label, its arguments and
 what it returned opening under it, as an agent's tool call's do. While it runs and the thread drawing it
 can interrupt it (`CallInterruptContext`), the row carries **Interrupt** in --bad beside the line, outside the button that opens it. A program's wait for the person is a row too, under "Every step", and offers no Interrupt.
+A call whose model name came to a workflow (decision 0041) is a row with the line of the task that answers it under it, as a `start_task`'s is: what it waits for, its own run, and its question answered there.
 A model's tool call and a program's call of the same function find the same renderer: the model's
 `start_task` and the program's are both the child-run row.
 

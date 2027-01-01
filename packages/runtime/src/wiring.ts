@@ -235,11 +235,11 @@ export function buildPromptExecutor(options: PromptExecutorOptions = {}): Execut
     bounded,
     options.repairTurns ?? DEFAULT_REPAIR_TURNS,
   );
-  // Names go outside all of it: the memo's key and every repair turn see the one call a name came to. Not for
-  // a scripted run, which answers every model alike and has no routes to choose between.
+  // Names go outside all of it: the memo's key and every repair turn see the one call a name came to. In
+  // a scripted run, which answers every model alike, only a name that comes to a workflow does anything.
   const fallback = (tree as { defaults?: Record<string, JsonValue> }).defaults?.["model"];
   const named = (inner: Executor<ExecServices, WorkflowMetrics>): Executor<ExecServices, WorkflowMetrics> =>
-    options.names === undefined || fake !== undefined ? inner : withNames({ ...(typeof fallback === "string" ? { fallback } : {}), ...(tree.kind !== "router" ? { pinned: true } : {}), ...options.names }, inner);
+    options.names === undefined || (fake !== undefined && options.names.workflows === undefined) ? inner : withNames({ ...(fake !== undefined ? { workflowsOnly: true } : {}), ...(typeof fallback === "string" ? { fallback } : {}), ...(tree.kind !== "router" ? { pinned: true } : {}), ...options.names }, inner);
   if (options.memo === undefined) return named(base);
   // OUTSIDE the repair loop, so the key is the op as ASKED — one entry per logical request, and a
   // later identical request skips the whole loop rather than replaying it. Inside would key each
@@ -615,6 +615,8 @@ export function defaultExecutorTree(
      * workflow names a model it cannot reach has turned a run-time refusal into a UI outage.
      */
     refuse?: boolean;
+    /** The workflows a state's model may name (decision 0041 §8), where the caller runs them. */
+    workflows?: readonly string[];
   },
 ): JairaOperationNode {
   const agents = Object.keys(agentPromptRouteNames(config.agents));
@@ -650,7 +652,7 @@ export function defaultExecutorTree(
     agents: Object.keys(agentPromptRouteNames(config.agents)),
     vendors: agentRouteVendors(config.agents),
   });
-  const names = namesIn(config);
+  const names = { ...namesIn(config), ...(opts?.workflows !== undefined ? { workflows: opts.workflows } : {}) };
   // Pinned to one leaf, a call that names nothing asks that leaf.
   const hasDefault = configured.prompt?.kind === "router" && Object.hasOwn(names.families ?? {}, "text");
   const unnamed = hasUnnamedPromptModel(bundle);

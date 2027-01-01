@@ -62,7 +62,7 @@ import {
   evaluateExpression,
 } from "@declarative-ai/hw";
 import { durationMs, MAX_TIMER_MS, SLEEP_FUNCTION } from "@declarative-ai/hw/script";
-import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
+import { failureOf, hostFunction, promptOp, type ExecServices, type FunctionInputs, type InlineFamily, type MemoCache, type PromptOp, type RecordRef } from "@declarative-ai/exec";
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
@@ -237,6 +237,7 @@ import {
   type ModelStore,
   EVENTS_TASK,
   EVENTS_WORKFLOW,
+  calledTaskOf,
   callingStateOf,
   mirrorStarted,
   unmirroredStarted,
@@ -396,6 +397,9 @@ import {
   UserEventHub,
   defaultExecutorTree,
   type CallNames,
+  type WorkflowAsk,
+  type WorkflowEnd,
+  type WorkflowPort,
   modelRouterOptions,
   probeModelRoutes,
   agentPromptRoutes,
@@ -979,7 +983,7 @@ import { splitAttached, toldOf, withNamedRuns, type ChatAskedView, type NamedRun
 import { askedNow, MAX_ASKED_MODELS, settingsForAlso, settingsForProgram, type AlsoModel, type AskedModel } from "@jaira/shared";
 import { askedOfChosen, askedUntil } from "./askedModels";
 import { judgedCallsOf, type ReadOnlyJudge } from "./changeLog";
-import { fanOutHostFor } from "./fanOut";
+import { fanOutHostFor, terminationOf } from "./fanOut";
 import { Fleet, TAILNET_HEALTH } from "./fleet";
 import { PhoneHub } from "./phoneHub";
 import { ToolMachines } from "./toolMachines";
@@ -1480,6 +1484,20 @@ export function syncEditPath(raw: string): string {
   const suffixed = last.includes(".");
   if (!suffixed || STATE_FILE_SUFFIX.test(last)) return `workflows/${path}`;
   return path;
+}
+
+/** How deep a workflow that answers a call may ask another: a family that reaches itself ends here. */
+const MAX_CALLED = 5;
+
+/** The workflows above this task that each answer a call of the one before, outermost first. */
+function calledFrom(project: Project, taskId: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (let meta = project.tasks.tryRead(taskId); meta?.named?.call !== undefined && meta.origin !== undefined && !seen.has(meta.id); meta = project.tasks.tryRead(meta.origin.taskId)) {
+    seen.add(meta.id);
+    out.unshift(meta.workflow);
+  }
+  return out;
 }
 
 /** A workflow's signature as a page shows it: what each input is for, and what it is when nobody says, in its schema. */
@@ -8558,12 +8576,13 @@ export class AppService {
         askedBy: isConversation(started.meta) ? { kind: "person" } : { kind: "workflow", name: started.bundle.rootId },
         ...(isConversation(started.meta) ? { chat: { open, taskId } } : {}),
         ...(started.meta.named?.steps !== undefined ? { unsaid: started.meta.named.steps } : {}),
+        calls: { open, taskId, ...(fakeSource !== undefined ? { fake: fakeSource } : {}) },
       }),
       // The DEFAULT executor's tree, resolved from what this machine can actually do. The startup
       // check is what makes that adaptive: without it a derived route lands on whichever adapter is
       // listed first, installed or not, and the run fails at its first prompt with a spawn error
       // rather than at its start with a legible one.
-      tree: this.defaultTree(config, started.bundle, fakeRules !== undefined, opts.secrets).prompt,
+      tree: this.defaultTree(config, started.bundle, fakeRules !== undefined, opts.secrets, true, fakeRules !== undefined ? undefined : this.namedWorkflows(open).map((one) => one.id)).prompt,
     });
     // Partial answers, forwarded as they arrive. The transports already stream and nothing consumed
     // it; hw does not drain the prompt handle's events, so this is the single consumer that contract
@@ -9652,7 +9671,7 @@ export class AppService {
    * conversation already holds, so a message taken back takes back what it told.
    */
   private withNamedRunsOf(open: ProjectSession, taskId: string, message: string): string {
-    const runs = open.project.tasks.list().filter((meta) => meta.named !== undefined && meta.origin?.kind === "started" && meta.origin.taskId === taskId);
+    const runs = open.project.tasks.list().filter((meta) => meta.named !== undefined && meta.named.call === undefined && meta.origin?.kind === "started" && meta.origin.taskId === taskId);
     if (runs.length === 0) return message;
     const told = (this.wholeThread({ taskId, project: this.refOfSession(open) })?.session.turns ?? []).flatMap((turn) => (turn.role === "user" && typeof turn.text === "string" ? [turn.text] : [])).join("\n");
     const notes = runs.map((meta) => this.namedRunNote(open, meta)).filter((note) => !toldOf(told, note));
@@ -15496,11 +15515,13 @@ export class AppService {
      * somebody starts it, not by leaving the chat panel unable to describe itself.
      */
     refuse = true,
+    /** The workflows a state's model may name, where the run can start them. */
+    workflows?: readonly string[],
   ): JairaOperationNode {
     // The agents the last check found down keep their routes, refused with why (`JairaAgentNode.unavailable`).
     // Before the first check nothing is down: the optimistic reading `stateViewOptions` takes, for the
     // same reason — refusing over a check that never ran is worse than the failure it would prevent.
-    return defaultExecutorTree(config, bundle, { fake, secrets, refuse, unavailable: downAgentsOf(this.availability.executors) });
+    return defaultExecutorTree(config, bundle, { fake, secrets, refuse, unavailable: downAgentsOf(this.availability.executors), ...(workflows !== undefined ? { workflows } : {}) });
   }
 
   /**
@@ -20013,6 +20034,8 @@ export class AppService {
       chat?: { open: ProjectSession; taskId: string };
       /** What its calls are asked with where they say nothing themselves. */
       unsaid?: Record<string, unknown>;
+      /** The run these calls are of, whose calls a workflow may answer (decision 0041 §8); and its script, which scripts that workflow too. */
+      calls?: { open: ProjectSession; taskId: string; fake?: JsonValue | FakeRule[] };
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
       onOutcome?: AgentOutcomeObserver;
     } = {},
@@ -20024,7 +20047,13 @@ export class AppService {
     definitions?: JairaConfigOf["executors"];
     memoCache?: MemoCache;
   } {
-    if (opts.fake) return {};
+    const { calls } = opts;
+    let listed: string[] | undefined;
+    const workflows = (): string[] => (listed ??= this.namedWorkflows(calls!.open).map((one) => one.id));
+    const names = (): Names => (opts.chat !== undefined ? this.chatNamesOf(opts.chat.open) : { ...namesIn(config), ...(calls !== undefined ? { workflows: workflows() } : {}) });
+    const answering = calls !== undefined ? { workflows: this.workflowPort(calls) } : {};
+    const facts = (): Facts => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy);
+    if (opts.fake) return calls === undefined ? {} : { names: { names, facts, ...answering } };
     return {
       router: modelRouterOptions(config.models, opts.secrets ?? this.secretResolver()),
       // A router that may start a `llama-server` is kept until what it serves is not served (`keepRouter`).
@@ -20054,8 +20083,9 @@ export class AppService {
       // run — every CONFIGURED route, judged by the last check — and what each account has left.
       names: {
         ...(opts.unsaid !== undefined ? { unsaid: () => opts.unsaid! } : {}),
-        names: () => (opts.chat !== undefined ? this.chatNamesOf(opts.chat.open) : namesIn(config)),
-        facts: () => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy),
+        names,
+        facts,
+        ...answering,
         ...(opts.chat !== undefined ? this.typedCalls(opts.chat.open, opts.chat.taskId) : {}),
       },
       // The named stacks. Each becomes a route keyed by its name, so a state naming `review/…` gets
@@ -20063,6 +20093,76 @@ export class AppService {
       ...(Object.keys(config.executors).length > 0 ? { definitions: config.executors } : {}),
       ...(opts.memoCache !== undefined ? { memoCache: opts.memoCache } : {}),
     };
+  }
+
+  /** What answers a run's call whose name comes to a workflow (decision 0041 §8). */
+  private workflowPort(calls: { open: ProjectSession; taskId: string; fake?: JsonValue | FakeRule[] }): WorkflowPort {
+    return {
+      signatureOf: (workflow) => this.signatureOf(calls.open, workflow)?.signature,
+      run: (ask, ctx, signal) => this.answerWithWorkflow(calls, ask, ctx, signal),
+      evaluate: (expression, scope) => evaluateExpression(expression, scope),
+    };
+  }
+
+  /**
+   * Run a workflow to answer one call of a run: a task of its own, filed under the step that asked, in that
+   * step's folder. The run waits for it, and stops it when it is stopped. The task is the record of the call:
+   * made again by a run taken up after a stop, the call finds the task it started, and goes on with it.
+   */
+  private async answerWithWorkflow({ open, taskId, fake }: { open: ProjectSession; taskId: string; fake?: JsonValue | FakeRule[] }, ask: WorkflowAsk, ctx: ExecServices, signal: AbortSignal): Promise<WorkflowEnd> {
+    const { project } = open;
+    const fail = (reason: string): WorkflowEnd => ({ failure: { classification: "permanent", reason } });
+    const at = ctx.scope !== undefined ? callingStateOf(project, taskId, ctx.scope.instanceId, { root: true }) : undefined;
+    if (at === undefined) return fail(`'${ask.asked}' is the workflow '${ask.workflow}', and this call is no step of a run that could start it`);
+    if (project.tasks.tryRead(taskId)?.simulation !== undefined) return fail(`'${ask.workflow}' was not started: a simulation's pass starts nothing`);
+    const call = { instanceId: at.instanceId, site: ctx.scope!.sequence, asked: ask.asked };
+    let child = calledTaskOf(project, taskId, call, ask.workflow);
+    if (child === undefined) {
+      const above = calledFrom(project, taskId);
+      if (above.length >= MAX_CALLED) return fail(`'${ask.asked}' is asked inside itself: ${[...above, ask.workflow].join(", then ")}. A workflow may ask others ${MAX_CALLED} deep`);
+      child = createTask(project, {
+        title: ask.workflow,
+        workflow: ask.workflow,
+        ...(Object.keys(ask.inputs).length > 0 ? { inputs: ask.inputs, inputProvenance: Object.fromEntries(Object.keys(ask.inputs).map((name) => [name, { via: "bound" as const }])) } : {}),
+        named: { message: ask.message, call, ...(ask.output !== undefined ? { output: ask.output } : {}), ...(Object.keys(ask.steps).length > 0 ? { steps: ask.steps } : {}) },
+        origin: { kind: "started", taskId, key: at.key, ...(at.occurrence !== 0 ? { occurrence: at.occurrence } : {}), index: Math.abs(call.site), state: { stateId: at.stateId, path: at.path } },
+      });
+    }
+    const childId = child.id;
+    mirrorStarted(project, taskId, at, child);
+    this.publishFor(open, { type: "store:invalidate", scope: "task", taskId });
+    this.publishFor(open, { type: "store:invalidate", scope: "tasks" });
+    this.publishFor(open, { type: "store:invalidate", scope: "board" });
+    let row = project.runtime.get(childId);
+    if (row === undefined) return fail(`the task '${childId}' that was answering this is gone`);
+    // One that failed or was stopped goes on from where it was, as this run does.
+    if (row.status !== "completed") {
+      if (row.status !== "running" && row.status !== "stopping") {
+        try {
+          await this.startMadeTask(open, childId, fake !== undefined ? { fake } : {});
+          this.log({ level: "info", source: "run", message: `started ${ask.workflow} (${childId}) to answer '${ask.asked}' for ${taskId}`, project: open.key, taskId });
+        } catch (e) {
+          const reason = (e as Error).message;
+          this.failUnstartedChild(open, taskId, childId, reason);
+          return fail(`${ask.workflow} could not start: ${reason}`);
+        }
+      }
+      // The app closing suspends both: only a stop of this run is a stop of what answers it.
+      const stop = (): void => {
+        if (!open.closing) this.cancelTaskIn(open, childId);
+      };
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+      try {
+        row = await this.waitForTask(open, childId, signal);
+      } finally {
+        signal.removeEventListener("abort", stop);
+      }
+    }
+    const end = terminationOf(row);
+    if (end.outcome === "success") return { outputs: end.outputs ?? {} };
+    if (end.outcome === "canceled") return fail(`${ask.workflow} was stopped`);
+    return { failure: { ...(end.failure ?? { classification: "permanent" as const }), reason: `${ask.workflow} failed: ${end.failure?.reason ?? row.status}` } };
   }
 
   /**

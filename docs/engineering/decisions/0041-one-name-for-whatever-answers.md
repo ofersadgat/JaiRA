@@ -159,7 +159,7 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - Facts are a port the host fills: tokens going in, what comes with it, allowance left, graphics card, online, who
   asks, what just failed, what can answer here. One that is unknown never matches, and is reported as unknown.
 - The result carries its trace: each field, and the name that set it.
-- A name that comes to a workflow is refused here, by a clear message, until step 8.
+- A name that comes to a workflow is refused here, by a clear message, where the host gives no way to run one (step 8).
 - **Done when** a changed alias misses the memo, and a repair turn keeps its model while a fact changes.
 
 ### 3. The engines take it; presets move (JaiRA, Inklings, topodiff)
@@ -288,6 +288,24 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   `output` and is checked against the type.
 - A workflow that reaches a family that reaches it again is refused by depth.
 - **Done when** the same family gives the same answer from a chat, a step and a script.
+- **As built.** The trial asks a text family, since pictures come last; what answers a picture differs only in its type.
+- **How it is journaled.** The workflow is a task of its own, filed under the step that asked and working in that
+  step's folder. The task is the record of the call: `TaskMeta.named.call` keeps which call of which instance it
+  answers. A run stopped and taken up again makes the call once more, finds that task, and goes on with it, or reads
+  its answer if it ended meanwhile. Nothing of it is in the run's own journal but the mirrored entry and end that any
+  started task has.
+- Stopping the run stops what answers it. Closing the app stops neither: both go on when it opens.
+- `withNames` takes `workflows` (`WorkflowPort`: a signature, a run, and how `output` is worked out). The answer is
+  checked against the type asked: text must be text; for a shape, the value, the workflow's only output, or the
+  value as the shape's only property. Such a call is never answered from the memo.
+- Five deep is the most: past it the call fails naming each workflow on the way.
+- A failure of the workflow is the step's failure, with its reason. One stopped by hand fails the step.
+- The command line's `jaira run` starts no workflow for a step: the call fails saying that the app does.
+- A scripted run (`fake`) follows a name that comes to a workflow, and no name that comes to a model.
+- In the window the call is a row with the task's own line under it (`InstanceNode.made.call`), so its question is
+  answered there, and Outputs → Who answered says "the workflow release/cover".
+- Script: `step-names.mts`, in both windows. Tests: `stepByWorkflow.test.ts`, and `askByNameReal.test.ts` against a
+  real server.
 
 ### 9. Comments (framework, Inklings)
 

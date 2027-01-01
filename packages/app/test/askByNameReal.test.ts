@@ -2,7 +2,7 @@
  * A chat message that starts with @s, all the way to a model: nothing scripted, a small server on this
  * machine standing for the `local` route. What it is sent is what the names promise (decision 0041 §6).
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import { CHAT_SESSION } from "../src/renderer/chatWorkflow";
 interface Asked {
   model: string;
   temperature?: number;
+  response_format?: unknown;
   messages: Array<{ role: string; content: unknown }>;
 }
 
@@ -33,7 +34,9 @@ beforeEach(async () => {
       if (!from.url!.endsWith("/chat/completions")) return void to.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "small" }, { id: "big" }] }));
       const call = JSON.parse(body) as Asked & { stream?: boolean };
       asked.push(call);
-      const says = `answer ${asked.length} from ${call.model}`;
+      const plain = `answer ${asked.length} from ${call.model}`;
+      // Asked for a shape, it answers in it.
+      const says = call.response_format === undefined ? plain : JSON.stringify({ notes: plain });
       const head = { id: "c", created: 1, model: call.model };
       const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
       if (call.stream !== true) return void to.setHeader("content-type", "application/json").end(JSON.stringify({ ...head, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: says }, finish_reason: "stop" }], usage }));
@@ -56,6 +59,7 @@ beforeEach(async () => {
         aliases: {
           small: { from: "local/small" },
           big: { from: "local/big", set: { temperature: 0.25 } },
+          noter: { from: { workflow: "release/notes" }, type: "text", set: { temperature: 0.75 }, output: ".outputs.notes" },
           checker: { from: { type: "text" }, set: { system: "You check claims.", prompt: "Check this first: {{text}}" } },
         },
       },
@@ -97,4 +101,25 @@ it("asks the model its names come to, with their settings, and its message witho
   const next = asked.at(-1)!;
   expect(next).toMatchObject({ model: "big", temperature: 0.25 });
   expect(said(next, "user").at(-1)).toContain("and this?");
+});
+
+it("a step's name that comes to a workflow asks that workflow's steps, with what the name says of them", { timeout: 90_000 }, async () => {
+  const text = { schema: { type: "string" } };
+  const states: Record<string, unknown> = {
+    "release/notes": { inputs: { request: text }, outputs: { notes: text }, environment: { model: "small" }, operation: { kind: "prompt", prompt: "NOTES: {{.inputs.request}}" } },
+    step: { outputs: { answer: text }, environment: { model: "noter" }, operation: { kind: "prompt", prompt: "The phone view." } },
+  };
+  for (const [id, state] of Object.entries(states)) {
+    const file = join(dir, ".jaira", "workflows", `${id}.json`);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify(state));
+  }
+  const { taskId } = service.createTask({ title: "A step", workflow: "step" });
+  await service.startTask({ taskId });
+  await eventually(() => ["completed", "failed"].includes(service.listTasks(dir).find((task) => task.taskId === taskId)!.status), "its end", 30_000);
+  expect(JSON.stringify(service.taskDetail(taskId).runs)).not.toContain("failure");
+  expect(asked.map((call) => [call.model, call.temperature])).toEqual([["small", 0.75]]);
+  expect(said(asked[0]!, "user").at(-1)).toContain("NOTES: The phone view.");
+  const project = (service as unknown as { session(): { project: { runtime: { get(id: string): { outputsJson?: string } } } } }).session().project;
+  expect(JSON.parse(project.runtime.get(taskId).outputsJson!)).toEqual({ answer: "answer 1 from small" });
 });

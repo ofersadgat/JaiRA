@@ -18,6 +18,10 @@ export interface Pane {
   clear(): Promise<void>;
   enter(): Promise<void>;
   press(text: string): Promise<void>;
+  /** The first place that reads so: a card on the board, above the strip that names it again. */
+  pressFirst(text: string): Promise<void>;
+  /** Something with no words of its own, by its label. */
+  pressLabel(label: string): Promise<void>;
   shows(text: string): Promise<boolean>;
   /** Whether it is there one time and no more. */
   once(text: string): Promise<boolean>;
@@ -55,6 +59,21 @@ export const electronPane = (app: App, chat: Chat): Pane => {
       await app.clickText(text);
       await settle(500);
     },
+    pressFirst: async (text) => {
+      const hit = await app.evaluate<boolean>(`(() => {
+        const has = (e) => e.textContent.includes(${JSON.stringify(text)});
+        const first = [...document.body.querySelectorAll("*")].find((e) => has(e) && ![...e.children].some(has) && e.getBoundingClientRect().width > 0);
+        first?.click();
+        return first !== undefined;
+      })()`);
+      if (!hit) throw new Error(`nothing to click reading "${text}"`);
+      await settle(500);
+    },
+    pressLabel: async (label) => {
+      const hit = await app.evaluate<boolean>(`(() => { const e = [...document.querySelectorAll('[aria-label="${label}"], [title="${label}"]')].find((one) => one.getBoundingClientRect().width > 0); e?.click(); return e !== undefined; })()`);
+      if (!hit) throw new Error(`nothing labelled "${label}"`);
+      await settle(500);
+    },
     shows: (text) => app.evaluate<boolean>(says(text)),
     once: async (text) => (await app.evaluate<number>(`document.body.innerText.split(${JSON.stringify(text)}).length`)) === 2,
     labelled: (label) => app.evaluate<boolean>(`[...document.querySelectorAll('[aria-label="${label}"]')].some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && e.closest('[aria-hidden="true"]') === null; })`),
@@ -82,6 +101,14 @@ export const nativePane = (n: NativeApp, chat: Chat): Pane => ({
   enter: () => n.key(13),
   press: async (text) => {
     await n.press({ text });
+    await settle(500);
+  },
+  pressFirst: async (text) => {
+    await n.press({ text, nth: 0 });
+    await settle(500);
+  },
+  pressLabel: async (label) => {
+    await n.press({ label });
     await settle(500);
   },
   shows: (text) => n.shows(text),

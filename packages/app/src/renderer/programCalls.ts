@@ -92,6 +92,8 @@ export interface ProgramCall {
   result?: JsonValue;
   error?: JsonValue;
   status: string;
+  /** The task whose workflow answers it, where the name it asked came to one (`InstanceNode.made.call`). */
+  startedTask?: string;
   present?: CallPresentation;
 }
 
@@ -139,6 +141,7 @@ function callsOf(node: InstanceNode, records: Readonly<Record<string, OperationR
     const present = presentationOf([...path, node.present, said?.present]);
     // A state that is one call is named by its state; one of several, by what the script called it.
     const named = single ? (node.label ?? said?.label ?? labelOfState(node)) : (said?.label ?? node.label);
+    const startedTask = node.children.find((child) => child.made?.call === call.operationId)?.made!.taskId;
     return {
       instanceId: node.instanceId,
       operationId: call.operationId,
@@ -151,6 +154,7 @@ function callsOf(node: InstanceNode, records: Readonly<Record<string, OperationR
       ...(answer !== undefined ? { result: answer } : {}),
       ...(read.error !== undefined ? { error: read.error } : {}),
       status: read.status,
+      ...(startedTask !== undefined ? { startedTask } : {}),
       ...(present !== undefined ? { present } : {}),
     };
   });
@@ -216,6 +220,7 @@ function toolOf(call: ProgramCall, name: string = call.label): ToolEntry {
     at: call.at,
     name,
     fn: call.fn,
+    ...(call.startedTask !== undefined ? { startedTask: call.startedTask } : {}),
     summary: firstArgOf(call.args),
     args: call.args as JsonValue,
     ...(call.error !== undefined ? { result: call.error } : call.result !== undefined ? { result: call.result } : {}),
@@ -242,7 +247,8 @@ function entriesOfCall(call: ProgramCall, entry: RendererEntry, says: (text: str
     }
     case "conversation": {
       // The thread's reply: its prompt is a message the thread holds, and what it added is the thread's.
-      const prompt = call.args["prompt"];
+      // One a workflow answers is a row whatever the thread says: the task it started is drawn under it.
+      const prompt = call.startedTask === undefined ? call.args["prompt"] : undefined;
       if (typeof prompt === "string" && says(prompt)) return everyStep ? [toolOf(call)] : [];
       // A call of its own — a check, a classifier: a row, with what it answered.
       return [toolOf(call)];

@@ -132,6 +132,8 @@ export interface ToolEntry {
    * `name` is the tool.
    */
   fn?: string;
+  /** The task whose workflow answers this call, where the name it asked came to one (decision 0041 §8): drawn under it. */
+  startedTask?: string;
   /** The first argument worth showing on the collapsed line — a path, a command. */
   summary: string;
   ok?: boolean;

@@ -407,7 +407,7 @@ function Tool({ entry: held, about, open, sidechainOf, onOpenSidechain, artifact
   const entry: ToolEntry = unasked ? { ...held, ...(args !== undefined ? { args } : {}), ...(result !== undefined ? { result } : {}) } : held;
   const { running, unanswered, pathMime } = line;
   // A task of its own the call made: its host draws the task's line, and the row's press opens it.
-  const started = startedHost !== undefined && line.shown === "outcome" ? startedTaskOf(entry.name, entry.result, artifacts?.taskId) : undefined;
+  const started = startedHost === undefined ? undefined : (entry.startedTask ?? (line.shown === "outcome" ? startedTaskOf(entry.name, entry.result, artifacts?.taskId) : undefined));
   const startedLine = started !== undefined ? startedHost!(started, nest) : undefined;
   // How long a call has been going, from when it was made: its own row says it wherever it is drawn, a
   // subagent's conversation included. Not a call held for permission, which has not started; nor one whose
@@ -501,8 +501,8 @@ function Tool({ entry: held, about, open, sidechainOf, onOpenSidechain, artifact
         </>
       );
     }
+    if (startedLine !== undefined) return startedLine;
     if (line.shown === "outcome") {
-      if (startedLine !== undefined) return startedLine;
       const outcome = workflowOutcomeOf(entry.result!);
       return outcome === undefined ? null : <OutcomeNote outcome={outcome} />;
     }

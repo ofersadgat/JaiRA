@@ -78,7 +78,7 @@ The task view models are the JSON shapes in `@jaira/shared` `view.ts` that task 
 | `endedAt` | number | no | when it terminated; cleared when a re-stated entry revives it |
 | `inputs` | object of JSON values | no | the resolved inputs from `instance.entered`, unwrapped |
 | `inputProvenance` | object of `InputProvenance` | no | per name in `inputs`, how it was settled: `{via: "bound", "inferred" or "asked", confidence?, from?}`. The root's is the task file's; a child's reads `bound`, except what a directed transition handed it |
-| `made` | `{taskId, kind: "split", "task" or "adopt"}` | no | the task this node's element became, or the task adopted as this child; such a node has no operation and no children |
+| `made` | `{taskId, kind: "split", "task", "adopt" or "started", call?}` | no | the task this node's element became, the task adopted as this child, or one this state started; such a node has no operation and no children. `call` is the record of the call it answers, where a name that call asked came to a workflow |
 | `label` | string | no | the state's `label` resolved against `inputs`, or a settled computed `label` |
 | `address` | `AddressStep` array | no | the node's position from the root |
 | `calls` | `OperationCall` array | no | every `operation.dispatched`, in order, once per operation id |

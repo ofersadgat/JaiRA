@@ -108,9 +108,10 @@ const unwrapped = (value: unknown): unknown => (value !== null && typeof value =
 /**
  * Who called: the instance `instanceId` in `taskId`'s journal — its key under the root (the
  * automation), its path, its state, which entry of that key it is, and the event it was entered with.
- * `undefined` when the journal holds no entry for it (a call no engine dispatched).
+ * `undefined` when the journal holds no entry for it (a call no engine dispatched), and for the root
+ * itself, which has no key: `root` names it by its state.
  */
-export function callingStateOf(project: Project, taskId: string, instanceId: string): CallingState | undefined {
+export function callingStateOf(project: Project, taskId: string, instanceId: string, options: { root?: boolean } = {}): CallingState | undefined {
   const entered = new Map<string, { parent?: string; key?: string; stateId: string; inputs?: Record<string, unknown> }>();
   const counts = new Map<string, number>();
   let occurrence = 0;
@@ -132,6 +133,7 @@ export function callingStateOf(project: Project, taskId: string, instanceId: str
     if (event.instanceId === instanceId) occurrence = n;
   }
   const own = entered.get(instanceId);
+  if (own !== undefined && own.key === undefined && own.parent === undefined && options.root === true) return { instanceId, key: own.stateId.split("/").pop()!, path: "", stateId: own.stateId, occurrence: 0 };
   if (own?.key === undefined) return undefined;
   const steps: string[] = [];
   for (let at: string | undefined = instanceId; at !== undefined; at = entered.get(at)?.parent) {
@@ -156,6 +158,18 @@ export function startedTaskOf(project: Project, eventsTaskId: string, at: Pick<S
     const by = meta.startedBy;
     return by?.by === "events" && by.fromTask === eventsTaskId && by.state !== undefined && by.state.key === at.key && by.state.occurrence === at.occurrence && by.state.call === at.call;
   });
+}
+
+/**
+ * The workflow already started to answer this call of `taskId` (decision 0041 §8): the same instance, the same
+ * call of it, the same workflow. What a run taken up again finds when it makes the call once more. The newest,
+ * where a call was made with other names since.
+ */
+export function calledTaskOf(project: Project, taskId: string, call: { instanceId: string; site: number }, workflow: string): TaskMeta | undefined {
+  return project.tasks
+    .list()
+    .filter((meta) => meta.origin?.kind === "started" && meta.origin.taskId === taskId && meta.workflow === workflow && meta.named?.call?.instanceId === call.instanceId && meta.named.call.site === call.site)
+    .at(-1);
 }
 
 /**

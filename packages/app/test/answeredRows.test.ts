@@ -20,6 +20,9 @@ describe("who answered", () => {
       { asked: "coder", model: "gpt-5.6-terra", calls: 2, why: ["coder, line 1: claude-opus-5-5 can't answer here: signed out", "coder, line 2: coder_gpt", "reasoning from coder_gpt"] },
     ]);
   });
+  it("names the workflow where one answered in a model's place", () => {
+    expect(answeredRowsOf([call({ asked: "writer", workflow: "release/notes", from: { model: "release_notes" }, picks: [] })])).toEqual([{ asked: "writer", model: "the workflow release/notes", calls: 1, why: [] }]);
+  });
   it("keeps apart two calls one name sent to different models", () => {
     expect(answeredRowsOf([call(coder), call({ asked: "coder", model: "claude-opus-5-5", from: {}, picks: [] })]).map((row) => row.model)).toEqual(["gpt-5.6-terra", "claude-opus-5-5"]);
   });

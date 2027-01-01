@@ -773,9 +773,20 @@ function markMade(project: Project, taskId: string, nodes: readonly InstanceNode
       continue;
     }
     if (node.operation !== undefined || !isTaskId(node.instanceId)) continue;
-    const origin = project.tasks.tryRead(node.instanceId)?.origin;
-    if (origin?.taskId === taskId && origin.kind !== "compare") node.made = { taskId: node.instanceId, kind: origin.kind };
+    const meta = project.tasks.tryRead(node.instanceId);
+    const origin = meta?.origin;
+    if (origin?.taskId !== taskId || origin.kind === "compare") continue;
+    const call = meta!.named?.call !== undefined ? recordOfCall(project, taskId, meta!.named.call) : undefined;
+    node.made = { taskId: node.instanceId, kind: origin.kind, ...(call !== undefined ? { call } : {}) };
   }
+}
+
+/** The record of the call an instance made at a site, the newest where it was made again. */
+function recordOfCall(project: Project, taskId: string, { instanceId, site }: { instanceId: string; site: number }): string | undefined {
+  const row = project.db
+    .prepare("SELECT id FROM operation_records WHERE task_id = ? AND instance_id = ? AND sequence = ? ORDER BY started_at DESC, rowid DESC LIMIT 1")
+    .get(taskId, instanceId, site) as { id: string } | undefined;
+  return row?.id;
 }
 
 /**
