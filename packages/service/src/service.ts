@@ -66,7 +66,7 @@ import { failureOf, hostFunction, promptOp, type ExecServices, type FunctionInpu
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { fillInputs, movedBy, readAnswer, readMentions, readOutput, resolveNames, splitField, stackText, tryNames, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
+import { fillInputs, movedBy, readAnswer, readMentions, readOutput, resolveNames, speechAnswers, speechCall, speechUsed, splitField, stackText, tryNames, typeOfStack, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -817,6 +817,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   openrouter: "OpenRouter",
   local: "Local server",
   embedded: "Local models",
+  speech: "this machine",
 };
 import { ANSWERABLE_COMPONENTS, createWorkflowHost, type StartChildRequest, type StartChildResult } from "./workflowHost";
 import { EventsSupervisor } from "./eventsSupervisor";
@@ -1000,7 +1001,7 @@ import { Replicator } from "./replicator";
 import { SettingsSync, type SettingsSyncPorts, type SyncSecretStore } from "./settingsSync";
 import { loginStateOf, nativeAgentLogins, watchAgentLogins, type AgentLoginStore } from "@mist-weaver-framework/connections/agent-logins";
 import { installGitCli, probeGitCli } from "@mist-weaver-framework/connections/agent-install";
-import { EngineStore, freePort, SpeechEngineStore, createSpeechRouter, type ServeProfile, type SpeechConfig, type SpeechEngineKind, type SpeechRoute, type SpeechRouter, type SpeechTask } from "@declarative-ai/llm/engines";
+import { EngineStore, freePort, SpeechEngineStore, createSpeechRouter, speechMissing, type ServeProfile, type SpeechConfig, type SpeechEngineKind, type SpeechRoute, type SpeechRouter, type SpeechTask } from "@declarative-ai/llm/engines";
 import { ServedRouters, servedKeyOf, type ModelRouter } from "@declarative-ai/llm";
 import { isRouteEnabled } from "@declarative-ai/llm/models-config";
 import {
@@ -1022,7 +1023,8 @@ import {
   speechEngineToUse,
   speechEngineSubjectOf,
   speechModelSubjectOf,
-  speechRouteForModel,
+  speechRoutesWith,
+  speechSettingsFor,
   speechViewOf,
   type EnginesFound,
   type EnginesView,
@@ -9346,7 +9348,7 @@ export class AppService {
   private modelAvailabilityFor(config: JairaConfigOf, secrets: SecretResolver): (model: string) => ModelAvailability {
     const configured = defaultExecutorTree(config, { rootId: "names", states: {} }, { secrets, refuse: false }).prompt;
     const health = routeHealthOf(this.availability);
-    return (model) => modelAvailabilityIn(configured, model, health);
+    return (model) => speechAnswers(model, config.models.speech, speechMissing) ?? modelAvailabilityIn(configured, model, health);
   }
 
   /** The `model` a stored record's output names, or undefined. */
@@ -9724,6 +9726,7 @@ export class AppService {
       loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
       routes: [...(names.routes ?? [])],
       models: [...(names.models ?? [])],
+      other: now.flatMap(([name]) => ((typeOfStack(name, names) ?? "text") === "text" ? [] : [name])),
       workflows: this.namedWorkflows(open).map((one) => {
         const read = this.signatureOf(open, one.id);
         return { ...one, inputs: Object.keys(read?.signature.inputs ?? {}).length, ...(request.signatures === true && read !== undefined ? { signature: saidSignature(read) } : {}) };
@@ -16445,12 +16448,12 @@ export class AppService {
   // --- speech: dictation and reading aloud (Settings → Models → Library) ----------------------
   //
   // whisper.cpp's and audio.cpp's servers here, the builds to install, the curated speech models in
-  // Hugging Face's cache and the routes that serve each task are the framework's (`lookAtSpeech`,
-  // `speechViewOf`, `speechRouteForModel`, over `@declarative-ai/llm/engines`), the same as Inklings'
+  // Hugging Face's cache and what putting one on a task writes are the framework's (`lookAtSpeech`,
+  // `speechViewOf`, `speechSettingsFor`, over `@declarative-ai/llm/engines`), the same as Inklings'
   // page. JaiRA says where its own speech builds go, runs an install or a download as one of its jobs,
-  // writes `models.speech.<task>` through its own settings write, and keeps ONE speech router — which
-  // starts each route's server on its first call and stops it when idle — closed when the speech routes
-  // change and when the engine closes.
+  // writes `models` through its own settings write, and keeps ONE speech router — which starts each
+  // model's server on its first call and stops it when idle — closed when `models.speech` changes and
+  // when the engine closes. Which model answers is what the family `transcribe` or `speak` comes to.
 
   /** What the last look at the speech engines found: what an install, a use or a download names a build, an engine or a model from. */
   private speechFound: SpeechFound | undefined;
@@ -16464,15 +16467,16 @@ export class AppService {
     return join(this.enginesDirectory(), "speech");
   }
 
-  /** The speech routes a project's settings say (the focused project's when none is named). */
-  private speechConfigOf(project?: string): SpeechConfig {
+  /** The speech models a project's settings serve (the focused project's when none is named), and the names there are. */
+  private speechIn(project?: string): { config: JairaConfigOf; speech: SpeechConfig; names: Names } {
     const config = project === undefined ? this.effectiveConfig() : (this.readConfig(project).effective as unknown as JairaConfigOf);
-    return config.models.speech ?? {};
+    return { config, speech: config.models.speech ?? {}, names: namesIn(config) };
   }
 
   /** The page's speech part from what was found: what serves each task is a project's settings'. */
   private speechViewFor(found: SpeechFound, project?: string): SpeechView {
-    return speechViewOf(found, this.speechConfigOf(project), { app: "JaiRA" });
+    const { speech, names } = this.speechIn(project);
+    return speechViewOf(found, speech, { app: "JaiRA", names });
   }
 
   /** What the last speech look found, or a refusal to act on a look not yet taken. */
@@ -16566,86 +16570,112 @@ export class AppService {
 
   /**
    * Delete a speech model found here (by its entry) from Hugging Face's cache, whole or in part. The
-   * framework refuses, in a sentence, one not here and one a route of `project`'s settings serves; JaiRA
-   * says it as its refusal. The speech engines are looked at again after.
+   * framework refuses, in a sentence, one not here and one that dictation or reading aloud comes to in
+   * `project`'s settings; JaiRA says it as its refusal. It is then served no more, in any layer.
    */
   async removeSpeechModel(request: { model: string; project?: string }): Promise<SpeechView> {
     const found = this.lookedAtSpeech();
+    const { speech, names } = this.speechIn(request.project);
     try {
-      await removeSpeechModelOf(found, request.model, { speech: this.speechConfigOf(request.project) });
+      await removeSpeechModelOf(found, request.model, { speech, names });
     } catch (e) {
       throw this.refusal("speech", e instanceof Error ? e.message : String(e));
     }
+    for (const [name, route] of Object.entries(speech)) if (route?.entry === request.model) this.writeSpeechRoute(name, undefined, request.project);
     return this.probeSpeech(request.project !== undefined ? { project: request.project } : {});
   }
 
   /**
-   * Serve dictation (`transcribe`) or reading aloud (`speak`) with a model found here, by its path, and
-   * the engine in use for its kind, or (`null`) stop: `models.speech.<task>` written into `layer` through
-   * {@link writeConfig} as any other setting is, on the port the route already used, else one nothing
-   * holds. The speech server started for the route before stops with the write (`letGoOfChangedSpeech`).
+   * Put a model found here, by its path, on dictation (`transcribe`) or reading aloud (`speak`), or (`alias`)
+   * only make an alias of it, or (`null`) have nothing do the task: written into `layer`'s `models` through
+   * {@link writeConfig} as any other setting is. It is served with the engine in use for its kind, on the
+   * port it already used, else one nothing holds.
    */
-  async useSpeech(request: { task: SpeechTask; model: string | null; voice?: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
-    if (request.task !== "transcribe" && request.task !== "speak") throw this.refusal("speech", "`task` is transcribe or speak");
+  async useSpeech(request: { task: SpeechTask; model: string | null; voice?: string; alias?: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
+    const { task, model, voice, alias, layer } = request;
+    if (task !== "transcribe" && task !== "speak") throw this.refusal("speech", "`task` is transcribe or speak");
     const found = this.lookedAtSpeech();
-    let route: SpeechRoute | undefined;
-    if (request.model !== null && request.model !== "") {
-      if (typeof request.model !== "string") throw this.refusal("speech", "a speech route names its model by its path");
-      const was = this.speechConfigOf(request.project)[request.task];
-      const port = (was !== undefined ? portOfUrl(was.baseURL) : undefined) ?? (await freePort());
-      try {
-        route = await speechRouteForModel(found, request.model, request.task, { port, directory: this.speechDirectory(), ...(typeof request.voice === "string" && request.voice !== "" ? { voice: request.voice } : {}) });
-      } catch (e) {
-        throw this.refusal("speech", e instanceof Error ? e.message : String(e));
-      }
+    const { speech, names } = this.speechIn(request.project);
+    if (model === null || model === "") {
+      if (!this.writeModels(layer, { families: { [task]: undefined } }, request.project) && names.families?.[task] !== undefined)
+        throw this.refusal("speech", `${task === "speak" ? "reading aloud" : "dictation"} is not set in the settings being edited: stop it in the ones that set it`);
+      // What is running for it need not wait to be idle; the other starts again when asked.
+      await this.stopSpeech();
+      return this.speechViewFor(found, request.project);
     }
-    const project = request.project !== undefined ? { project: request.project } : {};
-    const doc = this.readConfig(request.project)[request.layer];
-    const next = withSpeechRoute(doc, request.task, route);
-    if (JSON.stringify(next) !== JSON.stringify(doc ?? {})) this.writeConfig({ layer: request.layer, ...project, config: next });
+    if (typeof model !== "string") throw this.refusal("speech", "a speech model is named by its path");
+    if (alias !== undefined && [names.aliases, names.families].some((block) => block !== undefined && Object.hasOwn(block, alias))) throw this.refusal("speech", `'${alias}' is a name already`);
+    try {
+      const write = await speechSettingsFor(found, { task, model, ...(typeof voice === "string" && voice !== "" ? { voice } : {}), ...(alias !== undefined ? { alias } : {}) }, { speech, names, ...this.speechServing() });
+      this.writeModels(layer, { ...write }, request.project);
+    } catch (e) {
+      throw this.refusal("speech", e instanceof Error ? e.message : String(e));
+    }
     return this.speechViewFor(found, request.project);
+  }
+
+  /** Where a speech model is served from, and on which port: the one it used, else one nothing holds. */
+  private speechServing(): { directory: string; port: (was: SpeechRoute | undefined) => number | Promise<number> } {
+    return { directory: this.speechDirectory(), port: (was) => portOfUrl(was?.baseURL) ?? freePort() };
+  }
+
+  /** Write entries of `models`' blocks into a layer, each whole (`undefined` takes one out). False when it said so already. */
+  private writeModels(layer: ConfigLayer, blocks: Record<string, Record<string, unknown> | undefined>, project?: string): boolean {
+    const doc = this.readConfig(project)[layer];
+    const next = withModelEntries(doc, blocks);
+    if (JSON.stringify(next) === JSON.stringify(doc ?? {})) return false;
+    this.writeConfig({ layer, ...(project !== undefined ? { project } : {}), config: next });
+    return true;
+  }
+
+  /** Say a served speech model again, or (`undefined`) no more, in every layer that says it. */
+  private writeSpeechRoute(name: string, route: SpeechRoute | undefined, project?: string): void {
+    const view = this.readConfig(project);
+    for (const layer of CONFIG_LAYERS) {
+      const said = (view[layer] as { models?: { speech?: Record<string, unknown> } } | null)?.models?.speech;
+      if (said !== undefined && Object.hasOwn(said, name)) this.writeModels(layer, { speech: { [name]: route } }, project);
+    }
   }
 
   /**
    * Serve a kind with this speech engine (`store:<id>` or `path:<absolute path>`, as the page names it)
-   * from now on: the store records it, and a speech route of that kind is written again with it, in
-   * `layer`, so its next call starts the engine chosen.
+   * from now on: the store records it, and each speech model of that kind is said again with it, where
+   * it is said, so its next call starts the engine chosen.
    */
   async useSpeechEngine(request: { engine: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
     const chosen = await speechEngineToUse(this.lookedAtSpeech(), request.engine).catch((e: unknown) => {
       throw this.refusal("speech", e instanceof Error ? e.message : String(e));
     });
     await new SpeechEngineStore({ directory: this.speechDirectory() }).use(chosen.kind, chosen.inUse);
-    const project = request.project !== undefined ? { project: request.project } : {};
-    let view = await this.probeSpeech(project);
-    const routes = this.speechConfigOf(request.project);
-    for (const task of ["transcribe", "speak"] as const) {
-      const route = routes[task];
-      if (route?.kind !== chosen.kind) continue;
-      view = await this.useSpeech({ task, model: route.model, ...(route.voice !== undefined ? { voice: route.voice } : {}), layer: request.layer, ...project });
+    await this.probeSpeech(request.project !== undefined ? { project: request.project } : {});
+    const { speech } = this.speechIn(request.project);
+    try {
+      for (const [name, route] of Object.entries(await speechRoutesWith(this.lookedAtSpeech(), chosen.kind, { speech, ...this.speechServing() }))) this.writeSpeechRoute(name, route, request.project);
+    } catch (e) {
+      throw this.refusal("speech", e instanceof Error ? e.message : String(e));
     }
-    return view;
+    return this.speechViewFor(this.lookedAtSpeech(), request.project);
   }
 
-  /** Remove a speech engine JaiRA installed. Only JaiRA's own, and not while a speech route serves with it. */
+  /** Remove a speech engine JaiRA installed. Only JaiRA's own, and not while what dictation or reading aloud comes to is served with it. */
   async removeSpeechEngine(request: { engine: string; project?: string }): Promise<SpeechView> {
     const key = request.engine;
     if (typeof key !== "string" || !key.startsWith("store:") || key.length === "store:".length) throw this.refusal("speech", `${key} was not installed by JaiRA, so it is not removed from here`);
     const id = key.slice("store:".length);
     const kind = this.lookedAtSpeech().installed?.find((one) => one.id === id)?.build.kind;
     const folder = join(this.speechDirectory(), id);
-    const serving = Object.values(this.speechConfigOf(request.project)).some((route) => route !== undefined && route.kind === kind && route.serve.command.startsWith(folder));
-    if (serving) throw this.refusal("speech", "it serves dictation or reading aloud: stop that first");
+    const { speech, names } = this.speechIn(request.project);
+    const serves = (["transcribe", "speak"] as const).filter((task) => speechUsed(task, names).models.some((name) => speech[name]?.kind === kind && speech[name]?.serve.command.startsWith(folder) === true));
+    if (serves.length > 0) throw this.refusal("speech", `it serves ${serves.map((task) => (task === "speak" ? "reading aloud" : "dictation")).join(" and ")}: stop that first`);
     await new SpeechEngineStore({ directory: this.speechDirectory() }).remove(id);
     return this.probeSpeech(request.project !== undefined ? { project: request.project } : {});
   }
 
   /** The speech router for these routes: the one kept when they are the same, else a new one, the old one closed. */
-  private async speechRouterFor(config: SpeechConfig): Promise<SpeechRouter | undefined> {
+  private async speechRouterFor(config: SpeechConfig): Promise<SpeechRouter> {
     const key = JSON.stringify(config);
     if (this.speech?.key === key) return this.speech.router;
     await this.stopSpeech();
-    if (config.transcribe === undefined && config.speak === undefined) return undefined;
     this.speech = { key, router: createSpeechRouter(config) };
     return this.speech.router;
   }
@@ -16659,7 +16689,7 @@ export class AppService {
 
   /**
    * After a settings write: the kept speech router is closed (its servers stop) when no open project's
-   * settings, nor the focused ones, have the speech routes it was built over any more — the next call
+   * settings, nor the focused ones, have the speech models it was built over any more — the next call
    * starts what is chosen now.
    */
   private letGoOfChangedSpeech(): void {
@@ -16668,7 +16698,7 @@ export class AppService {
     const now = new Set<string>();
     for (const open of this.sessions.values()) now.add(JSON.stringify(open.project.config.models.speech ?? {}));
     try {
-      now.add(JSON.stringify(this.speechConfigOf()));
+      now.add(JSON.stringify(this.speechIn().speech));
     } catch {
       // Settings that do not parse have no routes a router could be built over.
     }
@@ -16676,41 +16706,50 @@ export class AppService {
   }
 
   /**
-   * Dictation: a WAV (base64) turned into text through `models.speech.transcribe` (`project`'s settings,
-   * else the focused one's), the kept router starting its server on the first call.
+   * What answers a speech call: `model` by name, else what the task's family comes to now, with the settings
+   * its aliases bring under the call's own. Refused, saying why, when nothing does.
    */
+  private async askSpeech(task: SpeechTask, request: { model?: string; project?: string }, own: { voice?: string; language?: string }, text?: string): Promise<{ router: SpeechRouter; options: Extract<ReturnType<typeof speechCall>, { options: unknown }>["options"] }> {
+    const { config, speech, names } = this.speechIn(request.project);
+    const model = typeof request.model === "string" && request.model !== "" ? request.model : undefined;
+    const call = speechCall(task, { model, own, ...(text !== undefined ? { text } : {}) }, names, this.factsFor(config, this.secretResolver(), { kind: "person" }));
+    if ("refused" in call) {
+      const what = task === "speak" ? "reading aloud" : "dictation";
+      throw this.refusal("speech", call.unset === true ? `no ${task === "speak" ? "reading-aloud voice" : "dictation model"} is set: choose one in Settings → Models → Library` : `${what} failed: ${call.refused}`);
+    }
+    return { router: await this.speechRouterFor(speech), options: call.options };
+  }
+
+  /** Dictation: a WAV (base64) turned into text by what the family `transcribe` comes to, its server started on the first call. */
   async transcribe(request: { wav: string; language?: string; project?: string }): Promise<{ text: string; language?: string }> {
     if (typeof request.wav !== "string" || request.wav === "") throw this.refusal("speech", "dictation is given a WAV, as base64");
     const audio = new Uint8Array(Buffer.from(request.wav, "base64"));
-    const router = await this.speechRouterFor(this.speechConfigOf(request.project));
-    if (router === undefined || !router.tasks.includes("transcribe")) throw this.refusal("speech", "no dictation model is set: choose one in Settings → Models → Library");
+    const { router, options } = await this.askSpeech("transcribe", request.project !== undefined ? { project: request.project } : {}, typeof request.language === "string" ? { language: request.language } : {});
     try {
-      const said = await router.transcribe(audio, typeof request.language === "string" && request.language !== "" ? { language: request.language } : {});
+      const said = await router.transcribe(audio, options);
       return { text: said.text, ...(said.language !== undefined ? { language: said.language } : {}) };
     } catch (e) {
       throw this.refusal("speech", `dictation failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  /** Which of dictation and reading aloud has a route (`project`'s settings, else the focused one's): what the composer may offer. */
+  /** Which of dictation and reading aloud has a family (`project`'s settings, else the focused one's): what the composer may offer. */
   speechOffer(request: { project?: string }): { transcribe: boolean; speak: boolean } {
-    let config: SpeechConfig;
     try {
-      config = this.speechConfigOf(request.project);
+      const { families } = this.speechIn(request.project).names;
+      return { transcribe: families?.["transcribe"] !== undefined, speak: families?.["speak"] !== undefined };
     } catch {
       // Settings that do not parse offer nothing.
       return { transcribe: false, speak: false };
     }
-    return { transcribe: config.transcribe !== undefined, speak: config.speak !== undefined };
   }
 
-  /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). */
-  async speak(request: { text: string; voice?: string; project?: string }): Promise<{ wav: string }> {
+  /** Reading aloud: `text` read by `model` or what the family `speak` comes to, in `voice` (else the one its alias says), as a WAV (base64). */
+  async speak(request: { text: string; voice?: string; model?: string; project?: string }): Promise<{ wav: string }> {
     if (typeof request.text !== "string" || request.text.trim() === "") throw this.refusal("speech", "reading aloud is given the text to read");
-    const router = await this.speechRouterFor(this.speechConfigOf(request.project));
-    if (router === undefined || !router.tasks.includes("speak")) throw this.refusal("speech", "no reading-aloud voice is set: choose one in Settings → Models → Library");
+    const { router, options } = await this.askSpeech("speak", request, typeof request.voice === "string" ? { voice: request.voice } : {}, request.text);
     try {
-      const wav = await router.speak(request.text, typeof request.voice === "string" && request.voice !== "" ? { voice: request.voice } : {});
+      const wav = await router.speak(request.text, options);
       return { wav: Buffer.from(wav).toString("base64") };
     } catch (e) {
       throw this.refusal("speech", `reading aloud failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -20929,18 +20968,22 @@ export function withLocalServe(doc: JsonValue | null | undefined, local: { baseU
 }
 
 /**
- * A settings layer with `models.speech.<task>` set to `route`, or (`undefined`) unset — the layer's other
- * settings as they were, and the `speech` and `models` blocks dropped when nothing is left in them.
+ * A settings layer with entries of `models`' blocks set (`{ speech: { "kokoro-82m": route } }`), each whole, or
+ * (`undefined`) taken out — its other settings as they were, and a block dropped when nothing is left in it.
  */
-export function withSpeechRoute(doc: JsonValue | null | undefined, task: "transcribe" | "speak", route: SpeechRoute | undefined): JsonValue {
+export function withModelEntries(doc: JsonValue | null | undefined, blocks: Record<string, Record<string, unknown> | undefined>): JsonValue {
   const isObject = (value: unknown): value is Record<string, JsonValue> => value !== null && typeof value === "object" && !Array.isArray(value);
   const next: Record<string, JsonValue> = isObject(doc) ? structuredClone(doc) : {};
   const models: Record<string, JsonValue> = isObject(next["models"]) ? next["models"] : {};
-  const speech: Record<string, JsonValue> = isObject(models["speech"]) ? models["speech"] : {};
-  if (route !== undefined) speech[task] = route as unknown as JsonValue;
-  else delete speech[task];
-  if (Object.keys(speech).length > 0) models["speech"] = speech;
-  else delete models["speech"];
+  for (const [key, entries] of Object.entries(blocks)) {
+    const block: Record<string, JsonValue> = isObject(models[key]) ? models[key] : {};
+    for (const [name, value] of Object.entries(entries ?? {})) {
+      if (value === undefined) delete block[name];
+      else block[name] = value as JsonValue;
+    }
+    if (Object.keys(block).length > 0) models[key] = block;
+    else delete models[key];
+  }
   if (Object.keys(models).length > 0) next["models"] = models;
   else delete next["models"];
   return next;

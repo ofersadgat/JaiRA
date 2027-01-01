@@ -56,6 +56,22 @@ describe("settings that say presets", () => {
     expect(config.models.routes).toEqual({ anthropic: {} });
   });
 
+  it("say their speech as names, over what the layer below says, and keep it beside what was kept before", () => {
+    const route = (kind: string, model: string, more: object = {}): object => ({ kind, model, baseURL: "http://127.0.0.1:50200", serve: { command: "C:/e/server.exe", args: [] }, ...more });
+    const machine = join(base, "machine-settings.json");
+    const shared = join(base, "settings.json");
+    const speak = route("audiocpp", "C:/hub/k", { entry: "audiocpp:Kokoro-82M-GGUF:q8_0", modelId: "k", voice: "am_adam", serve: { command: "C:/e/server.exe", args: ["--config", "s.json"], config: { models: [{ task: "tts" }] } } });
+    const transcribe = route("whisper", "C:/hub/small.bin", { entry: "whisper:small" });
+    write(shared, { models: { speech: { speak, transcribe } } });
+    writeFileSync(keptFileOf(shared), JSON.stringify({ models: { presets: { old: {} } } }));
+    const { config } = open();
+    expect(config.models.speech).toEqual({ "kokoro-82m": speak, "whisper-small": transcribe });
+    expect(config.models.aliases).toMatchObject({ narrator: { from: "speech/kokoro-82m", set: { voice: "am_adam" } }, dictation: { from: "speech/whisper-small" } });
+    expect(config.models.families).toMatchObject({ speak: { lines: [{ then: "narrator" }] }, transcribe: { lines: [{ then: "dictation" }] } });
+    expect(read(keptFileOf(shared))).toEqual({ models: { presets: { old: {} }, speech: { speak, transcribe } } });
+    expect(existsSync(keptFileOf(machine))).toBe(false);
+  });
+
   it("choose the models they chose, for the same readings", () => {
     const ids = ["claude-opus-5-5", "gpt-5.6-terra"];
     write(join(base, "settings.json"), { models: { presets: { first: { model: { candidates: ids, choose: "first-available" }, seed: 1 }, most: { model: { candidates: ids, choose: "most-left" } } } } });

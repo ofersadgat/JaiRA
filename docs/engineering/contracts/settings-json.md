@@ -124,10 +124,10 @@ What ships in it:
 | `….contextSize`, `….sequences` | number | no | dropped silently when not a number |
 | `….gpuLayers` | number, `"auto"` or `"max"` | no | carried through unchecked |
 | `models.folders` | object | no | folders of models besides the ones JaiRA finds by itself (Hugging Face's cache, LM Studio's, Unsloth's, ComfyUI's, Stable Diffusion WebUI's): `load`, a list, each layer's added to the others'; `install`, the one new models are put in. Each a whole path, or `~/…`. This machine's own: never sent to another machine (`isMachinePiece`) |
-| `models.speech.<task>` | object | no | dictation (`transcribe`) or reading aloud (`speak`) on this machine, as Settings → Models → Library writes it (`speech:use`, the framework's `speechRouteForModel`); a task other than these two, or a field not listed, is refused. This machine's own: never sent to another machine (`isMachinePiece`) |
-| `….kind` | `"whisper"` or `"audiocpp"` | yes | the engine that serves it; `speak` is `audiocpp` only |
+| `models.speech.<name>` | object | no | a speech model served on this machine, asked for as `speech/<name>`, as Settings → Models → Library writes it (`speech:use`, the framework's `speechSettingsFor`); a field not listed is refused. Dictation asks the family `transcribe`, reading aloud `speak`. A file that says `speech.transcribe` or `speech.speak` is moved (`modelNamesMove.ts`). This machine's own: never sent to another machine (`isMachinePiece`) |
+| `….kind` | `"whisper"` or `"audiocpp"` | yes | the engine that serves it; only `audiocpp` reads aloud |
 | `….model`, `….baseURL` | non-empty string | yes | the model's path in Hugging Face's cache, and the loopback URL its server answers on |
-| `….entry`, `….modelId`, `….voice` | non-empty string | no (`modelId` yes for `audiocpp`) | the catalog entry, the id audio.cpp serves it as, and the voice read in when none is named |
+| `….entry`, `….modelId`, `….voice` | non-empty string | no (`modelId` yes for `audiocpp`) | the catalog entry, the id audio.cpp serves it as, and the voice read in when neither the call nor an alias names one |
 | `….serve` | object | yes | `command` (required), `args`, `path`, `cwd`, `env`, `config` (required for `audiocpp`, with `--config` in `args`), `readyTimeoutMs`, `idleStopMs` |
 
 ### An executor is a tree of nodes, strict about every field that is present

@@ -36,7 +36,9 @@ describe("a settings layer cut into pieces", () => {
       models: {
         routes: { local: { baseURL: "http://127.0.0.1:11434/v1" }, embedded: { weights: {} }, openrouter: { enabled: true } },
         // Dictation and reading aloud: a server on this machine, by its paths.
-        speech: { transcribe: { kind: "whisper", model: "C:/hf/hub/ggml-base.en-q8_0.bin", baseURL: "http://127.0.0.1:50200/abc", serve: { command: "C:/jaira/whisper-server.exe", args: [] } } },
+        aliases: { everyday: { from: "claude-sonnet-5-6" }, dictation: { from: "speech/whisper-base.en" } },
+        families: { text: { type: "text", lines: [{ then: "everyday" }] }, transcribe: { type: "transcribe", lines: [{ then: "dictation" }] } },
+        speech: { "whisper-base.en": { kind: "whisper", model: "C:/hf/hub/ggml-base.en-q8_0.bin", baseURL: "http://127.0.0.1:50200/abc", serve: { command: "C:/jaira/whisper-server.exe", args: [] } } },
         folders: { load: ["D:/models"] },
       },
       mcp: {
@@ -49,7 +51,7 @@ describe("a settings layer cut into pieces", () => {
       },
       workflows: { path: ["$SHARED/workflows", "/Users/me/flows"] },
     };
-    expect(keys(doc).sort()).toEqual(["mcp.servers.linear", "mcp.servers.off", "models.routes.openrouter"]);
+    expect(keys(doc).sort()).toEqual(["mcp.servers.linear", "mcp.servers.off", "models.aliases.everyday", "models.families.text", "models.routes.openrouter"]);
     expect(keys({ workflows: { path: ["$SHARED/workflows"] } })).toEqual(["workflows.path"]);
   });
 

@@ -26,7 +26,7 @@ The Models page of the [Settings view](settings-view.md): who answers by name, a
 - **Sources.** One row per place models come from: each model API, each agent, the local server, the weights, the folders below, Hugging Face. A mark for how it stands and whose it is, its name, where its list comes from and when it was last read, how many models it has, and the one button that would make it work (`Add a key`, `Set it up`, `Choose one…`). Opened: its key or token, whether it is used, and its route's settings. `Refresh` in the heading reads them all.
 - **Folders.** A row per folder models are loaded from: its name or path, how many are in it, the space left, `new models go here` on one. `Put new ones here`, `Remove`, and `Add a folder…` last. Another app's is read and never written.
 - **Library.** Every model on this machine, and what a source could add. Chips for the type, then for what to show, then `Find a model`, which asks Hugging Face too from three letters on.
-  - **One here**, opened: where it is, what runs it, whether it fits this machine, `Its aliases` with `Make an alias`; `Serve this one` and `How it starts…`, or for speech what it is used for, its voice and a line to try; `Delete…`, or why it can't be.
+  - **One here**, opened: where it is, what runs it, whether it fits this machine, `Its aliases` with `Make an alias`; `Serve this one` and `How it starts…`, or for speech `Use for dictation` or `Use for reading aloud`, and while it is used `Stop`, its voice (the alias's) and a line to try; where a family's several lines come to it, that is said in place of `Stop`; `Delete…`, or why it can't be.
   - **One to install.** What it is good for, its size, `Install`; where it goes is chosen once over the list. A repo opens on its files. A download shows how far it is in its row.
 - **Advanced.** Routes: one route card per route the router derived, as the [executor tree](../components/executor-tree.md) draws them. Then a closed disclosure, `How a call is dispatched` · `the executor tree, and the layers around each level`.
 
@@ -44,7 +44,7 @@ Sections stop at 740px.
 | trying | The trial's card under the lines, answered again as the message or the lines change. |
 | fitting | The card under a family's lines; `Use it` is inactive until everything fits and the name is free. |
 | adding | The new card, its `Add it` inactive until the name is free and what it starts from is chosen. |
-| no family yet | A type's chip pressed says what would change that: pictures, and speech, which is set on a model in the Library. |
+| no family yet | A type's chip pressed says what would change that: pictures, and speech, which is set on a model in the Library. Once a model here does it, the chip adds the family. |
 | no engine | A model in the Library says `needs llama.cpp` in `--warn`, and opened `not installed` with `Install it`, which goes to Connections. |
 | not set up | A source with no key: a dim mark, `not set up: …` and its button. Only one that was set up and fails is in `--bad`. |
 | error | `The configuration could not be read.` in `--dim` in place of the page's sections. |

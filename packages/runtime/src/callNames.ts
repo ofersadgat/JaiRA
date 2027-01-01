@@ -7,7 +7,7 @@
  * turn stays on it, and the settings a name brings are still held to the project's security floor.
  */
 import type { NamesOptions } from "@declarative-ai/promptop";
-import { everyModel, type Names } from "@declarative-ai/llm/names";
+import { everyModel, withSpeech, type Names } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
 import { agentPromptRouteNames, knownModels } from "./modelRoutes";
 
@@ -16,12 +16,13 @@ export type { WorkflowAsk, WorkflowEnd, WorkflowPort } from "@declarative-ai/pro
 
 /** Every name a model field may hold here. */
 export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executors">): Names {
-  const { aliases, families } = config.models;
-  return {
+  const { aliases, families, speech } = config.models;
+  const names: Names = {
     ...(aliases !== undefined ? { aliases } : {}),
     ...(families !== undefined ? { families } : {}),
     routes: [...new Set([...MODEL_ROUTE_KEYS, ...Object.keys(agentPromptRouteNames(config.agents)), ...Object.keys(config.executors)])],
   };
+  return withSpeech(names, speech);
 }
 
 /** Every name a chat's @ may say: those, this machine's models and the project's permission sets. */

@@ -7,6 +7,8 @@
  *    so a frozen workflow's `configRef` still finds it.
  *  - `executors.default.prompt.defaults`, what a state naming nothing was filled in with: the alias
  *    `everyday`, which the family `text` asks.
+ *  - `models.speech.transcribe` and `.speak`, one server for each task (2027-01-01): the server under its model's
+ *    name, an alias that says its voice, and the family of that task.
  *  - a model stated on one of the default executor's routes answered a state naming nothing before anything
  *    else did. It stays on its route, and `text` asks it first. Once: the kept file says it was done.
  *
@@ -17,7 +19,7 @@
  * each comes to is `movedNames` (`@declarative-ai/llm/names`).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { movedName, movedNames, namesOver, parseNames, type NamesConfig, type OldNames } from "@declarative-ai/llm/names";
+import { SPEECH_ROUTE, movedName, movedNames, movedSpeech, namesOver, parseNames, saysOldSpeech, type NamesConfig, type OldNames } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS } from "@jaira/shared";
 import { createLogger } from "@declarative-ai/log";
 
@@ -60,28 +62,32 @@ const namesOf = (doc: Doc | undefined): NamesConfig => ({
   ...(blockAt(doc, "models", "families") !== undefined ? { families: blockAt(doc, "models", "families") as never } : {}),
 });
 
-/** One layer's document with its presets said as names, and what was taken out of it. Undefined when it had none. */
+/** One layer's document with its presets and its speech said as names, and what was taken out of it. Undefined when it had none. */
 export function movedSettings(doc: Doc, under: NamesConfig, before: boolean, reserved: readonly string[] = []): { doc: Doc; kept: Doc } | undefined {
   const presets = blockAt(doc, "models", "presets");
   const defaults = blockAt(doc, ...DEFAULTS);
+  const speech = at(doc, "models", "speech");
+  const spoken = saysOldSpeech(speech) ? speech : undefined;
   const first = before
     ? []
     : Object.entries(blockAt(doc, ...ROUTES) ?? {}).flatMap(([route, node]) => {
         const model = at(node, "model");
         return typeof model === "string" && model !== "" ? [`${route}/${model}`] : [];
       });
-  if (presets === undefined && defaults === undefined && first.length === 0) return undefined;
+  if (presets === undefined && defaults === undefined && first.length === 0 && spoken === undefined) return undefined;
   const old: OldNames = { ...(presets !== undefined ? { presets: presets as never } : {}), ...(defaults !== undefined ? { defaults } : {}), first, reserved };
-  const { aliases, families } = movedNames(old, namesOf(doc), under);
+  const moved = movedNames(old, namesOf(doc), under);
+  const voices = spoken === undefined ? undefined : movedSpeech(spoken, moved, under, reserved);
+  const { aliases, families } = voices ?? moved;
   const judge = at(doc, "functions", "smart", "model");
   const renamed = typeof judge === "string" && presets !== undefined && Object.hasOwn(presets, judge) ? movedName(judge, reserved) : judge;
   const said: Doc = renamed === judge ? doc : { ...doc, functions: { ...blockAt(doc, "functions"), smart: { ...blockAt(doc, "functions", "smart"), model: renamed } } };
   const left = taken(taken(said, ["models", "presets"]), DEFAULTS);
-  const models = { ...blockAt(left, "models"), ...(Object.keys(aliases).length > 0 ? { aliases } : {}), ...(Object.keys(families).length > 0 ? { families } : {}) };
+  const models = { ...blockAt(left, "models"), ...(Object.keys(aliases).length > 0 ? { aliases } : {}), ...(Object.keys(families).length > 0 ? { families } : {}), ...(voices !== undefined ? { speech: voices.speech } : {}) };
   return {
     doc: Object.keys(models).length > 0 ? { ...left, models } : left,
     kept: {
-      ...(presets !== undefined ? { models: { presets } } : {}),
+      ...(presets !== undefined || spoken !== undefined ? { models: { ...(presets !== undefined ? { presets } : {}), ...(spoken !== undefined ? { speech: spoken } : {}) } } : {}),
       ...(defaults !== undefined ? { executors: { default: { prompt: { defaults } } } } : {}),
     },
   };
@@ -101,7 +107,7 @@ function routesIn(doc: Doc | undefined): string[] {
 export function movePresetsToNames(layers: readonly string[], own: readonly string[]): void {
   let under: NamesConfig = {};
   const files = [...new Set(layers)];
-  const reserved = [...new Set([...MODEL_ROUTE_KEYS, ...files.flatMap((file) => routesIn(readDoc(file)))])];
+  const reserved = [...new Set([...MODEL_ROUTE_KEYS, SPEECH_ROUTE, ...files.flatMap((file) => routesIn(readDoc(file)))])];
   for (const file of files) {
     const doc = readDoc(file);
     if (doc === undefined) continue;
@@ -111,11 +117,15 @@ export function movePresetsToNames(layers: readonly string[], own: readonly stri
         parseNames(namesOver(under, namesOf(moved.doc)));
         // What it said first: a move cut short then starts again from the same file.
         const kept = keptFileOf(file);
-        if (!existsSync(kept)) writeFileSync(kept, `${JSON.stringify(moved.kept, null, 2)}\n`, "utf8");
+        const was = existsSync(kept) ? readDoc(kept) : {};
+        // A file kept before this one's speech was moved takes that in; what it says already stays.
+        const { speech } = (moved.kept["models"] ?? {}) as { speech?: unknown };
+        const keeps = was === undefined ? undefined : Object.keys(was).length === 0 ? moved.kept : speech !== undefined && at(was, "models", "speech") === undefined ? { ...was, models: { ...blockAt(was, "models"), speech } } : undefined;
+        if (keeps !== undefined) writeFileSync(kept, `${JSON.stringify(keeps, null, 2)}\n`, "utf8");
         writeFileSync(file, `${JSON.stringify(moved.doc, null, 2)}\n`, "utf8");
-        log.info("presets moved to aliases and families", { file, kept });
+        log.info("presets and speech moved to aliases and families", { file, kept });
       } catch (error) {
-        log.warn("presets could not be moved to aliases and families", { file, error: error instanceof Error ? error.message : String(error) });
+        log.warn("presets and speech could not be moved to aliases and families", { file, error: error instanceof Error ? error.message : String(error) });
       }
     }
     under = namesOver(under, namesOf(moved?.doc ?? doc));

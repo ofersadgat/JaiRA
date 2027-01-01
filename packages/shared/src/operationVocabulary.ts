@@ -556,6 +556,8 @@ export interface ChatNamesView {
   loose: string[];
   routes: string[];
   models: string[];
+  /** The aliases and families that don't answer in text, so no chat asks them: a voice, a picture's model. */
+  other?: string[];
   /** What each alias and family comes to now, by name. */
   now: Record<string, NamedModelView>;
 }

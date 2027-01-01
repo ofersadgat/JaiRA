@@ -23,7 +23,7 @@ export interface EnginesHere {
   jobFor: (subject: string) => JobView | undefined;
   hide: (id: string) => void;
   /** Read a line aloud, in a window that can play sound. */
-  onTrySpeak: ((text: string, voice: string | undefined) => Promise<void>) | undefined;
+  onTrySpeak: ((text: string, voice: string | undefined, model?: string) => Promise<void>) | undefined;
 }
 
 export function useEngines(): EnginesHere {
@@ -49,7 +49,7 @@ export function useEngines(): EnginesHere {
       case "speech-model-remove":
         return actions.speechAct({ type: "remove-model", model: request.model }, layer);
       case "speech-use":
-        return actions.speechAct({ type: "use", task: request.task, model: request.model, ...(request.voice !== undefined ? { voice: request.voice } : {}) }, layer);
+        return actions.speechAct({ type: "use", task: request.task, model: request.model, ...(request.voice !== undefined ? { voice: request.voice } : {}), ...(request.alias !== undefined ? { alias: request.alias } : {}) }, layer);
       default:
         return undefined;
     }

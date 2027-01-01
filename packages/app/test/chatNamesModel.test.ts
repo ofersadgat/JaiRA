@@ -44,6 +44,12 @@ describe("the @s a draft starts with", () => {
   it("leave a file a file", () => {
     for (const draft of ["@docs/operations.md is it?", "@README.md hi", "@somebody hi"]) expect(leadingOf(draft, names)).toBeUndefined();
   });
+  it("leave what answers in sound out of the menu", () => {
+    const spoken: ChatNamesView = { ...view, aliases: { ...view.aliases, narrator: { from: "speech/kokoro-82m" } }, families: { ...view.families, speak: { type: "speak", lines: [{ then: "narrator" }] } }, routes: [...view.routes, "speech"], other: ["narrator", "speak"] };
+    const said = JSON.stringify(nameMenuOf(spoken, ""));
+    for (const name of ["narrator", "speak", "speech"]) expect(said).not.toContain(`"${name}"`);
+    expect(said).toContain('"opus_deep"');
+  });
   it("are where the menu lists names", () => {
     expect([startsAt("@", 0), startsAt("@opus, @", 7), startsAt("see @", 4)]).toEqual([true, true, false]);
   });

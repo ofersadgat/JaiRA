@@ -3,8 +3,9 @@
  * decision 0041), as pure functions over the configuration, the last availability check and the catalog.
  * What a name comes to is never worked out here: the engine is asked (`names:resolve`).
  */
-import type { Names, NamesConfig } from "@declarative-ai/llm/names";
-import type { ModelOption, NameChanges, Standing } from "@mist-weaver-framework/settings-ui/names/model";
+import type { SpeechConfig } from "@declarative-ai/llm/engines";
+import { withSpeech, type Names, type NamesConfig } from "@declarative-ai/llm/names";
+import { speechStanding, type ModelOption, type NameChanges, type Standing } from "@mist-weaver-framework/settings-ui/names/model";
 import {
   CONFIG_LAYERS,
   EXECUTOR_TITLES,
@@ -79,10 +80,19 @@ export function modelOptionsOf(snapshot: AvailabilitySnapshot, catalog: CatalogS
   return [...new Map([...native, ...own].map((one) => [one.id, one])).values()];
 }
 
+/** The speech models served here, by name. */
+export const speechHere = (config: ConfigView): SpeechConfig => (modelsBlock(config.effective)?.["speech"] ?? {}) as SpeechConfig;
+
+/** {@link standingOf}, a speech model's first: no route of the prompt tree serves one. */
+export function standingHere(snapshot: AvailabilitySnapshot, speech: SpeechConfig): (written: string) => Standing | undefined {
+  const other = standingOf(snapshot);
+  return (written) => speechStanding(written, speech) ?? other(written);
+}
+
 /** Every name in effect, with the routes and models they may ask. */
 export function namesHere(config: ConfigView, snapshot: AvailabilitySnapshot, models: readonly ModelOption[]): Names {
   const routes = [...new Set([...MODEL_ROUTES.map((one) => one.key), ...Object.keys(routesOf(snapshot)), ...snapshot.executors.map((one) => one.name)])];
-  return { ...namesBlockOf(config.effective), routes, models: models.map((one) => one.id) };
+  return withSpeech({ ...namesBlockOf(config.effective), routes, models: models.map((one) => one.id) }, speechHere(config));
 }
 
 /** What the layers other than `layer` state, whoever wrote them: whether a name is still there without it. */

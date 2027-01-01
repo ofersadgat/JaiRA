@@ -4,7 +4,7 @@
  * moved. What the @s DO is the engine's answer (`chat:asked`), not worked out here.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import { countedMentions, splitField, type AliasDoc, type Mention, type Names } from "@declarative-ai/llm/names";
+import { SPEECH_ROUTE, countedMentions, splitField, type AliasDoc, type Mention, type Names } from "@declarative-ai/llm/names";
 import type { ChatNamesView, ChatRunInput, ChatRunView, ChatSettings, NamedModelView } from "@jaira/shared/browser";
 
 export const namesOfView = (view: ChatNamesView): Names => ({
@@ -110,7 +110,10 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
       .sort((a, b) => Number(!a.toLowerCase().startsWith(typed)) - Number(!b.toLowerCase().startsWith(typed)))
       .slice(0, SHOWN);
   const row = (name: string, words: string): NameRow => ({ says: under === "" ? name : `${under}/${name}`, name, words });
-  const aliases = Object.entries(view.aliases ?? {});
+  const answers = (name: string): boolean => view.other?.includes(name) !== true;
+  const aliases = Object.entries(view.aliases ?? {}).filter(([name]) => answers(name));
+  const families = Object.keys(view.families ?? {}).filter(answers);
+  const routes = view.routes.filter((name) => name !== SPEECH_ROUTE);
   const starts = (doc: AliasDoc): boolean => typeof doc.from === "string" || "workflow" in doc.from;
   const aliasRow = (name: string): NameRow => row(name, starts(view.aliases![name]!) ? comesTo(view.now[name]) : fieldWords(view.aliases![name]!));
   const family = (name: string): NameRow => row(name, before === undefined ? comesTo(view.now[name]) : "a family");
@@ -123,15 +126,15 @@ export function nameMenuOf(view: ChatNamesView, query: string, held?: string): N
       : before === undefined
         ? [
             { heading: "Aliases", rows: found(aliases.map(([name]) => name)).map(aliasRow) },
-            { heading: "Families", rows: found(Object.keys(view.families ?? {})).map(family) },
+            { heading: "Families", rows: found(families).map(family) },
             workflows,
-            { heading: "Models as they come", rows: [...found(view.routes), ...(typed === "" ? [] : found(byNewest(view.models)))].map((name) => row(name, view.routes.includes(name) ? "a route" : "")) },
+            { heading: "Models as they come", rows: [...found(routes), ...(typed === "" ? [] : found(byNewest(view.models)))].map((name) => row(name, view.routes.includes(name) ? "a route" : "")) },
             sets,
           ]
         : [
             { heading: `Laid over ${under}`, rows: found(aliases.filter(([, doc]) => !starts(doc)).map(([name]) => name)).map(aliasRow) },
             sets,
-            { heading: "Change the model", rows: [...found(aliases.filter(([, doc]) => starts(doc)).map(([name]) => name)).map(aliasRow), ...found(Object.keys(view.families ?? {})).map(family)] },
+            { heading: "Change the model", rows: [...found(aliases.filter(([, doc]) => starts(doc)).map(([name]) => name)).map(aliasRow), ...found(families).map(family)] },
           ];
   return groups.filter((group) => group.rows.length > 0);
 }

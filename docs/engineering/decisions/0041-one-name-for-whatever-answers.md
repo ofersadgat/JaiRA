@@ -368,6 +368,20 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - `models.speech` holds one server per task. It becomes named routes, so two voices can be two aliases, and is
   moved like presets were. Dictation asks `transcribe`; reading aloud asks `speak`.
 - **Done when** both still work in both windows after the move, and a family switches between two voices.
+- **As built.** `models.speech.<name>` is one speech model and how it is served, asked for as `speech/<name>`
+  (`speech/kokoro-82m`). A voice, a speed and a language are an alias's (`narrator`, `dictation`); the families
+  `transcribe` and `speak` say who does each. `llm/src/names/speech.ts` holds what every app needs of it.
+- Each speech model served has a server of its own, so two can run at once, and another voice restarts nothing.
+- Use for dictation, or for reading aloud, writes the model, an alias of it, and the family's last line. Stop takes
+  the family out of the layer being edited and leaves the model and its aliases.
+- A line for reading aloud may go by how much there is to read: `tokens` is taken as a quarter of its characters.
+- A name that answers in sound is left out of the @ menu of a chat and of a comment.
+- Speech models, the aliases that start from one and the two families stay on this machine when settings sync.
+- The move: `models.speech.transcribe` and `.speak` become the above, over the same servers and ports; what they said
+  is kept in `settings.before-names.json`, beside the presets where a file had both.
+- topodiff keeps the old shape until it takes the new names.
+- Script: `speech-names.mts`, in both windows, over a stand-in for audio.cpp. No real model was heard. Inklings was
+  pressed through in a browser the same way.
 
 ### 12. Pictures (declarative-ai, JaiRA)
 

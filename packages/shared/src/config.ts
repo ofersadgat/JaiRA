@@ -69,11 +69,10 @@ export interface JairaModelConfig {
   /** Names that choose: lines of "when x, then y". The one called `text` answers a call that names nothing. */
   families?: Record<string, FamilyDoc>;
   /**
-   * Speech on this machine (Settings → Models → Library): the server that turns
-   * speech into text (`transcribe`, dictation) and the one that reads text aloud (`speak`), each a
-   * `SpeechRoute` as the framework's `speechRouteForModel` writes it. Read by declarative-ai's
-   * `parseModelsConfig`, field by field; called through its `createSpeechRouter` (`speech:transcribe`,
-   * `speech:speak`).
+   * The speech models served on this machine (Settings → Models → Library), by name: each a `SpeechRoute` as the
+   * framework's `speechSettingsFor` writes it, asked for as `speech/<name>`. Who takes dictation and who reads
+   * aloud are the families `transcribe` and `speak`, a voice is an alias's. Read by declarative-ai's
+   * `parseModelsConfig`, field by field; called through its `createSpeechRouter`.
    */
   speech?: SpeechConfig;
   /** Folders of models besides the ones found by themselves, each layer's added to the others', and the one new models go in. */

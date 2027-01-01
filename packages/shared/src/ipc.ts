@@ -2736,25 +2736,26 @@ export interface IpcContract {
   /** Delete a speech model (by its entry) from Hugging Face's cache, whole or in part; refused, in the framework's sentence, while a route of `project`'s settings serves it. */
   "speech:removeModel": { request: { model: string; project?: ProjectRef }; response: SpeechView };
   /**
-   * Serve dictation (`transcribe`) or reading aloud (`speak`) with a model found here (its path) and the
-   * engine in use for its kind: `models.speech.<task>` written into `layer` (and `project`) as
-   * `config:write` writes, on the port the route already used, else one nothing holds; `voice` (reading
-   * aloud) is one of the model's. `null` unsets it. The speech server started for the route before stops.
+   * Put a model found here (its path) on dictation (`transcribe`) or reading aloud (`speak`), served with the
+   * engine in use for its kind: the model under its name in `models.speech`, an alias of it, and the last line of
+   * the family, written into `layer` (and `project`) as `config:write` writes; `voice` (reading aloud) is one of
+   * the model's, and is the alias's. With `alias`, only an alias of that name is made. `null` takes the family out
+   * of the layer: nothing does it then.
    */
-  "speech:use": { request: { task: SpeechTask; model: string | null; voice?: string; layer: ConfigLayer; project?: ProjectRef }; response: SpeechView };
+  "speech:use": { request: { task: SpeechTask; model: string | null; voice?: string; alias?: string; layer: ConfigLayer; project?: ProjectRef }; response: SpeechView };
   /**
-   * Dictation: a WAV (16-bit PCM, any rate, mono or stereo; base64) turned into text through
-   * `models.speech.transcribe` (`project`'s settings, else the focused one's), its server started on the
-   * first call and stopped after a few idle minutes. Refused when no dictation route is set. This machine's.
+   * Dictation: a WAV (16-bit PCM, any rate, mono or stereo; base64) turned into text by what the family
+   * `transcribe` comes to (`project`'s settings, else the focused one's), its server started on the
+   * first call and stopped after a few idle minutes. Refused when there is no such family. This machine's.
    */
   "speech:transcribe": { request: { wav: string; language?: string; project?: ProjectRef }; response: { text: string; language?: string } };
   /**
-   * Which of dictation and reading aloud has a route in `project`'s settings (else the focused one's):
+   * Which of dictation and reading aloud has a family in `project`'s settings (else the focused one's):
    * what the composer may offer. Reads the settings alone — no release is looked up, no server started.
    */
   "speech:offer": { request: { project?: ProjectRef } | void; response: { transcribe: boolean; speak: boolean } };
-  /** Reading aloud: `text` read through `models.speech.speak`, in `voice` (else the route's), as a WAV (base64). Refused when no reading-aloud route is set. This machine's. */
-  "speech:speak": { request: { text: string; voice?: string; project?: ProjectRef }; response: { wav: string } };
+  /** Reading aloud: `text` read by `model` (a name, or `speech/<name>`), else by what the family `speak` comes to, in `voice` (else the alias's, else the model's own), as a WAV (base64). This machine's. */
+  "speech:speak": { request: { text: string; voice?: string; model?: string; project?: ProjectRef }; response: { wav: string } };
   /**
    * Sign in to a forge connection through the browser (RFC 8628's device flow), beside pasting a token.
    *

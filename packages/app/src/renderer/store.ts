@@ -4870,13 +4870,13 @@ export function useApp() {
         }
       },
       /**
-       * Use or remove a speech engine, remove a speech model, or serve dictation or reading aloud with a
-       * model (`null` stops it), on Local engines' Speech part: each answers with the part as it now stands.
-       * A use is a settings write (`models.speech.<task>`) in `layer`, the one Settings is editing — this
+       * Use or remove a speech engine, remove a speech model, put a model on dictation or reading aloud
+       * (`null` stops it), or make an alias of one: each answers with the speech part as it now stands.
+       * A use is a settings write (`models`) in `layer`, the one Settings is editing — this
        * machine's speech, so refused while Settings' path names another machine.
        */
       speechAct: async (
-        act: { type: "use-engine"; engine: string } | { type: "remove-engine"; engine: string } | { type: "remove-model"; model: string } | { type: "use"; task: SpeechTask; model: string | null; voice?: string },
+        act: { type: "use-engine"; engine: string } | { type: "remove-engine"; engine: string } | { type: "remove-model"; model: string } | { type: "use"; task: SpeechTask; model: string | null; voice?: string; alias?: string },
         layer: ConfigLayer,
       ): Promise<SpeechView | undefined> => {
         patch({ busy: true, error: null });
@@ -4892,9 +4892,9 @@ export function useApp() {
                 ? await invoke("speech:removeEngine", { engine: act.engine, ...project })
                 : act.type === "remove-model"
                   ? await invoke("speech:removeModel", { model: act.model, ...project })
-                  : await invoke("speech:use", { task: act.task, model: act.model, ...(act.voice !== undefined ? { voice: act.voice } : {}), layer, ...project });
+                  : await invoke("speech:use", { task: act.task, model: act.model, ...(act.voice !== undefined ? { voice: act.voice } : {}), ...(act.alias !== undefined ? { alias: act.alias } : {}), layer, ...project });
           patch({ busy: false });
-          if (writes) await refreshConfig();
+          if (writes || act.type === "remove-model") await refreshConfig();
           // The composer asks again whether it may offer dictation (`speechOffer.ts`).
           if (writes) announceSpeechChanged();
           return view;
@@ -4904,14 +4904,14 @@ export function useApp() {
         }
       },
       /**
-       * Read a line aloud through the reading-aloud route (the Speech part's "Try it") and play it here,
-       * resolving once it has been played. Rejects — the part says why — when there is no route, the
+       * Read a line aloud with `model`, else with what reads aloud (the library's "Hear it"), and play it here,
+       * resolving once it has been played. Rejects — the row says why — when nothing reads aloud, the
        * engine failed, or this window cannot play sound.
        */
-      trySpeak: async (text: string, voice: string | undefined): Promise<void> => {
+      trySpeak: async (text: string, voice: string | undefined, model?: string): Promise<void> => {
         const target = settingsTarget();
         const project = target?.project !== undefined && target.machine === undefined ? { project: target.project } : {};
-        const { wav } = await invoke("speech:speak", { text, ...(voice !== undefined ? { voice } : {}), ...project });
+        const { wav } = await invoke("speech:speak", { text, ...(voice !== undefined ? { voice } : {}), ...(model !== undefined ? { model } : {}), ...project });
         await playWav(wav);
       },
       /** Run an agent from this path — installed where the PATH does not reach. The person's own layer: the path is this machine's. */

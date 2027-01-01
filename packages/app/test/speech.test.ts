@@ -1,38 +1,39 @@
 /**
- * Settings → Connections → Local engines' Speech part (phase 4), below the pixels: what the engine asks
- * the framework's speech half, where JaiRA's own speech builds go, an install and a download as JaiRA's
- * install jobs, the `models.speech.<task>` route a use writes into the layer Settings is editing, and
- * dictation and reading aloud through ONE kept speech router — built over the routes as they are, kept
- * while they stay so, and closed when they change and when the engine closes.
+ * Speech in Settings → Connections (its engines) and Models → Library (its models), below the pixels: what the
+ * engine asks the framework's speech half, where JaiRA's own speech builds go, an install and a download as
+ * JaiRA's install jobs, what putting a model on a task writes into the layer Settings is editing (the model by
+ * name, an alias, the family), and dictation and reading aloud through ONE kept speech router.
  *
- * The shared modules are stood in for: `lookAtSpeech` answers Unsloth Studio's audio.cpp, a whisper.cpp
- * of JaiRA's, the builds to install and the catalog with two models here; `speechRouteForModel` makes the
- * route the framework would; the store and the router record what they are asked. The view itself is the
- * framework's own `speechViewOf`, unmocked.
+ * The machine is stood in for: `lookAtSpeech` answers Unsloth Studio's audio.cpp, a whisper.cpp of JaiRA's, the
+ * builds to install and the catalog with two models here; the store and the router record what they are asked.
+ * What is written, refused and shown is the framework's own.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { initProject } from "@jaira/persistence";
 import { testHome } from "@jaira/testing";
 import type { PushMessage } from "@jaira/shared";
-import { AppService, withSpeechRoute } from "@jaira/service";
+import { AppService, withModelEntries } from "@jaira/service";
 import { base64Of } from "../src/renderer/speechOffer";
 
 const fake = vi.hoisted(() => {
-  const HUB = "C:/hf/hub";
+  // Real files: a model or an engine that is gone can't answer.
+  const ROOT = `${(process.env["TEMP"] ?? process.env["TMPDIR"] ?? "/tmp").replace(/\\/g, "/")}/jaira-speech-machine-${process.pid}`;
+  const HUB = `${ROOT}/hub`;
   const BASE_EN = `${HUB}/models--ggerganov--whisper.cpp/snapshots/w1/ggml-base.en-q8_0.bin`;
   const KOKORO = `${HUB}/models--unsloth--Kokoro-82M-GGUF/snapshots/k1`;
-  const STUDIO_AUDIO = "C:/Users/me/.unsloth/audio.cpp/audiocpp_server.exe";
+  const STUDIO_AUDIO = `${ROOT}/unsloth/audiocpp_server.exe`;
+  const WHISPER = `${ROOT}/engines/w1/whisper-server.exe`;
   const whisperCpu = { id: "whisper:ggml-org:b5907:windows-x64-cpu", kind: "whisper", repo: "ggml-org/whisper.cpp", tag: "b5907", os: "windows", arch: "x64", backend: "cpu", flavor: "cpu", assets: [], sizeBytes: 9_400_000 };
   const baseEn = { id: "whisper:base.en-q8_0", kind: "whisper", tasks: ["transcribe"], label: "Whisper base.en (q8_0)", note: "Dictation in English, quick anywhere", repo: "ggerganov/whisper.cpp", files: ["ggml-base.en-q8_0.bin"], sizeBytes: 82_000_000, languages: "English", recommended: true };
   const kokoro = { id: "audiocpp:Kokoro-82M-GGUF:q8_0", kind: "audiocpp", tasks: ["speak"], label: "Kokoro 82M", note: "A natural voice", repo: "unsloth/Kokoro-82M-GGUF", files: ["Kokoro-82M-Q8_0.gguf", "voices/af_heart.bin"], sizeBytes: 190_000_000, family: "kokoro_tts", entry: "Kokoro-82M-Q8_0.gguf", voices: ["af_heart", "am_adam"], needsEspeak: true, recommended: true };
-  const found = (directory = "C:/jaira/system/engines/speech") => ({
+  const found = (directory = `${ROOT}/engines`) => ({
     machine: { os: "windows", arch: "x64", gpus: [], memoryBytes: 64 * 2 ** 30, freeMemoryBytes: 32 * 2 ** 30, notes: [] },
     choices: [{ build: whisperCpu, recommended: true, why: "any x64 processor" }],
     engines: [
-      { kind: "whisper", path: `${directory}/w1/whisper-server.exe`, origin: "store", id: "w1", version: "whisper.cpp b5907", backend: "cpu", runs: true },
+      { kind: "whisper", path: WHISPER, origin: "store", id: "w1", version: "whisper.cpp b5907", backend: "cpu", runs: true },
       { kind: "audiocpp", path: STUDIO_AUDIO, origin: "unsloth", version: "audio.cpp v0.9.8-mr3-acemusic-unsloth.1", backend: "cuda", runs: true, espeak: true },
     ],
     installed: [{ id: "w1", build: whisperCpu, dir: `${directory}/w1`, server: `${directory}/w1/whisper-server.exe`, installedAt: "2026-12-20T00:00:00.000Z" }],
@@ -46,10 +47,10 @@ const fake = vi.hoisted(() => {
     at: 1,
   });
   const looks: Array<Record<string, unknown>> = [];
-  const routes: Array<{ path: string; task: string; port: number; voice?: string; directory: string }> = [];
+  const routes: Array<{ path: string; task: string; name: string; port: number; voice?: string; directory: string }> = [];
   const installs: Array<Record<string, unknown>> = [];
   const downloads: Array<Record<string, unknown>> = [];
-  const removals: Array<{ entry: string; options: unknown }> = [];
+  const removals: string[] = [];
   const used: unknown[] = [];
   const removed: string[] = [];
   const stores: string[] = [];
@@ -68,6 +69,20 @@ const fake = vi.hoisted(() => {
       removed.push(id);
     }
   }
+  /** The engine package, as far as a route and a removal go. */
+  const engines = {
+    speechRouteFor: (engine: { kind: string; path: string }, model: { path: string; entry: { id: string } }, options: { port: number; task: string; name: string; voice?: string; directory: string }) => {
+      routes.push({ path: model.path, task: options.task, name: options.name, port: options.port, directory: options.directory, ...(options.voice !== undefined ? { voice: options.voice } : {}) });
+      const base = { model: model.path, entry: model.entry.id, baseURL: `http://127.0.0.1:${options.port}` };
+      return engine.kind === "whisper"
+        ? { kind: "whisper", ...base, serve: { command: engine.path, args: ["-m", model.path] } }
+        : { kind: "audiocpp", ...base, modelId: "kokoro-1a2b", voice: options.voice ?? "af_heart", serve: { command: engine.path, args: ["--config", "server.json"], config: { models: [{ task: "tts" }] } } };
+    },
+    removeSpeechModel: async (model: { entry: { id: string } }) => {
+      removals.push(model.entry.id);
+      return 82_000_000;
+    },
+  };
   const createSpeechRouter = (config: { transcribe?: unknown; speak?: unknown }) => {
     const made = { config: config as Record<string, unknown>, transcribed: [] as Array<{ audio: Uint8Array; options: unknown }>, spoken: [] as Array<{ text: string; options: unknown }>, close: vi.fn(async () => undefined) };
     routers.push(made);
@@ -84,7 +99,7 @@ const fake = vi.hoisted(() => {
       close: made.close,
     };
   };
-  return { HUB, BASE_EN, KOKORO, STUDIO_AUDIO, whisperCpu, baseEn, kokoro, found, looks, routes, installs, downloads, removals, used, removed, stores, job, routers, SpeechEngineStore, createSpeechRouter };
+  return { HUB, BASE_EN, KOKORO, STUDIO_AUDIO, whisperCpu, baseEn, kokoro, found, looks, routes, installs, downloads, removals, used, removed, stores, job, routers, engines, ROOT, WHISPER, SpeechEngineStore, createSpeechRouter };
 });
 
 vi.mock("@declarative-ai/llm/engines", async (importOriginal) => ({
@@ -94,8 +109,11 @@ vi.mock("@declarative-ai/llm/engines", async (importOriginal) => ({
   freePort: vi.fn(async () => 50200),
 }));
 
-vi.mock("@mist-weaver-framework/connections/engines", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
+vi.mock("@mist-weaver-framework/connections/engines", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@mist-weaver-framework/connections/engines")>();
+  const engines = fake.engines as never;
+  return {
+  ...real,
   lookAtSpeech: vi.fn(async (options: Record<string, unknown>) => {
     fake.looks.push(options);
     return fake.found();
@@ -118,26 +136,19 @@ vi.mock("@mist-weaver-framework/connections/engines", async (importOriginal) => 
     options.say(`Whisper base.en (q8_0) is in ${fake.HUB}\n`);
     return { path: fake.BASE_EN };
   }),
-  removeSpeechModelOf: vi.fn(async (_found: unknown, entry: string, options: { speech?: { transcribe?: { entry?: string }; speak?: { entry?: string } } }) => {
-    fake.removals.push({ entry, options });
-    if (options.speech?.transcribe?.entry === entry || options.speech?.speak?.entry === entry) throw new Error("It is used for dictation: stop that first.");
-    return 82_000_000;
-  }),
-  // As the framework's: the route for the model with the engine in use for its kind, on the port given.
-  speechRouteForModel: vi.fn(async (found: { engines: Array<{ kind: string; path: string }> }, path: string, task: string, options: { port: number; voice?: string; directory: string }) => {
-    fake.routes.push({ path, task, port: options.port, directory: options.directory, ...(options.voice !== undefined ? { voice: options.voice } : {}) });
-    if (path === fake.BASE_EN) {
-      if (task !== "transcribe") throw new Error("Whisper base.en (q8_0) does not read aloud.");
-      const engine = found.engines.find((one) => one.kind === "whisper")!;
-      return { kind: "whisper", model: path, entry: fake.baseEn.id, baseURL: `http://127.0.0.1:${options.port}/s3cret`, serve: { command: engine.path, args: ["-m", path, "--port", String(options.port)] } };
-    }
-    if (path === fake.KOKORO) {
-      if (options.voice !== undefined && !fake.kokoro.voices.includes(options.voice)) throw new Error(`Kokoro 82M has no voice ${options.voice}.`);
-      return { kind: "audiocpp", model: path, entry: fake.kokoro.id, baseURL: `http://127.0.0.1:${options.port}`, modelId: "kokoro-1a2b", voice: options.voice ?? "af_heart", serve: { command: fake.STUDIO_AUDIO, args: ["--config", "server.json"], config: { models: [] } } };
-    }
-    throw new Error(`${path} is not among the speech models found here.`);
-  }),
-}));
+  removeSpeechModelOf: (found: never, entry: string, options: object) => real.removeSpeechModelOf(found, entry, { ...options, engines }),
+  speechSettingsFor: (found: never, ask: never, options: object) => real.speechSettingsFor(found, ask, { ...options, engines } as never),
+  speechRoutesWith: (found: never, kind: never, options: object) => real.speechRoutesWith(found, kind, { ...options, engines } as never),
+  };
+});
+
+beforeAll(() => {
+  for (const file of [fake.BASE_EN, fake.KOKORO, fake.STUDIO_AUDIO, fake.WHISPER]) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+  }
+});
+afterAll(() => rmSync(fake.ROOT, { recursive: true, force: true }));
 
 let dir: string;
 let home: string;
@@ -163,9 +174,9 @@ afterEach(async () => {
 
 const SPEECH_DIR = (): string => join(home, "system", "engines", "speech");
 
-/** The speech routes the open project's settings now say. */
-const speechRoutes = (): { transcribe?: { model: string; baseURL: string; voice?: string }; speak?: { model: string; baseURL: string; voice?: string } } | undefined =>
-  (service.readConfig().effective as { models: { speech?: Record<string, never> } }).models.speech;
+/** What the open project's settings now say: the speech models by name, the aliases and the two families. */
+const models = (layer: "effective" | "project" = "effective"): { speech?: Record<string, { baseURL: string; voice?: string }>; aliases?: Record<string, unknown>; families?: Record<string, { lines: unknown[] }> } =>
+  ((service.readConfig()[layer] as { models?: object } | null)?.models ?? {}) as never;
 
 /** What a speech job said, as the window would have drawn it. */
 const said = (subject: string): string =>
@@ -242,80 +253,99 @@ describe("installing a speech engine and downloading a speech model", () => {
 });
 
 describe("serving dictation and reading aloud", () => {
-  it("writes models.speech.<task> into the layer named, keeps its port, and null unsets only that task", async () => {
+  it("writes the model by name, an alias and the family into the layer named; null takes only that family out", async () => {
     await expect(service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" })).rejects.toThrow(/have not been looked at yet/);
     await service.probeSpeech();
     const view = await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
-    expect(speechRoutes()?.transcribe).toMatchObject({ kind: "whisper", model: fake.BASE_EN, baseURL: "http://127.0.0.1:50200/s3cret" });
-    expect(fake.routes[0]).toEqual({ path: fake.BASE_EN, task: "transcribe", port: 50200, directory: SPEECH_DIR() });
+    expect(fake.routes).toEqual([{ path: fake.BASE_EN, task: "transcribe", name: "whisper-base.en", port: 50200, directory: SPEECH_DIR() }]);
+    expect(models("project")).toMatchObject({
+      speech: { "whisper-base.en": { kind: "whisper", model: fake.BASE_EN } },
+      aliases: { dictation: { from: "speech/whisper-base.en" } },
+      families: { transcribe: { type: "transcribe", lines: [{ then: "dictation" }] } },
+    });
     expect(view.tasks[0]?.serving).toMatchObject({ model: fake.BASE_EN, label: "Whisper base.en (q8_0)" });
 
     await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "project" });
-    expect(speechRoutes()?.speak).toMatchObject({ kind: "audiocpp", model: fake.KOKORO, voice: "am_adam" });
-    // Its port kept on another use.
-    service.writeConfig({ layer: "project", config: withSpeechRoute(service.readConfig().project, "speak", { ...(speechRoutes()!.speak as object), baseURL: "http://127.0.0.1:51000" } as never) });
+    expect(models("project").aliases).toMatchObject({ narrator: { from: "speech/kokoro-82m", set: { voice: "am_adam" } } });
+    // Its port kept on another use; the voice is the alias's.
+    service.writeConfig({ layer: "project", config: withModelEntries(service.readConfig().project, { speech: { "kokoro-82m": { ...models().speech!["kokoro-82m"], baseURL: "http://127.0.0.1:51000" } } }) });
     await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "af_heart", layer: "project" });
-    expect(fake.routes.at(-1)).toMatchObject({ port: 51000, voice: "af_heart" });
+    expect(fake.routes.at(-1)).toMatchObject({ port: 51000 });
+    expect(models("project").aliases).toMatchObject({ narrator: { set: { voice: "af_heart" } } });
 
     await service.useSpeech({ task: "transcribe", model: null, layer: "project" });
-    expect(speechRoutes()?.transcribe).toBeUndefined();
-    expect(speechRoutes()?.speak).toBeDefined();
-    await service.useSpeech({ task: "speak", model: null, layer: "project" });
-    expect((service.readConfig().project as { models?: unknown }).models).toBeUndefined();
+    expect(Object.keys(models("project").families!)).toEqual(["speak"]);
+    expect(Object.keys(models("project").speech!)).toEqual(["whisper-base.en", "kokoro-82m"]);
+    await expect(service.useSpeech({ task: "speak", model: null, layer: "you" })).rejects.toThrow("reading aloud is not set in the settings being edited");
+  });
+
+  it("makes an alias of a model and nothing else", async () => {
+    await service.probeSpeech();
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", alias: "adam", layer: "project" });
+    expect(models("project").aliases).toEqual({ adam: { from: "speech/kokoro-82m", set: { voice: "am_adam" } } });
+    expect(models("project").families).toBeUndefined();
+    await expect(service.useSpeech({ task: "speak", model: fake.KOKORO, alias: "adam", layer: "project" })).rejects.toThrow("'adam' is a name already");
   });
 
   it("refuses, in the framework's words, a model it was not shown, a voice the model lacks, and a task that is neither", async () => {
     await service.probeSpeech();
-    await expect(service.useSpeech({ task: "transcribe", model: "C:/elsewhere/x.bin", layer: "project" })).rejects.toThrow(/is not among the speech models found here/);
+    await expect(service.useSpeech({ task: "transcribe", model: "C:/elsewhere/x.bin", layer: "project" })).rejects.toThrow(/is not among the speech/);
     await expect(service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "nobody", layer: "project" })).rejects.toThrow("Kokoro 82M has no voice nobody.");
     await expect(service.useSpeech({ task: "sing" as never, model: fake.KOKORO, layer: "project" })).rejects.toThrow(/transcribe or speak/);
-    expect(speechRoutes()).toBeUndefined();
+    expect(models().speech).toBeUndefined();
   });
 
-  it("uses a speech engine, writing again the route of its kind; removes only JaiRA's own, and not while it serves", async () => {
+  it("uses a speech engine, saying again the models of its kind where they are said; removes only JaiRA's own, and not while it serves", async () => {
     await service.probeSpeech();
     await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
-    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "project" });
-    const routesBefore = fake.routes.length;
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "you" });
+    const before = fake.routes.length;
     await service.useSpeechEngine({ engine: `path:${fake.STUDIO_AUDIO}`, layer: "project" });
     expect(fake.used).toEqual([{ kind: "audiocpp", inUse: { kind: "external", path: fake.STUDIO_AUDIO } }]);
-    // Only reading aloud is audio.cpp's: it is written again, its voice kept.
-    expect(fake.routes.slice(routesBefore)).toEqual([{ path: fake.KOKORO, task: "speak", port: 50200, voice: "am_adam", directory: SPEECH_DIR() }]);
+    // Only reading aloud is audio.cpp's.
+    expect(fake.routes.slice(before)).toEqual([{ path: fake.KOKORO, task: "speak", name: "kokoro-82m", port: 50200, voice: "af_heart", directory: SPEECH_DIR() }]);
+    expect(Object.keys(models("project").speech!)).toEqual(["whisper-base.en"]);
     await expect(service.useSpeechEngine({ engine: "path:C:/nowhere/audiocpp_server.exe", layer: "project" })).rejects.toThrow("C:/nowhere/audiocpp_server.exe cannot be used: it is not there any more.");
 
     await expect(service.removeSpeechEngine({ engine: `path:${fake.STUDIO_AUDIO}` })).rejects.toThrow(/was not installed by JaiRA/);
-    // The route's command is not under the store's folder here (the fake's engine path), so it goes.
+    // What dictation is served with is not under the store's folder here (the fake's engine path), so it goes.
     await service.removeSpeechEngine({ engine: "store:w1" });
     expect(fake.removed).toEqual(["w1"]);
     expect(fake.stores.every((directory) => directory === SPEECH_DIR())).toBe(true);
   });
 
-  it("refuses to remove the speech engine a route serves with", async () => {
+  it("refuses to remove the speech engine dictation is served with, and not once it is stopped", async () => {
     await service.probeSpeech();
+    await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
     service.writeConfig({
       layer: "project",
-      config: withSpeechRoute(service.readConfig().project, "transcribe", { kind: "whisper", model: fake.BASE_EN, baseURL: "http://127.0.0.1:50200/s", serve: { command: join(SPEECH_DIR(), "w1", "whisper-server.exe"), args: [] } }),
+      config: withModelEntries(service.readConfig().project, { speech: { "whisper-base.en": { kind: "whisper", model: fake.BASE_EN, baseURL: "http://127.0.0.1:50200/s", serve: { command: join(SPEECH_DIR(), "w1", "whisper-server.exe"), args: [] } } } }),
     });
-    await expect(service.removeSpeechEngine({ engine: "store:w1" })).rejects.toThrow("it serves dictation or reading aloud: stop that first");
+    await expect(service.removeSpeechEngine({ engine: "store:w1" })).rejects.toThrow("it serves dictation: stop that first");
     expect(fake.removed).toEqual([]);
+    await service.useSpeech({ task: "transcribe", model: null, layer: "project" });
+    await service.removeSpeechEngine({ engine: "store:w1" });
+    expect(fake.removed).toEqual(["w1"]);
   });
 
-  it("removes a speech model, refusing in the framework's words the one a route serves", async () => {
+  it("removes a speech model, refusing in the framework's words the one a task comes to, and serves it no more", async () => {
     await expect(service.removeSpeechModel({ model: fake.baseEn.id })).rejects.toThrow(/have not been looked at yet/);
     await service.probeSpeech();
     await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
-    await expect(service.removeSpeechModel({ model: fake.baseEn.id })).rejects.toThrow("It is used for dictation: stop that first.");
-    expect(fake.removals[0]!.options).toMatchObject({ speech: { transcribe: { model: fake.BASE_EN } } });
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, alias: "adam", layer: "project" });
+    await expect(service.removeSpeechModel({ model: fake.baseEn.id })).rejects.toThrow("is used for dictation: stop that first.");
     const looks = fake.looks.length;
     await service.removeSpeechModel({ model: fake.kokoro.id });
+    expect(fake.removals).toEqual([fake.kokoro.id]);
     expect(fake.looks).toHaveLength(looks + 1);
+    expect(Object.keys(models("project").speech!)).toEqual(["whisper-base.en"]);
   });
 });
 
 describe("dictation and reading aloud through the kept speech router", () => {
   const WAV = Buffer.from([82, 73, 70, 70, 9, 9, 9, 9]).toString("base64");
 
-  it("refuses with no route set, and says where to set one", async () => {
+  it("refuses with nothing set, and says where to set one", async () => {
     await expect(service.transcribe({ wav: WAV })).rejects.toThrow("no dictation model is set: choose one in Settings → Models → Library");
     await expect(service.speak({ text: "hello" })).rejects.toThrow("no reading-aloud voice is set: choose one in Settings → Models → Library");
     await expect(service.speak({ text: " " })).rejects.toThrow(/the text to read/);
@@ -324,7 +354,7 @@ describe("dictation and reading aloud through the kept speech router", () => {
     expect(fake.routers).toHaveLength(0);
   });
 
-  it("offers dictation and reading aloud once each has a route, from the settings alone", async () => {
+  it("offers dictation and reading aloud once each has a family, from the settings alone", async () => {
     await service.probeSpeech();
     await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
     expect(service.speechOffer({})).toEqual({ transcribe: true, speak: false });
@@ -345,28 +375,55 @@ describe("dictation and reading aloud through the kept speech router", () => {
     expect(fake.routers).toHaveLength(1);
     const [router] = fake.routers;
     expect([...router!.transcribed[0]!.audio]).toEqual([82, 73, 70, 70, 9, 9, 9, 9]);
-    expect(router!.transcribed[0]!.options).toEqual({ language: "en" });
-    expect(router!.spoken[0]).toEqual({ text: "Hello, this is JaiRA.", options: { voice: "af_heart" } });
-    expect(Object.keys(router!.config).sort()).toEqual(["speak", "transcribe"]);
+    expect(router!.transcribed[0]!.options).toEqual({ language: "en", route: "whisper-base.en" });
+    expect(router!.spoken[0]).toEqual({ text: "Hello, this is JaiRA.", options: { voice: "af_heart", route: "kokoro-82m" } });
+    expect(Object.keys(router!.config)).toEqual(["whisper-base.en", "kokoro-82m"]);
   });
 
-  it("is closed when the speech routes change or go, kept through a write that leaves them, and closed with the engine", async () => {
+  it("asks the line that holds: one family, two voices of one server", async () => {
+    await service.probeSpeech();
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "project" });
+    const lines = [{ when: { tokens: { over: 20 } }, then: "brisk" }, { then: "narrator" }];
+    service.writeConfig({ layer: "project", config: withModelEntries(service.readConfig().project, { aliases: { brisk: { from: "narrator", set: { voice: "af_heart", speed: 1.3 } } }, families: { speak: { type: "speak", lines } } }) });
+    await service.speak({ text: "Short." });
+    await service.speak({ text: "A much longer page. ".repeat(10) });
+    await service.speak({ text: "Short.", model: "brisk" });
+    await service.speak({ text: "Short.", model: "speech/kokoro-82m" });
+    expect(fake.routers).toHaveLength(1);
+    expect(fake.routers[0]!.spoken.map((one) => one.options)).toEqual([
+      { voice: "am_adam", route: "kokoro-82m" },
+      { voice: "af_heart", speed: 1.3, route: "kokoro-82m" },
+      { voice: "af_heart", speed: 1.3, route: "kokoro-82m" },
+      { route: "kokoro-82m" },
+    ]);
+    // Another model on it is the last line's; the others stay.
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "af_heart", layer: "project" });
+    expect(models("project").families!["speak"]!.lines).toEqual(lines);
+    await expect(service.speak({ text: "x", model: "claude-opus-5-6" })).rejects.toThrow(/this asks for text in, sound out/);
+    rmSync(fake.KOKORO);
+    await expect(service.speak({ text: "x" })).rejects.toThrow(/its file is gone from this machine/);
+    writeFileSync(fake.KOKORO, "");
+  });
+
+  it("is closed when the speech models change or a task is stopped, kept through a write that leaves them, and closed with the engine", async () => {
     await service.probeSpeech();
     await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "am_adam", layer: "project" });
     await service.speak({ text: "one" });
     const first = fake.routers[0]!;
-    // A write that leaves the speech routes as they are keeps the server it started.
+    // A write that leaves the speech models as they are keeps the server it started.
     service.writeConfig({ layer: "project", config: { ...(service.readConfig().project as object), files: { hidden: ["*.log"] } } });
+    // So does another voice, which is the alias's.
+    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "af_heart", layer: "project" });
     await service.speak({ text: "two" });
+    expect(first.spoken.map((one) => (one.options as { voice: string }).voice)).toEqual(["am_adam", "af_heart"]);
     expect(first.close).not.toHaveBeenCalled();
     expect(fake.routers).toHaveLength(1);
 
-    // Another voice: the route changes, the old server stops, the next call starts the new one.
-    await service.useSpeech({ task: "speak", model: fake.KOKORO, voice: "af_heart", layer: "project" });
+    // Another model served: the router is made again, over both.
+    await service.useSpeech({ task: "transcribe", model: fake.BASE_EN, layer: "project" });
     await vi.waitFor(() => expect(first.close).toHaveBeenCalledTimes(1));
     await service.speak({ text: "three" });
     const second = fake.routers[1]!;
-    expect((second.config["speak"] as { voice?: string }).voice).toBe("af_heart");
 
     // Unset: its server stops, and reading aloud is refused.
     await service.useSpeech({ task: "speak", model: null, layer: "project" });
@@ -392,15 +449,15 @@ describe("a dictation's WAV sent to the engine", () => {
   });
 });
 
-describe("withSpeechRoute", () => {
-  it("sets and unsets one task, leaving the rest of the layer, and drops what is left empty", () => {
+describe("withModelEntries", () => {
+  it("sets and takes out entries, leaving the rest of the layer, and drops what is left empty", () => {
     const route = { kind: "whisper" as const, model: "m", baseURL: "http://127.0.0.1:1", serve: { command: "w", args: [] } };
     const doc = { models: { routes: { local: { baseURL: "http://127.0.0.1:2/v1" } } }, files: { hidden: ["x"] } };
-    const set = withSpeechRoute(doc, "transcribe", route);
-    expect(set).toEqual({ models: { routes: { local: { baseURL: "http://127.0.0.1:2/v1" } }, speech: { transcribe: route } }, files: { hidden: ["x"] } });
+    const set = withModelEntries(doc, { speech: { small: route } });
+    expect(set).toEqual({ models: { routes: { local: { baseURL: "http://127.0.0.1:2/v1" } }, speech: { small: route } }, files: { hidden: ["x"] } });
     expect(doc.models).not.toHaveProperty("speech");
-    expect(withSpeechRoute(set, "transcribe", undefined)).toEqual(doc);
-    expect(withSpeechRoute({ models: { speech: { transcribe: route } } }, "transcribe", undefined)).toEqual({});
-    expect(withSpeechRoute(null, "speak", undefined)).toEqual({});
+    expect(withModelEntries(set, { speech: { small: undefined } })).toEqual(doc);
+    expect(withModelEntries({ models: { speech: { small: route } } }, { speech: { small: undefined } })).toEqual({});
+    expect(withModelEntries(null, { families: { speak: undefined } })).toEqual({});
   });
 });

@@ -20,6 +20,7 @@
  *   layers, whole folders by an allow-list ({@link SYNCED_FILE_FOLDERS}), each file a piece of its own.
  */
 import type { JsonValue } from "@declarative-ai/json";
+import { SPEECH_ROUTE, SPEECH_TASKS } from "@declarative-ai/llm/names";
 import { BUILTIN_GENERIC_AGENTS } from "./executors";
 
 /**
@@ -94,6 +95,9 @@ const MACHINE_BLOCKS: ReadonlySet<string> = new Set(["execEnvironment", "engine"
 /** Routes that reach something on this machine. */
 const MACHINE_ROUTES: ReadonlySet<string> = new Set(["local", "embedded"]);
 
+/** The families a speech model answers. */
+const SPEECH_TYPES: ReadonlySet<unknown> = new Set(SPEECH_TASKS);
+
 /** Maps under a block whose entries are pieces of their own. */
 const ENTRY_MAPS: ReadonlyArray<readonly [string, string]> = [
   ["models", "routes"],
@@ -137,8 +141,11 @@ export function isMachinePiece(path: readonly string[], value: JsonValue | undef
   if (MACHINE_BLOCKS.has(block)) return true;
   if (block === "models" && key === "routes" && entry !== undefined && MACHINE_ROUTES.has(entry)) return true;
   if (block === "models" && key === "routes" && entry === undefined) return false;
-  // Dictation and reading aloud (`models.speech`) are servers on this machine, named by its paths.
+  // Speech models are served on this machine, named by its paths: so are an alias of one, and who takes
+  // dictation and who reads aloud.
   if (block === "models" && key === "speech") return true;
+  if (block === "models" && key === "aliases" && isObject(value) && typeof value["from"] === "string" && value["from"].startsWith(`${SPEECH_ROUTE}/`)) return true;
+  if (block === "models" && key === "families" && isObject(value) && SPEECH_TYPES.has(value["type"])) return true;
   if (block === "models" && key === "folders") return true;
   if (block === "mcp" && key === "servers" && entry !== undefined && isObject(value)) return value["command"] !== undefined || isLoopbackUrl(value["url"]);
   if (block === "workflows" && (key === undefined || key === "path")) {

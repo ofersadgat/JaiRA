@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { AvailabilitySnapshot, CatalogStatusView, ConfigView } from "@jaira/shared";
 import { aboutModelOf } from "@mist-weaver-framework/settings-ui/names/model";
-import { modelOptionsOf, nameSuggestions, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "../src/renderer/namesModel";
+import { modelOptionsOf, nameSuggestions, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingHere, standingOf } from "../src/renderer/namesModel";
 
 const agent = (name: string, vendor: string) => ({ kind: "agent", agent: name, vendor });
 const snapshot = {
@@ -30,6 +30,16 @@ describe("what the Models page hands the names panes", () => {
     expect(modelOptionsOf(snapshot, null)).toEqual([]);
     expect(routesForOf(snapshot)("claude-opus-5-6").map((one) => one.route).sort()).toEqual(["claude-cli", "claude-code"]);
     expect(routesForOf(snapshot)("local/qwen")).toEqual([]);
+  });
+
+  it("says what runs a speech model, and lets a family or an alias start from one", () => {
+    const speech = { "kokoro-82m": { kind: "audiocpp", model: "/m/k.gguf", baseURL: "http://127.0.0.1:1", modelId: "k", serve: { command: "audiocpp_server", args: [], config: { models: [{ task: "tts" }] } } } } as const;
+    const standing = standingHere(snapshot, speech as never);
+    expect([standing("speech/kokoro-82m"), standing("claude-opus-5-6")]).toEqual([{ through: "audio.cpp" }, { through: "Claude (cli)" }]);
+    expect(standing("speech/gone")).toEqual({ warn: "no speech model is called 'gone' here" });
+    const names = namesHere({ effective: { models: { speech } } } as never, snapshot, []);
+    expect(names.routes).toContain("speech");
+    expect(names.typeOf!("speech/kokoro-82m")).toBe("speak");
   });
 
   it("reads each layer's own names, and writes only what changed", () => {
