@@ -1,7 +1,8 @@
 /** What Settings → Models hands the framework's Families and Aliases (`namesModel.ts`). */
 import { describe, expect, it } from "vitest";
 import type { AvailabilitySnapshot, CatalogStatusView, ConfigView } from "@jaira/shared";
-import { aboutModelOf, modelOptionsOf, nameSuggestions, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "../src/renderer/namesModel";
+import { aboutModelOf } from "@mist-weaver-framework/settings-ui/names/model";
+import { modelOptionsOf, nameSuggestions, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "../src/renderer/namesModel";
 
 const agent = (name: string, vendor: string) => ({ kind: "agent", agent: name, vendor });
 const snapshot = {

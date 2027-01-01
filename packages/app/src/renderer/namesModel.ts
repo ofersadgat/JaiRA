@@ -3,7 +3,7 @@
  * decision 0041), as pure functions over the configuration, the last availability check and the catalog.
  * What a name comes to is never worked out here: the engine is asked (`names:resolve`).
  */
-import { splitField, type CallType, type Names, type NamesConfig } from "@declarative-ai/llm/names";
+import type { Names, NamesConfig } from "@declarative-ai/llm/names";
 import type { ModelOption, NameChanges, Standing } from "@mist-weaver-framework/settings-ui/names/model";
 import {
   CONFIG_LAYERS,
@@ -95,23 +95,4 @@ export function othersOf(config: ConfigView, layer: ConfigLayer): NamesConfig {
 export function namesPatch(changes: NameChanges): ModelPatch {
   const under = (block: "aliases" | "families"): Array<[string, unknown]> => Object.entries(changes[block] ?? {}).map(([name, doc]) => [`${block}.${name}`, doc]);
   return Object.fromEntries([...under("aliases"), ...under("families")]);
-}
-
-/** Why the other types have no family yet, and what would change that. */
-export const CANNOT: Partial<Record<CallType, string>> = {
-  image: "Nothing here makes pictures yet.",
-  image_edit: "Nothing here edits pictures yet.",
-  upscale: "Nothing here enlarges pictures yet.",
-  transcribe: "What turns speech into text is set in Connections.",
-  speak: "What reads aloud is set in Connections.",
-};
-
-/** What a model is, in a sentence, for what an alias starts from. */
-export function aboutModelOf(names: Names, standing: (written: string) => Standing | undefined): (written: string) => string | undefined {
-  return (written) => {
-    const split = splitField(written, names);
-    if (!("pieces" in split) || split.pieces.length !== 1 || split.pieces[0]!.kind !== "model") return undefined;
-    const at = standing(written);
-    return at === undefined ? undefined : "through" in at ? `Answers through ${at.through}.` : `It can't answer here: ${at.warn}.`;
-  };
 }

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { DEFAULT_EXECUTOR, type CatalogStatusView, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
-import { Aliases, Families, type NamesPort } from "@mist-weaver-framework/settings-ui/names";
+import { aboutModelOf, Aliases, CANNOT, Families, NAMES_INFO, type NamesPort } from "@mist-weaver-framework/settings-ui/names";
 import { SOURCE_BRAND, catalogLastLine, catalogRowOf, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
 import { modelFactsOf } from "@jaira/ui/llmConfigModel";
 import { useModelParameters } from "@jaira/ui/modelParameters";
 import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
-import { aboutModelOf, CANNOT, modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
+import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
 import { useShell } from "../../app/shell";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -132,7 +132,7 @@ export function NamesSections(port: NamesPort): JSX.Element {
       <SettingsSection
         id="families"
         title="Families"
-        info="A family is asked by name, and its lines say who answers: when something is so, then this one; the last line answers otherwise. Its lines are read before each message. The family called text answers whenever nothing else is named."
+        info={NAMES_INFO.families}
         action={add("family")}
         plain
         holds={Object.keys(port.here.families ?? {}).length > 0}
@@ -142,7 +142,7 @@ export function NamesSections(port: NamesPort): JSX.Element {
       <SettingsSection
         id="aliases"
         title="Aliases"
-        info="An alias is a name for where a call starts and what is set over it: a model with settings of its own, or settings to lay over whichever model is asked. Anything that takes a model takes a name; with two, as in coder/brief, the second is laid over the first."
+        info={NAMES_INFO.aliases}
         action={add("alias")}
         plain
         holds={Object.keys(port.here.aliases ?? {}).length > 0}
