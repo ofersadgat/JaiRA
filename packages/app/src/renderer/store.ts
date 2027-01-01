@@ -4514,6 +4514,8 @@ export function useApp() {
 
       /** What a message would come to where Settings' path says, with nothing sent (decision 0041). */
       tryNames: (message: string) => invoke("names:resolve", { message, ...settingsTarget() }),
+      /** The names there, for a page that sets them: with what each workflow takes and gives. */
+      settingsNames: () => invoke("chat:names", { signatures: true, ...settingsTarget() }),
 
       /**
        * Write `config.models` into a named layer — the routes, the aliases, the families.

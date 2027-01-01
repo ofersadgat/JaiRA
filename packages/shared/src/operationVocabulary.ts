@@ -17,7 +17,7 @@
  */
 import type { JsonValue } from "@declarative-ai/json";
 import type { PermissionSetChoice } from "./permissionSetBuckets";
-import type { AliasDoc, FamilyDoc } from "@declarative-ai/llm/names";
+import type { AliasDoc, FamilyDoc, WorkflowSignature } from "@declarative-ai/llm/names";
 import type { ChatPermissionSetDecl } from "./permissionSets";
 import {
   SMART_FUNCTION,
@@ -543,8 +543,8 @@ export interface ChatNamesView {
   aliases?: Record<string, AliasDoc>;
   families?: Record<string, FamilyDoc>;
   permissionSets: string[];
-  /** The workflows a message may start, and how many inputs each takes. */
-  workflows?: Array<{ id: string; inputs: number; label?: string }>;
+  /** The workflows a message may start, and how many inputs each takes; `signature` where it was asked for. */
+  workflows?: Array<{ id: string; inputs: number; label?: string; signature?: WorkflowSignature }>;
   /** Those of them under which an ordinary command and a file change run with nobody asked. */
   loose: string[];
   routes: string[];

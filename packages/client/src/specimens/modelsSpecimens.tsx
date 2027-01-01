@@ -1,6 +1,6 @@
 import { useMemo, useState, type JSX } from "react";
 import { namesOver, tryNames, type Facts, type NamesConfig } from "@declarative-ai/llm/names";
-import { CANNOT, withChanges, type ModelOption, type NameTrial, type Standing } from "@mist-weaver-framework/settings-ui/names";
+import { CANNOT, withChanges, withWorkflows, type WorkflowOption, type ModelOption, type NameTrial, type Standing } from "@mist-weaver-framework/settings-ui/names";
 import { NamesSections } from "@jaira/universal";
 import type { Specimen } from "./registry";
 
@@ -23,9 +23,28 @@ const SHIPPED: NamesConfig = {
 const PROJECT: NamesConfig = {
   aliases: {
     local_coder: { from: "local/qwen3-coder-30b", set: { maxOutputTokens: 8000 } },
+    release_notes: { from: { workflow: "release/notes" }, type: "text", inputs: { request: { from: "text" }, audience: { value: "users" }, screenshots: { from: "files" } }, output: ".outputs.notes" },
     brief: { from: { type: "text" }, set: { system: "Answer in three sentences or fewer.", prompt: "Briefly: {{text}}" } },
   },
 };
+const text = { type: "string" };
+const picture = { type: "string", contentMediaType: "image/png" };
+const WORKFLOWS: WorkflowOption[] = [
+  {
+    id: "release/notes",
+    signature: {
+      inputs: {
+        request: { schema: { ...text, description: "What to write about." }, required: true },
+        since: { schema: { ...text, default: "the last tag", description: "Where to start reading the history." }, required: true },
+        audience: { schema: { ...text, enum: ["users", "developers"] }, required: true },
+        screenshots: { schema: { type: "array", items: picture }, required: false },
+      },
+      outputs: { notes: { schema: text }, version: { schema: text } },
+    },
+  },
+  { id: "docs/illustrate", signature: { inputs: { subject: { schema: { ...text, description: "What the picture is of." }, required: true }, style: { schema: text, required: true } }, outputs: { pictures: { schema: { type: "array", items: picture } }, caption: { schema: text } } } },
+  { id: "docs/summary", signature: { inputs: { request: { schema: text, required: true } }, outputs: { summary: { schema: text } } } },
+];
 const MODELS: ModelOption[] = [
   ...["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-haiku-5-5"].map((id) => ({ id, group: "Claude Code" })),
   ...["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"].map((id) => ({ id, group: "Codex" })),
@@ -49,8 +68,8 @@ const facts: Facts = {
 function ModelNamesSpecimen(): JSX.Element {
   const [here, setHere] = useState<NamesConfig>(PROJECT);
   const names = useMemo(() => ({ ...namesOver(SHIPPED, here), routes: ["claude-cli", "codex-cli", "local"], models: MODELS.map((one) => one.id) }), [here]);
-  const tryIt = async (message: string): Promise<NameTrial> => tryNames(message, names, facts);
-  return <NamesSections names={names} here={here} shipped={SHIPPED} onWrite={(changes) => setHere((now) => withChanges(now, changes))} tryIt={tryIt} standing={standing} models={MODELS} cannot={CANNOT} layerWord="this project" />;
+  const tryIt = async (message: string): Promise<NameTrial> => tryNames(message, withWorkflows(names, WORKFLOWS), facts);
+  return <NamesSections names={names} here={here} shipped={SHIPPED} onWrite={(changes) => setHere((now) => withChanges(now, changes))} tryIt={tryIt} standing={standing} models={MODELS} workflows={WORKFLOWS} cannot={CANNOT} layerWord="this project" />;
 }
 
 export const MODELS_SPECIMENS: Record<string, Specimen> = {

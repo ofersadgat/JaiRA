@@ -19,8 +19,9 @@ The Models page of the [Settings view](settings-view.md): who answers by name, a
 
 - **Head.** `Models`, the lead `Who answers, how each model is set up, and which models there are.` followed by the layer sentence, and the [layer switch](../components/settings-header.md) at the head's top-right.
 - **Families.** One card. `Defaults, one for each type`: the family named for each type of call, `text` first, then `Nothing set for` and a chip for each type with none. `Others`: the rest. A row is the type's icon, the name in the data face with where it comes from (`built in`, `inherited`, `changed here`), what goes in and comes out, how many rules, and what answers otherwise. A press opens it.
-  - **Open.** Its lines, `when` … `then` …, the last `otherwise`: each part is a menu, a grip moves a line (dragged, or ↑ ↓), × removes it, `Add a rule` adds one. Then `Right now {name} answers.`, asked of the engine, and `Try it…`: a message of one's own, which line answers and why each before it did not, and what would be sent with the name that set each part. Nothing is sent.
-- **Aliases.** One card, grouped by what each starts from: another name, a model, any model of a type, a workflow. A row's right says what answers it here, or why nothing does in `--warn`. Open: `Starts from`, as three choices over a menu, then the [call-settings form](../components/llm-config-form.md).
+  - **Open.** Its lines, `when` … `then` …, the last `otherwise`: each part is a menu, a grip moves a line (dragged, or ↑ ↓), × removes it, `Add a rule` adds one. What `then` offers ends with `Workflows`, each `fits as it is` or `needs fitting: {what}`; one that needs it opens an accent-edged card under the lines, `Fit {workflow} to {type}`, with the two cards of a workflow's alias below, `Kept as the alias {name}` and `Use it`. Then `Right now {name} answers.`, asked of the engine, and `Try it…`: a message of one's own, which line answers and why each before it did not, and what would be sent with the name that set each part. Nothing is sent.
+- **Aliases.** One card, grouped by what each starts from: another name, a model, any model of a type, a workflow. A row's right says what answers it here, or why nothing does in `--warn`. Open: `Starts from`, as four choices over a menu, then the [call-settings form](../components/llm-config-form.md).
+  - **From a workflow.** In place of that form: `Acts as`, a type; `Its inputs`, a row for each with its kind in a chip, what it is for, and what it gets (`What you typed`, `What you attached`, `Always` and a value, `Nothing`), marked `set here` when it is always the same; `Its answer`, the output that is it or `Worked out` and an expression, and what is `Not used`; then `What its steps use when they don’t say…`, which opens the call-settings form. What does not fit is said under its own row in `--warn`, and the alias's row says the first of it.
 - **A new one.** `Add a family` and `Add an alias`, in each section's heading, open an accent-edged card over the list: a name, what it starts from, `Add it`.
 - **Routes.** One route card per route the router derived, as the [executor tree](../components/executor-tree.md) draws them: `{prefix}/…` in bold mono, a one-line summary, a `derived` or `pinned` chip and `Configure`.
 - **Catalog.** Where the models come from, and when each was last read.
@@ -38,6 +39,7 @@ Sections stop at 740px.
 | can't answer | An alias's reason in `--warn`; a family's `Right now` line in `--bad`, naming each one tried. |
 | wrong | A line that names something there is none of, or that comes back to itself: the reason under it in `--warn`. |
 | trying | The trial's card under the lines, answered again as the message or the lines change. |
+| fitting | The card under a family's lines; `Use it` is inactive until everything fits and the name is free. |
 | adding | The new card, its `Add it` inactive until the name is free and what it starts from is chosen. |
 | no family yet | A type's chip pressed says what would change that: pictures, and speech, which is set in Connections. |
 | error | `The configuration could not be read.` in `--dim` in place of the page's sections. |
@@ -47,7 +49,7 @@ Sections stop at 740px.
 | Section heads | `Families` · `Aliases` · `Routes` · `Catalog` · `Advanced` |
 | Families, behind `ⓘ` | `A family is asked by name, and its lines say who answers: when something is so, then this one; the last line answers otherwise. Its lines are read before each message. The family called text answers whenever nothing else is named.` |
 | Aliases, behind `ⓘ` | `An alias is a name for where a call starts and what is set over it: a model with settings of its own, or settings to lay over whichever model is asked. Anything that takes a model takes a name; with two, as in coder/brief, the second is laid over the first.` |
-| Trial | `Try it` · `nothing is sent` · `What would be sent, and which name sets it` · `as you typed it` |
+| Trial | `Try it` · `nothing is sent` · `What would be sent, and which name sets it` · `as you typed it`; of a workflow, `@{name} runs {workflow}` · `inside the chat`, its inputs by name, `what you typed`, `when nobody says` |
 | A name | `free: @{name}`, or why it can't be used |
 | No routes | `Nothing can answer a prompt here yet — no provider key, no local server, and no agent that runs. Set one up under Connections and a route appears.` |
 | Advanced | `How a call is dispatched` · `· the executor tree, and the layers around each level` |

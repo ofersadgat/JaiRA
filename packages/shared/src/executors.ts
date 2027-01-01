@@ -454,6 +454,8 @@ export interface NameTrialView {
   /** Through what, in words: `Claude Code`. */
   through?: string;
   workflow?: string;
+  /** The alias that says how the workflow is asked. */
+  alias?: string;
   set: Record<string, JsonValue>;
   /** Which name set each field. */
   from: Record<string, string>;

@@ -1,13 +1,12 @@
-import { useMemo, useRef, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
-import { DEFAULT_EXECUTOR, type CatalogStatusView, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
+import { DEFAULT_EXECUTOR, type CatalogStatusView, type ChatNamesView, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
 import { aboutModelOf, Aliases, CANNOT, Families, NAMES_INFO, type NamesPort } from "@mist-weaver-framework/settings-ui/names";
 import { SOURCE_BRAND, catalogLastLine, catalogRowOf, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
 import { modelFactsOf } from "@jaira/ui/llmConfigModel";
 import { useModelParameters } from "@jaira/ui/modelParameters";
 import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
 import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
-import { useChatNames } from "@jaira/ui/chatNamesHost";
 import { useShell } from "../../app/shell";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
@@ -94,9 +93,15 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
   const saves = useRef(actions);
   saves.current = actions;
   const last = useRef<Promise<void>>(Promise.resolve());
-  // A permission set is a name too: none here may be called what one is.
-  const view = useChatNames(undefined, true);
+  // A permission set is a name too: none here may be called what one is. And a workflow may be asked by name.
+  const [view, setView] = useState<ChatNamesView | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    saves.current.settingsNames().then((next) => live && setView(next), () => undefined);
+    return () => void (live = false);
+  }, [state.settingsPath, state.at]);
   const sets = view === undefined ? undefined : JSON.stringify(view.permissionSets);
+  const workflows = useMemo(() => view?.workflows?.flatMap((one) => (one.signature === undefined ? [] : [{ id: one.id, signature: one.signature }])), [view]);
   const port = useMemo<NamesPort>(() => {
     const models = modelOptionsOf(availability, catalog);
     const names = { ...namesHere(config, availability, models), ...(sets !== undefined ? { permissionSets: JSON.parse(sets) as string[] } : {}) };
@@ -111,6 +116,7 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
       tryIt: (message) => saves.current.tryNames(message),
       standing,
       models,
+      ...(workflows !== undefined ? { workflows } : {}),
       routesFor: routesForOf(availability),
       useModelFacts: useFactsOf,
       aboutModel: aboutModelOf(names, standing),
@@ -118,7 +124,7 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
       startsWith: "message",
       layerWord: layerWordOf(layer),
     };
-  }, [config, layer, catalog, availability, sets]);
+  }, [config, layer, catalog, availability, sets, workflows]);
   return <NamesSections {...port} />;
 }
 

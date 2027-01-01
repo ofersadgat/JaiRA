@@ -70,7 +70,8 @@ describe("a conversation that is a program (decision 0029 §2)", { timeout: 60_0
     const project = (service as unknown as { session(): { project: Project } }).session().project;
     const states = loadSnapshot(project.paths.snapshotsDir, project.runtime.get(taskId)!.snapshotHash!).states as Record<string, { label?: string; present?: { role?: string } }>;
     const calls = Object.values(states).filter((s) => s.label === "start_task" || s.label === "reply");
-    expect(calls.filter((s) => s.label === "start_task").map((s) => s.present?.role)).toEqual(["aside", "aside", "aside"]);
+    // The first is the workflow a message named (decision 0041 §7): the person's own, so not aside.
+    expect(calls.filter((s) => s.label === "start_task").map((s) => s.present?.role)).toEqual([undefined, "aside", "aside", "aside"]);
     expect(calls.find((s) => s.label === "reply")?.present?.role).toBeUndefined();
     // The reply's record carries no role, so it is what the conversation's clock reads.
     const roles = project.db.prepare(`SELECT json_extract(request_json, '$.present.role') AS role FROM operation_records WHERE task_id = ? AND json_extract(request_json, '$.kind') = 'prompt'`).all(taskId) as Array<{ role: unknown }>;

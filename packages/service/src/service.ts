@@ -1482,6 +1482,15 @@ export function syncEditPath(raw: string): string {
   return path;
 }
 
+/** A workflow's signature as a page shows it: what each input is for, and what it is when nobody says, in its schema. */
+function saidSignature({ shape, signature, defaults }: { shape: ReturnType<typeof stateShapeOf>; signature: WorkflowSignature; defaults: Record<string, JsonValue | undefined> }): WorkflowSignature {
+  const inputs = Object.entries(signature.inputs).map(([name, slot]) => {
+    const description = shape.inputs[name]?.description;
+    return [name, { ...slot, schema: { ...slot.schema, ...(description !== undefined ? { description } : {}), ...(defaults[name] !== undefined ? { default: defaults[name] } : {}) } }];
+  });
+  return { ...signature, inputs: Object.fromEntries(inputs) };
+}
+
 /**
  * A root directory as a person writes it: `~/.jaira` under the home directory, the path otherwise.
  *
@@ -2229,9 +2238,10 @@ export class AppService {
    * and Right now. The same names, facts and resolution as a call's.
    */
   tryNames(request: { message: string; project?: string }): NameTrialView {
-    const config = this.sessionOf(request.project)?.project.config ?? this.effectiveConfig();
+    const open = this.sessionOf(request.project);
+    const config = open?.project.config ?? this.effectiveConfig();
     const secrets = this.secretResolver();
-    return tryNames(request.message, namesIn(config), this.factsFor(config, secrets, { kind: "person" }), (route) => EXECUTOR_TITLES[route] ?? ROUTE_TITLES[route] ?? route) as NameTrialView;
+    return tryNames(request.message, open !== undefined ? this.chatNamesOf(open) : namesIn(config), this.factsFor(config, secrets, { kind: "person" }), (route) => EXECUTOR_TITLES[route] ?? ROUTE_TITLES[route] ?? route) as NameTrialView;
   }
 
   /**
@@ -9678,7 +9688,7 @@ export class AppService {
   }
 
   /** The names a message here may start with — see `chat:names`. */
-  chatNames(request: { project?: string }): ChatNamesView {
+  chatNames(request: { project?: string; signatures?: boolean }): ChatNamesView {
     const open = this.session(request.project);
     const { config } = open.project;
     const names = this.chatNamesOf(open);
@@ -9694,7 +9704,10 @@ export class AppService {
       loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
       routes: [...(names.routes ?? [])],
       models: [...(names.models ?? [])],
-      workflows: this.namedWorkflows(open).map((one) => ({ ...one, inputs: Object.keys(this.signatureOf(open, one.id)?.signature.inputs ?? {}).length })),
+      workflows: this.namedWorkflows(open).map((one) => {
+        const read = this.signatureOf(open, one.id);
+        return { ...one, inputs: Object.keys(read?.signature.inputs ?? {}).length, ...(request.signatures === true && read !== undefined ? { signature: saidSignature(read) } : {}) };
+      }),
       now: Object.fromEntries(now),
     };
   }

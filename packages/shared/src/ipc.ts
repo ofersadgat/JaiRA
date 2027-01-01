@@ -2219,7 +2219,7 @@ export interface IpcContract {
     response: ChatPlanView;
   };
   /** The names a message here may start with, after an @ (decision 0041 §6). */
-  "chat:names": { request: { project?: string }; response: ChatNamesView };
+  "chat:names": { request: { project?: ProjectRef; machine?: string; signatures?: boolean }; response: ChatNamesView };
   /**
    * What the @s a message starts with would do, before it is sent: in a conversation (`taskId`), or to one
    * started from this state. `null` where it starts with none.

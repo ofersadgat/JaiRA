@@ -264,6 +264,21 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   line; there it saves an alias.
 - A family chosen in a chat may now come to a workflow.
 - **Done when** round 9's screens 5 and 9 to 12 work, and a stopped, failed and resumed child each read correctly.
+- **As built.** `session.ts` starts it with `start_task` in place of asking a model, so the line, the nest and the
+  pills are the ones a started task already has, and a task remembers the message that named it (`TaskMeta.named`).
+  Somebody's own `session.ts` in a layer above, which does not read `settings.run`, would send the message to a
+  model instead.
+- The answer is told to the next reply, not drawn as one: `withNamedRuns` puts what each has come to before the
+  next message, once for each time its standing changes, and the message says "Sent with what release/notes came
+  to" under it. One that waits for a person shows its waiting line and pill, as any started task does.
+- It is asked alone: another @ beside it is refused, and so is a permission set laid over it. What `set` the alias
+  has is what the workflow's steps use, field by field, where neither they nor the names they ask say (`unsaid` of
+  `withNames`).
+- The menu leaves out `session`, `system/*`, `improve/*` and what is turned off.
+- `chat:names` gives the signatures where it is asked for them, and the page works out the fit with the library's
+  own `workflowFit`. A family's line takes a workflow that fits as it is by its id; one that does not is fitted
+  under the lines and kept as an alias, in one write with the line.
+- Scripts: `run-names.mts` (the chat) and `model-names.mts` (the page), in both windows.
 
 ### 8. A family that picks a workflow, anywhere (declarative-ai, JaiRA)
 
