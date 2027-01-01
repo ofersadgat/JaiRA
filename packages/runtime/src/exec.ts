@@ -69,6 +69,13 @@ export interface ExecOptions {
    */
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
   /**
+   * A stop or a time limit ends everything the command started, not only the command: for a line given to a
+   * shell, whose programs are the shell's children. On Linux `/bin/sh` is dash, which forks even the one
+   * program of `sh -c`, so ending the shell alone left that program running (2027-01-01). The price is
+   * {@link detachedForTree}'s: a terminal's Ctrl-C reaches it only through `abortSignal`.
+   */
+  wholeTree?: boolean;
+  /**
    * A command somebody can type into and stop (decision 0028): called once the process exists, with
    * its stdin kept open and a way to signal its whole tree. The child is spawned in its own process
    * group (`detachedForTree`), so an interrupt or a stop reaches what the shell started, not only the
@@ -388,7 +395,7 @@ export class NodeExec implements Exec {
         // No shell: arguments stay literal (see the module note).
         shell: false,
         // A command somebody may interrupt is its own group, so the interrupt reaches its children.
-        ...(merged.interactive !== undefined && merged.stdin === undefined ? detachedForTree : {}),
+        ...(merged.wholeTree === true || (merged.interactive !== undefined && merged.stdin === undefined) ? detachedForTree : {}),
       });
 
       // Observed after spawn, so `pid` is real. A throwing observer must not take
@@ -438,8 +445,8 @@ export class NodeExec implements Exec {
       // real program underneath it. The guard stays: `killTree` spawns a `taskkill` there, and asking
       // twice for the same tree costs a process for nothing.
       //
-      // The children here are not spawned detached (short-lived commands should still die with the
-      // shell that started them), so on POSIX this is the single-process kill it always was.
+      // On POSIX it reaches the tree of a command spawned as its own group (`wholeTree`, `interactive`). Any
+      // other is ended alone: a short-lived command should still die with the shell that started it.
       //
       // A command in a container is not reached that way — Docker keeps it running when its `docker
       // exec` ends — so its stop runs first (once): it signals the command's group in the container.

@@ -425,6 +425,7 @@ export function createShellTool(options: ToolOptions = {}): Tool {
           ...(cwd !== undefined ? { cwd } : {}),
           ...(start.env !== undefined ? { env: start.env } : {}),
           execEnv: env,
+          wholeTree: true,
           timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
           ...(ctx?.abortSignal !== undefined ? { abortSignal: ctx.abortSignal } : {}),
         });

@@ -115,6 +115,7 @@ export function execShell(exec: Exec, machine: MachineExecEnv, platform: string 
       cwd: at.cwd,
       env: { ...(at.env ?? {}), ...path },
       execEnv,
+      wholeTree: true,
       stdin: "",
       ...(at.abortSignal !== undefined ? { abortSignal: at.abortSignal } : {}),
       ...(at.onOutput !== undefined ? { onOutput: (_stream: "stdout" | "stderr", chunk: string) => at.onOutput!(chunk) } : {}),
