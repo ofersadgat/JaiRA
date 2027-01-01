@@ -4,9 +4,17 @@
  */
 import { createContext, useEffect, useState } from "react";
 import { type SaidPicture } from "@jaira/shared/browser";
-import type { PickedFile } from "@mist-weaver-framework/ui";
 import { fileFromText, type ComposerFile } from "./composerCards";
 import { invoke } from "./store";
+
+/** The framework's `PickedFile`, said here: its entry brings React Native's own timers into this package. */
+interface PickedFile {
+  name: string;
+  size: number;
+  type: string;
+  text?: string;
+  data?: string;
+}
 
 /** Read already, the newest last: a conversation scrolled back to draws its pictures at once. */
 const read = new Map<string, Promise<string>>();
