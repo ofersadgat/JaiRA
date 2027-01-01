@@ -74,9 +74,11 @@ export { QueuedMessage } from "./components/chat/QueuedMessage";
 export { NamesSections } from "./components/settings/ModelsPage";
 
 // What an overlay (the framework's `Overlay`, drawn away from where it is declared, on Windows) carries
-// across besides the token cascade: the shell's hub and whether it is a phone's. Registered as the
+// across besides the token cascade: the shell's hub, whether it is a phone's, and where an agent can be
+// opened (without it the rail's buttons on a lane were two of five there, 2026-12-09). Registered as the
 // universal tree loads, before anything is drawn.
 import { carryAcrossOverlays } from "@mist-weaver-framework/ui";
 import { AppContext } from "./app/shell";
 import { PhoneContext as PhoneLayout } from "./app/phone";
-carryAcrossOverlays(AppContext, PhoneLayout);
+import { AgentHostContext } from "./components/panel/AgentRail";
+carryAcrossOverlays(AppContext, PhoneLayout, AgentHostContext);

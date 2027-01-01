@@ -50,8 +50,10 @@ import { cssColour } from "./Rail";
  *
  * Hovering a lane lights it and brings out a stack of four round buttons ON the lane at the pointer
  * (4C, with the square, round 5): the lane's own click (bring here, send back, fold or show here), the
- * main window (enter it, as a substate), beside (a split pane), the side panel. Under a finger the lane
- * is pressed for them instead, and they come with their words.
+ * main window (enter it, as a substate), beside (a split pane), the side panel. The stack hangs from the
+ * pointer with the lane's own click under it, so clicking the rail where it is pointed at folds or shows
+ * the lane there, the rest below it (centred on the pointer, a click on the rail fell on whichever button
+ * was in the middle). Under a finger the lane is pressed for them instead, and they come with their words.
  *
  * The rows say what happened in words (`AgentLaneRow`); the rail is drawn over the column from where
  * those rows are measured to be (`useRailFrame`), so a lane can run past any number of rows in between.
@@ -73,6 +75,7 @@ export interface AgentHost {
   litOf?: (call: string) => { beside: boolean; panel: boolean };
 }
 
+/** Read inside the lane's float too, which JaiRA for Windows draws in an overlay: carried into it (`index.ts`). */
 export const AgentHostContext = createContext<AgentHost | undefined>(undefined);
 
 /**
@@ -653,9 +656,9 @@ function RailOverlay({ ctx, geo, trunkColour, trunkLit, drawnFrom, trunk }: { ct
       {hot !== null && hovered !== undefined && hovers ? (
         <HoverFloatLayer hover={{ hovers, close: () => setHot(null) }}>
           <Float
-            anchor={{ left: hot.sx - 17, right: hot.sx - 17, top: hot.sy, bottom: hot.sy }}
+            anchor={{ left: hot.sx - 17, right: hot.sx - 17, top: hot.sy - FIRST_BUTTON, bottom: hot.sy - FIRST_BUTTON }}
             side="right"
-            align="center"
+            align="start"
             offset={0}
             pointerEvents="auto"
             {...(hovers ? ({ onMouseEnter: stay, onMouseLeave: leave } as object) : {})}
@@ -687,7 +690,8 @@ function LaneHit({ hit, hovers, onPoint, onLeave, onPress }: { hit: Hit; hovers:
             const at = centre(e);
             onPoint(at.sx, at.sy);
           },
-          onMouseMove: (e: never) => {
+          // The standard event: JaiRA for Windows has no `onMouseMove`.
+          onPointerMove: (e: never) => {
             const at = centre(e);
             onPoint(at.sx, at.sy);
           },
@@ -745,6 +749,11 @@ function laneButtons(lane: AgentLane, ctx: RailCtx, host: AgentHost | undefined,
   return buttons.filter((b) => b.go !== undefined);
 }
 
+/** `LaneStack`'s round buttons, its padding and its border: its first button's middle is this far down it. */
+const STACK_BUTTON = 28;
+const STACK_PADDING = 4;
+const FIRST_BUTTON = 1 + STACK_PADDING + STACK_BUTTON / 2;
+
 /** The buttons on a lane, out of it at the pointer (4C). */
 function LaneStack({ lane, ctx, words, done }: { lane: AgentLane; ctx: RailCtx; words: boolean; done: () => void }): JSX.Element {
   const t = useTokens();
@@ -754,7 +763,7 @@ function LaneStack({ lane, ctx, words, done }: { lane: AgentLane; ctx: RailCtx; 
     <View
       flexDirection="column"
       gap={2}
-      padding={4}
+      padding={STACK_PADDING}
       borderRadius={words ? 12 : 18}
       borderWidth={1}
       borderStyle="solid"
@@ -774,7 +783,7 @@ function LaneStack({ lane, ctx, words, done }: { lane: AgentLane; ctx: RailCtx; 
             flexDirection="row"
             alignItems="center"
             gap={8}
-            {...(words ? { paddingVertical: 7, paddingHorizontal: 10 } : { width: 28, height: 28, justifyContent: "center" })}
+            {...(words ? { paddingVertical: 7, paddingHorizontal: 10 } : { width: STACK_BUTTON, height: STACK_BUTTON, justifyContent: "center" })}
             borderRadius={words ? 8 : 14}
             box={({ hovered }) => ({ backgroundColor: b.on ? t.mix(t.v("accent"), 14, t.v("panel")) : hovered ? t.v("panel-2") : "transparent" })}
           >

@@ -76,7 +76,9 @@ async function main(): Promise<void> {
     await app.until(says(title), "the conversation to be listed");
     await settle(1500);
     const db = new Database(join(world.home, "system", "jaira.db"));
-    const row = db.prepare(`SELECT id, result_json FROM operation_records WHERE task_id = ? ORDER BY started_at DESC LIMIT 1`).get(made.taskId) as { id: string; result_json: string };
+    // The reply's own record: a turn keeps others beside it (where it ran, its digest).
+    const row = db.prepare(`SELECT id, result_json FROM operation_records WHERE task_id = ? AND result_json LIKE '%Done.%' ORDER BY length(result_json) DESC LIMIT 1`).get(made.taskId) as { id: string; result_json: string };
+    console.log("its record:", row.result_json.slice(0, 200));
     // A delegated agent's record holds its conversation as entries (a fake's holds messages).
     db.prepare(`UPDATE operation_records SET result_json = ? WHERE id = ?`).run(JSON.stringify({ value: { entries, finishReason: "stop" } }), row.id);
     db.close();
@@ -94,12 +96,20 @@ async function main(): Promise<void> {
       );
       return found.filter((l) => l.h > 60 && l.y + l.h > 220 && l.y < 1100).sort((a, b) => b.h - a.h)[0];
     };
+    let pointedAt = { x: 0, y: 0 };
     const hoverLane = async (): Promise<boolean> => {
       const lane = await longest();
       if (lane === undefined) return false;
-      await app.hover(lane.x, Math.min(Math.max(lane.y + 40, 180), lane.y + lane.h - 12));
+      pointedAt = { x: lane.x, y: Math.min(Math.max(lane.y + 40, 180), lane.y + lane.h - 12) };
+      await app.hover(pointedAt.x, pointedAt.y);
       await settle(800);
       return true;
+    };
+    /** The lane's own click is what stands under the pointer, the other moves below it. */
+    const underPointer = async (): Promise<void> => {
+      const said = await app.evaluate<string | null>(`document.elementFromPoint(${pointedAt.x}, ${pointedAt.y})?.closest('[aria-label]')?.getAttribute('aria-label') ?? null`);
+      const all = await app.evaluate<string[]>(`(() => { const own = document.elementFromPoint(${pointedAt.x}, ${pointedAt.y})?.closest('[aria-label]'); return own ? [...own.parentElement.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')) : []; })()`);
+      console.log(`agent-rail: ${said === "Bring into this conversation" && all[0] === said ? "PASS" : "FAIL"} the lane's own click is under the pointer — ${String(said)}; ${all.join(" | ")}`);
     };
     const press = async (label: string): Promise<boolean> => {
       const at = await app.evaluate<{ x: number; y: number } | null>(`(() => {
@@ -148,6 +158,7 @@ async function main(): Promise<void> {
       return;
     }
     console.log("hover:", await hoverLane());
+    await underPointer();
     await app.shot("2-hover-stack", undefined, false);
     // Side by side: the stretch the background agent ran beside the conversation, by time.
     console.log("side by side:", await press("Side by side with the conversation"));
