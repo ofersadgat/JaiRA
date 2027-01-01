@@ -25,6 +25,7 @@ import type {
   ExecutorInfo,
   LocalServerDiscovery,
   ModelParametersView,
+  NameTrialView,
   ProbeResult,
   SecretTarget,
   SignInOutcome,
@@ -2780,6 +2781,8 @@ export interface IpcContract {
    * What a model field runs as here and what it takes for reasoning (decision 0009): a preset resolves
    * to the model it would pick on this machine, a bare id to its route. `project` picks whose config.
    */
+  /** What a message to these names would come to, with nothing sent (decision 0041). */
+  "names:resolve": { request: { message: string; project?: ProjectRef; machine?: string }; response: NameTrialView };
   "model:parameters": { request: { model: string; project?: string }; response: ModelParametersView };
   /** The Catalog section: every source this machine could ask, and how its last asking went. */
   "catalog:status": { request: void; response: CatalogStatusView };
@@ -3480,6 +3483,7 @@ export const IPC_CHANNELS = [
   "forge:signOut",
   "availability:refresh",
   "model:parameters",
+  "names:resolve",
   "catalog:status",
   "catalog:refresh",
   "limits:read",

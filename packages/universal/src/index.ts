@@ -71,7 +71,7 @@ export { EnvironmentBar, EnvironmentRows } from "./components/chat/EnvironmentBa
 export { PlacementSummary } from "./components/chat/PlacementSummary";
 export { QueuedMessage } from "./components/chat/QueuedMessage";
 // Settings → Models' aliases, the framework's Models pane fed from a configuration, for their specimen (`modelsSpecimens.tsx`).
-export { PresetAliases } from "./components/settings/ModelsPage";
+export { NamesSections } from "./components/settings/ModelsPage";
 
 // What an overlay (the framework's `Overlay`, drawn away from where it is declared, on Windows) carries
 // across besides the token cascade: the shell's hub and whether it is a phone's. Registered as the

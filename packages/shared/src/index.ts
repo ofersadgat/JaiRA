@@ -9,7 +9,7 @@ export * from "./configLayers";
 export * from "./executors";
 export * from "./executorStack";
 export * from "./executorTree";
-export * from "./presetModels";
+export * from "./modelAvailability";
 export * from "./usage";
 export * from "./updates";
 export * from "./machines";

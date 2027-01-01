@@ -59,7 +59,7 @@ The drawer of conversations that hangs in the [sidebar](sidebar.md) under the `C
 - `⌕` on the row shows the field and puts the typing caret in it. Each keystroke narrows the list by title, ignoring case. Escape clears the text; turning `⌕` off hides the field and drops the filter.
 - Right-clicking a row opens its menu at the pointer. `Open` opens it. `Copy task id` copies the conversation's task id with no sign on screen. `Rename…` turns the row into its text box: Enter saves a changed, non-empty title everywhere it is shown, and Escape or leaving the box keeps the old one. `Delete…` asks first.
 - `+` on the row starts a new conversation in the chat view; at the root it belongs to the shared root.
-- A new conversation's row reads its first line (60 characters at most) until a better name arrives a moment later: the engine asks the `simple` model preset for three to six words about the opening message while the first turn runs, and the row changes in place. A conversation renamed by a person keeps that name, and one whose call fails keeps its first line.
+- A new conversation's row reads its first line (60 characters at most) until a better name arrives a moment later: the engine asks the `simple` family for three to six words about the opening message while the first turn runs, and the row changes in place. A conversation renamed by a person keeps that name, and one whose call fails keeps its first line.
 - Choosing any other sidebar row closes the drawer.
 
 ## The drawer takes the band's height, and a typed search lasts only while its field shows

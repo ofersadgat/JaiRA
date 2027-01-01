@@ -438,61 +438,54 @@ describe("the built-in settings layer", () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  const presetsOf = (p: Project): Record<string, Record<string, unknown>> => p.config.models.presets ?? {};
+  const aliasesOf = (p: Project) => p.config.models.aliases ?? {};
 
   it("merges UNDER the shared root, which merges under the project — key by key, the weakest first", () => {
     write(builtIn, "settings.json", {
-      models: { presets: { quick: { model: "claude-haiku-4-5", maxOutputTokens: 100 }, deep: { reasoning: { effort: "high" } } } },
+      models: { aliases: { quick: { from: "claude-haiku-4-5", set: { maxOutputTokens: 100 } }, deep: { from: { type: "text" }, set: { reasoning: { effort: "high" } } } } },
       functions: { smart: { model: "quick" } },
     });
-    write(base, "settings.json", { models: { presets: { quick: { maxOutputTokens: 200 } } } });
+    write(base, "settings.json", { models: { aliases: { quick: { set: { maxOutputTokens: 200 } } } } });
     initProject(dir, base);
-    write(dir, ".jaira/settings.json", { models: { presets: { deep: { reasoning: { effort: "xhigh" } } } } });
+    write(dir, ".jaira/settings.json", { models: { aliases: { deep: { set: { reasoning: { effort: "xhigh" } } } } } });
     project = openProject(dir, { baseDir: base, builtInDir: builtIn });
-    expect(presetsOf(project)).toEqual({
+    expect(aliasesOf(project)).toEqual({
       // The shared root's field over what ships, the shipped model kept.
-      quick: { model: "claude-haiku-4-5", maxOutputTokens: 200 },
+      quick: { from: "claude-haiku-4-5", set: { maxOutputTokens: 200 } },
       // The project's over both.
-      deep: { reasoning: { effort: "xhigh" } },
+      deep: { from: { type: "text" }, set: { reasoning: { effort: "xhigh" } } },
     });
     expect(project.config.functions.smart.model).toBe("quick");
   });
 
-  it("gives a project with no settings at all the presets that ship — simple, coder, planner, agent — and the judge on simple", () => {
+  it("gives a project with no settings at all the names that ship, and the judge on simple", () => {
     // The REAL layer: `packages/shared/builtin/`, as a project that never wrote a settings file sees it.
     rmSync(join(dir, ".jaira", "settings.json"), { force: true });
     project = openProject(dir, { baseDir: base });
-    const presets = presetsOf(project);
-    expect(Object.keys(presets).sort()).toEqual(["agent", "coder", "planner", "simple"]);
-    expect(presets["simple"]!["model"]).toEqual({ candidates: ["claude-haiku-4-5", "gpt-5.6-luna"], choose: "first-available" });
-    expect(presets["coder"]).toEqual({
-      model: { candidates: ["claude-opus-5-5", "gpt-5.6-terra"], choose: "most-left" },
-      reasoning: { effort: "high" },
-    });
-    expect(presets["planner"]).toEqual({
-      model: { candidates: ["claude-fable-5-1", "gpt-5.6-sol"], choose: "most-left" },
-      reasoning: { effort: "high" },
-    });
-    // What a workflow script's `agent()` runs on: a coding agent, the first this machine has — Claude
-    // Code (SDK, then CLI), then Codex, then an OpenCode CLI configured under that name.
-    expect(presets["agent"]).toEqual({
-      model: { candidates: ["claude-code/default", "claude-cli/default", "codex-cli/default", "opencode/default"], choose: "first-available" },
-    });
+    const { families = {}, aliases = {} } = project.config.models;
+    expect(Object.keys(families).sort()).toEqual(["agent", "coder", "planner", "simple", "text"]);
+    // Two that compare what is left are two aliases, so each can be set up on its own.
+    expect(families["coder"]!.lines).toEqual([{ when: { left: "sol_deep", moreThan: "opus_deep" }, then: "sol_deep" }, { then: "opus_deep" }]);
+    expect(aliases["opus_deep"]).toEqual({ from: "claude-opus-5-6", set: { reasoning: { effort: "high" } } });
+    // What a workflow script's `agent()` runs on, and what a call naming nothing asks: the first coding
+    // agent this machine has, then a model for a machine with only a key.
+    expect(families["agent"]!.lines[0]).toEqual({ when: { canAnswer: "claude-code/default" }, then: "claude-code/default" });
+    expect(families["text"]!.lines.map((line) => line.then)).toEqual(["claude-cli/default", "agent", "claude-sonnet-5-6"]);
     expect(project.config.functions.smart.model).toBe("simple");
   });
 
   it("is under the shared root opened as a project, too", () => {
-    write(builtIn, "settings.json", { models: { presets: { quick: { model: "claude-haiku-4-5" } } } });
+    write(builtIn, "settings.json", { models: { aliases: { quick: { from: "claude-haiku-4-5" } } } });
     write(base, "settings.json", { functions: { smart: { model: "quick" } } });
     project = openSharedProject({ baseDir: base, builtInDir: builtIn });
-    expect(presetsOf(project)).toEqual({ quick: { model: "claude-haiku-4-5" } });
+    expect(aliasesOf(project)).toEqual({ quick: { from: "claude-haiku-4-5" } });
     expect(project.config.functions.smart.model).toBe("quick");
   });
 
   it("is an empty layer when nothing ships a settings file", () => {
     initProject(dir, base);
     project = openProject(dir, { baseDir: base, builtInDir: builtIn });
-    expect(project.config.models.presets).toBeUndefined();
+    expect(project.config.models).toEqual({});
     expect(project.config.functions.smart).toEqual({});
   });
 });

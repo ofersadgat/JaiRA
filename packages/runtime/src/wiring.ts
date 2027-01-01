@@ -239,7 +239,7 @@ export function buildPromptExecutor(options: PromptExecutorOptions = {}): Execut
   // a scripted run, which answers every model alike and has no routes to choose between.
   const fallback = (tree as { defaults?: Record<string, JsonValue> }).defaults?.["model"];
   const named = (inner: Executor<ExecServices, WorkflowMetrics>): Executor<ExecServices, WorkflowMetrics> =>
-    options.names === undefined || fake !== undefined ? inner : withNames({ ...(typeof fallback === "string" ? { fallback } : {}), ...options.names }, inner);
+    options.names === undefined || fake !== undefined ? inner : withNames({ ...(typeof fallback === "string" ? { fallback } : {}), ...(tree.kind !== "router" ? { pinned: true } : {}), ...options.names }, inner);
   if (options.memo === undefined) return named(base);
   // OUTSIDE the repair loop, so the key is the op as ASKED — one entry per logical request, and a
   // later identical request skips the whole loop rather than replaying it. Inside would key each
@@ -651,7 +651,8 @@ export function defaultExecutorTree(
     vendors: agentRouteVendors(config.agents),
   });
   const names = namesIn(config);
-  const hasDefault = Object.hasOwn(names.families ?? {}, "text");
+  // Pinned to one leaf, a call that names nothing asks that leaf.
+  const hasDefault = configured.prompt?.kind === "router" && Object.hasOwn(names.families ?? {}, "text");
   const unnamed = hasUnnamedPromptModel(bundle);
   // A state naming nothing asks the `text` family, where there is one.
   const answers = [...modelNamesOf(bundle), ...(unnamed && hasDefault ? ["text"] : [])].map((asked) => nameServed(asked, names, (model) => namedModelAnswer(configured.prompt, model)));

@@ -7,8 +7,8 @@ implements: [product/bring-your-own-models-and-agents, ui/surfaces/settings-conn
 layer: core
 owns_contracts: []
 requires: [engineering/units/executor-tree, engineering/units/secret-chain, engineering/units/agent-executors]
-implemented_by: [packages/runtime/src/modelRoutes.ts, packages/runtime/src/localServers.ts, packages/runtime/src/wiring.ts, packages/runtime/src/callNames.ts, packages/shared/src/presetModels.ts]
-verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/app/test/localEngines.test.ts, packages/app/test/speech.test.ts, packages/runtime/test/callNames.test.ts, packages/shared/test/presetModels.test.ts]
+implemented_by: [packages/runtime/src/modelRoutes.ts, packages/runtime/src/localServers.ts, packages/runtime/src/wiring.ts, packages/runtime/src/callNames.ts, packages/shared/src/modelAvailability.ts]
+verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/app/test/localEngines.test.ts, packages/app/test/speech.test.ts, packages/runtime/test/callNames.test.ts, packages/shared/test/modelAvailability.test.ts]
 siblings: [engineering/units/executor-tree, engineering/units/agent-executors, engineering/units/secret-chain, engineering/units/engine-wiring]
 ---
 
@@ -50,7 +50,7 @@ It deliberately does not own:
 
 | Data | Read / written | Source of truth | Who else touches it |
 | --- | --- | --- | --- |
-| `models.routes`, `models.aliases`, `models.families`, `models.presets`, `agents`, `executors.default` | read | layered `settings.json` | [project-config](project-config.md) parses and writes it |
+| `models.routes`, `models.aliases`, `models.families`, `agents`, `executors.default` | read | layered `settings.json` | [project-config](project-config.md) parses and writes it |
 | Credential values | read through `SecretResolver.lookup` | the keychain, `.env` files and the environment | [secret-chain](secret-chain.md) |
 | A local server's answer | one bounded `GET` per probe | the server | none |
 | The llama.cpp builds JaiRA installed, and which engine serves | written by the framework's `EngineStore` on Install, Use and Remove | `<base>/system/engines` | Settings → Connections → Local engines |
@@ -67,11 +67,11 @@ It deliberately does not own:
 
 A call's `configRef` and `model` are names (decision [0041](../decisions/0041-one-name-for-whatever-answers.md)): `withNames` comes to one model and its settings, lays what the call states over them, drops `configRef`, and only then does the router read `op.config.model`. The model is taken from the call's own `model`, then its `configRef`, then the default executor's model, then the family called `text`.
 
-A family's lines are read at every message. A conversation therefore moves when its line does: a sign-in lost halfway through sends the next message to the next line, where a preset used to keep the session's first choice. A model named outright never moves. When the model a name came to can't answer here, the call fails with each one tried and why, and the turn shows that as any failed turn does.
+A family's lines are read at every message. A conversation therefore moves when its line does: a sign-in lost halfway through sends the next message to the next line. A model named outright never moves. When the model a name came to can't answer here, the call fails with each one tried and why, and the turn shows that as any failed turn does.
 
 The call's record keeps how the name chose (`LlmOutput.named`); `sessionHistory` carries it on each `SessionRef` (`namedAnswers`), and a run's Outputs tab draws it as **Who answered**.
 
-Available is `modelAvailabilityIn(configured, id, health)`: the id resolves to a route in the default tree built from every CONFIGURED route (a bare id through `servingRoutes`, agents first; a pinned leaf serves every id), and that route's health is good. The app's health is `routeHealthOf(availability)`: a route whose last probe `failed` or `needs-sign-in` is out, one never checked is in. Its lookup is `AppService.modelAvailabilityFor`. The CLI passes no health: configured is its whole test. Settings → Models → Presets asks the same question of `AvailabilitySnapshot.configured` (`candidateLookupOf`), so the candidate it marks "picked now" is the one a new session would take.
+Available is `modelAvailabilityIn(configured, id, health)`: the id resolves to a route in the default tree built from every CONFIGURED route (a bare id through `servingRoutes`, agents first; a pinned leaf serves every id), and that route's health is good. The app's health is `routeHealthOf(availability)`: a route whose last probe `failed` or `needs-sign-in` is out, one never checked is in. Its lookup is `AppService.modelAvailabilityFor`. The CLI passes no health: configured is its whole test. Settings → Models asks the same question of `AvailabilitySnapshot.configured` for each alias (`standingOf`), and asks the engine itself what a name comes to (`names:resolve`, `AppService.tryNames`), so what it says answers right now is what the next message would take.
 
 The start-time check asks about every model a name may come to (`nameServed`): the run starts when any of them is served, and is refused naming each one and its reason when none is.
 
@@ -90,8 +90,8 @@ The start-time check asks about every model a name may come to (`nameServed`): t
 | 9 | The agent placeholder keeps its route prefix, and a real model passes through unchanged | `modelRoutes.test.ts` "keeps the ROUTE on the placeholder, so the session stays bound to the transport that ran", "leaves a real model alone" |
 | 10 | A name is applied before routing, with its settings, under what the call states, and is held to the security floor | runtime `callNames.test.ts` "has its model before a route is chosen, and the settings that come with it", "asks the Default model when it names nothing, a name there included", "is still held to the security floor" |
 | 11 | A name none of whose models can answer fails the call naming each and why | runtime `callNames.test.ts` "fails, saying each one tried and why, when none can answer" |
-| 12 | A family's lines are read at each message, and the record keeps how they chose | runtime `callNames.test.ts` "reads the lines again at each message, so a conversation follows them"; persistence `workflowScripts.test.ts` "runs agent() under the built-in agent preset …" |
-| 13 | A candidate is unavailable when no configured route serves it or its route's probe failed or needs a sign-in, and the next serving route is tried | shared `presetModels.test.ts` "falls to the next route that serves it when the first is signed out, and says why when none is left" |
+| 12 | A family's lines are read at each message, and the record keeps how they chose | runtime `callNames.test.ts` "reads the lines again at each message, so a conversation follows them"; app `namesService.test.ts` "says why each line before the one that answered did not hold, for a message that names nothing" |
+| 13 | A candidate is unavailable when no configured route serves it or its route's probe failed or needs a sign-in, and the next serving route is tried | shared `modelAvailability.test.ts` "falls to the next route that serves it when the first is signed out, and says why when none is left" |
 
 ## Some routes pass the start check and fail at the first call, because the check is cheaper than the probe
 
@@ -105,8 +105,7 @@ The start-time check asks about every model a name may come to (`nameServed`): t
 | Two availability refreshes overlap | a request during a pass gets one follow-up pass, coalesced, and never the stale answer | none needed | Settings updates when the follow-up lands |
 | A local server does not answer the probe in time | the fetch is aborted after `ROUTE_TIMEOUT_MS` and reported as `no answer in time` | Recheck | Connections shows it failed |
 | The process dies mid-probe | nothing durable is written; the snapshot is rebuilt at the next start | none needed | none |
-| Every candidate of a preset is unavailable when a session starts | the call fails permanently: `none of the candidates of preset '<name>' is available here — <id>: <why>; …` | sign an agent in, add a key, or edit the preset's candidates | the state fails with the sentence |
-| A session's recorded model is none of its preset's candidates | it chooses again, as a new session would | none needed | the conversation shows the model that answered |
+| Nothing a family's lines name can answer when a message is sent | the call fails permanently, naming each model tried and why | sign an agent in, add a key, or edit the family's lines | the turn fails with the sentence |
 | `models.routes.openai` is written in `settings.json` | the parser refuses the block, so the route takes only `OPENAI_API_KEY` and cannot be disabled or given a `baseURL` or credential | supply `OPENAI_API_KEY` through the chain and write no `openai` block | the settings are refused with `config.models.routes.openai names an unknown route` |
 
 ## The one budget is the local probe's timeout

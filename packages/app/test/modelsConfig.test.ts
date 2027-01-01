@@ -26,9 +26,9 @@ function loadable(doc: unknown): ReturnType<typeof parseConfig> {
 
 describe("patching config.models", () => {
   it("writes a preset and leaves the rest of the document alone", () => {
-    const doc = applyModelPatch({ artifactDir: "out", models: { presets: { fast: {} } } }, { "presets.slow": { topP: 1 } });
-    expect(doc).toMatchObject({ artifactDir: "out", models: { presets: { fast: {}, slow: { topP: 1 } } } });
-    expect(loadable(doc).models.presets?.["slow"]).toEqual({ topP: 1 });
+    const doc = applyModelPatch({ artifactDir: "out", models: { aliases: { fast: { from: "a-1" } } } }, { "aliases.slow": { from: "b-2", set: { topP: 1 } } });
+    expect(doc).toMatchObject({ artifactDir: "out", models: { aliases: { fast: { from: "a-1" }, slow: { from: "b-2", set: { topP: 1 } } } } });
+    expect(loadable(doc).models.aliases?.["slow"]).toEqual({ from: "b-2", set: { topP: 1 } });
   });
 
   it("writes a nested route field through a dotted path", () => {
@@ -46,8 +46,8 @@ describe("patching config.models", () => {
   });
 
   it("REMOVES a key on undefined, which is how a layer goes back to inheriting", () => {
-    const doc = applyModelPatch({ models: { presets: { fast: {} } } }, { "presets.fast": undefined });
-    expect(loadable(doc).models.presets?.["fast"]).toBeUndefined();
+    const doc = applyModelPatch({ models: { aliases: { fast: { from: "a-1" } } } }, { "aliases.fast": undefined });
+    expect(loadable(doc).models.aliases?.["fast"]).toBeUndefined();
   });
 
   it("deletes an emptied route rather than leaving `{}` behind", () => {

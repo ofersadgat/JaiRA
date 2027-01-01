@@ -97,7 +97,6 @@ const MACHINE_ROUTES: ReadonlySet<string> = new Set(["local", "embedded"]);
 /** Maps under a block whose entries are pieces of their own. */
 const ENTRY_MAPS: ReadonlyArray<readonly [string, string]> = [
   ["models", "routes"],
-  ["models", "presets"],
   ["models", "aliases"],
   ["models", "families"],
   ["integrations", "forges"],

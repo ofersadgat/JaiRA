@@ -6,6 +6,7 @@
  * behaviour that produces these values lives in `@jaira/runtime`'s `executors.ts`.
  */
 
+import type { Pick as NamePick } from "@declarative-ai/llm/names";
 import type { JairaOperationNode } from "./executorTree";
 import type { ForgeCheck } from "./forge";
 import type { JsonValue } from "@declarative-ai/json";
@@ -287,7 +288,7 @@ export interface AvailabilitySnapshot {
    */
   tree?: JairaOperationNode;
   /**
-   * The same tree over every CONFIGURED route, working or not — what a preset's candidate is judged
+   * The same tree over every CONFIGURED route, working or not — what a family's line is judged
    * against (`modelAvailabilityIn`), so one whose route the check found signed out can say so rather
    * than read as a model nothing here serves.
    */
@@ -416,15 +417,14 @@ export interface ModelLevel {
  * What a model field would run as on this machine, and what that model takes for reasoning — the
  * Thinking chip's options, the effort fields' schema. `model:parameters` answers it.
  *
- * A PRESET resolves to the model it would pick here (its candidates, its rule, this machine's
- * availability); a bare id to the route that would serve it; a prefixed id is itself.
+ * A NAME resolves to the model it comes to here (a family's lines read now); a bare id to the route that would serve it; a prefixed id is itself.
  */
 export interface ModelParametersView {
-  /** What was asked about: a model id, bare or prefixed, or a preset's name. */
+  /** What was asked about: a model id, bare or prefixed, or a name. */
   requested: string;
   /** The `{route}/{model}` it runs as here, when it resolves. */
   resolved?: string;
-  /** How it got there, for a person — set when a preset chose. */
+  /** How it got there, for a person — set when a family chose. */
   via?: string;
   /** Why it resolves to nothing here. */
   refused?: string;
@@ -440,6 +440,27 @@ export interface ModelParametersView {
   reasoningSchema?: JsonValue;
   /** Where the levels come from, for a person: `claude 2.1.142`, `codex 0.147.0`, `Anthropic's model list`… */
   from?: string;
+}
+
+/**
+ * What a message would come to, with nothing sent (`names:resolve`): the code a real call runs, asked by the
+ * Models page's Try it and Right now. `refused` says why it could not go.
+ */
+export interface NameTrialView {
+  /** What was asked: the message's first @, or the family a call that names nothing asks. */
+  asked: string;
+  refused?: string;
+  model?: string;
+  /** Through what, in words: `Claude Code`. */
+  through?: string;
+  workflow?: string;
+  set: Record<string, JsonValue>;
+  /** Which name set each field. */
+  from: Record<string, string>;
+  /** How each family on the way chose, line by line. */
+  picks: NamePick[];
+  /** The message with its names taken off. */
+  text: string;
 }
 
 /** One model a catalog source reported, as its Catalog row lists it. */
@@ -481,7 +502,7 @@ export interface CatalogStatusView {
   sources: CatalogSourceView[];
   /**
    * The bare ids of the models the catalog knows on the native routes (`claude-opus-5-5`,
-   * `gpt-5.6-terra`), newest first — what a preset candidate's box suggests. Read from the table, so
+   * `gpt-5.6-terra`), newest first — what a model field's box suggests. Read from the table, so
    * the snapshot's models are here before any refresh has run.
    */
   modelIds: string[];

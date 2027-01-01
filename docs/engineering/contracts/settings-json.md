@@ -17,7 +17,7 @@ siblings: [engineering/contracts/user-settings-json, engineering/contracts/secre
 
 ## A caller reaches for settings.json when a choice should travel with the project, and never for a secret or a preference
 
-**Use when.** Configuring model routes and presets, the default executor tree, agent runtimes, the defaults of the functions JaiRA ships, artifact placement, storage modes, the exec environment, the workflow search path, the Files tree's hidden list, the MCP servers agents are handed, or how the app looks (`appearance`). Reading the configuration a run will use: parse the merged document with `parseConfig(mergeConfigLayers([builtIn, base, project, machine, projectMachine, you, projectYou]))`, or read `Project.config`.
+**Use when.** Configuring model routes, aliases and families, the default executor tree, agent runtimes, the defaults of the functions JaiRA ships, artifact placement, storage modes, the exec environment, the workflow search path, the Files tree's hidden list, the MCP servers agents are handed, or how the app looks (`appearance`). Reading the configuration a run will use: parse the merged document with `parseConfig(mergeConfigLayers([builtIn, base, project, machine, projectMachine, you, projectYou]))`, or read `Project.config`.
 
 **Do not use when.** Storing a credential value: name it in a `credential` field and store it through [secret-sources](secret-sources.md). Recording the window's own state — pane sizes, folds, read marks, the log policy, the open projects: [user-settings-json](user-settings-json.md). Deciding where the files live: [jaira-layout](jaira-layout.md). Saying what a command may run: that is a line under the `shell` tool of a permission set ([tool-policy](../units/tool-policy.md)).
 
@@ -47,16 +47,22 @@ What ships in it:
 
 ```json
 {
-  "models": { "presets": {
-    "simple":  { "model": { "candidates": ["claude-haiku-4-5", "gpt-5.6-luna"], "choose": "first-available" } },
-    "coder":   { "model": { "candidates": ["claude-opus-5-5", "gpt-5.6-terra"], "choose": "first-available" }, "reasoning": { "effort": "high" } },
-    "planner": { "model": { "candidates": ["claude-fable-5-1", "gpt-5.6-sol"], "choose": "first-available" }, "reasoning": { "effort": "high" } }
-  } },
+  "models": {
+    "aliases": {
+      "opus_deep": { "from": "claude-opus-5-6", "set": { "reasoning": { "effort": "high" } } },
+      "sol_deep":  { "from": "gpt-6.2-sol", "set": { "reasoning": { "effort": "high" } } }
+    },
+    "families": {
+      "text":   { "type": "text", "lines": [{ "when": { "canAnswer": "claude-cli/default" }, "then": "claude-cli/default" }, { "when": { "canAnswer": "agent" }, "then": "agent" }, { "then": "claude-sonnet-5-6" }] },
+      "simple": { "type": "text", "lines": [{ "when": { "canAnswer": "claude-haiku-5-5" }, "then": "claude-haiku-5-5" }, { "then": "gpt-6-luna" }] },
+      "coder":  { "type": "text", "lines": [{ "when": { "left": "sol_deep", "moreThan": "opus_deep" }, "then": "sol_deep" }, { "then": "opus_deep" }] }
+    }
+  },
   "functions": { "smart": { "model": "simple" } }
 }
 ```
 
-No default model: `executors.default.prompt.defaults.model` stays unset.
+`planner` and `agent` ship too. No default model: what answers a call that names nothing is the family `text`, and `executors.default.prompt.defaults` is not written.
 
 `mergeConfigLayers(docs)` folds `mergeConfigDocuments(under, over)` from the weakest layer up, an absent (`undefined` or `null`) layer counting as empty. Each step:
 
@@ -95,14 +101,12 @@ No default model: `executors.default.prompt.defaults.model` stays unset.
 
 ### A route block's allowed fields follow from its key
 
-`models` holds `routes`, `aliases`, `families`, `presets`, `speech` and nothing else that is read; another key is ignored.
+`models` holds `routes`, `aliases`, `families`, `speech` and nothing else that is read; another key is ignored.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `models.aliases.<name>` | object | no | a name for where a call starts and what is set over it ([0041](../decisions/0041-one-name-for-whatever-answers.md)): `from` is a model id or another name (`"opus"`, `"coder/terse"`), `{type}` or `{workflow}`; `set` is the call's settings, each of them checked by declarative-ai's `parseAlias`. An alias whose `from` a stronger layer states is that layer's whole; otherwise the layers' `set` merge field by field |
 | `models.families.<name>` | object | no | a name that chooses: `type`, and `lines`, read in order at each message: the first whose `when` holds gives its `then`, and the last has no `when`. A stronger layer's `lines` replace. The family called `text` answers a call that names nothing, where the default executor has no model |
-| `models.presets.<name>` | object of JSON values | no | the form before aliases and families, which the Models page still writes. Read as names (`namesIn`): a preset with one model is an alias; one with candidates is a family of its name over an alias for each candidate. A name `aliases` or `families` also holds is theirs |
-| `models.presets.<name>.model` | non-empty model id, or `{candidates, choose}` | no | `candidates` is a non-empty list of model ids; `choose` is `"first-available"` or `"most-left"`. Each becomes lines of the family: pass one over when it can't answer here, or when another has more of its allowance left |
 | `models.routes.<key>` | object | no | one route; `<key>` is `anthropic`, `openrouter`, `local` or `embedded`, and a field not listed for that key is refused |
 | `….enabled` | boolean | no, default on | `false` makes the route unusable without deleting it; all four keys |
 | `….credential` | non-empty string with no whitespace | no | the secret NAME the key is resolved under; `anthropic`, `openrouter` and `local`. Absent on a remote route means the chain is asked for `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY` |
@@ -205,11 +209,13 @@ Resolving an overlay into a tree and what each level does belong to [executor-tr
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `functions.smart.model` | string | no | the model the shipped `smart` permission function judges a call with, written as a state's `model` is, or a preset's name (below). The built-in layer sets `"simple"`. Empty or absent is the default executor's |
+| `functions.smart.model` | string | no | the model the shipped `smart` permission function judges a call with, written as a state's `model` is: a model id or a name (below). The built-in layer sets `"simple"`. Empty or absent is the default executor's |
 | `functions.smart.prompt` | string | no | what the judge is told; empty or absent is `DEFAULT_SMART_PROMPT`. The call is appended as JSON |
 | `functions.review_artifacts.publish` | `"ask"`, `"allow"` or `"deny"` | no, default `"ask"` | whether a workflow may push and open a merge request from here: once per task, without asking, or never |
 | `functions.review_artifacts.settleAfter` | duration string (`"10m"`, `"90s"`, `"2h"`, `"0"`) | no, default `"10m"` | the quiet window after the last comment on the forge; a state's `remote.settle_after` overrides it |
 | `functions.shell.builtins` | boolean | no, default `true` | `false` turns off the built-in destructive-git and `rm -r .git` refusals and the push, install, publish, network and credentials-path questions, which otherwise stand above every permission set |
+
+**`models.presets` is not read.** A file that still holds it, or `executors.default.prompt.defaults`, is moved as its root opens (`modelNamesMove.ts`): a preset with one model becomes an alias; one with candidates a family of its name over an alias for each; the default settings an alias `everyday`, which the file's family `text` asks. A preset called what a route is (`local`) is moved as `local_model`. What the two blocks said is kept beside the file in `settings.before-names.json`. A file the move would leave unreadable is left as it is, with a warning in the log.
 
 **A model field takes any name.** In `functions.smart.model`, `executors.default.prompt.defaults.model`, a state's own `model` and its `configRef`, a value is a model id, an alias, a family, or several joined by `/`, each laid over the one before (`"opus/terse"`). It brings the name's settings as well as its model, and what the call states itself is laid over them field by field. A name there is nothing by, or one whose model can't answer here, fails the call saying what was tried. A family's lines are read again at each message, so a conversation follows them.
 

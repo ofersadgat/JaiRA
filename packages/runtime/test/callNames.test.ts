@@ -11,28 +11,33 @@ import { mergeConfigLayers, parseConfig, resolveExecutorTree, type JairaConfig, 
 import { askedBy, namesIn } from "../src/callNames";
 import { buildPromptExecutor, defaultExecutorTree, hasUnnamedPromptModel, modelNamesOf } from "../src/wiring";
 
-const PRESETS = {
-  simple: { model: { candidates: ["claude-haiku-4-5", "gpt-5.6-luna"], choose: "first-available" } },
-  coder: { model: { candidates: ["claude-opus-5-5", "gpt-5.6-terra"], choose: "first-available" }, reasoning: { effort: "high" } },
-  plain: { model: "claude-sonnet-5", temperature: 0.1 },
+const NAMED = {
+  aliases: {
+    coder_opus: { from: "claude-opus-5-5", set: { reasoning: { effort: "high" } } },
+    coder_terra: { from: "gpt-5.6-terra", set: { reasoning: { effort: "high" } } },
+    plain: { from: "claude-sonnet-5", set: { temperature: 0.1 } },
+  },
+  families: {
+    simple: { type: "text", lines: [{ when: { canAnswer: "claude-haiku-4-5" }, then: "claude-haiku-4-5" }, { then: "gpt-5.6-luna" }] },
+    coder: { type: "text", lines: [{ when: { canAnswer: "coder_opus" }, then: "coder_opus" }, { then: "coder_terra" }] },
+  },
 };
 const machine =
   (...runs: string[]) =>
   (model: string): ModelAvailability =>
     runs.includes(model) ? { available: true, route: "claude-cli" } : { available: false, why: "not here" };
 
-const config = parseConfig({ agents: { cli: { enabled: true }, codex: { enabled: false } }, models: { presets: PRESETS } });
+const config = parseConfig({ agents: { cli: { enabled: true }, codex: { enabled: false } }, models: NAMED });
 const withModels = (models: unknown): JairaConfig => parseConfig({ agents: { cli: { enabled: true }, codex: { enabled: false } }, models });
 
 describe("the names settings give", () => {
-  it("read the Models page's presets as names, settings and all", () => {
+  it("are its aliases and families, settings and all", () => {
     const names = namesIn(config);
     expect(resolveNames("plain", names)).toMatchObject({ model: "claude-sonnet-5", set: { temperature: 0.1 } });
     expect(resolveNames("coder", names, { facts: { canAnswer: machine("gpt-5.6-terra") } })).toMatchObject({ model: "gpt-5.6-terra", set: { reasoning: { effort: "high" } } });
   });
-  it("prefer a name given the new way, and know the routes", () => {
-    const names = namesIn(withModels({ presets: PRESETS, aliases: { plain: { from: "claude-cli/opus" } } }));
-    expect(resolveNames("plain", names)).toMatchObject({ model: "claude-cli/opus", set: {} });
+  it("know the routes", () => {
+    const names = namesIn(config);
     for (const id of ["openrouter/anthropic/claude-sonnet-5", "claude-cli/default", "local/my.gguf", "anthropic/claude-haiku-4-5", "gpt-5.5"]) expect(resolveNames(id, names)).toMatchObject({ model: id, set: {} });
   });
   it("start an alias again in the layer that says where it starts", () => {
@@ -84,8 +89,15 @@ describe("a call on its way into the tree", () => {
   });
   it("fails, saying each one tried and why, when none can answer", async () => {
     const { seen, results } = await run([{ model: "coder" }], { can: [] });
-    expect(results[0]!.error!.reason).toBe("line 2 of 'coder' chose coder_gpt_5_6_terra, and gpt-5.6-terra can't answer here: not here. Before it, coder_opus can't answer here: not here");
+    expect(results[0]!.error!.reason).toBe("line 2 of 'coder' chose coder_terra, and gpt-5.6-terra can't answer here: not here. Before it, coder_opus can't answer here: not here");
     expect(seen).toHaveLength(0);
+  });
+  it("goes to the leaf the executor is pinned to when it names nothing, whatever `text` says", async () => {
+    const named = withModels({ ...NAMED, families: { ...NAMED.families, text: { type: "text", lines: [{ then: "plain" }] } } });
+    const pinned = parseConfig({ agents: { cli: { enabled: true } }, models: { ...NAMED, families: { text: { type: "text", lines: [{ then: "gpt-5" }] } } }, executors: { default: { prompt: { kind: "agent", agent: "claude-cli" } } } });
+    const silent = { rootId: "s", states: { s: { operation: { kind: "prompt", config: {} } } } } as unknown as WorkflowBundle;
+    expect(() => defaultExecutorTree(pinned, silent)).not.toThrow();
+    expect(() => defaultExecutorTree(named, silent)).not.toThrow();
   });
   it("is still held to the security floor", async () => {
     const { seen } = await run([{ model: "plain" }], { can: ["claude-sonnet-5"], floor: { temperature: 0.9 } });

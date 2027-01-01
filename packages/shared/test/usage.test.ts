@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   accountOfRoute,
-  chooseMostLeft,
   compactionOfEvent,
   contextDropped,
   contextFill,
@@ -11,8 +10,6 @@ import {
   formatTokens,
   formatUntil,
   isSpent,
-  parsePresetModel,
-  presetModelSummary,
   routeOfModel,
   spentUntil,
   toneOfContext,
@@ -21,7 +18,6 @@ import {
   creditPercent,
   formatUsd,
   type LimitReading,
-  type ModelAvailability,
 } from "../src/index";
 
 const NOW = Date.parse("2026-09-24T12:00:00.000Z");
@@ -118,22 +114,6 @@ describe("how full a context is", () => {
     expect(contextDropped(100, 59)).toBe(true);
     expect(contextDropped(100, 60)).toBe(false);
     expect(contextDropped(0, 0)).toBe(false);
-  });
-});
-
-describe("a preset that picks the candidate with the most left", () => {
-  const available = (model: string): ModelAvailability => ({ available: true, route: model.startsWith("gpt") ? "codex-cli" : "claude-cli" }) as ModelAvailability;
-
-  it("parses and says the rule", () => {
-    const model = parsePresetModel({ candidates: ["claude-opus-5-5", "gpt-5.6-terra"], choose: "most-left" }, "model");
-    expect(presetModelSummary(model)).toBe("most left: opus · gpt-5.6-terra");
-  });
-
-  it("takes the most left, then an unknown, and a known-spent account last", () => {
-    expect(chooseMostLeft(["claude-opus-5-5", "gpt-5.6-terra"], available, (m) => (m.startsWith("gpt") ? 67 : 29))).toMatchObject({ model: "gpt-5.6-terra" });
-    expect(chooseMostLeft(["claude-opus-5-5", "gpt-5.6-terra"], available, (m) => (m.startsWith("gpt") ? null : 0))).toMatchObject({ model: "gpt-5.6-terra" });
-    // No readings at all: exactly first-available.
-    expect(chooseMostLeft(["claude-opus-5-5", "gpt-5.6-terra"], available, () => null)).toMatchObject({ model: "claude-opus-5-5" });
   });
 });
 

@@ -11,6 +11,7 @@ import { refusal } from "@jaira/shared";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
+  jairaBuiltInPaths,
   baseAsProjectPaths,
   defaultConfig,
   jairaBasePaths,
@@ -54,6 +55,7 @@ import { registerWorkspace, workspaceIdFor, workspaceIdOf } from "./workspace";
 import { touch } from "./sync";
 import { movePermissionSetsOutOfChat, moveTaskPermissionSets } from "./permissionSetsMove";
 import { renameSessionTasks, renameSessionWorkflow } from "./sessionRename";
+import { movePresetsToNames } from "./modelNamesMove";
 
 /** Where this module's lines land in the log — see `refusal` for why a library declines out loud. */
 const log = createLogger("jaira.persistence.project");
@@ -329,7 +331,7 @@ export function isProject(projectDir: string): boolean {
  * base layer", which is a different and better default than one full of defaults that then silently
  * override nothing.
  */
-export function initBase(baseDir?: string): JairaBasePaths {
+export function initBase(baseDir?: string, builtInDir?: string): JairaBasePaths {
   const base = jairaBasePaths(baseDir);
   mkdirSync(base.workflowsDir, { recursive: true });
   mkdirSync(base.functionsDir, { recursive: true });
@@ -353,6 +355,9 @@ export function initBase(baseDir?: string): JairaBasePaths {
   });
   // `chat/session` became `session` (2026-11-18, `sessionRename.ts`): this root's copy and settings.
   renameSessionWorkflow({ workflowsDir: base.workflowsDir, settingsFiles: [base.settingsFile, base.personalSettingsFile] });
+  // Presets became aliases and families (2026-12-31, `modelNamesMove.ts`): this root's own layers.
+  const own = [base.settingsFile, base.machineSettingsFile, base.personalSettingsFile];
+  movePresetsToNames([jairaBuiltInPaths(builtInDir).settingsFile, ...own], own);
   return base;
 }
 
@@ -377,7 +382,7 @@ export function initBase(baseDir?: string): JairaBasePaths {
  * them, because the base IS the root being opened.
  */
 export function openSharedProject(opts?: { now?: () => number; staleMs?: number; baseDir?: string; builtInDir?: string }): Project {
-  const base = initBase(opts?.baseDir);
+  const base = initBase(opts?.baseDir, opts?.builtInDir);
   const paths = baseAsProjectPaths(base.baseDir, opts?.builtInDir);
   return openAt(paths, loadLayeredConfig(paths), "shared", opts);
 }
@@ -481,11 +486,12 @@ export function openProject(
     if (opts?.listed !== true) throw refusal(log, `${paths.projectDir} is not a JaiRA project (no .jaira/ — run 'jaira init')`);
     if (!existsSync(paths.projectDir)) throw refusal(log, `${paths.projectDir} does not exist`);
   }
-  initBase(paths.base.baseDir);
+  initBase(paths.base.baseDir, opts?.builtInDir);
   // A replica is another machine's to move; its owner does, and the copy follows.
   if (opts?.replica !== true) {
     movePermissionSetsOutOfChat({ permissionSetsDir: join(paths.jairaDir, "permission-sets"), workflowsDir: paths.workflowsDir, settingsFiles: [paths.settingsFile] });
     renameSessionWorkflow({ workflowsDir: paths.workflowsDir, settingsFiles: [paths.settingsFile] });
+    movePresetsToNames(layerFilesOf(paths), [paths.settingsFile, paths.localSettingsFile, personalProjectSettingsFileOf(paths)]);
   }
   return openAt(paths, loadLayeredConfig(paths), "project", opts);
 }

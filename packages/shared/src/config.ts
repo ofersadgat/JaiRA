@@ -38,7 +38,7 @@ import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
 import { EVENT_NAMES, EVENT_SPECS, hasEventSwitch, isEventName, type EventName } from "./events";
 
 /**
- * How each provider route is REACHED, and the named presets.
+ * How each provider route is REACHED, and the names a call may go by.
  *
  * There is no `default` here any more, and its absence is the point. A default MODEL was always the
  * wrong shape for the question: what a state with no model of its own needs is a default EXECUTOR —
@@ -68,12 +68,6 @@ export interface JairaModelConfig {
   aliases?: Record<string, AliasDoc>;
   /** Names that choose: lines of "when x, then y". The one called `text` answers a call that names nothing. */
   families?: Record<string, FamilyDoc>;
-  /**
-   * The form before aliases and families, which the Models page still writes. Read as names (`namesIn` in
-   * `@jaira/runtime`): one model is an alias, candidates are a family of the same name. Three ship in the
-   * built-in layer (`builtin/settings.json`): `simple`, `coder` and `planner`.
-   */
-  presets?: Record<string, Record<string, JsonValue>>;
   /**
    * Speech on this machine (Settings → Connections → Local engines' Speech part): the server that turns
    * speech into text (`transcribe`, dictation) and the one that reads text aloud (`speak`), each a
@@ -1500,7 +1494,10 @@ function plainObject(value: unknown, where: string): Record<string, unknown> {
  * which topodiff shares: a field a route does not have is refused by name.
  */
 function parseModels(value: unknown): JairaModelConfig {
-  return parseModelsConfig(value) as JairaModelConfig;
+  // An old `presets` block is moved when its file is next opened (`modelNamesMove.ts`), never read.
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return parseModelsConfig(value) as JairaModelConfig;
+  const { presets: _moved, ...stated } = value as Record<string, unknown>;
+  return parseModelsConfig(stated) as JairaModelConfig;
 }
 
 export function parseConfig(raw: unknown): JairaConfig {

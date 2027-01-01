@@ -75,16 +75,6 @@ export function configWriter(
 }
 
 /**
- * The presets a merged document states, by name — what a model field may name instead of a model id:
- * the built-in ones and every layer's own.
- */
-export function presetNamesOf(effective: Record<string, unknown>): string[] {
-  const models = effective["models"];
-  const presets = models !== null && typeof models === "object" ? (models as Record<string, unknown>)["presets"] : undefined;
-  return presets !== null && typeof presets === "object" && !Array.isArray(presets) ? Object.keys(presets) : [];
-}
-
-/**
  * `execEnvironment` (`"windows" | { wsl } | { container }`) as the Where commands run section reads it:
  * the distro, or "" — and the workspace's container, when a project's setup made one (decision 0027),
  * which is neither of the others and is not switched like them.

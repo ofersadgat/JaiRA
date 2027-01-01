@@ -122,12 +122,12 @@ export function defaultsSchemaOf(name: string): Schema | undefined {
   return properties?.[name];
 }
 
-/** `smart`'s schema with the presets offered as its model's suggestions — `examples`, so any model id is still taken. */
-export function withPresetSuggestions(schema: Schema, presets: readonly string[]): Schema {
+/** `smart`'s schema with the names there are offered as its model's suggestions — `examples`, so any model id is still taken. */
+export function withNameSuggestions(schema: Schema, names: readonly string[]): Schema {
   const properties = (schema["properties"] ?? {}) as Record<string, Schema>;
   const model = properties["model"];
-  if (model === undefined || presets.length === 0) return schema;
-  return { ...schema, properties: { ...properties, model: { ...model, examples: [...presets] } } };
+  if (model === undefined || names.length === 0) return schema;
+  return { ...schema, properties: { ...properties, model: { ...model, examples: [...names] } } };
 }
 
 /** The value at a dotted path of a document, or undefined. */

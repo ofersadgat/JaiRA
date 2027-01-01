@@ -8,7 +8,7 @@ describe("a settings layer cut into pieces", () => {
   it("cuts blocks into their keys, and the entry maps into their entries", () => {
     const doc = {
       appearance: { mode: "dark", conversation: { workRows: 5 } },
-      models: { routes: { anthropic: { credential: "ANTHROPIC_API_KEY" } }, presets: { coder: { model: "claude-opus-5-5" } } },
+      models: { routes: { anthropic: { credential: "ANTHROPIC_API_KEY" } }, aliases: { coder: { from: "claude-opus-5-5" } } },
       integrations: { forges: { github: { provider: "github", host: "github.com", credential: "GITHUB_TOKEN" } } },
       autopilot: { askBelow: 0.3 },
       events: { "git.push": { enabled: false } },
@@ -18,7 +18,7 @@ describe("a settings layer cut into pieces", () => {
         "appearance.mode",
         "appearance.conversation",
         "models.routes.anthropic",
-        "models.presets.coder",
+        "models.aliases.coder",
         "integrations.forges.github",
         "autopilot.askBelow",
         "events.git.push",

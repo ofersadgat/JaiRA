@@ -282,11 +282,14 @@ describe("the config surface", () => {
     const parsed = parseConfig({
       models: {
         routes: { anthropic: { credential: "ANTHROPIC_API_KEY" }, local: { baseURL: "http://localhost:1234/v1" } },
-        presets: { fast: { model: "anthropic/claude-haiku-4-5", temperature: 0 } },
+        aliases: { fast: { from: "anthropic/claude-haiku-4-5", set: { temperature: 0 } } },
+        presets: { old: { temperature: 1 } },
       },
     });
     expect(parsed.models.routes?.["anthropic"]?.credential).toBe("ANTHROPIC_API_KEY");
-    expect(parsed.models.presets?.["fast"]).toMatchObject({ temperature: 0 });
+    expect(parsed.models.aliases?.["fast"]).toEqual({ from: "anthropic/claude-haiku-4-5", set: { temperature: 0 } });
+    // The form before names is moved when its file is opened, and read by nothing.
+    expect(parsed.models).not.toHaveProperty("presets");
   });
 
   it("refuses a setting placed under a route that has no such setting", () => {

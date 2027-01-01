@@ -400,8 +400,8 @@ export function routeForBareModel(
  * EVERY route that can serve a bare model id, in the order {@link routeForBareModel} tries them —
  * agents first, then providers.
  *
- * The whole list rather than the first because a preset's candidate has to be able to say WHY it is
- * not available (`presetModels.ts`): "claude-cli is not signed in" needs to know that claude-cli was
+ * The whole list rather than the first because a family's line has to be able to say WHY a model is
+ * not available (`modelAvailability.ts`): "claude-cli is not signed in" needs to know that claude-cli was
  * the route that would have served it, and that nothing after it could either.
  */
 export function servingRoutes(

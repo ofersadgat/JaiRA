@@ -41,7 +41,7 @@ export const SECTIONS: readonly SettingsPageMeta[] = [
   { id: "connections", label: "Connections", icon: "connections", purpose: "What JaiRA can reach, and as whom.", layered: true },
   // The machines that share your projects (decision 0013): this machine's own, so not layered, like About.
   { id: "machines", label: "Machines", icon: "machines", purpose: "The machines that share your projects: this one, and the ones it is paired with.", layered: false },
-  { id: "models", label: "Models", icon: "models", purpose: "What answers a state that names nothing, and how.", layered: true },
+  { id: "models", label: "Models", icon: "models", purpose: "Who answers, how each model is set up, and which models there are.", layered: true },
   { id: "tools", label: "Tools", icon: "tools", purpose: "What an agent may do, and every function a run can call.", layered: true },
   { id: "runs", label: "Runs", icon: "runs", purpose: "How a run behaves while it is going.", layered: true },
   { id: "data", label: "Data & history", icon: "data", purpose: "Where runs keep what they produce, and how much there is.", layered: true },

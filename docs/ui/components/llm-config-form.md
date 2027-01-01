@@ -63,7 +63,7 @@ The one form for a text model's call (decision 0041), the framework's `CallForm`
 | Type in `Other settings` | A JSON object replaces every key the form has no control for; empty removes them all. A key with a control of its own is refused | A problem shows `Not saved: {reason}` under the box |
 | Click `{{text}} what you typed` under a user prompt | Puts that at the prompt's end | The prompt gains it |
 
-Configuration and the executor tree write each change to the layer as it is made. The presets hold the change as a draft, one per preset, until `Save`. The chosen category is not kept: the form opens on `Sampling` each time it is drawn, unless its host keeps the category, as the presets do across the presets they show.
+Every form writes each change to the layer as it is made. The chosen category is not kept: the form opens on `Sampling` each time it is drawn, unless its host keeps the category, as the presets do across the presets they show.
 
 ## The copy says what each knob does and why a category is closed
 

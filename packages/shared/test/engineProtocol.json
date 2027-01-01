@@ -136,6 +136,7 @@
     "mcp:tools",
     "model:checkWeights",
     "model:parameters",
+    "names:resolve",
     "model:probe",
     "model:probeLocal",
     "notices:list",

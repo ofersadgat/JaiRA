@@ -1,22 +1,43 @@
 {
   "models": {
-    "presets": {
+    "aliases": {
+      "opus_deep": { "from": "claude-opus-5-6", "set": { "reasoning": { "effort": "high" } } },
+      "sol_deep": { "from": "gpt-6.2-sol", "set": { "reasoning": { "effort": "high" } } },
+      "fable_deep": { "from": "claude-fable-5-2", "set": { "reasoning": { "effort": "high" } } },
+      "astra_deep": { "from": "gpt-6.3-astra", "set": { "reasoning": { "effort": "high" } } }
+    },
+    "families": {
+      "text": {
+        "type": "text",
+        "lines": [
+          { "when": { "canAnswer": "claude-cli/default" }, "then": "claude-cli/default" },
+          { "when": { "canAnswer": "agent" }, "then": "agent" },
+          { "then": "claude-sonnet-5-6" }
+        ]
+      },
       "simple": {
-        "model": { "candidates": ["claude-haiku-4-5", "gpt-5.6-luna"], "choose": "first-available" }
+        "type": "text",
+        "lines": [{ "when": { "canAnswer": "claude-haiku-5-5" }, "then": "claude-haiku-5-5" }, { "then": "gpt-6-luna" }]
       },
       "coder": {
-        "model": { "candidates": ["claude-opus-5-5", "gpt-5.6-terra"], "choose": "most-left" },
-        "reasoning": { "effort": "high" }
+        "type": "text",
+        "lines": [{ "when": { "left": "sol_deep", "moreThan": "opus_deep" }, "then": "sol_deep" }, { "then": "opus_deep" }]
       },
       "planner": {
-        "model": { "candidates": ["claude-fable-5-1", "gpt-5.6-sol"], "choose": "most-left" },
-        "reasoning": { "effort": "high" }
+        "type": "text",
+        "lines": [{ "when": { "left": "astra_deep", "moreThan": "fable_deep" }, "then": "astra_deep" }, { "then": "fable_deep" }]
       },
       "agent": {
-        "model": {
-          "candidates": ["claude-code/default", "claude-cli/default", "codex-cli/default", "opencode/default"],
-          "choose": "first-available"
-        }
+        "type": "text",
+        "lines": [
+          { "when": { "canAnswer": "claude-code/default" }, "then": "claude-code/default" },
+          { "when": { "canAnswer": "claude-cli/default" }, "then": "claude-cli/default" },
+          { "when": { "canAnswer": "codex-cli/default" }, "then": "codex-cli/default" },
+          { "when": { "canAnswer": "opencode/default" }, "then": "opencode/default" },
+          { "when": { "canAnswer": "gemini-cli/default" }, "then": "gemini-cli/default" },
+          { "when": { "canAnswer": "antigravity-cli/default" }, "then": "antigravity-cli/default" },
+          { "then": "muse-code/default" }
+        ]
       }
     }
   },

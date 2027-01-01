@@ -3,14 +3,14 @@
  * (`model:parameters`, decision 0009) for whatever model a control is showing.
  *
  * One hook so every control that offers a reasoning level offers the SAME levels for the same model:
- * the composer's Thinking chip, a preset's Reasoning, a state's model settings. A preset resolves in
+ * the composer's Thinking chip, an alias's Reasoning, a state's model settings. A name resolves in
  * main exactly as a run's call would, so the levels are those of the model that would answer here.
  */
 import { useEffect, useState } from "react";
 import type { ModelParametersView } from "@jaira/shared/browser";
 import { invoke } from "./store";
 
-/** The answer for `model` (a model id or a preset's name), or `undefined` until it lands or when none is named. */
+/** The answer for `model` (a model id or a name), or `undefined` until it lands or when none is named. */
 export function useModelParameters(model: string | undefined, project?: string): ModelParametersView | undefined {
   const [view, setView] = useState<ModelParametersView | undefined>(undefined);
   useEffect(() => {

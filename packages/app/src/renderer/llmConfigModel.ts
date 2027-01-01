@@ -10,7 +10,7 @@ import { levelsFooter } from "./modelParameters";
 
 export { llmSummariesOf, summariseLlmConfig } from "@mist-weaver-framework/settings-ui/models";
 
-/** The config as a plain document — what a preset or an executor's `models.config` holds. */
+/** The config as a plain document — what an alias's `set` or an executor's `defaults` holds. */
 export type LlmConfigDoc = CallSettings;
 
 /** What the model takes, with the sentences under the levels: which model it is, what it lacks, where the levels come from. */

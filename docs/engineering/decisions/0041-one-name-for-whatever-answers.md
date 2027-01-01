@@ -216,6 +216,15 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - JaiRA's Defaults section goes: defaults are the families named by type.
 - Types nothing here can answer are listed with the reason and the way to fix it.
 - **Done when** rounds 8 and 9's settings screens are matched in both windows, in light and dark.
+- **As built.** The move is made where settings are first read (`modelNamesMove.ts`), a file at a time over what
+  the layers below it say; the old blocks are kept in `settings.before-names.json`. A preset called what a route
+  is (`local`) becomes `local_model`: `local/qwen` would ask it. A move that would not load is not made.
+  The default executor's own call settings become the alias `everyday`, which the file's `text` asks, so they now
+  apply only to a call that names nothing. `@declarative-ai/llm/presets` and the framework's old pane stay until
+  topodiff's page moves. The tools section of an alias waits for step 6, and pictures' and speech's own for 12
+  and 11. Of a line's conditions, JaiRA knows who asks, what can answer and what is left; message size,
+  attachments, the graphics card, being online and an earlier failure are not told to it yet, and a line that
+  asks about one does not hold, saying so in Try it.
 
 ### 6. `@` in a chat (declarative-ai, JaiRA)
 

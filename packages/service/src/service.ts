@@ -65,7 +65,7 @@ import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFami
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { resolveNames, type Facts } from "@declarative-ai/llm/names";
+import { resolveNames, tryNames, type Facts } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -699,6 +699,7 @@ import {
   type NextMove,
   type CatalogStatusView,
   type ModelParametersView,
+  type NameTrialView,
   isConversation,
   startedFromChat,
   openingOf,
@@ -2196,6 +2197,30 @@ export class AppService {
       view.via = `${request.model} is ${key} on this machine` + (pick === undefined ? "" : `: line ${pick.line.join(".")} of '${pick.family}'${pick.passed.length > 0 ? `, since ${pick.passed.map((line) => line.why).join("; ")}` : ""}`);
     }
     return view;
+  }
+
+  /**
+   * What a message would come to if it were sent now, and why, with nothing sent: the Models page's Try it
+   * and Right now. The same names, facts and resolution as a call's.
+   */
+  tryNames(request: { message: string; project?: string }): NameTrialView {
+    const config = this.sessionOf(request.project)?.project.config ?? this.effectiveConfig();
+    const secrets = this.secretResolver();
+    return tryNames(request.message, namesIn(config), this.factsFor(config, secrets, { kind: "person" }), (route) => EXECUTOR_TITLES[route] ?? ROUTE_TITLES[route] ?? route) as NameTrialView;
+  }
+
+  /**
+   * The model a call asking `asked` would go to now, and by which route: a name's lines read as they stand, or
+   * the family `text`'s for a call that names nothing. Nothing when it could not go, or when the default
+   * executor is pinned to one leaf, which then answers by itself.
+   */
+  private answersNow(config: JairaConfigOf, secrets: SecretResolver, asked?: string): { model: string; route: string } | undefined {
+    const prompt = config.executors[DEFAULT_EXECUTOR]?.prompt;
+    if (asked === undefined && prompt !== undefined && prompt.kind !== undefined && prompt.kind !== "router") return undefined;
+    const out = resolveNames(asked, namesIn(config), { type: "text", facts: this.factsFor(config, secrets), check: "chosen" });
+    if ("refused" in out || out.model === undefined) return undefined;
+    const where = this.modelAvailabilityFor(config, secrets)(out.model);
+    return where.available ? { model: out.model.startsWith(`${where.route}/`) ? out.model : `${where.route}/${out.model}`, route: where.route } : undefined;
   }
 
   /**
@@ -3892,7 +3917,11 @@ export class AppService {
    * allowance is spent.
    */
   private accountsOf(workflow: string, project: string, picked?: string): string[] {
-    const pickedRoute = picked !== undefined ? routeOfModel(picked) : undefined;
+    const session = this.p(project);
+    const secrets = this.secretResolver();
+    // A model by its route, or a name by what it comes to now.
+    const routeOf = (model?: string): string | undefined => routeOfModel(model) ?? this.answersNow(session.config, secrets, model)?.route;
+    const pickedRoute = picked !== undefined ? routeOf(picked) : undefined;
     if (pickedRoute !== undefined) return [accountOfRoute(pickedRoute)];
     const models = new Set<string>();
     for (const layer of ["project", "base", "system"] as const) {
@@ -3905,14 +3934,9 @@ export class AppService {
         // Not readable in this layer: the next.
       }
     }
-    try {
-      // The default executor's prompt model: what a state naming none runs on.
-      const fallback = (this.p(project).config.executors["default"] as { prompt?: { defaults?: { model?: unknown } } } | undefined)?.prompt?.defaults?.model;
-      if (typeof fallback === "string") models.add(fallback);
-    } catch {
-      // No default.
-    }
-    return [...new Set([...models].map(routeOfModel).filter((r): r is string => r !== undefined).map(accountOfRoute))];
+    // What a state naming none runs on.
+    const unnamed = routeOf();
+    return [...new Set([...[...models].map(routeOf), unnamed].filter((r): r is string => r !== undefined).map(accountOfRoute))];
   }
 
   /**
@@ -9210,7 +9234,7 @@ export class AppService {
    * then says so, where the run's tree would only have said that nothing serves it.
    */
   private modelAvailabilityFor(config: JairaConfigOf, secrets: SecretResolver): (model: string) => ModelAvailability {
-    const configured = defaultExecutorTree(config, { rootId: "presets", states: {} }, { secrets, refuse: false }).prompt;
+    const configured = defaultExecutorTree(config, { rootId: "names", states: {} }, { secrets, refuse: false }).prompt;
     const health = routeHealthOf(this.availability);
     return (model) => modelAvailabilityIn(configured, model, health);
   }
@@ -9235,9 +9259,8 @@ export class AppService {
    * was declared here" is a fact about the workflow file rather than an answer about the call.
    *
    * Where a value cannot be known, this says which thing decides it rather than inventing one. The
-   * model is the interesting case: a state naming none does not fall back to a fixed default, it
-   * falls to the ROUTER, which picks the first route that can answer an unnamed model. So the honest
-   * answer is the route's name, not a model id we would have had to make up.
+   * model is the interesting case: a state naming none asks the family `text`, whose lines are read at
+   * every message, so this is what they say now.
    *
    * Takes the resolved prompt ROUTER rather than building one: the caller has already built it to
    * list the routes it offers, and `defaultTree` is not cheap enough to run twice for one view.
@@ -9257,21 +9280,16 @@ export class AppService {
     tools: readonly ToolChoice[],
     permissionSets: readonly PermissionSetChoice[],
   ): ChatPlanView["effective"] {
-    // What ANSWERED this conversation last. It beats everything below it: a state that named no
-    // model, or named a route that picks its own, was still answered by something, and the record is
-    // where that decision was written down.
     const model =
       plan.settings.model ??
-      lastModel ??
       (() => {
-        const pinned = router.defaults?.["model"];
-        if (typeof pinned === "string") return pinned;
+        // What a call naming nothing asks now: the lines of `text`, read as they stand.
+        const now = this.answersNow(open.project.config, this.secretResolver(open));
+        // A route that picks its own model is known by what it picked last.
+        if (now !== undefined && !(now.model === `${now.route}/default` && lastModel !== undefined && routeOfModel(lastModel) === now.route)) return now.model;
+        if (lastModel !== undefined) return lastModel;
         const route = unnamedRouteOf(router.routes);
-        // A REAL id, not prose. "claude-cli decides" was declining to answer a question this can
-        // answer well enough: the route is known now and the model it will pick is not, and
-        // `claude-cli/default` says exactly that in the one syntax everything downstream parses.
-        // It is also why the chip lost its logo — the icon reads the route off the prefix, and a
-        // string with a space in it has no prefix to read.
+        // A REAL id, not prose: the chip's icon reads the route off the prefix.
         return route === undefined ? undefined : `${route}/default`;
       })();
     return {
@@ -9661,19 +9679,15 @@ export class AppService {
 
   /**
    * The route a message on this plan would go out on, when that can be said before sending: the
-   * model it names, else the router's pinned default, else its unnamed route. A preset (`coder`) names
-   * no route — it chooses one when the session starts — so it answers `undefined`.
+   * model it names, or what a name (or, with none, the family `text`) comes to now.
    */
   private chatRouteOf(open: ProjectSession, plan: ReturnType<typeof chatPlanFor>, bundle: WorkflowBundle | undefined): string | undefined {
     const named = routeOfModel(plan.settings.model);
-    if (named !== undefined || plan.settings.model !== undefined) return named;
+    if (named !== undefined) return named;
     try {
-      const router = this.defaultTree(open.project.config, bundle ?? { rootId: "", states: {} }, false, this.secretResolver(open), false).prompt as {
-        defaults?: Record<string, JsonValue>;
-        routes?: Record<string, JairaPromptNode>;
-      };
-      const pinned = router.defaults?.["model"];
-      if (typeof pinned === "string") return routeOfModel(pinned);
+      const now = this.answersNow(open.project.config, this.secretResolver(open), plan.settings.model);
+      if (now !== undefined || plan.settings.model !== undefined) return now?.route;
+      const router = this.defaultTree(open.project.config, bundle ?? { rootId: "", states: {} }, false, this.secretResolver(open), false).prompt as { routes?: Record<string, JairaPromptNode> };
       return unnamedRouteOf(router.routes);
     } catch {
       return undefined;
@@ -9682,8 +9696,8 @@ export class AppService {
 
   /**
    * The account a message to this conversation spends, when that can be said before it is sent — the
-   * route its settings name, over the conversation's (`chatRouteOf`). `undefined` for a preset, which
-   * decides later, and for a conversation whose states cannot be read.
+   * route its settings name, over the conversation's (`chatRouteOf`). `undefined` where
+   * nothing can answer, and for a conversation whose states cannot be read.
    */
   private messageAccountOf(open: ProjectSession, request: typeof AppService.chatSend): string | undefined {
     try {
@@ -15119,7 +15133,7 @@ export class AppService {
       vendors: agentRouteVendors(config.agents),
       unavailable,
     });
-    // …and over every configured agent, probed or not, for the presets' candidates (`modelAvailabilityIn`).
+    // …and over every configured agent, probed or not, for what a family's line asks (`modelAvailabilityIn`).
     const configured = resolveExecutorTree(config.executors[DEFAULT_EXECUTOR], {
       providers: usableRouteKeys(config.models, secrets),
       agents: Object.keys(agentPromptRouteNames(config.agents)),

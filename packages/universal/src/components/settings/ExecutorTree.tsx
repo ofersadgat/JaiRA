@@ -135,7 +135,7 @@ function RouterNode({ node, path, ctx }: { node: JairaRouterNode; path: string; 
   return (
     <Stack>
       <NodeBanner kind="router" />
-      {top ? <Hint>Its defaults and its routes are the Defaults and Routes sections above.</Hint> : null}
+      {top ? <Hint>What a call that names nothing asks is the text family, and its routes are the Routes section, both above.</Hint> : null}
       {top ? null : (
         <Level title="Default call settings" depth={2} hint="What a state that names nothing is filled in with — applied BEFORE the prefix is read, which is what lets a default reach an agent at all.">
           <FieldGrid>

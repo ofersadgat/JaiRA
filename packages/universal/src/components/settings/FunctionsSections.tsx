@@ -16,7 +16,8 @@ import {
   type ConfigView,
   type PermissionSetsView,
 } from "@jaira/shared/browser";
-import { configWriter, presetNamesOf, type Writer } from "@jaira/ui/configWriter";
+import { configWriter, type Writer } from "@jaira/ui/configWriter";
+import { nameSuggestions } from "@jaira/ui/namesModel";
 import {
   DEFAULTS_BLOCK,
   WORKFLOW_FUNCTION_WHAT,
@@ -33,7 +34,7 @@ import {
   showsDefaultPrompt,
   usersOf,
   valueAt,
-  withPresetSuggestions,
+  withNameSuggestions,
   type SetColumn,
 } from "@jaira/ui/functionsModel";
 import { permissionSetLayersOf } from "@jaira/ui/permissionSetsHost";
@@ -460,7 +461,7 @@ function Sideways({ on, children }: { on: boolean; children: ReactNode }): JSX.E
 function FunctionDetail({ name, columns, writer, onOpenSet }: { name: string; columns: SetColumn[]; writer: Writer | null; onOpenSet: (id: string) => void }): JSX.Element {
   const t = useTokens();
   const declared = defaultsSchemaOf(name);
-  const schema = name === SMART_FUNCTION && declared !== undefined && writer !== null ? withPresetSuggestions(declared, presetNamesOf(writer.effective)) : declared;
+  const schema = name === SMART_FUNCTION && declared !== undefined && writer !== null ? withNameSuggestions(declared, nameSuggestions(writer.effective)) : declared;
   const users = usersOf(name, columns);
   const title = (words: string): JSX.Element => <Txt spec={{ voice: "app", scale: 11.5 / 12.5, weight: 600 }}>{words}</Txt>;
   return (

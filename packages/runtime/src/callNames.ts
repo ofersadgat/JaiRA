@@ -7,7 +7,7 @@
  * turn stays on it, and the settings a name brings are still held to the project's security floor.
  */
 import type { NamesOptions } from "@declarative-ai/promptop";
-import { everyModel, presetsAsNames, type Names } from "@declarative-ai/llm/names";
+import { everyModel, type Names } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
 import { agentPromptRouteNames } from "./modelRoutes";
 
@@ -15,10 +15,10 @@ export type CallNames = NamesOptions;
 
 /** Every name a model field may hold here. */
 export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executors">): Names {
-  const { aliases, families, presets } = config.models;
+  const { aliases, families } = config.models;
   return {
-    // The Models page still writes presets: they are read as names until it writes names (0041, step 5).
-    ...presetsAsNames(presets ?? {}, { ...(aliases !== undefined ? { aliases } : {}), ...(families !== undefined ? { families } : {}) }),
+    ...(aliases !== undefined ? { aliases } : {}),
+    ...(families !== undefined ? { families } : {}),
     routes: [...new Set([...MODEL_ROUTE_KEYS, ...Object.keys(agentPromptRouteNames(config.agents)), ...Object.keys(config.executors)])],
   };
 }

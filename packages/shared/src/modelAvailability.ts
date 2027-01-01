@@ -1,81 +1,13 @@
 /**
- * A preset's MODEL — which model a state that picks the preset runs on, and how it is chosen.
- *
- * A preset (`models.presets.<name>`, selected with `configRef`) used to be call settings only; the
- * model was whatever the state or the default executor said. That made the three presets JaiRA ships
- * (`simple`, `coder`, `planner` — `builtin/settings.json`) impossible to write down: what makes
- * `coder` coder is the model, and the model it should be depends on what this machine can reach. A
- * machine with the `claude` CLI signed in wants Opus; one with only `codex` wants GPT-5.
- *
- * So `model` is one of two things:
- *
- *  - **a model id** — `"claude-sonnet-5"`, `"claude-cli/opus"` — used as a state's own `model` is;
- *  - **candidates and a rule** — `{ "candidates": [...], "choose": … }` — one of the candidates this
- *    machine can reach answers, picked by the rule:
- *    - `first-available` — the first in the list;
- *    - `most-left` — the one whose account has the most allowance left in the window its next call
- *      would hit first, read off the limits board (`docs/engineering/contracts/usage-readings.md`).
- *      No reading ranks after a figure and before an account known to be spent; among equals the
- *      list's order decides — so with no readings at all it IS `first-available`.
- *
- * It is NAMES.md §6's `$any` / `$pick` in miniature: a list and a way to pick from it.
- *
- * What a preset's model is, and every choice, are `@declarative-ai/llm/presets` (pure), re-exported
- * here; what is JaiRA's own is whether a model is AVAILABLE, which reads JaiRA's executor tree.
- *
- * ## When the choice is made, and how long it holds
- *
- * At each message, by the names a preset is read as (decision 0041, `namesIn` in `@jaira/runtime`). What
- * is here is for the Models page, which still edits presets and marks the candidate picked now.
- *
- * ## A preset's name where a model goes
- *
- * `executors.default.prompt.defaults.model` (the Default model) and `functions.smart.model` (the
- * judge) may name a preset: a value that is EXACTLY the name of a configured preset means that
- * preset, its model and its settings. That can only
- * be unambiguous if a preset's name can never be read as a model id, so {@link presetNameRefusal}
- * refuses every name that could: one without a dash, a slash, a dot or a colon (every model id has
- * at least one, save the few a family claims — `o3` — which are refused by family), and never
- * `default`, the word a route reads as "its own default".
+ * Whether a model can answer on this machine: what a family's line asks with "can answer here" (decision
+ * 0041), and what the Models page says beside an alias. It reads JaiRA's executor tree and the last check of
+ * each route.
  */
-import {
-  candidatesOf,
-  chooseFirstAvailable,
-  chooseMostLeft,
-  keptCandidate,
-  parsePresetModel,
-  PRESET_CHOICES,
-  presetModelOf,
-  presetModelSummary,
-  presetNameRefusal,
-  resolveModelField,
-  shortModelName,
-  type ModelAvailability,
-  type PresetCandidates,
-  type PresetChoice,
-  type PresetChoiceOutcome,
-  type PresetModel,
-  type RouteHealth,
-} from "@declarative-ai/llm/presets";
+import type { ModelAvailability, RouteHealth } from "@declarative-ai/llm/presets";
 import type { AvailabilitySnapshot, ProbeResult } from "./executors";
 import { isRoutePrefixed, servingRoutes, vendorOfModel, type JairaPromptNode } from "./executorTree";
 
-export {
-  candidatesOf,
-  chooseFirstAvailable,
-  chooseMostLeft,
-  keptCandidate,
-  parsePresetModel,
-  PRESET_CHOICES,
-  presetModelOf,
-  presetModelSummary,
-  presetNameRefusal,
-  resolveModelField,
-  shortModelName,
-};
-export type { ModelAvailability, PresetCandidates, PresetChoice, PresetChoiceOutcome, PresetModel, RouteHealth };
-
-// --- is a model available here? -----------------------------------------------------------
+export type { ModelAvailability, RouteHealth };
 
 /**
  * Is `model` available here?

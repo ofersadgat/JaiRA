@@ -4512,8 +4512,11 @@ export function useApp() {
         }
       },
 
+      /** What a message would come to where Settings' path says, with nothing sent (decision 0041). */
+      tryNames: (message: string) => invoke("names:resolve", { message, ...settingsTarget() }),
+
       /**
-       * Write `config.models` into a named layer — the default id, the routes, the presets.
+       * Write `config.models` into a named layer — the routes, the aliases, the families.
        *
        * The same layering rule the executor form follows, for the same reason: patched into that
        * layer's own document, never the merged one, so saving in a project cannot silently copy the

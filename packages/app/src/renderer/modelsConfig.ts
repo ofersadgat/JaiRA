@@ -130,8 +130,8 @@ export function applyModelPatch(doc: unknown, patch: ModelPatch): unknown {
     // deliberate, if inert, override, which is the opposite of what clearing the box meant.
     //
     // Only along the path just written, deliberately. Sweeping the whole block would also delete an
-    // empty object somebody put there ON PURPOSE — a preset declaring no overrides is a legitimate,
-    // if unusual, thing to write, and a settings form that silently discards it is a form that loses
+    // empty object somebody put there ON PURPOSE — an alias that sets nothing is a legitimate
+    // thing to write, and a settings form that silently discards it is a form that loses
     // work.
     for (const { parent, key } of chain.reverse()) {
       const block = parent[key];
@@ -167,7 +167,7 @@ export function parseServe(text: string): { command: string; args?: string[] } |
   return { command, ...(args.length > 0 ? { args } : {}) };
 }
 
-/** A JSON block (weights, presets) as pretty text. Blank when there is nothing to show. */
+/** A JSON block (weights) as pretty text. Blank when there is nothing to show. */
 export function formatJson(value: unknown): string {
   return value === undefined || (isObject(value) && Object.keys(value).length === 0) ? "" : JSON.stringify(value, null, 2);
 }

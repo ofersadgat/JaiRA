@@ -296,9 +296,9 @@ export default async function greet(who: string) {
 - Code a script IMPORTS (`$/lib/shout` above) runs in JaiRA's process, so it
   is approved and frozen exactly as a function module is (§9.1). The script's
   own code is part of the workflow, like an embedded body, and needs no approval.
-- `agent()` runs under the built-in `agent` preset: the first coding agent this
+- `agent()` runs under the built-in `agent` family: the first coding agent this
   machine has — `claude-code`, `claude-cli`, `codex-cli`, then a generic CLI
-  agent named `opencode` (`agents.genericCli`). Edit the preset in Settings to
+  agent named `opencode` (`agents.genericCli`). Edit the family in Settings to
   reorder or replace them; `agent(p, { agentType: "coder" })` picks another
   name, and `{ model }` a model outright. `llm()` uses the state's own model.
 - Compiling needs the TypeScript compiler JaiRA loads at startup; a process
@@ -1164,7 +1164,7 @@ the same rule.
   insists on a terminal and is a usage error without one. There is no flag that
   allows everything: a built-in ask is a question somebody should see, so an
   unattended way past it is written down in the permission set that asked.
-- **`configRef`** — a name in `config.models` (an alias, a family or a preset,
+- **`configRef`** — a name in `config.models` (an alias or a family,
   or several joined by `/`), merged
   UNDER this operation's own fields and OVER the project defaults. It is for the
   settings a model call has and a state should not have to repeat —

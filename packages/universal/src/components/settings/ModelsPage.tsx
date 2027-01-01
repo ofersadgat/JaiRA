@@ -1,35 +1,28 @@
-import { useState, type JSX } from "react";
+import { useMemo, useRef, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
-import { CONFIG_LAYERS, DEFAULT_EXECUTOR, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
-import { ModelAliases, type ReasoningLevels } from "@mist-weaver-framework/settings-ui/aliases";
+import { DEFAULT_EXECUTOR, type CatalogStatusView, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
+import { Aliases, Families, type NamesPort } from "@mist-weaver-framework/settings-ui/names";
 import { SOURCE_BRAND, catalogLastLine, catalogRowOf, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
-import { configWriter, presetNamesOf, type Writer } from "@jaira/ui/configWriter";
-import { LAYER_LABELS } from "@jaira/ui/layerLabels";
-import { useLimits } from "@jaira/ui/limitsStore";
-import { summariseLlmConfig } from "@jaira/ui/llmConfigModel";
-import { levelsFooter, useModelParameters } from "@jaira/ui/modelParameters";
-import { DEFAULT_ENVIRONMENT, defaultOverlayOf, layerWordOf, mergedDefaultsOf, modelDefaultsOf, otherLayerOf, presetsOf, suggestionsOf } from "@jaira/ui/modelsPageModel";
-import { candidateLookupOf, usageLeftOf, type CandidateLookup, type UsageLeft } from "@jaira/ui/presetCandidates";
+import { modelFactsOf } from "@jaira/ui/llmConfigModel";
+import { useModelParameters } from "@jaira/ui/modelParameters";
+import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
+import { aboutModelOf, CANNOT, modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
 import { useShell } from "../../app/shell";
 import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
 import { useTokens } from "@mist-weaver-framework/ui";
 import { Pill } from "../Pill";
 import { Icon } from "../panel/Icon";
-import { Disclosure, Field, FieldGrid } from "../form/Field";
-import { FormInput } from "../form/inputs";
-import { CallSettingsForm } from "../form/CallSettings";
+import { Disclosure } from "../form/Field";
 import { Hint, Mark } from "./bits";
 import { Button } from "@mist-weaver-framework/ui";
 import { ExecutorRoutes, ExecutorTree } from "./ExecutorTree";
 import { SettingsSection, useDrawnRow } from "./SettingsPage";
 
 /**
- * Settings → Models: the defaults a state that names nothing is filled in with, the routes a model
- * id's prefix dispatches to, the aliases (presets) a state picks by name, the catalog the routes report,
- * and — under Advanced — the executor tree. What each reads and writes is `modelsPageModel.ts`'s and
- * `catalogModel.ts`'s; the aliases are the framework's Models pane (`ModelAliases`, from
- * `@mist-weaver-framework/settings-ui`), fed through `presetCandidates.ts`'s ports. What it adds to
- * the page's look:
+ * Settings → Models: who answers by name (Families, Aliases), the routes a model id's prefix dispatches to,
+ * the catalog the routes report, and — under Advanced — the executor tree. What each reads and writes is
+ * `namesModel.ts`'s, `modelsPageModel.ts`'s and `catalogModel.ts`'s; the names are the framework's panes
+ * (`@mist-weaver-framework/settings-ui/names`). What it adds to the page's look:
  *
  *   a catalog row               padding 13 16 in a card, a --line between; the hover wash
  *   its head                    row, centred, gap 8; the title app 600 at 13/12.5, growing
@@ -58,7 +51,7 @@ export function ModelsPage(): JSX.Element {
   const notYet = <Hint card>Not resolved yet — the startup check has not finished.</Hint>;
   return (
     <>
-      <ModelDefaults {...configWriter(config, layer, locked, actions.saveConfig)} />
+      <ModelNames key={layer} config={config} layer={layer} catalog={catalog.view} />
       <SettingsSection
         id="routes"
         title="Routes"
@@ -66,7 +59,6 @@ export function ModelsPage(): JSX.Element {
       >
         {tree === undefined ? notYet : <ExecutorRoutes resolved={tree} overlay={overlay} locked={locked} onOverlay={onOverlay} />}
       </SettingsSection>
-      <PresetsGroup layer={layer} locked={locked} lookup={candidateLookupOf(state.availability)} catalogIds={catalog.view?.modelIds ?? []} onSave={actions.saveModels} />
       <CatalogSection catalog={catalog} />
       <SettingsSection
         id="advanced"
@@ -85,105 +77,81 @@ export function ModelsPage(): JSX.Element {
   );
 }
 
-/** The default model and the call settings a state that names nothing gets. */
-function ModelDefaults({ effective, locked, set, layer }: Writer): JSX.Element {
-  const { model, knobs } = modelDefaultsOf(effective);
-  // The aliases (presets), each marked as one — a list to pick one from, in a box that still takes any
-  // model id.
-  const presets = presetNamesOf(effective).map((name) => ({ value: name, label: "alias" }));
-  return (
-    <SettingsSection
-      id="defaults"
-      title="Defaults"
-      info="What a state that names nothing is filled in with — the same fields a state's own environment block carries, one level out. Applied under whatever a state says, so naming a field there always wins."
-    >
-      <FieldGrid>
-        <Field
-          label="Default model"
-          param={`${DEFAULT_ENVIRONMENT}.model`}
-          hint="A model id, or an alias's name — 'coder' means the model coder chooses. A bare id routes to whatever serves that family here — 'claude-sonnet-5' reaches the CLI agent on a machine with no API key. Prefix it ('claude-cli/sonnet') to insist on one route. Empty leaves the choice to the state."
-          layer={layer(`${DEFAULT_ENVIRONMENT}.model`)}
-        >
-          <FormInput value={model} mono placeholder="a model id, or an alias" disabled={locked} suggest={presets} onChange={(v) => set(`${DEFAULT_ENVIRONMENT}.model`, v === "" ? undefined : v)} />
-        </Field>
-        <Field label="Call settings" hint={summariseLlmConfig(knobs)} wide>
-          <CallSettingsForm value={knobs} levelsFor={model === "" ? undefined : model} disabled={locked} onChange={(next) => set(DEFAULT_ENVIRONMENT, mergedDefaultsOf(next, model))} />
-        </Field>
-      </FieldGrid>
-    </SettingsSection>
-  );
-}
-
-/** Named models and call settings a state selects with `operation.configRef`: the shared Models pane's aliases. */
-function PresetsGroup({ layer, locked, lookup, catalogIds, onSave }: { layer: ConfigLayer; locked: boolean; lookup: CandidateLookup; catalogIds: readonly string[]; onSave: (fields: Record<string, unknown>, layer: ConfigLayer) => void }): JSX.Element {
-  const { state } = useShell();
-  return (
-    <SettingsSection
-      id="presets"
-      title="Aliases"
-      info="A name for a model and its fallbacks, with call settings, that a state picks with configRef and a model field (the default model, the judge) may name — simple, coder and planner ship built in, and editing one saves your copy in this layer. Add any name of your own. A definition is the heavier tool — it chooses the provider and the stack too."
-    >
-      <PresetAliases key={layer} config={state.settingsConfig!} layer={layer} locked={locked} lookup={lookup} usageLeft={usageLeftOf(useLimits())} catalogIds={catalogIds} onSave={onSave} />
-    </SettingsSection>
-  );
-}
-
-/** What JaiRA's engine says a model takes for reasoning: the Models pane's `useReasoningLevels`, asked of the alias by name as a run would resolve it. */
-function useAliasLevels(alias: string): ReasoningLevels | undefined {
-  const view = useModelParameters(alias);
-  if (view === undefined) return undefined;
-  return { ...(view.levels !== undefined ? { levels: view.levels } : {}), note: [view.via, levelsFooter(view)].filter((line) => line !== undefined && line !== "").join(" · ") };
-}
-
-/**
- * The aliases of one layer, in the framework's Models pane (`ModelAliases`), fed from JaiRA's
- * configuration: the layer's own presets, what is in effect and what ships, the availability port over
- * the startup check, and a write of `presets.<name>` per alias. Props alone, so a specimen draws it too.
- */
-export function PresetAliases({
-  config,
-  layer,
-  locked,
-  lookup,
-  usageLeft,
-  catalogIds,
-  onSave,
-}: {
-  config: ConfigView;
-  layer: ConfigLayer;
-  locked: boolean;
-  lookup: CandidateLookup;
-  usageLeft?: UsageLeft;
-  catalogIds: readonly string[];
-  onSave: (fields: Record<string, unknown>, layer: ConfigLayer) => void;
-}): JSX.Element {
-  const builtIn = presetsOf(config.system);
-  const effective = presetsOf(config.effective);
-  const others = CONFIG_LAYERS.filter((one) => one !== layer).map((one) => presetsOf(config[one]));
-  return (
-    <ModelAliases
-      here={presetsOf(config[layer])}
-      effective={effective}
-      builtIn={builtIn}
-      survives={(name) => others.some((docs) => Object.prototype.hasOwnProperty.call(docs, name))}
-      lookup={lookup}
-      {...(usageLeft !== undefined ? { usageLeft } : {})}
-      useReasoningLevels={useAliasLevels}
-      suggestions={suggestionsOf(catalogIds, effective, builtIn)}
-      appName="JaiRA"
-      layerWord={layerWordOf(layer)}
-      inheritedFrom={LAYER_LABELS[otherLayerOf(layer)]}
-      locked={locked}
-      onWrite={(changes) => onSave(Object.fromEntries(Object.entries(changes).map(([name, value]) => [`presets.${name}`, value])), layer)}
-    />
-  );
-}
-
 /**
  * A button in a section's heading is set in the heading's font: its size, weight and line, not its
  * tracking, which stays the heading's own.
  */
 export const SECTION_FONT = { scale: 1.1, weight: 450, lineHeight: 1.3 } as const;
+
+/**
+ * Families and Aliases (decision 0041): the framework's panes over this layer. Each edit is written by
+ * itself, so nothing is locked while one is: a box would lose the cursor.
+ */
+function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: ConfigLayer; catalog: CatalogStatusView | null }): JSX.Element {
+  const { state, actions } = useShell();
+  const { availability } = state;
+  const saves = useRef(actions);
+  saves.current = actions;
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const port = useMemo<NamesPort>(() => {
+    const models = modelOptionsOf(availability, catalog);
+    const names = namesHere(config, availability, models);
+    const standing = standingOf(availability);
+    return {
+      names,
+      here: namesBlockOf(config[layer]),
+      others: othersOf(config, layer),
+      shipped: namesBlockOf(config.system),
+      // One after another: each writes the layer's whole document, as the one before left it.
+      onWrite: (changes) => (last.current = last.current.then(() => saves.current.saveModels(namesPatch(changes), layer))),
+      tryIt: (message) => saves.current.tryNames(message),
+      standing,
+      models,
+      routesFor: routesForOf(availability),
+      useModelFacts: useFactsOf,
+      aboutModel: aboutModelOf(names, standing),
+      cannot: CANNOT,
+      layerWord: layerWordOf(layer),
+    };
+  }, [config, layer, catalog, availability]);
+  return <NamesSections {...port} />;
+}
+
+const useFactsOf: NonNullable<NamesPort["useModelFacts"]> = (written) => modelFactsOf(useModelParameters(written));
+
+/** The two sections, from the port alone, so a specimen draws them too. */
+export function NamesSections(port: NamesPort): JSX.Element {
+  const [adding, setAdding] = useState<"family" | "alias" | undefined>(undefined);
+  const add = (what: "family" | "alias"): JSX.Element => (
+    <Button kind="ghost" disabled={port.locked === true || adding === what} onPress={() => setAdding(what)} font={SECTION_FONT}>
+      {what === "family" ? "Add a family" : "Add an alias"}
+    </Button>
+  );
+  return (
+    <>
+      <SettingsSection
+        id="families"
+        title="Families"
+        info="A family is asked by name, and its lines say who answers: when something is so, then this one; the last line answers otherwise. Its lines are read before each message. The family called text answers whenever nothing else is named."
+        action={add("family")}
+        plain
+        holds={Object.keys(port.here.families ?? {}).length > 0}
+      >
+        <Families {...port} adding={adding === "family"} onAdding={(next) => setAdding(next ? "family" : undefined)} onNewAlias={() => setAdding("alias")} />
+      </SettingsSection>
+      <SettingsSection
+        id="aliases"
+        title="Aliases"
+        info="An alias is a name for where a call starts and what is set over it: a model with settings of its own, or settings to lay over whichever model is asked. Anything that takes a model takes a name; with two, as in coder/brief, the second is laid over the first."
+        action={add("alias")}
+        plain
+        holds={Object.keys(port.here.aliases ?? {}).length > 0}
+      >
+        <Aliases {...port} adding={adding === "alias"} onAdding={(next) => setAdding(next ? "alias" : undefined)} />
+      </SettingsSection>
+    </>
+  );
+}
 
 /** Settings → Models → Catalog: what this machine's routes say they serve. */
 function CatalogSection({ catalog }: { catalog: CatalogState }): JSX.Element {

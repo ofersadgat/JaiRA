@@ -387,6 +387,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "forge:signIns": (() => service.pendingForgeSignIns()) as Handler,
     "forge:signOut": ((request: { connection: string }) => service.signOutForge(request.connection)) as Handler,
     "availability:refresh": ((request: { recheck?: boolean } | undefined) => service.refreshAvailability(request ?? {})) as Handler,
+    "names:resolve": ((request: Parameters<typeof service.tryNames>[0]) => service.tryNames(request)) as Handler,
     "model:parameters": ((request: Parameters<typeof service.modelParameters>[0]) => service.modelParameters(request)) as Handler,
     "catalog:status": (() => service.catalogStatus()) as Handler,
     "catalog:refresh": (() => service.refreshCatalogNow()) as Handler,

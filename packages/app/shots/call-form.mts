@@ -1,7 +1,7 @@
 /**
  * The one form for a call (decision 0041, step 4) in Electron's window and in JaiRA for Windows, on one
- * world: under the default model and in an alias (Settings, Models), and in a workflow's step (Files),
- * each section opened, edited and read back. Then a run that asked an alias, and who answered it.
+ * world: in a workflow's step (Files), each section opened, edited and read back. Then a run that asked a
+ * name, and who answered it. The same form in an alias is `model-names.mts`'s.
  *
  *   npm --workspace @jaira/app run build              # the engine and Electron's page
  *   npm --workspace @jaira/windows run start          # leave running: Metro, on this checkout
@@ -82,20 +82,6 @@ async function main(): Promise<void> {
     const now = JSON.parse(readFileSync(goals, "utf8")) as typeof was;
     check(JSON.stringify(now) === JSON.stringify({ ...was, operation: { ...was.operation, reasoning: { effort: "high" } } }), `a level pressed in a step is all its file gains (${JSON.stringify(now.operation)})`);
 
-    await scene("settings-models")(app);
-    await app.until(says("Call settings"), "the default model's settings");
-    for (const name of ["Sampling", "Reasoning", "Output limits", "Advanced"]) {
-      await tab(app, name);
-      await settle(300);
-      await app.shot(`1-default-${name.toLowerCase().replace(" ", "-")}-electron`, undefined, false);
-    }
-    await tab(app, "Model", -1);
-    await settle(300);
-    await app.shot("2-alias-model-electron", undefined, false);
-    await tab(app, "Reasoning", -1);
-    await settle(300);
-    await app.shot("2-alias-reasoning-electron", undefined, false);
-
     }
 
     if (!process.argv.includes("--electron")) {
@@ -131,16 +117,6 @@ async function main(): Promise<void> {
       // The reasons are a page's words, in the picture; the panel's title is the window's.
       await n.until(() => n.shows("coder · why gpt-5.6-terra"), "why it answered", 15).then(() => check(true, "and in JaiRA for Windows"), (e: Error) => check(false, e.message));
       await n.shot("4-who-answered-native");
-      await n.press({ text: "Settings" });
-      await n.press({ text: "Models" });
-      await n.says("Call settings", 30);
-      for (const name of ["Reasoning", "Output limits", "Sampling"]) {
-        await n.press({ text: name });
-        await n.shot(`1-default-${name.toLowerCase().replace(" ", "-")}-native`);
-      }
-      await n.typeInto("—", "0.7");
-      await n.shot("1-default-typed-native");
-      await n.until(async () => readFileSync(join(world.home, "settings.json"), "utf8").includes("0.7"), "the number typed in JaiRA for Windows to be saved", 10).then(() => check(true, "a number typed in JaiRA for Windows is saved"), (e: Error) => check(false, e.message));
     }
   } catch (error) {
     await app.shot("failed-electron", undefined, false).catch(() => undefined);

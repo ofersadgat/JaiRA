@@ -76,3 +76,4 @@ export { stackForOldPin } from "./permissionSetsMove";
 export * from "./sync";
 export * from "./drafts";
 export * from "./windowStates";
+export { keptFileOf, movePresetsToNames } from "./modelNamesMove";
