@@ -173,8 +173,8 @@ describe("a conversation", () => {
 
   it("runs what the settings name, session unless a layer says otherwise", () => {
     expect(service.chatStartPlan({ project: dir }).settings).toBeDefined();
-    const effective = service.readConfig(dir).effective as { conversations: { workflow: string } };
-    expect(effective.conversations).toEqual({ workflow: "session" });
+    const effective = service.readConfig(dir).effective as { conversations: { workflow: string; mentions: string } };
+    expect(effective.conversations).toEqual({ workflow: "session", mentions: "start" });
   });
 });
 

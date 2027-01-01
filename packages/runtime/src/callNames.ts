@@ -25,8 +25,8 @@ export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executo
 }
 
 /** Every name a chat's @ may say: those, this machine's models and the project's permission sets. */
-export function chatNamesIn(config: Parameters<typeof namesIn>[0], permissionSets: readonly string[]): Names {
-  return { ...namesIn(config), models: knownModels().map((model) => model.id), permissionSets };
+export function chatNamesIn(config: Parameters<typeof namesIn>[0] & Pick<JairaConfig, "conversations">, permissionSets: readonly string[]): Names {
+  return { ...namesIn(config), models: knownModels().map((model) => model.id), permissionSets, counts: config.conversations.mentions };
 }
 
 /** The name a prompt's config asks: its model, over the older `configRef` of a frozen workflow. */

@@ -1,13 +1,13 @@
 /**
- * The @s a chat message starts with (decision 0041 §6): what they make of the conversation's settings. Each
+ * The @s of a chat message that count (decision 0041 §6): what they make of the conversation's settings. Each
  * asks one model, its names laid over what the conversation asks now; several ask several (decision 0040).
  * What a name says stays said: the conversation goes on under it until it is changed.
  *
  * Read twice, by the same function: as the message is typed, for the composer to show where it is going, and
  * as it is sent. The call itself takes the @s off the message and puts a template round it (`withNames`).
  */
-import { MAX_ASKED_MODELS, PERMISSION_SET_LAYERS_KEY, PERMISSION_SET_REF_KEY, type AlsoModel, type ChatSettings } from "@jaira/shared";
-import { movedBy, readMentions, resolveNames, type AliasDoc, type CallSet, type Facts, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
+import { MAX_ASKED_MODELS, PERMISSION_SET_LAYERS_KEY, PERMISSION_SET_REF_KEY, splitAttached, type AlsoModel, type ChatSettings } from "@jaira/shared";
+import { countedMentions, movedBy, readMentions, resolveNames, type AliasDoc, type CallSet, type Facts, type Moved, type Names, type Piece } from "@declarative-ai/llm/names";
 
 /** One model an @ asks. */
 export interface ChatAsk {
@@ -91,7 +91,7 @@ function askedAlready(pieces: readonly Piece[], settings: ChatSettings, names: N
 /** What the @s `message` starts with make of `settings`; nothing when it starts with none, or with one that is no name here. */
 export function askedByNames(message: string, settings: ChatSettings, options: { names: Names; facts?: Facts; /** The model the conversation asks when its settings name none. */ declared?: string }): AskedByNames | undefined {
   const { names, facts } = options;
-  const { mentions } = readMentions(message, names);
+  const { mentions } = countedMentions(message, names, splitAttached(message).text.length);
   if (mentions.length === 0) return undefined;
   const each: Array<{ written: string; pieces: Piece[]; moved: Moved }> = [];
   for (const mention of mentions) {

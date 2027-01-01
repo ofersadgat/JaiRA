@@ -363,5 +363,6 @@ Anything else is refused, naming why (`agents.claudeCli.shell must name a zsh, b
 - A `null` in the project layer replaces the base's block and then fails parse.
 - An `execEnvironment` object in one layer and `"windows"` in the other resolves to whichever the project layer holds.
 - A project created by `initProject` holds every default, so it overrides the shared layer's `storage`, `memo`, `artifacts` and `execEnvironment` until those keys are deleted. The personal layer is laid over it all the same.
+- `conversations.mentions` is `"start"` (the default) or `"anywhere"`: where an @ in a message names who is asked. Further in than the start, a person's name, a file's path, and anything inside code or an attached file are never read as one.
 - `STORAGE_CONCERN_TABLES.conversations` reads `operation_records + session_positions`. The concern is `operation_records`, `sessions` and `session_names`.
 - `"both"` is not in the schema's `enum`, yet a layer that says it parses, read as `"file"`.

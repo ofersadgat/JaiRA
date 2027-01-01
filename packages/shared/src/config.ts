@@ -687,12 +687,14 @@ function parseDesktop(raw: unknown): JairaDesktopConfig {
  */
 export interface JairaConversationsConfig {
   workflow: string;
+  /** Where an @ in a message names who is asked (decision 0041, ruling 5): at its start, or anywhere in it. */
+  mentions: "start" | "anywhere";
 }
 
-export const DEFAULT_CONVERSATIONS: JairaConversationsConfig = { workflow: CHAT_SESSION };
+export const DEFAULT_CONVERSATIONS: JairaConversationsConfig = { workflow: CHAT_SESSION, mentions: "start" };
 
 /** The workflow a conversation of this kind runs, by the effective settings. */
-export function conversationWorkflowOf(config: Pick<JairaConfig, "conversations">, kind: keyof JairaConversationsConfig): string {
+export function conversationWorkflowOf(config: Pick<JairaConfig, "conversations">, kind: "workflow"): string {
   return config.conversations[kind];
 }
 
@@ -706,6 +708,11 @@ function parseConversations(raw: unknown): JairaConversationsConfig {
     if (value === undefined) continue;
     if (typeof value !== "string" || value.trim().length === 0) throw new Error(`config.conversations.${key} must be a workflow's id`);
     out[key] = value.trim();
+  }
+  const mentions = doc["mentions"];
+  if (mentions !== undefined) {
+    if (mentions !== "start" && mentions !== "anywhere") throw new Error("config.conversations.mentions must be start or anywhere");
+    out.mentions = mentions;
   }
   return out;
 }

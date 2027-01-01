@@ -237,7 +237,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     onOverrides: (next: ChatSettings): void => {
       if (heard?.settings === undefined) return onGiven(next);
       const { settings, said } = changedUnder(given, heard.settings, next);
-      if (said) setDraft(leading?.rest ?? draft);
+      if (said) setDraft(leading?.words ?? draft);
       onGiven(settings);
     },
   });
@@ -359,7 +359,7 @@ const ComposerDrawn = steadyMemo(function ComposerDrawn({
     setMention(null);
     return next;
   };
-  const nameGroups = mention !== null && namesView !== undefined && startsAt(draft, mention.at) ? nameMenuOf(namesView, mention.query, stack.layers.find((layer) => layer.role === "bottom")?.id) : [];
+  const nameGroups = mention !== null && namesView !== undefined && startsAt(draft, mention.at, namesView.counts) ? nameMenuOf(namesView, mention.query, stack.layers.find((layer) => layer.role === "bottom")?.id) : [];
   const firstName = nameGroups[0]?.rows[0];
   const offering = mention !== null && (firstName !== undefined || mention.paths.length > 0);
   /** What goes back in a box its own Enter emptied (`enterEmpties`), when that Enter did not send it. */

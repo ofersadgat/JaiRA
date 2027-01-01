@@ -7894,7 +7894,7 @@ export class AppService {
     if (opening === undefined) return request;
     const declared = chatPlanFor([bundleFor(open.project, meta.workflow)?.states[meta.workflow]], {}).settings.model;
     const { run: given, ...own } = request.overrides ?? {};
-    const asked = opening.trimStart().startsWith("@") ? this.askedBy(open, opening, own, declared) : undefined;
+    const asked = opening.includes("@") ? this.askedBy(open, opening, own, declared) : undefined;
     if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
     const overrides = asked?.settings ?? own;
     const run = this.runNamed(open, opening, asked?.run, overrides.model ?? declared, given?.inputs);
@@ -9535,10 +9535,10 @@ export class AppService {
       const { run: _asked, ...own } = request.overrides!;
       request = { ...request, overrides: own };
     }
-    // The @s it starts with (decision 0041 §6): its names are the conversation's settings from here.
+    // The @s of it that count (decision 0041 §6): their names are the conversation's settings from here.
     if (typed && this.isProgramConversation(open, request.taskId)) {
       const declared = this.declaredModelOf(open, request);
-      const asked = request.message.trimStart().startsWith("@") ? this.askedBy(open, request.message, request.overrides ?? {}, declared) : undefined;
+      const asked = request.message.includes("@") ? this.askedBy(open, request.message, request.overrides ?? {}, declared) : undefined;
       if (asked !== undefined && "refused" in asked) throw this.refusal("run", asked.refused);
       if (asked?.goesOn !== undefined) return this.goOnWith(open, request, asked.goesOn);
       if (asked !== undefined) {
@@ -9719,6 +9719,7 @@ export class AppService {
     return {
       ...(names.aliases !== undefined ? { aliases: names.aliases } : {}),
       ...(names.families !== undefined ? { families: names.families } : {}),
+      ...(names.counts !== undefined ? { counts: names.counts } : {}),
       permissionSets: [...(names.permissionSets ?? [])],
       loose: (names.permissionSets ?? []).filter((set) => this.asksNothing(open, { permissionSet: withPermissionSet({}, set) } as ChatSettings)),
       routes: [...(names.routes ?? [])],

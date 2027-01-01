@@ -45,6 +45,11 @@ describe("one @", () => {
     expect(asked("@src/a.ts hi")).toBeUndefined();
     expect(asked("ask @opus_deep")).toBeUndefined();
   });
+  it("counts anywhere where the names say so, but never in a file that goes with the message", () => {
+    const anywhere = (message: string) => askedByNames(message, {}, { names: { ...names, counts: "anywhere" } });
+    expect(anywhere("ask @opus_deep")).toMatchObject({ settings: { model: "opus_deep" } });
+    expect(anywhere("look\n\nAttached: notes.txt\n\nask @full here")).toBeUndefined();
+  });
 });
 
 describe("several @s", () => {

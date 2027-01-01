@@ -88,7 +88,7 @@ export function conversationsSchemaOf<S extends Record<string, unknown>>(schema:
       return entry !== undefined ? name(entry) : `${id} — cannot be a conversation`;
     }) };
   };
-  return { ...schema, properties: Object.fromEntries(Object.keys(properties).map((key) => [key, row(key)])) };
+  return { ...schema, properties: { ...properties, workflow: row("workflow") } };
 }
 
 /** {@link ConversationStart}, from the effective settings and the workflows where the conversation would run. */

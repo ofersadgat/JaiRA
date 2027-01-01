@@ -595,10 +595,10 @@ export function ChatThread({
   );
 }
 
-/** The names its messages start with, and where each moved the conversation: read only where one starts with an @. */
+/** The names its messages say, and where each moved the conversation: read only where one has an @. */
 function useMessageNames(m: Pick<ChatThreadModel, "project" | "entries" | "thread" | "records">): ContextType<typeof MessageNamesContext> {
   const said = useMemo(() => m.entries.flatMap((entry) => (entry.kind === "message" && entry.role === "user" && entry.by === undefined && entry.turn !== undefined && entry.text !== undefined ? [{ turn: entry.turn, text: entry.text, model: answeredBy(entry, m.thread?.calls, m.records)?.model }] : [])), [m.entries, m.thread?.calls, m.records]);
-  const view = useChatNames(m.project, m.entries.some((entry) => entry.kind === "message" && entry.role === "user" && entry.text?.trimStart().startsWith("@") === true));
+  const view = useChatNames(m.project, m.entries.some((entry) => entry.kind === "message" && entry.role === "user" && entry.text?.includes("@") === true));
   const names = useMemo(() => (view === undefined ? undefined : namesOfView(view)), [view]);
   // Held while it says the same: every message of the page reads it, and a reply coming in makes `said` again.
   const key = JSON.stringify(said);

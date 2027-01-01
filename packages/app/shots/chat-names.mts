@@ -19,7 +19,7 @@ const OUT = join(import.meta.dirname, "out", "chat-names");
 const LOOK = process.argv.includes("--dark") ? "dark" : "light";
 const TITLE = "What does the queue do when the server is down?";
 const CHAT = { title: TITLE, answer: "It keeps the job", look: LOOK };
-const ASKED = { first: "does retry() ever give up?", plain: "what does @checker look for?", other: "and where is the wait set?", both: "would ten tries be too many?", on: "show me the failing call" };
+const ASKED = { first: "does retry() ever give up?", plain: "what does @checker look for?", other: "and where is the wait set?", both: "would ten tries be too many?", on: "show me the failing call", further: "and would @opus_deep say the same?" };
 
 async function main(): Promise<void> {
   const failures: string[] = [];
@@ -37,25 +37,25 @@ async function main(): Promise<void> {
     const claude = models.find((id) => /^anthropic\/claude-opus-/.test(id))!;
     const gpt = models.find((id) => /^openai\/gpt-/.test(id))!;
     const sonnet = models.find((id) => /^anthropic\/claude-sonnet-/.test(id))!;
-    await app.ipc("config:write", {
-      layer: "project",
-      config: {
-        models: {
-          aliases: {
-            daily: { from: sonnet },
-            opus_deep: { from: claude, set: { reasoning: { effort: "high" } } },
-            other_coder: { from: gpt },
-            checker: { from: { type: "text" }, set: { system: "You check claims.", prompt: "Check this claim first: {{text}}" } },
-            think_hard: { from: { type: "text" }, set: { reasoning: { effort: "high" } } },
-          },
+    const CONFIG = {
+      models: {
+        aliases: {
+          daily: { from: sonnet },
+          opus_deep: { from: claude, set: { reasoning: { effort: "high" } } },
+          other_coder: { from: gpt },
+          checker: { from: { type: "text" }, set: { system: "You check claims.", prompt: "Check this claim first: {{text}}" } },
+          think_hard: { from: { type: "text" }, set: { reasoning: { effort: "high" } } },
         },
       },
-    });
+    };
+    await app.ipc("config:write", { layer: "project", config: CONFIG });
     // A scripted answer is matched by the names a call was asked under.
     const say = (model: string, promptIncludes: string, output: string): object => ({ model, promptIncludes, output });
     const fake = [
       say("opus_deep/checker", ASKED.both, "Ten is fine: the last wait is a minute."),
       say("other_coder/checker", ASKED.both, "Ten is too many for a job a person waits on."),
+      say("opus_deep/checker", ASKED.further, "I would: it is the sixth."),
+      say("checker/opus_deep", ASKED.further, "I would: it is the sixth."),
       say("other_coder/checker", ASKED.on, "It is the sixth call in the log."),
       say("opus_deep/checker", ASKED.plain, "It reads each claim on its own."),
       say("checker/other_coder", ASKED.other, "In backoff.ts, line 12."),
@@ -122,7 +122,39 @@ async function main(): Promise<void> {
       await settle(2000);
       check(pane, !(await pane.shows("Ten is fine")), "the other one stopped, and is folded away");
       await pane.shot("9-gone-on");
+      // 6: an @ further in is only words, until the setting counts it anywhere.
+      await pane.type(ASKED.further);
+      check(pane, !(await pane.shows("Moves this chat to these settings")), "an @ further in asks nobody");
+      await pane.clear();
+      await app.ipc("config:write", { layer: "project", config: { ...CONFIG, conversations: { mentions: "anywhere" } } });
+      await settle(1500);
+      await pane.type(ASKED.further);
+      await pane.until("Moves this chat to these settings");
+      check(pane, true, "it counts where the setting says anywhere");
+      await pane.shot("10-anywhere");
+      await pane.enter();
+      await pane.until("I would: it is the sixth.");
+      await settle(1500);
+      // The scripted answer is matched by the whole message, so that it came says the words stayed. The
+      // native driver finds a text by its start only, and cannot be asked for words after a name.
+      check(pane, pane.name === "native" || (await pane.shows("say the same?")), "its words stay in the message");
+      check(pane, await pane.shows("From here: opus_deep, still with checker").catch(() => false) || await pane.shows("was other_coder"), "the move is marked at it");
+      await pane.shot("11-anywhere-sent");
       await app.ipc("task:stop", { taskId: made.taskId }).catch(() => undefined);
+      // 7: the setting itself.
+      await pane.press("Settings");
+      const row = "An @ names who is asked";
+      for (let i = 0; i < 4 && !(await pane.shows("Fast-forward")); i++) {
+        await settle(1000);
+        await pane.press("Runs");
+        await settle(1500);
+      }
+      if (pane.name === "electron") await app.evaluate(`[...document.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent.includes("An @ names who is asked"))?.scrollIntoView({ block: "center" })`);
+      else for (let i = 0; i < 40 && !(await native!.find({ text: "An @ names who is asked" })).some((one) => one.y > 80 && one.y < 780); i++) await native!.wheel({ x: 1300, y: 600 }, 1);
+      await settle(600);
+      check(pane, await pane.shows(row), "Settings → Runs has where an @ counts");
+      await pane.shot("12-setting");
+      await app.ipc("config:write", { layer: "project", config: CONFIG });
     };
     if (!process.argv.includes("--native")) await run(electronPane(app, CHAT));
     if (!process.argv.includes("--electron")) await run(nativePane((native = await NativeApp.launch(world, { out: OUT, width: 1640, height: 900 })), CHAT));

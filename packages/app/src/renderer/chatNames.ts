@@ -4,24 +4,27 @@
  * moved. What the @s DO is the engine's answer (`chat:asked`), not worked out here.
  */
 import type { JsonValue } from "@declarative-ai/json";
-import { readMentions, splitField, type AliasDoc, type Names } from "@declarative-ai/llm/names";
+import { countedMentions, splitField, type AliasDoc, type Mention, type Names } from "@declarative-ai/llm/names";
 import type { ChatNamesView, ChatRunInput, ChatRunView, ChatSettings, NamedModelView } from "@jaira/shared/browser";
 
 export const namesOfView = (view: ChatNamesView): Names => ({
   ...(view.aliases !== undefined ? { aliases: view.aliases } : {}),
   ...(view.families !== undefined ? { families: view.families } : {}),
+  ...(view.counts !== undefined ? { counts: view.counts } : {}),
   permissionSets: view.permissionSets,
   routes: view.routes,
   models: view.models,
   ...(view.workflows !== undefined ? { workflows: view.workflows.map((one) => one.id) } : {}),
 });
 
-/** The @s a draft starts with. */
+/** The @s of a draft that count. */
 export interface Leading {
   /** What the engine is asked about: the @s alone, so it is asked again only when they change. */
   head: string;
-  /** The draft without them. */
+  /** The draft without those it starts with. */
   rest: string;
+  /** And with those further in left as words, without their @: what stays when a chip has the last word. */
+  words: string;
   /** One that is nearly a name, or is laid over one: `from` and `to` are its place in the draft. */
   unknown?: { name: string; near?: string; from: number; to: number };
 }
@@ -30,17 +33,23 @@ export interface Leading {
 const WORD = /^[A-Za-z][\w-]*$/;
 
 export function leadingOf(draft: string, names: Names): Leading | undefined {
-  const { mentions, rest } = readMentions(draft, names);
+  const { mentions, rest } = countedMentions(draft, names);
   if (mentions.length === 0) return undefined;
   const wrong = mentions.find((mention) => "unknown" in mention);
-  if (wrong === undefined) return { head: `${mentions.map((mention) => `@${mention.written}`).join(" ")} `, rest };
+  if (wrong === undefined) return { head: `${mentions.map((mention) => `@${mention.written}`).join(" ")} `, rest, words: unaddressed(draft, mentions, rest) };
   if (!("unknown" in wrong)) return undefined;
   const { unknown: name, near, written, from, to } = wrong;
   const at = `/${written}/`.indexOf(`/${name}/`);
   // Still being typed while nothing follows it. Alone and like no name, it is a file, or only words.
   if (to === draft.length || !WORD.test(name) || (at === 0 && near === undefined)) return undefined;
   const starts = from + 1 + at;
-  return { head: "", rest: draft, unknown: { name, ...(near !== undefined ? { near } : {}), from: starts, to: starts + name.length } };
+  return { head: "", rest: draft, words: draft, unknown: { name, ...(near !== undefined ? { near } : {}), from: starts, to: starts + name.length } };
+}
+
+/** What is left of `draft` once nobody is asked by it: `rest`, each @ further in gone from before its name. */
+function unaddressed(draft: string, mentions: readonly { from: number }[], rest: string): string {
+  const start = draft.length - rest.length;
+  return mentions.filter(({ from }) => from >= start).reduceRight((text, { from }) => text.slice(0, from - start) + text.slice(from - start + 1), rest);
 }
 
 /** The draft with the name it nearly says. */
@@ -143,8 +152,8 @@ export function choicesOf({ schema }: ChatRunInput): Array<{ word: string; value
   return all.length > 0 && all.length <= 4 ? all.map((value) => ({ word: typeof value === "string" ? value : JSON.stringify(value), value })) : [];
 }
 
-/** Whether an @ at `at` of a draft is one of those it starts with: only @s, and what parts them, stand before it. */
-export const startsAt = (draft: string, at: number): boolean => /^\s*(?:@[^\s,]+[\s,:;]+)*$/.test(draft.slice(0, at));
+/** Whether an @ at `at` of a draft may say who is asked: one of those it starts with, with only @s and what parts them before it, or any where they all count. */
+export const startsAt = (draft: string, at: number, counts: ChatNamesView["counts"] = "start"): boolean => counts === "anywhere" || /^\s*(?:@[^\s,]+[\s,:;]+)*$/.test(draft.slice(0, at));
 
 // --- the chips ----------------------------------------------------------------------------------------
 
@@ -178,23 +187,39 @@ export interface AskedMessage {
   model: string | undefined;
 }
 
+/**
+ * The @s of a message already sent that asked someone. One further in did only where the conversation moved
+ * to what it names: whether they count is a setting, and what it says now is not what it said then.
+ */
+function sentMentions(text: string, names: Names, move: Moved | undefined): Mention[] {
+  if (!text.includes("@")) return [];
+  const { mentions } = countedMentions(text, { ...names, counts: move === undefined ? "start" : "anywhere" });
+  const first = countedMentions(text, { ...names, counts: "start" }).mentions.length;
+  const held = move === undefined ? [] : [...move.to.split("/"), ...move.by, ...move.still];
+  return mentions.filter((mention, i) => {
+    if (i < first) return true;
+    const said = "pieces" in mention ? mention.pieces.filter((piece) => piece.kind !== "permissions").map((piece) => piece.name) : [];
+    return said.length > 0 && said.every((name) => held.includes(name));
+  });
+}
+
 /** Where the conversation moved, by the turn of the message whose one @ moved it. */
 export function movesOf(messages: readonly AskedMessage[], names: Names): Map<number, Moved> {
   const moves = new Map<number, Moved>();
   let before: string | undefined;
   for (const { turn, text, model } of messages) {
     if (model === undefined) continue;
-    const { mentions } = text.trimStart().startsWith("@") ? readMentions(text, names) : { mentions: [] };
-    const moved = mentions.length === 1 && "pieces" in mentions[0]! ? movedBetween(before, model, names) : undefined;
-    if (moved !== undefined) moves.set(turn, moved);
+    const moved = text.includes("@") ? movedBetween(before, model, names) : undefined;
+    const mentions = sentMentions(text, names, moved);
+    if (moved !== undefined && mentions.length === 1 && "pieces" in mentions[0]!) moves.set(turn, moved);
     before = model;
   }
   return moves;
 }
 
-/** A message in its parts: the @s it starts with, and the words between and after them. */
-export function saidParts(text: string, names: Names): Array<{ text: string; name: boolean }> {
-  const { mentions } = readMentions(text, names);
+/** A message in its parts: the @s that asked someone, and the words between and after them. `move`: where it moved the conversation. */
+export function saidParts(text: string, names: Names, move?: Moved): Array<{ text: string; name: boolean }> {
+  const mentions = sentMentions(text, names, move);
   if (mentions.length === 0 || mentions.some((mention) => "unknown" in mention)) return [{ text, name: false }];
   let at = 0;
   const parts = mentions.flatMap(({ from, to }) => {

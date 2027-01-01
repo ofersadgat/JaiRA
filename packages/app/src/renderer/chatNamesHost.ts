@@ -44,7 +44,7 @@ export function useChatNames(project: string | undefined, reading: boolean): Cha
 /** `starts`: what the conversation asks, where that comes to a workflow now: a message with no @ starts it as if it named it. */
 export function useAskedNames(host: NamesHost | undefined, draft: string, overrides: ChatSettings, starts?: string): AskedNames {
   const { project, taskId, instanceId, stateId } = host ?? {};
-  const view = useChatNames(project, host !== undefined && draft.trimStart().startsWith("@"));
+  const view = useChatNames(project, host !== undefined && draft.includes("@"));
   const names = useMemo(() => (view === undefined ? undefined : namesOfView(view)), [view]);
   const leading = useMemo(() => (host === undefined || names === undefined ? undefined : leadingOf(draft, names)), [host === undefined, names, draft]);
   const head = leading?.head ?? (starts !== undefined && draft.trim() !== "" ? `@${starts} ` : "");

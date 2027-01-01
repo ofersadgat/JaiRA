@@ -1,7 +1,7 @@
 /** What the composer makes of the @s a message starts with (decision 0041 §6). */
 import { describe, expect, it } from "vitest";
 import type { ChatNamesView } from "@jaira/shared/browser";
-import { changedUnder, choicesOf, leadingOf, mayStart, movedBetween, nameMenuOf, namesOfView, needsOf, startsAt, withNear, withoutName } from "../src/renderer/chatNames";
+import { changedUnder, choicesOf, leadingOf, mayStart, movedBetween, movesOf, saidParts, nameMenuOf, namesOfView, needsOf, startsAt, withNear, withoutName } from "../src/renderer/chatNames";
 
 const view: ChatNamesView = {
   aliases: {
@@ -22,9 +22,17 @@ const names = namesOfView(view);
 
 describe("the @s a draft starts with", () => {
   it("are asked about alone", () => {
-    expect(leadingOf("@opus_deep/checker, @local_coder is it?", names)).toEqual({ head: "@opus_deep/checker @local_coder ", rest: "is it?" });
+    expect(leadingOf("@opus_deep/checker, @local_coder is it?", names)).toEqual({ head: "@opus_deep/checker @local_coder ", rest: "is it?", words: "is it?" });
     expect(leadingOf("is @checker it?", names)).toBeUndefined();
   });
+  it("count anywhere where the setting says so, and leave their words behind", () => {
+    const anywhere = { ...names, counts: "anywhere" as const };
+    expect(leadingOf("@checker, is @opus_deep right?", anywhere)).toEqual({ head: "@checker @opus_deep ", rest: "is @opus_deep right?", words: "is opus_deep right?" });
+    expect(leadingOf("cc @somebody, see @README.md", anywhere)).toBeUndefined();
+    expect(startsAt("is @", 3)).toBe(false);
+    expect(startsAt("is @", 3, "anywhere")).toBe(true);
+  });
+
   it("say which name nothing has, once it is written", () => {
     const draft = "@opus_deep/chekcer is it?";
     expect(leadingOf("@opus_deep/chekcer", names)).toBeUndefined();
@@ -81,6 +89,21 @@ it("a move says what came, what stayed and what it was", () => {
   expect(movedBetween("opus_deep", "opus_deep", names)).toBeUndefined();
 });
 
+it("a sent message's @ further in asked someone only where the chat moved to it, whatever the setting says now", () => {
+  const said = [
+    { turn: 0, text: "@opus_deep/checker is it?", model: "opus_deep/checker" },
+    { turn: 1, text: "what does @checker look for?", model: "opus_deep/checker" },
+    { turn: 2, text: "would @everyday say so?", model: "checker/everyday" },
+    { turn: 3, text: "and @opus_deep?", model: "checker/local_coder" },
+  ];
+  for (const counts of ["start", "anywhere"] as const) {
+    const now = { ...names, counts };
+    const moves = movesOf(said, now);
+    expect([...moves.keys()]).toEqual([0, 2]);
+    expect(said.map(({ turn, text }) => saidParts(text, now, moves.get(turn)).filter((part) => part.name).map((part) => part.text))).toEqual([["@opus_deep/checker"], [], ["@everyday"], []]);
+  }
+});
+
 describe("a workflow among the names", () => {
   const more: ChatNamesView = {
     ...view,
@@ -93,7 +116,7 @@ describe("a workflow among the names", () => {
     expect(listed("rel")).toEqual([["Aliases", "release_notes: runs release/notes"], ["Workflows", "release/notes: 3 inputs", "release/check: 1 input"]]);
     expect(listed("release/n")).toEqual([["Workflows", "release/notes: 3 inputs"]]);
     expect(listed("tidy")).toEqual([["Workflows", "tidy: no inputs"]]);
-    expect(leadingOf("@release/notes the phone view", namesOfView(more))).toEqual({ head: "@release/notes ", rest: "the phone view" });
+    expect(leadingOf("@release/notes the phone view", namesOfView(more))).toEqual({ head: "@release/notes ", rest: "the phone view", words: "the phone view" });
   });
   it("is sent once nothing it needs is missing", () => {
     const audience = { name: "audience", schema: { type: "string", enum: ["users", "developers"] }, required: true };

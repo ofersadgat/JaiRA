@@ -316,6 +316,21 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
   further in says that no one was asked.
 - Claude's "latest" versions come from the library's catalog, not the table written in `mentions.ts`.
 - **Done when** round 8's Inklings screen works, and a comment by someone else cannot change permissions.
+- **As built.** The framework's `threads/stacks.ts` reads an @ with the library's own resolver when the app hands it
+  its `Names`. Without them the older `@who/with` reading stays, which topodiff uses until its pin moves.
+- An agent with no name over it asks its usual model. One agent answers: a later one takes an earlier one's place.
+- A tab keeps `stack`. A reply with no @ reads it again, so a family's lines count each time. A tab from before
+  this keeps its model and its agent's own permissions.
+- The set a comment's names come to is the set the answer's turn is held to. Inklings refuses a name that says
+  `permissions` in any call that is not an answer in a thread.
+- **Somebody else's comment.** Going on in a thread it began, the agent's own permissions hold whatever its names
+  say. An @ of the writer's own there starts from the agent alone.
+- An @ that is nearly a name (`@editor/opsu`) is a failed answer beside the comment, with what was meant.
+- **Where an @ counts** is part of the library's `Names` (`counts`), so the box, the engine and the call agree.
+  Inklings keeps it in `mentions.counts` (Settings → Comments), JaiRA in `conversations.mentions` (Settings → Runs
+  → Conversations); both start at the start. Anywhere, one that is a person's, a file's or in code stays words, and
+  nothing is read in the files that go with a message.
+- A bare Claude name (`opus`) means the catalog's newest, on the route `@claude` asks.
 
 ### 10. Engines, sources, folders, library (all but topodiff)
 

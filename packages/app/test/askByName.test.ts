@@ -88,6 +88,20 @@ describe("a message that starts with an @", { timeout: 60_000 }, () => {
     expect(turns(taskId)).toHaveLength(4);
   });
 
+  it("counts one further in only where the setting says anywhere", async () => {
+    const taskId = await started("is @two right?", { model: "one" });
+    expect(settingsOf(taskId)).toMatchObject({ model: "one" });
+    await say(taskId, "would @two say so?");
+    await settled(taskId, 4);
+    expect(settingsOf(taskId)).toMatchObject({ model: "one" });
+    service.writeConfig({ layer: "project", config: { models: { aliases: ALIASES }, conversations: { mentions: "anywhere" } } } as never);
+    await say(taskId, "would @two say so?");
+    await settled(taskId, 6);
+    expect(settingsOf(taskId)).toMatchObject({ model: "two" });
+    expect(turns(taskId)[4]).toMatchObject({ role: "user", text: "would @two say so?" });
+    expect(settingsOf(await started("is @one/checker right?"))).toMatchObject({ model: "one/checker" });
+  });
+
   it("is refused where it says nothing but names, and is plain words where it is no name", async () => {
     const taskId = await started("hello", { model: "one" });
     await expect(say(taskId, "@two")).rejects.toThrow("write something after the names");

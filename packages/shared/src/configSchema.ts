@@ -370,7 +370,7 @@ export const CONFIG_SECTIONS: ConfigSectionSpec[] = [
   {
     key: "conversations",
     title: "Conversations",
-    hint: "Which workflow a conversation runs (decision 0021). Any workflow that takes one required text input can be one: what is typed fills it.",
+    hint: "Which workflow a conversation runs (decision 0021), and where an @ in a message names who is asked (decision 0041). Any workflow that takes one required text input can be one: what is typed fills it.",
     schema: {
       $type: "conversations",
       type: "object",
@@ -380,6 +380,14 @@ export const CONFIG_SECTIONS: ConfigSectionSpec[] = [
           title: "a new conversation runs",
           default: DEFAULT_CONVERSATIONS.workflow,
           description: `What the Chat view starts a conversation as. Where it is disabled, the Chat view asks which workflow to run instead. Default ${DEFAULT_CONVERSATIONS.workflow}.`,
+        },
+        mentions: {
+          type: "string",
+          enum: ["start", "anywhere"],
+          enumDescriptions: ["at the start of a message", "anywhere in a message"],
+          title: "an @ names who is asked",
+          default: DEFAULT_CONVERSATIONS.mentions,
+          description: "At the start, @opus further in is only words. Anywhere, every @ that is a name here asks: one that is a person's or a file's is still only words, and so is one inside code. Default at the start.",
         },
       },
     },

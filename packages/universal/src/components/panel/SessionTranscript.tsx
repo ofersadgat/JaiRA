@@ -851,7 +851,7 @@ function Message({
   const air = (above: number, below: number): { marginTop: number; marginBottom: number } => (inNote ? { marginTop: above, marginBottom: below } : { marginTop: RAIL_AIR, marginBottom: RAIL_AIR });
   const held = rails?.press?.held === true;
   const called = useContext(MessageNamesContext);
-  const parts = entry.role === "user" && entry.by === undefined && called !== null && typeof value === "string" && value.length < 4000 ? saidParts(value, called.names) : undefined;
+  const parts = entry.role === "user" && entry.by === undefined && called !== null && typeof value === "string" && value.length < 4000 ? saidParts(value, called.names, entry.turn !== undefined ? called.moves.get(entry.turn) : undefined) : undefined;
   const body =
     view === "markdown" && typeof value === "string" ? (
       <Markdown text={value} scale={12.5 / 12.5} lineHeight={1.65} trimEnd padding={[2, 2, inNote ? 12 : 2, 2]} />

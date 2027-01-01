@@ -545,6 +545,8 @@ export interface ChatRunInput {
 
 /** The names a chat's @ may say (`chat:names`): what the composer's menu lists, and reads an @ by. */
 export interface ChatNamesView {
+  /** Where an @ counts in a message: at its start, unless it says anywhere. */
+  counts?: "start" | "anywhere";
   aliases?: Record<string, AliasDoc>;
   families?: Record<string, FamilyDoc>;
   permissionSets: string[];
