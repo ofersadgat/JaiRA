@@ -176,6 +176,9 @@ describe("before it is sent", () => {
     expect(ask("@image ")).toMatchObject({ settings: { model: "chatty" }, says: [], line: "Answers this message with a picture by google/gemini-3-pro-image. The chat stays on chatty.", picture: { from: [], needed: false } });
     expect(ask("@image_edit ")).toMatchObject({ picture: { from: [], needed: true } });
     expect(ask("@image @chatty ")?.refused).toContain("is asked by itself");
-    expect(service.chatNames({ project: dir }).other).not.toContain("image");
+    const names = service.chatNames({ project: dir });
+    expect(names.other).not.toContain("image");
+    expect(names.now["image"]).toEqual({ over: [], model: "openrouter/google/gemini-3-pro-image", route: "openrouter" });
+    expect(names.now["image_edit"]?.refused).toBeUndefined();
   });
 });

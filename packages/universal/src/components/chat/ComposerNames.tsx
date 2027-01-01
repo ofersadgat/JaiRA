@@ -63,7 +63,8 @@ function Row({ icon, name, words, on, onPress }: { icon: IconName; name: string;
         {name}
       </Txt>
       {words !== "" ? (
-        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "dim" }} numberOfLines={1} marginLeft="auto" flexShrink={0}>
+        /* Cut before the name is. */
+        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, color: "dim" }} ellip marginLeft="auto" minWidth={0} flexShrink={99}>
           {words}
         </Txt>
       ) : null}

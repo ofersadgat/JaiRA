@@ -60,6 +60,8 @@ async function main(): Promise<void> {
       // 1: one is made.
       await pane.type("@image");
       await pane.until("Families");
+      await settle(600);
+      check(pane, await pane.shows("google/gemini-nano-banana-3") && !(await pane.shows("this asks for")), "the menu says what makes the picture");
       await pane.shot("1-menu");
       await pane.type(" a red fox on a ridge at dawn");
       await settle(900);

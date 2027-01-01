@@ -66,7 +66,7 @@ import { failureOf, hostFunction, promptOp, type ExecServices, type FunctionInpu
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
-import { fillInputs, itemsOf, movedBy, readAnswer, readDefault, readMentions, readOutput, resolveNames, speechAnswers, speechCall, speechUsed, splitField, stackText, tryNames, typeOfStack, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
+import { fillInputs, itemsOf, movedBy, readAnswer, readDefault, readMentions, readOutput, resolveNames, speechAnswers, speechCall, speechUsed, splitField, stackText, tryNames, typeOfStack, type CallType, type Facts, type Names, type Piece, type WorkflowSignature } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -2290,8 +2290,8 @@ export class AppService {
     return (names ? undefined : routeOfModel(asked)) ?? this.answersNow(config, secrets, asked)?.route;
   }
 
-  /** What a model field's names come to now; nothing for one that names a model outright. */
-  private namedModel(config: JairaConfigOf, facts: Facts, asked: string): NamedModelView | undefined {
+  /** What a model field's names come to now, asked for `type`; nothing for one that names a model outright. */
+  private namedModel(config: JairaConfigOf, facts: Facts, asked: string, type: CallType = "text"): NamedModelView | undefined {
     const names = namesIn(config);
     const split = splitField(asked, names);
     if ("unknown" in split) return { over: [], refused: `nothing is named ${split.unknown}` };
@@ -2303,7 +2303,7 @@ export class AppService {
     };
     const decides = split.pieces.map(asksOne).lastIndexOf(true);
     const view = { over: split.pieces.filter((_, index) => index !== decides).map((piece) => piece.name) };
-    const out = resolveNames(asked, names, { type: "text", facts, check: "chosen" });
+    const out = resolveNames(asked, names, { type, facts, check: "chosen" });
     if ("refused" in out) return { ...view, refused: out.refused };
     const effort = (out.set["reasoning"] as { effort?: unknown } | undefined)?.effort;
     const said = { ...view, ...(typeof effort === "string" ? { effort } : {}) };
@@ -9788,7 +9788,9 @@ export class AppService {
     const names = this.chatNamesOf(open);
     const facts = this.factsFor(config, this.secretResolver(open), { kind: "person" });
     const now = [...Object.keys(names.aliases ?? {}), ...Object.keys(names.families ?? {})].flatMap((name) => {
-      const view = this.namedModel(config, facts, name);
+      // One that makes pictures is asked for one: its @ is answered by a picture.
+      const type = typeOfStack(name, names);
+      const view = this.namedModel(config, facts, name, type === "image" || type === "image_edit" ? type : "text");
       return view === undefined ? [] : [[name, view] as const];
     });
     return {
