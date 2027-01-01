@@ -11,8 +11,10 @@
  * `hosted` on Run pipeline settles it by hand.
  *
  * It asks GitLab's API with RUNNERS_TOKEN (a personal access token with read_api, a group variable: the
- * job token cannot see runners). Without one, or when the API does not answer, the machines are taken
- * to be up.
+ * job token cannot see runners). Without one, or when the API does not answer, nobody can say a machine
+ * is up, and the jobs go to the hosted runners: a job waits for a machine that is off until GitLab gives
+ * up on it, which failed every pipeline from 2026-12-31 until this. `RUNNERS = own` sends them to the
+ * machines without asking.
  *
  * Tag & Restart has the same script (scripts/ci/runners.mjs there); a change here belongs there too.
  */
@@ -31,7 +33,7 @@ const choice = env.RUNNERS ?? "auto";
 /** Whether one of the group's own runners with this tag is up, or why it cannot be told. */
 async function up(tag) {
   if (choice === "own" || choice === "hosted") return { up: choice === "own", why: `RUNNERS = ${choice}` };
-  if (!env.RUNNERS_TOKEN) return { up: true, why: "no RUNNERS_TOKEN to ask with: taken to be up" };
+  if (!env.RUNNERS_TOKEN) return { up: false, why: "no RUNNERS_TOKEN to ask whether the group's machines are up" };
   const get = async (path) => {
     const response = await fetch(`${env.CI_API_V4_URL}/${path}`, { headers: { "PRIVATE-TOKEN": env.RUNNERS_TOKEN }, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`${path}: ${response.status} ${response.statusText}`);
@@ -48,7 +50,7 @@ async function up(tag) {
     }
     return { up: false, why: heard.length > 0 ? heard.join("; ") : "none in the group" };
   } catch (e) {
-    return { up: true, why: `the API did not answer (${e.message}): taken to be up` };
+    return { up: false, why: `the API did not say whether the group's machines are up (${e.message})` };
   }
 }
 
