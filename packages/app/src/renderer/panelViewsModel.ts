@@ -4,7 +4,7 @@
  * (`packages/universal/src/components/panel/`) do.
  */
 import { useEffect, useMemo, useRef } from "react";
-import type { ArtifactSummary, InstanceNode, SessionRef, StateView } from "@jaira/shared/browser";
+import type { ArtifactSummary, InstanceNode, NamedAnswer, SessionRef, StateView } from "@jaira/shared/browser";
 import type { RunIndexFit } from "./runIndexModel";
 import { isLiveNode } from "./sessionRows";
 import { nodeAt } from "./trail";
@@ -182,6 +182,37 @@ export function runMetricsOf(states: readonly SessionRef[]): RunMetricsView | nu
     written: sum((m) => m.cacheWriteTokens),
     reasoning: sum((m) => m.reasoningTokens),
   };
+}
+
+/** One name a run's calls asked, the model it came to, and why: a line each, in words. */
+export interface AnsweredRow {
+  asked: string;
+  model: string;
+  calls: number;
+  why: string[];
+}
+
+/** Who answered a run's calls, for the calls that asked a name: a row per name and the way it chose. */
+export function answeredRowsOf(states: readonly SessionRef[]): AnsweredRow[] {
+  const rows = new Map<string, AnsweredRow>();
+  for (const { named } of states) {
+    if (named === undefined) continue;
+    const row: AnsweredRow = { asked: named.asked, model: named.model ?? "no model answered", calls: 1, why: whyOf(named) };
+    const key = JSON.stringify([row.asked, row.model, row.why]);
+    const seen = rows.get(key);
+    if (seen !== undefined) seen.calls += 1;
+    else rows.set(key, row);
+  }
+  return [...rows.values()];
+}
+
+function whyOf(named: NamedAnswer): string[] {
+  const passed = named.picks.flatMap((pick) => [
+    ...pick.passed.map((line) => `${pick.family}, line ${line.line.join(".")}: ${line.why}`),
+    `${pick.family}, line ${pick.line.join(".")}: ${pick.then}`,
+  ]);
+  const settings = Object.entries(named.from).filter(([field]) => field !== "model").map(([field, name]) => `${field} from ${name}`);
+  return [...passed, ...settings];
 }
 
 /** "Checks" gets a count on its tab when something is wrong. */

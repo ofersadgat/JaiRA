@@ -5,6 +5,7 @@
  * directly"), so every one of them must survive an IPC round-trip as JSON.
  */
 import type { ContextReading, JsonValue } from "@declarative-ai/json";
+import type { Pick as NamePick } from "@declarative-ai/llm/names";
 import type { AskedModel, TaskStartedBy, TaskStatus } from "./task";
 import type { InputProvenance } from "./adopt";
 import type { FastForwardView, SettledByView } from "./fastForward";
@@ -1535,6 +1536,17 @@ export interface TaskSummary {
  * task at a leaf must answer. Derived from the journal: hw puts the position a call ended at on
  * `operation.completed`'s metrics, so the link needed nothing new recorded.
  */
+/** How a name came to the model that answered a call (decision 0041), as the call's record keeps it. */
+export interface NamedAnswer {
+  /** The name asked: `coder`, `opus_deep/checker`. */
+  asked: string;
+  model?: string;
+  /** Each field the names set, and the name that set it. */
+  from: Record<string, string>;
+  /** For each family asked: the line that held, and why those before it did not. */
+  picks: NamePick[];
+}
+
 export interface SessionRef {
   instanceId: string;
   stateId: string;
@@ -1577,6 +1589,8 @@ export interface SessionRef {
   costUsd?: number;
   /** What the call consumed and what that number is worth — see {@link RunMetrics}. */
   metrics?: RunMetrics;
+  /** The name it asked for its model by, and how that chose. Absent for a model named outright. */
+  named?: NamedAnswer;
   /**
    * Where the operation sits in the workflow — see {@link AddressStep}.
    *

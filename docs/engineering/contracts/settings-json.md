@@ -2,11 +2,11 @@
 id: engineering/contracts/settings-json
 type: engineering-contract
 status: shipped
-updated: 2026-11-18
+updated: 2026-12-31
 visibility: public
 kind: format
 owned_by: [engineering/units/project-config]
-consumers: ["@jaira/persistence project.ts loadLayeredConfig, openSharedProject and initProject", "@jaira/app main service.ts files:hiddenReport and files:whyHidden, from each layer's files.hidden", "@jaira/runtime presetModels.ts withPresetModels, and wiring.ts defaultExecutorTree's start-time check", "@jaira/app main index.ts, the window frame through AppService.windowAppearance", "@jaira/persistence workflowRefs.ts, workflows.ts and lifecycle.ts through workflows.path", "@jaira/app main service.ts config:read, config:write and every run it starts", "@jaira/runtime modelRoutes.ts, executors.ts, agents.ts and policy.ts", "@jaira/cli runs and task commands", "the renderer Settings panes, through config:read and config:write", "people editing settings.json by hand"]
+consumers: ["@jaira/persistence project.ts loadLayeredConfig, openSharedProject and initProject", "@jaira/app main service.ts files:hiddenReport and files:whyHidden, from each layer's files.hidden", "@jaira/runtime callNames.ts namesIn, and wiring.ts defaultExecutorTree's start-time check", "@jaira/app main index.ts, the window frame through AppService.windowAppearance", "@jaira/persistence workflowRefs.ts, workflows.ts and lifecycle.ts through workflows.path", "@jaira/app main service.ts config:read, config:write and every run it starts", "@jaira/runtime modelRoutes.ts, executors.ts, agents.ts and policy.ts", "@jaira/cli runs and task commands", "the renderer Settings panes, through config:read and config:write", "people editing settings.json by hand"]
 since: 2026-07-17
 siblings: [engineering/contracts/user-settings-json, engineering/contracts/secret-sources, engineering/contracts/jaira-layout, engineering/contracts/artifact-destination-template]
 ---
@@ -72,7 +72,7 @@ No default model: `executors.default.prompt.defaults.model` stays unset.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `models` | object | no | how each route prefix is reached, and named presets |
+| `models` | object | no | how each route prefix is reached, and the names a call may go by |
 | `executors` | object of operation nodes | no | sparse overlays over derived executor trees; only `executors.default` is used |
 | `artifacts` | object | no | where artifact bytes land and when a producer asks first |
 | `storage` | object | no | whether each concern is also written to files beside the database |
@@ -95,12 +95,14 @@ No default model: `executors.default.prompt.defaults.model` stays unset.
 
 ### A route block's allowed fields follow from its key
 
-`models` holds `routes`, `presets`, `speech` and nothing else that is read; another key is ignored.
+`models` holds `routes`, `aliases`, `families`, `presets`, `speech` and nothing else that is read; another key is ignored.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `models.presets.<name>` | object of JSON values | no | a model and a prompt configuration a state selects with `operation.configRef`, merged under the state's own config and over the default executor's defaults BEFORE the call is routed (`withPresetModels`); a `configRef` naming no preset fails the call, listing the presets there are. `<name>` matches `^[A-Za-z][A-Za-z0-9_]*$`, is not `default`, and is no word a model family claims (`o3`, `gpt5`); anything else is refused, naming the preset (`presetNameRefusal`) |
-| `models.presets.<name>.model` | non-empty model id, or `{candidates, choose}` | no | the model a state picking the preset runs on. An id is used as a state's own `model` is. `candidates` is a non-empty list of model ids, none of them a preset's name. `choose` is required and is `"first-available"`, the only rule: when a session is created the first candidate available here answers, and the session keeps it; a resumed session keeps the candidate its record names; with none available the call fails, naming each candidate and why. Available means the id resolves to a configured route and the last check does not say that route failed or needs a sign-in (the CLI takes no check, so configured is its whole test). An unknown field, or any other `choose`, is refused |
+| `models.aliases.<name>` | object | no | a name for where a call starts and what is set over it ([0041](../decisions/0041-one-name-for-whatever-answers.md)): `from` is a model id or another name (`"opus"`, `"coder/terse"`), `{type}` or `{workflow}`; `set` is the call's settings, each of them checked by declarative-ai's `parseAlias`. An alias whose `from` a stronger layer states is that layer's whole; otherwise the layers' `set` merge field by field |
+| `models.families.<name>` | object | no | a name that chooses: `type`, and `lines`, read in order at each message: the first whose `when` holds gives its `then`, and the last has no `when`. A stronger layer's `lines` replace. The family called `text` answers a call that names nothing, where the default executor has no model |
+| `models.presets.<name>` | object of JSON values | no | the form before aliases and families, which the Models page still writes. Read as names (`namesIn`): a preset with one model is an alias; one with candidates is a family of its name over an alias for each candidate. A name `aliases` or `families` also holds is theirs |
+| `models.presets.<name>.model` | non-empty model id, or `{candidates, choose}` | no | `candidates` is a non-empty list of model ids; `choose` is `"first-available"` or `"most-left"`. Each becomes lines of the family: pass one over when it can't answer here, or when another has more of its allowance left |
 | `models.routes.<key>` | object | no | one route; `<key>` is `anthropic`, `openrouter`, `local` or `embedded`, and a field not listed for that key is refused |
 | `….enabled` | boolean | no, default on | `false` makes the route unusable without deleting it; all four keys |
 | `….credential` | non-empty string with no whitespace | no | the secret NAME the key is resolved under; `anthropic`, `openrouter` and `local`. Absent on a remote route means the chain is asked for `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY` |
@@ -209,7 +211,7 @@ Resolving an overlay into a tree and what each level does belong to [executor-tr
 | `functions.review_artifacts.settleAfter` | duration string (`"10m"`, `"90s"`, `"2h"`, `"0"`) | no, default `"10m"` | the quiet window after the last comment on the forge; a state's `remote.settle_after` overrides it |
 | `functions.shell.builtins` | boolean | no, default `true` | `false` turns off the built-in destructive-git and `rm -r .git` refusals and the push, install, publish, network and credentials-path questions, which otherwise stand above every permission set |
 
-**A model field may name a preset.** In `functions.smart.model`, `executors.default.prompt.defaults.model` and a state's own `model`, a value exactly equal to the name of a preset in the merged `models.presets` means that preset's model: its model alone, not its other settings (`resolveModelField`). Naming a preset that has no model fails the call. The name rule above keeps the two apart: every model id holds a `-`, `/`, `.` or `:`, or is a word a model family claims, and no preset name can. A call outside a session, such as the judge's, chooses afresh each time.
+**A model field takes any name.** In `functions.smart.model`, `executors.default.prompt.defaults.model`, a state's own `model` and its `configRef`, a value is a model id, an alias, a family, or several joined by `/`, each laid over the one before (`"opus/terse"`). It brings the name's settings as well as its model, and what the call states itself is laid over them field by field. A name there is nothing by, or one whose model can't answer here, fails the call saying what was tried. A family's lines are read again at each message, so a conversation follows them.
 
 A command rule has no place here. What a command may run is a line under the `shell` tool of a permission set (`"git push --force": "deny"`), and a line no permission set judges answers to the built-ins alone ([tool-policy](../units/tool-policy.md)).
 

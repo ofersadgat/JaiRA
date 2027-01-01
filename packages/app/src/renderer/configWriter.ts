@@ -75,8 +75,8 @@ export function configWriter(
 }
 
 /**
- * The presets a merged document states, by name — what a model field may name instead of a model id
- * (`resolveModelField`): the built-in ones and every layer's own.
+ * The presets a merged document states, by name — what a model field may name instead of a model id:
+ * the built-in ones and every layer's own.
  */
 export function presetNamesOf(effective: Record<string, unknown>): string[] {
   const models = effective["models"];

@@ -1,0 +1,299 @@
+---
+id: engineering/decisions/0041-one-name-for-whatever-answers
+type: decision
+status: accepted
+updated: 2026-12-31
+decides_for: [ui/surfaces/settings-models, ui/surfaces/settings-connections, ui/components/composer, engineering/contracts/settings-json, engineering/units/model-routing]
+---
+
+# 0041. One name for whatever answers: aliases, families, and `@a/b`
+
+Mockups: the canvas [JaiRA local settings by capability](https://claude.ai/artifact/2UhgCVQji583mgvUukGEzR),
+pages **Version 1, finished** (round 8) and **Alias editor, one form** (round 9). Where the two draw the
+alias editor differently, round 9 is right. Nothing here is built.
+
+## The person's words
+
+2026-12-31, over nine rounds of mockups:
+
+> connections will be just for installing agents + engines + mcp servers + git + forges.
+
+> every string can be used: a permission set name, a family name, an agent, an alias, and a route …
+> a later permission should override an earlier one.
+
+> first, it should have you choose the model (or alias or you can choose a model type …). Then, you should
+> know what the rest of the parameters can be. … we should have one ui component for configuring an llm call
+
+> if you're in a session and trigger a workflow via @some/image/workflow we already have a UI pattern for
+> triggering a workflow which should be used.
+
+> A family can be any combination of models/aliases/routes/families/etc as long as they have the same input
+> and output signature.
+
+## Decision
+
+1. **An alias is a start and what is set over it.** It starts from a name (a model, alias, family, route, or
+   several as `a/b`), from any model of a type, or from a workflow. It may set only part of a call.
+2. **A family is a type and a list of lines**, "when x, then y", the last one "otherwise". `y` is anything
+   whose signature is the family's: a name, `a/b`, or a list of its own.
+3. **A signature is what goes in and what comes out.** `text` is a conversation in, text out; `image` is text
+   in, an image out. A workflow joins one when its inputs are bound and one output, or an expression over its
+   outputs, is the answer. That mapping is kept on the alias.
+4. **`@a/b` lays b over a**, field by field. A later prompt or permission set replaces an earlier one. Every
+   kind of name can be a piece, so names are unique across kinds.
+5. **An @ counts at the start of a message**, unless the setting says anywhere. It moves the conversation and changes only what it names.
+   Several ask several ([0040](0040-one-message-asked-of-several-models.md)).
+6. **Lines are read before each message**, and the choice holds until that message is answered.
+7. **A model field takes the same string.** `model: "opus_deep/checker"` in a step, a script, `smart`, or
+   `ChatSettings.model` means what the @ means. What the call itself states is laid over it.
+8. **Defaults are families**: `text`, `image`, `transcribe`, `speak` and the rest. A call that names no model
+   asks its type's.
+9. **A workflow named in a chat is a child run** on the same task ([0005](0005-connect.md)), drawn as one
+   always is. The chat keeps its own model.
+10. **Installing is Connections; models are Models**: Families, Aliases, Sources, Folders, Library, Advanced.
+
+### How it is kept
+
+```json
+"models": {
+  "aliases": {
+    "opus_deep":  { "from": "claude-opus-5-6", "set": { "reasoning": { "effort": "high" } } },
+    "checker":    { "from": { "type": "text" },
+                    "set": { "system": "You check claims…", "prompt": "Check this: {{text}}", "permissions": "read-only" } },
+    "illustrate": { "from": { "workflow": "docs/illustrate" }, "type": "image",
+                    "inputs": { "subject": { "from": "text" }, "style": { "value": "flat, two colours" } },
+                    "output": ".outputs.pictures[0]" }
+  },
+  "families": {
+    "text":  { "type": "text",  "lines": [ { "when": { "left": "claude", "under": 10 }, "then": "local_coder" }, { "then": "everyday" } ] },
+    "image": { "type": "image", "lines": [ { "when": { "gpu": "busy" }, "then": "illustrate" }, { "then": "image_final" } ] }
+  }
+}
+```
+
+- `when` is data, not an expression, so the page can draw it and say why a line did or did not match.
+- A layer that states an alias's `from` replaces the alias below it whole: settings for one start may mean
+  nothing for another. Otherwise layers merge by key as now. A family's `lines` replace.
+- `models.presets` goes. See step 3.
+
+## What the code does today, and what follows
+
+- **Presets are expanded too far in.** `buildPromptExecutor` (`runtime/src/wiring.ts`) puts `withPresetModels`
+  inside the repair loop, so a repair turn would read a family's lines again and could go to another model. It
+  is also inside that function's answer memo (`options.memo`, which no app passes today): there an answer would
+  be kept under a preset's name, and stay when the preset changes. Names have to be resolved **outermost**.
+- **A model field naming a preset takes its model only**, and drops its settings. Decision 7 changes that, so
+  a step that says `model: "coder"` starts getting `coder`'s high reasoning.
+- **A preset's candidates share one configuration**, and are chosen once per session. Both end here.
+- **`@` means three things**: files in JaiRA's composer (`composerCards.ts`), agents and models in Inklings and
+  topodiff (the framework's `threads/src/mentions.ts`, which reduces an alias to a model id), and nothing in
+  settings.
+- **Ids with slashes already exist**: workflows (`docs/illustrate`), permission sets (`base/deny-all`), routed
+  models (`claude-cli/opus`). So a stack is split by the longest name that exists, never at every slash.
+- **Frozen workflows say `configRef`.** Snapshots cannot be rewritten, so it stays readable, as a name under
+  the call's own `model`. Nothing new writes it.
+- **Nothing makes a picture.** No call in declarative-ai returns an image, and the framework's `image-models`
+  selects, mattes, fills and reads depth. Image families have nothing to choose from until step 12.
+- **Most of the rest exists**: `isSubschema` (declarative-ai `validate`) for signatures, each account's
+  allowance (the service's limits board), free graphics memory (`hardware.ts`, NVIDIA only), `ChildRunLine` and
+  `WaitPills`, the copies of 0040, and the framework's engine, hub and speech code.
+
+## What must not go wrong
+
+- **Permissions only move when the person moves them.** An @ that changes them shows in the Permissions chip
+  before Send. In a workflow step, an alias's permission set may narrow what the step allows, never widen it.
+  An @ in a comment someone else wrote never changes permissions.
+- **A project's settings can redefine your alias.** A chip whose permissions come from the project's layer, and
+  are more open than the chat's, says so.
+- **Nothing falls through silently.** A line whose `then` cannot answer here is an error of that message, drawn
+  as any failed turn is, naming the line and the reason. Going on to another is a condition someone wrote ("…can't answer here").
+- **No circles.** A family or alias that reaches itself is refused when settings are read.
+
+## Build order
+
+Each step lands by itself and leaves every app working. A sibling's change lands and is pushed first, then
+`siblings.json` is moved in the app that uses it. Work in worktrees cut from `origin/main`: the main checkouts
+of JaiRA and mist-weaver-framework hold someone's unfinished work, and JaiRA's touches `Composer.tsx` and
+`ChatThread.tsx`, which step 6 also changes. That work should land before step 6 starts.
+
+| # | Step | Where | Needs | What you can see after it |
+| --- | --- | --- | --- | --- |
+| 1 | Names, stacks and signatures | declarative-ai | – | nothing |
+| 2 | The layer that applies them | declarative-ai | 1 | nothing |
+| 3 | The engines take it; presets move | JaiRA, Inklings, topodiff | 2 | a run says which name and line chose its model |
+| 4 | One form for a call | framework, JaiRA, Inklings | – | the same form in every place |
+| 5 | Families and Aliases | framework, JaiRA, Inklings | 3, 4 | Settings → Models as drawn |
+| 6 | `@` in a chat | declarative-ai, JaiRA | 3 | `@opus_deep/checker …` works |
+| 7 | A workflow by name | JaiRA, framework | 5, 6 | `@docs/illustrate …`, and the fitting editor |
+| 8 | A family that picks a workflow, anywhere | declarative-ai, JaiRA | 7 | a step or script can ask `image` and get a workflow |
+| 9 | Comments | framework, Inklings | 3 | the same names in Inklings |
+| 10 | Engines, sources, folders, library | declarative-ai, framework, JaiRA, Inklings | – | Connections and Models in their final places |
+| 11 | Speech by name | declarative-ai, JaiRA, Inklings | 5, 10 | `transcribe` and `speak` as families |
+| 12 | Pictures | declarative-ai, JaiRA | 5 | image families that answer |
+
+Steps 1, 4 and 10 depend on nothing and can go at the same time.
+
+### 1. Names, stacks and signatures (declarative-ai)
+
+- New, pure, browser-safe `packages/llm/src/names.ts`, replacing `presets.ts`:
+  - parse `aliases` and `families`, strictly, naming the field at fault; refuse circles and mixed signatures;
+  - one check for a new name against every kind (replaces `presetNameRefusal`, and the framework's `nameClash`
+    in step 9), including a name that would change what an existing `a/b` means;
+  - split `a/b/c` by the longest name that exists; an unknown piece comes back with the nearest match;
+  - lay pieces over each other; drop a piece once later ones set everything it sets, so a conversation moved
+    twenty times does not carry twenty names;
+  - read a family's lines against a set of facts, returning the line that won and why each one before it did not;
+  - read the stacks at the start of a message, separated by spaces or commas.
+- The signature of each type as input and output schemas; a fit check over `isSubschema`, which must also
+  explain a misfit in words.
+- Route and model are separate fields, so `@openrouter` after `@opus` changes only the route.
+- **Done when** every example in rounds 8 and 9 is a test, misspellings and refusals included.
+
+### 2. The layer that applies them (declarative-ai)
+
+- `withNames` in `packages/promptop`, replacing `withPresetModels`: outermost, so the memo's key and every repair
+  turn see one resolved call.
+- It fills the model, settings, system prompt and message template. The call's own fields win. A call can say
+  its message is already wrapped, which the chat needs: a template wraps only the message that named it,
+  while the instructions stay.
+- Facts are a port the host fills: tokens going in, what comes with it, allowance left, graphics card, online, who
+  asks, what just failed, what can answer here. One that is unknown never matches, and is reported as unknown.
+- The result carries its trace: each field, and the name that set it.
+- A name that comes to a workflow is refused here, by a clear message, until step 8.
+- **Done when** a changed alias misses the memo, and a repair turn keeps its model while a fact changes.
+
+### 3. The engines take it; presets move (JaiRA, Inklings, topodiff)
+
+- JaiRA: `wiring.ts`, `service.promptWiring` and `service.modelParameters` use `withNames`. Inklings: `models.ts`.
+  topodiff only parses the block, and names no preset. All three move to one declarative-ai commit.
+- **Moved to step 5, found while building (2026-12-31):** the move of the files and of what ships. The Models
+  pages of JaiRA and Inklings read and write `models.presets`, so moving the files here would leave both pages
+  broken until step 5. Until then a preset is read as names each time (`presetsAsNames`), and nothing on disk
+  changes.
+- **The move, once, per settings layer**, reading the layers under it. This follows JaiRA's rule that nothing
+  goes on reading an old form (as `permissionSetsMove.ts` did):
+  - one model → an alias of that name;
+  - candidates → an alias per candidate and a family that keeps the preset's name, so `configRef: "coder"` in
+    frozen runs still works. `first-available` becomes "when … can't answer here"; `most-left` becomes "when …
+    has more left than …";
+  - `executors.default.prompt.defaults` → the alias `everyday` and the family `text`.
+  The old block is kept in a file beside the settings file.
+- What ships (`builtin/settings.json`, Inklings' `settings.ts`) is rewritten by hand, with its models brought up
+  to date.
+- The trace is kept in the call's record and drawn in the run's details.
+- Docs: `settings-json.md`, `model-routing.md`, `WORKFLOWS.md`.
+- **Done when** the models chosen before and after are the same for the same readings. With step 5: a copy of a
+  real settings folder moves, and every task in it opens.
+- **Left for later steps:** an alias that sets `permissions` or `tools` is refused in a workflow's step (step 6
+  gives it the handler). Lines about the message's size, attachments, whether the graphics card is busy, being
+  online, or an earlier failure ask about something JaiRA does not yet say, so they do not hold (step 5).
+
+### 4. One form for a call (framework, then JaiRA and Inklings)
+
+- `packages/settings-ui/src/call/`: one `CallForm` with the sections Prompts, Tools, Sampling, Reasoning, Output
+  limits, Advanced. Switches turn Prompts and Tools on or off. What a model takes, and the tools and
+  permission sets there are, come in as ports.
+- It replaces `LlmConfigForm.tsx` (used by `ModelsPage`, `ExecutorTree`, `SchemaForm`), the call settings in
+  `ModelAliases.tsx`, and the prompt, tools and model knobs in `OperationFields.tsx`. The old ones are deleted.
+  Permission sets borrow `RailDetail` from the old file, so the rail moves too.
+- The step editor keeps what the form has no word for: links, `$expr`, inputs, outputs, session.
+- Beside it, three small forms: an image call, speech to text, text to speech.
+- **Done when** all of it is drawn in Electron and in JaiRA for Windows, side by side, and every step in the shipped
+  workflows opens and saves without a change to its file.
+
+### 5. Families and Aliases (framework, then JaiRA and Inklings)
+
+- The framework's Models pane: Families (lines, nested lists, Try it) and Aliases (what it starts from, then
+  the form that start allows). `aliasModel.ts` is replaced.
+- The move step 3 describes, in the same change; then `@declarative-ai/llm/presets` and `withPresetModels` are
+  deleted.
+- "Try it" and "Right now … answers" ask the engine, so they run the code a real call runs: a channel
+  `names:resolve` in JaiRA, a route in Inklings.
+- JaiRA's Defaults section goes: defaults are the families named by type.
+- Types nothing here can answer are listed with the reason and the way to fix it.
+- **Done when** rounds 8 and 9's settings screens are matched in both windows, in light and dark.
+
+### 6. `@` in a chat (declarative-ai, JaiRA)
+
+- The composer's menu lists names first, then files; after a slash, what can go over it. Names win over files. A
+  name nothing has stops Send, with "Use checker" and "Send it as plain words".
+- On send the service, not the window, reads the stacks: it has the readings. The first moves
+  `ChatSettings.model`; the rest fill `also`, which already takes any model string. A permission piece replaces
+  the stack's bottom layer. The box's own earlier choices give way only for the fields named.
+- `session.ts` passes `model` and `reasoning` on, so it needs only the "already wrapped" mark. The message keeps
+  what was typed; the wrapped text shows under "as sent".
+- The chips show where the chat is going before Send, and "From here: opus_deep with checker" marks the move.
+- A conversation's first message starts a task (`startTask`), and every later one goes through `chat:send`.
+  Both read the stacks, so an @ typed on the phone works before its menu is drawn.
+- **Done when** round 8's five chat screens are driven by script in both windows, with a model switch in the
+  middle of a conversation between two providers.
+
+### 7. A workflow by name (JaiRA, framework)
+
+- A workflow's id, or an alias that starts from one, goes to `connectTask` for this conversation: what
+  `start_task` does, asked by the person. It is recorded as such, so `ChildRunLine`, the nest and the pills need
+  no change beyond a line with no model call above it.
+- Its answer is kept as the answer to that message, so the next reply knows of it.
+- Inputs it still needs are asked in the box before Send: a choice as buttons, the rest by "All its inputs…".
+- The fitting editor: Acts as, Its inputs, Its answer. It is the alias's own page, and opens from a family's
+  line; there it saves an alias.
+- A family chosen in a chat may now come to a workflow.
+- **Done when** round 9's screens 5 and 9 to 12 work, and a stopped, failed and resumed child each read correctly.
+
+### 8. A family that picks a workflow, anywhere (declarative-ai, JaiRA)
+
+- The risky one: a prompt call inside a run that becomes a child workflow. Start with a trial of one step asking
+  `image`, with a run that is stopped and resumed halfway, and settle how it is journaled before building more.
+- `withNames` gets a port that runs a workflow; the host supplies it. Its answer passes through the alias's
+  `output` and is checked against the type.
+- A workflow that reaches a family that reaches it again is refused by depth.
+- **Done when** the same family gives the same answer from a chat, a step and a script.
+
+### 9. Comments (framework, Inklings)
+
+- `mentions.ts` resolves through `names.ts`. An agent file becomes a piece: its instructions, permissions, what
+  it sees, and its usual model underneath. The dispatcher stays for a mention that names no agent.
+- A session keeps its whole stack, not only a model. Comments already answered stay as they are.
+- Settings → Comments gains "Where an @ counts": at the start, or anywhere. At the start, a comment with one
+  further in says that no one was asked.
+- Claude's "latest" versions come from the library's catalog, not the table written in `mentions.ts`.
+- **Done when** round 8's Inklings screen works, and a comment by someone else cannot change permissions.
+
+### 10. Engines, sources, folders, library (all but topodiff)
+
+- Connections: an engine is a tile with Install and ▾ for a particular build, as an agent is. Speech engines are
+  tiles too. Downloading a model leaves this page.
+- Models: **Sources** is today's Catalog with each source's key; **Folders** is where models are loaded from and
+  installed to; **Library** is everything here, with filters that also show what a source could add, and installs
+  it.
+- New in `llm/src/engines`: folders besides Hugging Face's cache, and models other apps already have (Unsloth
+  Studio, ComfyUI's `extra_model_paths.yaml`), read and never written.
+- **Done when** every job in today's `Engines`, `Hub`, `EngineOptions` and `Speech` has a place, checked one by one.
+
+### 11. Speech by name (declarative-ai, JaiRA, Inklings)
+
+- `models.speech` holds one server per task. It becomes named routes, so two voices can be two aliases, and is
+  moved like presets were. Dictation asks `transcribe`; reading aloud asks `speak`.
+- **Done when** both still work in both windows after the move, and a family switches between two voices.
+
+### 12. Pictures (declarative-ai, JaiRA)
+
+- An image call beside the text one, over the providers the AI SDK's `generateImage` reaches, with its record,
+  its cost and a place for the file. Then `image` and `image_edit` have something to choose from.
+- ComfyUI is designed for, not built: it is an engine and a route when it comes. Upscaling, video, music and 3D
+  wait for it.
+
+## What the person decided about it
+
+2026-12-31, "do everything in order":
+
+1. **Pictures are left for the end.** Steps 1 to 11 are built in order; step 12 waits for the person's word.
+2. **The mapping is kept on an alias.** "on an alias is fine."
+3. **A chosen model that can't answer is an error.** "it should error. i think we already have ui for what happens
+   when a message/turn errors": that UI is used, and nothing new is drawn. "…can't answer here" stays a condition
+   someone may write.
+4. **A model field brings the alias's settings**, "correctly applying overrides to the alias settings": what the
+   call states is laid over what the alias states, field by field.
+5. **Where an @ counts is a setting**: "I think there should be an option to set the behavior". At the start of a
+   message only, or anywhere in it. It is one of the framework's comment settings, so every app has it. It starts
+   as "start" in JaiRA and Inklings and as "anywhere" in topodiff, which is what each was going to do.

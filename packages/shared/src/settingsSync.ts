@@ -98,6 +98,8 @@ const MACHINE_ROUTES: ReadonlySet<string> = new Set(["local", "embedded"]);
 const ENTRY_MAPS: ReadonlyArray<readonly [string, string]> = [
   ["models", "routes"],
   ["models", "presets"],
+  ["models", "aliases"],
+  ["models", "families"],
   ["integrations", "forges"],
   ["integrations", "oauth"],
   ["mcp", "servers"],

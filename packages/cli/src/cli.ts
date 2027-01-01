@@ -186,6 +186,7 @@ import {
   type WorkflowExecResult,
   activePluginStore,
   startPlugins,
+  namesIn,
 } from "@jaira/runtime";
 
 export interface CliIo {
@@ -790,7 +791,6 @@ function buildRunEnvironment(
   // resolved, the named presets a state selects with `configRef`, and the agent executors a model
   // prefix can name. A scripted run gets none of it: the fake answers everything.
   const scripted = wiring.fakeRules !== undefined;
-  const presets = config.models.presets;
   // The DEFAULT executor, resolved — the same tree the app builds, so a workflow behaves the
   // same way whichever drives it. The CLI passes no availability: it takes no probes, and must not
   // refuse over a check it never ran.
@@ -814,9 +814,9 @@ function buildRunEnvironment(
             // The same servers the app hands its agents, looked up through the same chain.
             mcpServers: resolveMcpServers(config.mcp, (name) => secrets.lookup(name)?.value).servers,
           }),
-          // A preset's candidates are judged by the routes alone — registered and enabled is all the
-          // CLI knows, having taken no probes — and a session keeps its choice for this process's life.
-          ...(presets !== undefined ? { presets: { presets, available: (model: string) => modelAvailabilityIn(tree, model) } } : {}),
+          // What can answer is judged by the routes alone: registered and enabled is all the CLI knows,
+          // having taken no probes.
+          names: { names: () => namesIn(config), facts: () => ({ canAnswer: (model: string) => modelAvailabilityIn(tree, model), askedBy: { kind: "workflow" as const, name: bundle.rootId } }) },
         }),
     tree,
   });

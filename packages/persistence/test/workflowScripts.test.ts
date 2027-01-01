@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ExecResult, JsonValue, ResolvedValue } from "@declarative-ai/exec";
 import { moduleHash, validateBundle } from "@declarative-ai/hw";
-import { buildPromptExecutor, executeWorkflow, newRegistry, statusOfResult, withPresetModels } from "@jaira/runtime";
+import { buildPromptExecutor, executeWorkflow, namesIn, newRegistry, statusOfResult } from "@jaira/runtime";
+import { withNames } from "@declarative-ai/promptop";
 import { shippedLayer, testHome } from "@jaira/testing";
 import { ApprovalRequired } from "@jaira/shared";
 import {
@@ -22,6 +23,7 @@ import {
   effectiveState,
   initProject,
   loadWorkflowBundle,
+  namedAnswers,
   moduleEntriesOf,
   openProject,
   prepareUserModules,
@@ -33,6 +35,7 @@ import {
   scriptModuleOptions,
   scriptModulesFor,
   scriptStateText,
+  sessionStoreFor,
   snapshotWithModules,
   userModules,
   workflowLoadOptions,
@@ -178,21 +181,27 @@ export default async function fix() { return await agent("fix the build"); }
       metrics: { merge: (a: unknown) => a },
       start: (op: { config?: { model?: string } }) => {
         seen.push(op.config?.model ?? "");
-        return { events: [], result: Promise.resolve({ value: "fixed", metrics: { durationMs: 0 } } as unknown as ExecResult<ResolvedValue>), cancel: async () => undefined };
+        const record = { value: "fixed", model: "gpt-5.6-terra", messages: [] };
+        return { events: [], result: Promise.resolve({ value: "fixed", metrics: { durationMs: 0 }, record } as unknown as ExecResult<ResolvedValue>), cancel: async () => undefined };
       },
     };
+    const store = sessionStoreFor(p, { taskId: "t-1" });
     // A machine with Codex and nothing else: both Claude Code routes are passed over.
     const available = (model: string) => (model === "codex-cli/default" ? { available: true as const, route: "codex-cli" } : { available: false as const, why: "not set up here" });
-    const presets = p.config.models.presets as Record<string, Record<string, JsonValue>>;
     const result = await executeWorkflow({
       bundle,
       inputs: {},
       registry: newRegistry(),
-      prompt: withPresetModels({ presets, available }, undefined, leaf as never) as never,
+      prompt: withNames({ names: () => namesIn(p.config), facts: () => ({ canAnswer: available }) }, leaf as never) as never,
       scripts: scriptModuleOptions()!,
+      session: { sessions: store, records: store } as never,
     });
     expect(statusOfResult(result)).toBe("completed");
     expect(seen).toEqual(["codex-cli/default"]);
+    // The call's record keeps the name it asked and why each line before the one that held did not.
+    const [named] = [...namedAnswers(p, "t-1").values()];
+    expect(named).toMatchObject({ asked: "agent", model: "gpt-5.6-terra" });
+    expect(named!.picks[0]!.passed.map((line) => line.why)).toEqual([expect.stringContaining("not set up here"), expect.stringContaining("not set up here")]);
   });
 
   it("recompiles when a file it read changes, and reuses the compile while none has", async () => {

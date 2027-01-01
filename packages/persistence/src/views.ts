@@ -11,7 +11,7 @@ import { ANSWERED_EVENT, isTaskId, isTerminalStatus, parentTaskOf, refusal, SUPP
 import type { JsonValue } from "@declarative-ai/json";
 import type { EngineEvent, StateDef, WorkflowBundle } from "@declarative-ai/hw";
 import { loadWorkflowBundle } from "./permissionSets";
-import type { BoardView, InputProvenance, InputSettledVia, InstanceAddress, InstanceNode, TaskDetail, TaskMeta, TaskOrigin, TaskSummary, TimelineEntry } from "@jaira/shared";
+import type { BoardView, InputProvenance, InputSettledVia, InstanceAddress, InstanceNode, NamedAnswer, TaskDetail, TaskMeta, TaskOrigin, TaskSummary, TimelineEntry } from "@jaira/shared";
 import type { Project } from "./project";
 import { newsAtOf, PROCESS_ENDED, type TaskRuntimeRow } from "./runtime";
 import { holdingOf } from "./lifecycle";
@@ -487,6 +487,25 @@ export function stateSessions(project: Project, taskId: string): StateSession[] 
   // One list in time order, however each row was found — the panel reads a run top to bottom, and a
   // recovered call belongs where it happened rather than appended after everything that outlived it.
   return out.sort((a, b) => a.at - b.at);
+}
+
+/** How each call that asked a name came to its model, by the call's position (`<session>@<seq>`). */
+export function namedAnswers(project: Pick<Project, "db">, taskId: string): Map<string, NamedAnswer> {
+  // LIKE first, so a record that named nothing is not parsed.
+  const rows = project.db
+    .prepare(
+      `SELECT ${EFFECTIVE_SESSION} AS session_id, ${EFFECTIVE_SEQ} AS seq,
+              json_extract(result_json, '$.value.named') AS named, json_extract(result_json, '$.value.model') AS model
+         FROM operation_records
+        WHERE task_id = ? AND result_json LIKE '%"named":{"asked":%'`,
+    )
+    .all(taskId) as Array<{ session_id: string | null; seq: number | null; named: string | null; model: string | null }>;
+  const out = new Map<string, NamedAnswer>();
+  for (const row of rows) {
+    if (row.named === null || row.session_id === null) continue;
+    out.set(`${row.session_id}@${row.seq}`, { ...(JSON.parse(row.named) as NamedAnswer), ...(row.model !== null ? { model: row.model } : {}) });
+  }
+  return out;
 }
 
 /**

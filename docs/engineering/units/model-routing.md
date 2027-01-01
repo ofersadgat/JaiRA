@@ -2,13 +2,13 @@
 id: engineering/units/model-routing
 type: engineering-unit
 status: shipped
-updated: 2026-12-20
+updated: 2026-12-31
 implements: [product/bring-your-own-models-and-agents, ui/surfaces/settings-connections, ui/components/provider-row, ui/components/model-cascade, ux/patterns/checked-status-with-the-fix, ux/patterns/refuse-with-the-reason-and-the-fix]
 layer: core
 owns_contracts: []
 requires: [engineering/units/executor-tree, engineering/units/secret-chain, engineering/units/agent-executors]
-implemented_by: [packages/runtime/src/modelRoutes.ts, packages/runtime/src/localServers.ts, packages/runtime/src/wiring.ts, packages/runtime/src/presetModels.ts, packages/shared/src/presetModels.ts]
-verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/app/test/localEngines.test.ts, packages/app/test/speech.test.ts, packages/runtime/test/presetModels.test.ts, packages/shared/test/presetModels.test.ts]
+implemented_by: [packages/runtime/src/modelRoutes.ts, packages/runtime/src/localServers.ts, packages/runtime/src/wiring.ts, packages/runtime/src/callNames.ts, packages/shared/src/presetModels.ts]
+verified_by: [packages/runtime/test/modelRoutes.test.ts, packages/runtime/test/localServers.test.ts, packages/app/test/forgeSignIn.test.ts, packages/app/test/localEngines.test.ts, packages/app/test/speech.test.ts, packages/runtime/test/callNames.test.ts, packages/shared/test/presetModels.test.ts]
 siblings: [engineering/units/executor-tree, engineering/units/agent-executors, engineering/units/secret-chain, engineering/units/engine-wiring]
 ---
 
@@ -29,7 +29,7 @@ siblings: [engineering/units/executor-tree, engineering/units/agent-executors, e
 - Speech (Local engines' Speech part, phase 4, 2026-12-20): whisper.cpp's and audio.cpp's servers here, the builds that run here, the curated speech models in Hugging Face's cache and the route that serves each task are the framework's (`lookAtSpeech`, `speechViewOf`, `installSpeechEngine`, `downloadSpeechModelJob`, `removeSpeechModelOf`, `speechRouteForModel`, over `@declarative-ai/llm/engines`), drawn by settings-ui's `SpeechSection` under `EnginesSection`. JaiRA's side is `AppService.probeSpeech`, `installSpeech`, `downloadSpeech`, `useSpeechEngine`, `removeSpeechEngine`, `removeSpeechModel` and `useSpeech` behind IPC `speech:*`: its own speech builds go to `<base>/system/engines/speech` (also audio.cpp's model links and home), an install or a download is an install job (`install:output` of target `{ kind: "speech", name: "speech-engine:<kind>" | "speech-model:<entry>" }`), and a use writes `models.speech.<task>` into the layer Settings is editing through `writeConfig` (`withSpeechRoute`), on the port the route already used, else a free one; a use of an engine writes again the route of its kind. `speech:transcribe` (a WAV, base64) and `speech:speak` (a WAV back, base64) go through ONE kept `createSpeechRouter`, built over the speech routes as they are and kept while they stay so: `writeConfig` closes it when no open project's settings have those routes any more (its servers stop; the next call starts what is chosen now), and `AppService.close` closes it. The page's "Try it" plays the WAV where the window can (`speechPlayback.ts`: an `Audio` of a blob URL, the Electron app); JaiRA for Windows cannot play sound, so it is not offered there and the part says so. `models.speech` is this machine's and never syncs.
 - The router lifetime a `serve` block needs: a router built with one may start `llama-server` on its first `local/…` call, only that router stops it, and a later router finds the port answering and adopts it. A prompt tree hands every router it builds to `TreeDeps.onRouter` (`PromptExecutorOptions.onRouter`); `AppService.promptWiring` keeps each one whose settings start a server in `@declarative-ai/llm`'s shared `ServedRouters`, under `servedKeyOf` of those settings (a route turned off starts nothing). `writeConfig` lets go of every key no open project's settings serve any more, which stops the routers kept for it, and `AppService.close` stops the rest (`stopAll`). Without this the server outlived the app, and a switch of model on the same port went on answering with the old one. The CLI's in-process runs hand their routers to no one yet.
 - `knownModels()`: the upstream `ModelInfo` catalog as `{route}/{model}` ids with their input and output modalities and what each is called (`naming`: its name, family and version, by `ModelInfo.naming`), for the model picker. No list of models is JaiRA's own: what the library's catalog lacks, the picker lacks.
-- `withPresetModels(options, defaults, prompt)` in `presetModels.ts`: presets expanded in front of the prompt tree, and a preset's model chosen, below. The executor and the choices are `@declarative-ai/promptop` and `@declarative-ai/llm/presets`; JaiRA supplies the presets, the availability over its routes and probes (`modelAvailability`, in `@jaira/shared`), the record and the limits board.
+- `namesIn(config)` in `callNames.ts`: the aliases, families and routes a call may name. The layer that applies them is `withNames` of `@declarative-ai/promptop`, over `@declarative-ai/llm/names`; `buildPromptExecutor` puts it outside everything else in the tree, and JaiRA supplies the names and what is known as a call goes (`AppService.factsFor`: what can answer here, how much allowance is left, who asked).
 - `defaultExecutorTree(config, bundle, opts)`: the resolved default tree, and the start-time refusal.
 
 It deliberately does not own:
@@ -44,13 +44,13 @@ It deliberately does not own:
 - Layer `core`, package `@jaira/runtime`. It calls [executor-tree](executor-tree.md), [secret-chain](secret-chain.md) and the spawn and enablement helpers of [agent-executors](agent-executors.md).
 - Upstream seams: `ModelRouterOptions`, `ModelInfo` and `keyForModel` from `@declarative-ai/llm`; `AgentApiExecutor` and `AGENT_DEFAULT_MODEL` from `@declarative-ai/agents-api`; `AgentCliExecutor`, `AgentCodexExecutor` and `StartMcpBridge` from `@declarative-ai/agents-cli`.
 - Boundary: secrets live in the environment. Key values are read in the main process and never cross IPC; a probe reports only the `SecretOrigin`.
-- Callers: CLI `buildRunEnvironment`; app `promptWiring`, `defaultTree`, `computeAvailability`, `probeModelRoutes` behind IPC `model:probe`, and `knownModels` for the composer. `buildPromptExecutor` puts `withPresetModels` in front of the tree whenever a caller passes `presets`, which both drivers do for every run that is not scripted.
+- Callers: CLI `buildRunEnvironment`; app `promptWiring`, `defaultTree`, `computeAvailability`, `probeModelRoutes` behind IPC `model:probe`, and `knownModels` for the composer. `buildPromptExecutor` puts `withNames` in front of the tree whenever a caller passes `names`, which both drivers do for every run that is not scripted.
 
 ## Routing reads configuration and the machine, and keeps nothing but the app's last probe
 
 | Data | Read / written | Source of truth | Who else touches it |
 | --- | --- | --- | --- |
-| `models.routes`, `models.presets`, `agents`, `executors.default` | read | layered `settings.json` | [project-config](project-config.md) parses and writes it |
+| `models.routes`, `models.aliases`, `models.families`, `models.presets`, `agents`, `executors.default` | read | layered `settings.json` | [project-config](project-config.md) parses and writes it |
 | Credential values | read through `SecretResolver.lookup` | the keychain, `.env` files and the environment | [secret-chain](secret-chain.md) |
 | A local server's answer | one bounded `GET` per probe | the server | none |
 | The llama.cpp builds JaiRA installed, and which engine serves | written by the framework's `EngineStore` on Install, Use and Remove | `<base>/system/engines` | Settings → Connections → Local engines |
@@ -63,21 +63,17 @@ It deliberately does not own:
 | Route probe results | written into `AvailabilitySnapshot.routes` | in memory in the app | Settings reads it; executor probes fill `executors` beside it |
 | The model catalog | read | the `ModelInfo` snapshot upstream ships | none |
 
-## A preset's model is chosen when its session is created, from the first candidate this machine can run
+## A name comes to one model at each message, before a route is chosen
 
-`models.presets.<name>.model` is a model id or `{ candidates, choose: "first-available" }` ([settings-json](../contracts/settings-json.md)). `withPresetModels` resolves it on the way into the prompt tree, BEFORE the router reads `op.config.model`: the provider leaf used to read `configRef` after routing, so a preset could never choose a route, and an agent route never read it at all. `resolvePresetCall` expands the preset under the state's inline config and over the default executor's defaults, drops `configRef`, and settles the model, strongest first: the state's own `model`, the preset's, the defaults' when that names a preset. A model field equal to a preset's name means that preset's model (`resolveModelField`), which is how `functions.smart.model: "simple"` and a Default model of `coder` work.
+A call's `configRef` and `model` are names (decision [0041](../decisions/0041-one-name-for-whatever-answers.md)): `withNames` comes to one model and its settings, lays what the call states over them, drops `configRef`, and only then does the router read `op.config.model`. The model is taken from the call's own `model`, then its `configRef`, then the default executor's model, then the family called `text`.
 
-A candidate list is settled once per SESSION (`ctx.session.id`):
+A family's lines are read at every message. A conversation therefore moves when its line does: a sign-in lost halfway through sends the next message to the next line, where a preset used to keep the session's first choice. A model named outright never moves. When the model a name came to can't answer here, the call fails with each one tried and why, and the turn shows that as any failed turn does.
 
-1. what this executor already chose for the session;
-2. on a call past the session's first (`at.seq > 0`), the candidate matching the model the session's last call recorded (`recorded`, then `keptCandidate`: exact, or a dated snapshot of it, under any route). This is how a resumed task keeps its model;
-3. `chooseFirstAvailable(candidates, available)`: the first candidate the host calls available. None available fails the call, naming each candidate and why.
+The call's record keeps how the name chose (`LlmOutput.named`); `sessionHistory` carries it on each `SessionRef` (`namedAnswers`), and a run's Outputs tab draws it as **Who answered**.
 
-A call with no session (the judge) chooses every time. The chosen id is written into `model`, so the record, and the conversation drawn from it, show the model that ran.
+Available is `modelAvailabilityIn(configured, id, health)`: the id resolves to a route in the default tree built from every CONFIGURED route (a bare id through `servingRoutes`, agents first; a pinned leaf serves every id), and that route's health is good. The app's health is `routeHealthOf(availability)`: a route whose last probe `failed` or `needs-sign-in` is out, one never checked is in. Its lookup is `AppService.modelAvailabilityFor`. The CLI passes no health: configured is its whole test. Settings → Models → Presets asks the same question of `AvailabilitySnapshot.configured` (`candidateLookupOf`), so the candidate it marks "picked now" is the one a new session would take.
 
-Available is `modelAvailabilityIn(configured, id, health)`: the id resolves to a route in the default tree built from every CONFIGURED route (a bare id through `servingRoutes`, agents first; a pinned leaf serves every id), and that route's health is good. The app's health is `routeHealthOf(availability)`: a route whose last probe `failed` or `needs-sign-in` is out, one never checked is in. Its lookup is `AppService.modelAvailabilityFor`, and its recorded model is `recordedModelAt`, the last model any of the session's previous 32 calls recorded. The CLI passes no health and no record lookup: configured is its whole test, and a session keeps its choice for the life of the process. Settings → Models → Presets asks the same question of `AvailabilitySnapshot.configured` (`candidateLookupOf`), so the candidate it marks "picked now" is the one a new session would take.
-
-The start-time check reads a preset's candidates: a state naming a preset, or picking one with `configRef`, is served when any candidate is (`namedOrPresetAnswer`), and refused naming the preset and each candidate's reason when none is.
+The start-time check asks about every model a name may come to (`nameServed`): the run starts when any of them is served, and is refused naming each one and its reason when none is.
 
 ## The invariants judge a route by the same key that serves it, and refuse at start what would fail at the first prompt
 
@@ -92,9 +88,9 @@ The start-time check reads a preset's candidates: a state naming a preset, or pi
 | 7 | A probe fails a remote route with no key, connects to a local server, passes an unanswered local route JaiRA may start, and fails embedded weights that are missing or have no loader | `modelRoutes.test.ts` "fails a remote route with no key rather than calling it 'not checked'", "CONNECTS to a local server rather than trusting that a URL means one is there", "still passes an unanswered local route that JaiRA is allowed to START", "fails embedded weights whose file is not on disk, naming the path", "fails embedded weights that exist but have no loader installed" |
 | 8 | A probe of a named credential reports its origin and never its value | `modelRoutes.test.ts` "passes a remote route whose named credential resolves, and names only its origin" |
 | 9 | The agent placeholder keeps its route prefix, and a real model passes through unchanged | `modelRoutes.test.ts` "keeps the ROUTE on the placeholder, so the session stays bound to the transport that ran", "leaves a real model alone" |
-| 10 | A preset is expanded before routing, under the state's config and over the defaults, and a model field naming a preset means its model | runtime `presetModels.test.ts` "merges the preset under the state's own config, and takes configRef out", "lets the preset's model beat the default executor's, and the state's own beat both", "means the preset's model — for the judge's call, which states it as its own model", "means the preset's model — for the Default model, which fills a state that names none" |
-| 11 | `first-available` takes the first available candidate, and refuses naming every candidate and why | shared `presetModels.test.ts` "takes the first candidate that can run here, and says where it runs", "refuses naming EVERY candidate and why, when none can run"; runtime "fails the call naming every candidate and why, when none can run" |
-| 12 | A session keeps its choice, from memory and from its record, and a new session chooses again | runtime `presetModels.test.ts` "keeps it for every later call in the session, though the machine changed underneath", "reads the choice off the record when resumed …" |
+| 10 | A name is applied before routing, with its settings, under what the call states, and is held to the security floor | runtime `callNames.test.ts` "has its model before a route is chosen, and the settings that come with it", "asks the Default model when it names nothing, a name there included", "is still held to the security floor" |
+| 11 | A name none of whose models can answer fails the call naming each and why | runtime `callNames.test.ts` "fails, saying each one tried and why, when none can answer" |
+| 12 | A family's lines are read at each message, and the record keeps how they chose | runtime `callNames.test.ts` "reads the lines again at each message, so a conversation follows them"; persistence `workflowScripts.test.ts` "runs agent() under the built-in agent preset …" |
 | 13 | A candidate is unavailable when no configured route serves it or its route's probe failed or needs a sign-in, and the next serving route is tried | shared `presetModels.test.ts` "falls to the next route that serves it when the first is signed out, and says why when none is left" |
 
 ## Some routes pass the start check and fail at the first call, because the check is cheaper than the probe

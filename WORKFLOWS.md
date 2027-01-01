@@ -300,7 +300,7 @@ export default async function greet(who: string) {
   machine has — `claude-code`, `claude-cli`, `codex-cli`, then a generic CLI
   agent named `opencode` (`agents.genericCli`). Edit the preset in Settings to
   reorder or replace them; `agent(p, { agentType: "coder" })` picks another
-  preset, and `{ model }` a model outright. `llm()` uses the state's own model.
+  name, and `{ model }` a model outright. `llm()` uses the state's own model.
 - Compiling needs the TypeScript compiler JaiRA loads at startup; a process
   that did not load it (a bare library caller) sees no scripts.
 
@@ -1164,7 +1164,8 @@ the same rule.
   insists on a terminal and is a usage error without one. There is no flag that
   allows everything: a built-in ask is a question somebody should see, so an
   unattended way past it is written down in the permission set that asked.
-- **`configRef`** — the name of a preset in `config.models.presets`, merged
+- **`configRef`** — a name in `config.models` (an alias, a family or a preset,
+  or several joined by `/`), merged
   UNDER this operation's own fields and OVER the project defaults. It is for the
   settings a model call has and a state should not have to repeat —
   `{"configRef": "fast"}` beside a prompt says "the cheap one", once, in a place

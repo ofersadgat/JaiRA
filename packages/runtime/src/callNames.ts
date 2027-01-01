@@ -1,0 +1,53 @@
+/**
+ * The names a call may go by (decision 0041), from this project's settings: what `model: "coder/checker"`
+ * comes to is `@declarative-ai/llm/names`, applied in front of the prompt tree by `withNames`. JaiRA says
+ * which names there are; the host says what it knows as a call goes ({@link CallNames.facts}).
+ *
+ * In front of everything `buildPromptExecutor` stacks: a model a name came to decides the route, a repair
+ * turn stays on it, and the settings a name brings are still held to the project's security floor.
+ */
+import type { NamesOptions } from "@declarative-ai/promptop";
+import { everyModel, presetsAsNames, type Names } from "@declarative-ai/llm/names";
+import { MODEL_ROUTE_KEYS, type JairaConfig } from "@jaira/shared";
+import { agentPromptRouteNames } from "./modelRoutes";
+
+export type CallNames = NamesOptions;
+
+/** Every name a model field may hold here. */
+export function namesIn(config: Pick<JairaConfig, "models" | "agents" | "executors">): Names {
+  const { aliases, families, presets } = config.models;
+  return {
+    // The Models page still writes presets: they are read as names until it writes names (0041, step 5).
+    ...presetsAsNames(presets ?? {}, { ...(aliases !== undefined ? { aliases } : {}), ...(families !== undefined ? { families } : {}) }),
+    routes: [...new Set([...MODEL_ROUTE_KEYS, ...Object.keys(agentPromptRouteNames(config.agents)), ...Object.keys(config.executors)])],
+  };
+}
+
+/** The name a prompt's config asks: its model, over the older `configRef` of a frozen workflow. */
+export function askedBy(config: unknown): string | undefined {
+  if (config === null || typeof config !== "object" || Array.isArray(config)) return undefined;
+  const { model, configRef } = config as Record<string, unknown>;
+  const said = [configRef, model].filter((name): name is string => typeof name === "string" && name !== "");
+  return said.length === 0 ? undefined : said.join("/");
+}
+
+/**
+ * Whether anything a name may come to can be served, asked before a run starts. One is enough: which line
+ * holds is read at each call, and a run must not be refused for a line it may never reach.
+ */
+export function nameServed(
+  asked: string,
+  names: Names,
+  served: (model: string) => { answers: true } | { answers: false; reason: string },
+): { answers: true; names: boolean } | { answers: false; reason: string } {
+  const every = everyModel(asked, names);
+  if ("refused" in every) return { answers: false, reason: every.refused };
+  if (every.models.length === 0) return { answers: true, names: false };
+  const refusals: string[] = [];
+  for (const model of every.models) {
+    const answer = served(model);
+    if (answer.answers) return { answers: true, names: true };
+    refusals.push(answer.reason);
+  }
+  return { answers: false, reason: every.models.length === 1 && every.models[0] === asked ? refusals[0]! : `nothing '${asked}' may come to is served here: ${refusals.join("; ")}` };
+}

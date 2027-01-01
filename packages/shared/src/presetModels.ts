@@ -25,17 +25,14 @@
  *
  * ## When the choice is made, and how long it holds
  *
- * When a SESSION is created: the first call of a conversation chooses, and every later call in the
- * same conversation keeps that model — a conversation that started on Opus does not continue on GPT-5
- * because a CLI was signed out halfway through. A resumed task reads the choice off the record (the
- * model a call recorded is the model it ran on), and the next NEW session chooses again. The executor
- * that does this is `withPresetModels` in `@jaira/runtime`; everything that decides is here, pure.
+ * At each message, by the names a preset is read as (decision 0041, `namesIn` in `@jaira/runtime`). What
+ * is here is for the Models page, which still edits presets and marks the candidate picked now.
  *
  * ## A preset's name where a model goes
  *
  * `executors.default.prompt.defaults.model` (the Default model) and `functions.smart.model` (the
  * judge) may name a preset: a value that is EXACTLY the name of a configured preset means that
- * preset's model — its model only; its other settings are for the states that pick it. That can only
+ * preset, its model and its settings. That can only
  * be unambiguous if a preset's name can never be read as a model id, so {@link presetNameRefusal}
  * refuses every name that could: one without a dash, a slash, a dot or a colon (every model id has
  * at least one, save the few a family claims — `o3` — which are refused by family), and never

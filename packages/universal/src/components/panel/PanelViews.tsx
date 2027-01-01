@@ -2,7 +2,7 @@ import { createContext, isValidElement, useContext, useEffect, useState, type JS
 import { View } from "@tamagui/core";
 import type { ArtifactSummary, SessionRef, TaskDetail } from "@jaira/shared/browser";
 import { sizeOf } from "@jaira/ui/liveStatusModel";
-import { countOf, durationWords, previewOf, runMetricsOf, valueRowsOf } from "@jaira/ui/panelViewsModel";
+import { answeredRowsOf, countOf, durationWords, previewOf, runMetricsOf, valueRowsOf } from "@jaira/ui/panelViewsModel";
 import { invoke } from "@jaira/ui/store";
 import { tip } from "@mist-weaver-framework/ui";
 import { Press, Txt, edge, lengthToken, type FontSpec } from "@mist-weaver-framework/ui";
@@ -248,7 +248,20 @@ export function RunMetrics({ states }: { states: SessionRef[] }): JSX.Element | 
   );
 }
 
-/** The Outputs tab: what the task's last run published, a row per output — and what the run consumed. */
+/** Who answered, where a call asked a name: the name, the model it came to, and why when opened. */
+function WhoAnswered({ states, onOpen }: { states: SessionRef[]; onOpen: (title: string, value: unknown) => void }): JSX.Element | null {
+  const rows = answeredRowsOf(states);
+  if (rows.length === 0) return null;
+  return (
+    <PanelSection title="Who answered">
+      {rows.map(({ asked, model, calls, why }, at) => (
+        <PanelRow key={at} name={calls > 1 ? `${asked} × ${calls}` : asked} value={model} title={why.join("\n")} {...(why.length > 0 ? { onPress: () => onOpen(`${asked} · why ${model}`, why) } : {})} />
+      ))}
+    </PanelSection>
+  );
+}
+
+/** The Outputs tab: what the task's last run published, a row per output — who answered it, and what it consumed. */
 export function OutputsView({ detail, sessions, onOpen }: { detail: TaskDetail; sessions: SessionRef[]; onOpen: (title: string, value: unknown) => void }): JSX.Element {
   const latest = detail.runs[detail.runs.length - 1];
   return (
@@ -260,6 +273,7 @@ export function OutputsView({ detail, sessions, onOpen }: { detail: TaskDetail; 
           {valueRows(latest.outputs, (slot, value) => onOpen(`output · ${slot}`, value))}
         </PanelSection>
       )}
+      <WhoAnswered states={sessions} onOpen={onOpen} />
       <RunMetrics states={sessions} />
     </>
   );

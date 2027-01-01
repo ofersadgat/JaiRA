@@ -124,7 +124,7 @@ function buildBarePromptNode(
 
 /** The provider path: `PromptExecutor` over `ModelRouter`, which owns every model-route prefix. */
 function buildProviderNode(node: JairaProviderNode, deps: TreeDeps): StackedExecutor {
-  // No `configs`: a preset is expanded in front of the whole tree (`withPresetModels`), so nothing
+  // No `configs`: names are applied in front of the whole tree (`withNames`), so nothing
   // reaching a leaf still names one.
   const router = createModelRouter(deps.router ?? {});
   // Handed to whoever built the tree: a router over a `local` route with a `serve` block may start a

@@ -29,7 +29,8 @@ import { describedCommandProblem, parseCommandDescription, type CommandDescripti
 import { defaultMcp, parseMcp, type JairaMcpConfig } from "./mcp";
 import { parseSandbox, type JairaSandboxConfig } from "./sandbox";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
-import { mergeDocuments, mergeLayers, type MergeRules } from "@mist-weaver-framework/settings";
+import { mergeDocuments, type MergeRules } from "@mist-weaver-framework/settings";
+import { restartAliases, type AliasDoc, type FamilyDoc } from "@declarative-ai/llm/names";
 import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
 import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
@@ -63,17 +64,14 @@ export interface JairaModelConfig {
    * environment does not — the OS keychain, or a `.env.local` beside the project.
    */
   routes?: Record<string, JairaModelRoute>;
+  /** Names for where a call starts and what is set over it (decision 0041, `@declarative-ai/llm/names`). */
+  aliases?: Record<string, AliasDoc>;
+  /** Names that choose: lines of "when x, then y". The one called `text` answers a call that names nothing. */
+  families?: Record<string, FamilyDoc>;
   /**
-   * Named prompt-op configurations, selected per state by `operation.configRef`.
-   *
-   * A preset merges UNDER a state's inline config and OVER the defaults. It is expanded by JaiRA
-   * before the call is routed (`withPresetModels` in `@jaira/runtime`), not by the provider leaf that
-   * used to read it: a preset's `model` decides the route, so a preset applied after routing could
-   * never choose one — and an agent route never read `configRef` at all.
-   *
-   * `model` is a model id, or candidates and a rule (`presetModels.ts`). Three ship in the built-in
-   * layer (`builtin/settings.json`): `simple`, `coder` and `planner`. A preset's NAME is a word no
-   * model id can be (`presetNameRefusal`), so a model field may name one.
+   * The form before aliases and families, which the Models page still writes. Read as names (`namesIn` in
+   * `@jaira/runtime`): one model is an alias, candidates are a family of the same name. Three ship in the
+   * built-in layer (`builtin/settings.json`): `simple`, `coder` and `planner`.
    */
   presets?: Record<string, Record<string, JsonValue>>;
   /**
@@ -1444,7 +1442,7 @@ function genericCliName(entry: unknown): string {
  * Merged as raw DOCUMENTS, before parsing, so validation sees exactly the configuration that will be
  * used and an error names a field rather than an internal merge artefact.
  *
- * Four rules, each chosen because the other reading is worse:
+ * Five rules, each chosen because the other reading is worse:
  *
  *  - **Objects merge key by key.** A project that sets only `models.default` must not lose the base's
  *    `agents` and `functions`, which is what a wholesale replace would do — and the reason to keep a
@@ -1458,9 +1456,10 @@ function genericCliName(entry: unknown): string {
  *    (`./hiddenPaths`), and a layer's list is what it adds: the base's rules, then the project's.
  *    Replacing made a project that wanted one more folder hidden restate every rule under it — and
  *    a project that forgot one showed a database. A layer takes a rule back with `!pattern`.
+ *  - **An alias that says where it starts starts again.** What the base set was for another model.
  */
 export function mergeConfigDocuments(base: unknown, project: unknown): unknown {
-  return mergeDocuments(base, project, CONFIG_MERGE_RULES);
+  return restartAliases(mergeDocuments(base, project, CONFIG_MERGE_RULES), project);
 }
 
 /**
@@ -1479,7 +1478,9 @@ export const CONFIG_MERGE_RULES: MergeRules = {
  * is an empty one. `undefined` only when every layer is absent.
  */
 export function mergeConfigLayers(docs: readonly unknown[]): unknown {
-  return mergeLayers(docs, CONFIG_MERGE_RULES);
+  // Each layer in turn, rather than the framework's `mergeLayers`: an alias restarted in the middle stays so.
+  const stated: unknown[] = docs.filter((doc) => doc !== undefined && doc !== null);
+  return stated.length === 0 ? undefined : stated.reduce<unknown>((under, over) => mergeConfigDocuments(under, over), undefined);
 }
 
 /**
@@ -1495,7 +1496,7 @@ function plainObject(value: unknown, where: string): Record<string, unknown> {
 }
 
 /**
- * Parse the `models` block: how each route is reached, and the named presets. declarative-ai's reading,
+ * Parse the `models` block: how each route is reached, and the names a call may go by. declarative-ai's reading,
  * which topodiff shares: a field a route does not have is refused by name.
  */
 function parseModels(value: unknown): JairaModelConfig {

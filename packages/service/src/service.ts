@@ -65,6 +65,7 @@ import { failureOf, hostFunction, promptOp, type FunctionInputs, type InlineFami
 import type { AuthoredPermissions, ExecPolicy, PermissionDecision } from "@declarative-ai/permissions";
 import type { JsonValue } from "@declarative-ai/json";
 import type { FetchText } from "@declarative-ai/llm";
+import { resolveNames, type Facts } from "@declarative-ai/llm/names";
 import {
   baseFileTree,
   baseSource,
@@ -140,6 +141,7 @@ import {
   runCauses,
   runCostUsd,
   instanceAddresses,
+  namedAnswers,
   stateSessions,
   cancelTask,
   createTask,
@@ -391,7 +393,7 @@ import {
   InteractionHub,
   UserEventHub,
   defaultExecutorTree,
-  type PresetModelOptions,
+  type CallNames,
   modelRouterOptions,
   probeModelRoutes,
   agentPromptRoutes,
@@ -405,7 +407,7 @@ import {
   catalogSources,
   catalogStatusView,
   reasoningViewOf,
-  resolvePresetCall,
+  namesIn,
   type PlannedSource,
   JAIRA_TOOLS,
   usableRouteKeys,
@@ -695,7 +697,6 @@ import {
   isMoveQuestion,
   type TaskActivity,
   type NextMove,
-  presetModelOf,
   type CatalogStatusView,
   type ModelParametersView,
   isConversation,
@@ -2171,25 +2172,17 @@ export class AppService {
   /**
    * What a model field runs as on this machine, and what that model takes for reasoning (decision 0009).
    *
-   * A PRESET resolves exactly as a run's call would — its candidates, its rule, this machine's
-   * availability, each account's allowance — so the levels offered are the levels of the model that
-   * would actually answer. A bare id resolves to the route that would serve it; a prefixed id is itself.
+   * A NAME resolves exactly as a run's call would — its lines, this machine's availability, each account's
+   * allowance — so the levels offered are the levels of the model that would actually answer. A bare id resolves to the route that would serve it; a prefixed id is itself.
    */
   modelParameters(request: { model: string; project?: string }): ModelParametersView {
     const config = this.sessionOf(request.project)?.project.config ?? this.effectiveConfig();
     const secrets = this.secretResolver();
-    const presets = (config.models.presets ?? {}) as Record<string, Record<string, JsonValue>>;
-    const available = this.modelAvailabilityFor(config, secrets);
-    const resolution = resolvePresetCall({ model: request.model }, {
-      presets,
-      available,
-      left: (model: string, route: string) => {
-        const reading = this.limits.board.state(accountOfRoute(route)).reading;
-        return reading === null ? null : remainingPercent(reading, model);
-      },
-    }, undefined);
+    const names = namesIn(config);
+    const resolution = resolveNames(request.model, names, { type: "text", facts: this.factsFor(config, secrets), check: "chosen" });
     if ("refused" in resolution) return { requested: request.model, refused: resolution.refused };
-    const chosen = typeof resolution.config["model"] === "string" ? resolution.config["model"] : request.model;
+    const available = this.modelAvailabilityFor(config, secrets);
+    const chosen = resolution.model ?? request.model;
     const where = available(chosen);
     const key = !where.available ? undefined : chosen.startsWith(`${where.route}/`) ? chosen : `${where.route}/${chosen}`;
     const view: ModelParametersView = {
@@ -2198,17 +2191,9 @@ export class AppService {
       // Unresolvable here still says what the model takes, by its id on any route.
       ...reasoningViewOf(key ?? `unrouted/${chosen}`, this.availability.executors),
     };
-    const preset = presetModelOf(presets[request.model]);
-    if (preset !== undefined && key !== undefined) {
-      const candidates = typeof preset === "string" ? [preset] : preset.candidates;
-      // Why each candidate ahead of the chosen one was passed over — unavailable, or (under most-left)
-      // available with less allowance left. Never "not available" for one that is.
-      const passed = candidates.slice(0, Math.max(0, candidates.indexOf(chosen))).map((c) => {
-        const there = available(c);
-        return there.available ? `${c} has less allowance left` : `${c} is not available here (${there.why})`;
-      });
-      const rule = typeof preset === "string" ? "its model" : preset.choose === "most-left" ? "the candidate with the most allowance left" : "the first candidate available here";
-      view.via = `${request.model} resolves to ${key} on this machine — ${rule}` + (passed.length > 0 ? `; ${passed.join(", ")}` : "");
+    const pick = resolution.picks[resolution.picks.length - 1];
+    if (key !== undefined && chosen !== request.model) {
+      view.via = `${request.model} is ${key} on this machine` + (pick === undefined ? "" : `: line ${pick.line.join(".")} of '${pick.family}'${pick.passed.length > 0 ? `, since ${pick.passed.map((line) => line.why).join("; ")}` : ""}`);
     }
     return view;
   }
@@ -7154,7 +7139,9 @@ export class AppService {
       }
       return lineage.get(sessionId);
     };
+    const named = namedAnswers(session.project, request.taskId);
     return stateSessions(session.project, request.taskId).map((s) => {
+      const asked = named.get(`${s.sessionId}@${s.seq}`);
       const key = s.instanceId;
       const nth = taken.get(key) ?? 0;
       taken.set(key, nth + 1);
@@ -7176,6 +7163,7 @@ export class AppService {
         ...(settled ?? {}),
         ...(status !== undefined ? { status } : {}),
         ...(branch !== undefined ? { branch } : {}),
+        ...(asked !== undefined ? { named: asked } : {}),
         ...(addresses.get(s.instanceId) !== undefined ? { address: addresses.get(s.instanceId)! } : {}),
       };
     });
@@ -8455,8 +8443,8 @@ export class AppService {
         // that is where this run's database is — a memo is part of the run record, not of the config
         // that decided which model to call.
         memoCache: new SqliteMemoCache(project.db),
-        // How a preset's session keeps the model it chose across a resume: its record says what answered.
-        recorded: (at) => this.recordedModelAt(project, taskId, at),
+        // Who asks: the person, in a conversation; the workflow, in a run.
+        askedBy: isConversation(started.meta) ? { kind: "person" } : { kind: "workflow", name: started.bundle.rootId },
       }),
       // The DEFAULT executor's tree, resolved from what this machine can actually do. The startup
       // check is what makes that adaptive: without it a derived route lands on whichever adapter is
@@ -9154,8 +9142,7 @@ export class AppService {
   }
 
   /**
-   * The model the last call BEFORE `at` in its session recorded — how a preset's candidate list keeps
-   * the model a session started on (`withPresetModels`). Walks back past a call that recorded none (a
+   * The model the last call BEFORE `at` in its session recorded. Walks back past a call that recorded none (a
    * function op sharing the session), a bounded way: a session is short, and a miss only chooses again.
    */
   private recordedModelAt(project: Project, taskId: string, at: { id: string; seq: number }): string | undefined {
@@ -9201,8 +9188,22 @@ export class AppService {
     }
   }
 
+  /** What is known as a call goes, for the lines of a family (decision 0041). What is left out is unknown there. */
+  private factsFor(config: JairaConfigOf, secrets: SecretResolver, askedBy?: Facts["askedBy"]): Facts {
+    const available = this.modelAvailabilityFor(config, secrets);
+    return {
+      canAnswer: available,
+      left: (model) => {
+        const where = available(model);
+        const reading = where.available ? this.limits.board.state(accountOfRoute(where.route)).reading : null;
+        return reading === null ? null : remainingPercent(reading, model);
+      },
+      ...(askedBy !== undefined ? { askedBy } : {}),
+    };
+  }
+
   /**
-   * Can this machine run a model id — what a preset's `first-available` asks of each candidate.
+   * Can this machine run a model id — what a family's line asks with "can answer here".
    *
    * Over the default executor built from every CONFIGURED route (no probe filter, unlike a run's own
    * tree), with the last check's verdicts as each route's health: a candidate whose route is signed out
@@ -19666,8 +19667,8 @@ export class AppService {
       onNativeBackground?: NativeBackgroundListener;
       /** What an agent is handed for its own shell in the sandbox; absent, nothing: a call that runs no command. */
       hold?: AgentHold;
-      /** What a session recorded last before a position — see `PresetModelOptions.recorded`. */
-      recorded?: (at: { id: string; seq: number }) => string | undefined;
+      /** Who asks, for a family's line that says so. */
+      askedBy?: Facts["askedBy"];
       /** Told of each agent call's outcome too, after the host's own bookkeeping (`onAgentOutcome`). */
       onOutcome?: AgentOutcomeObserver;
     } = {},
@@ -19675,12 +19676,11 @@ export class AppService {
     router?: ReturnType<typeof modelRouterOptions>;
     onRouter?: (router: ModelRouter) => void;
     routes?: ReturnType<typeof agentPromptRoutes>;
-    presets?: PresetModelOptions;
+    names?: CallNames;
     definitions?: JairaConfigOf["executors"];
     memoCache?: MemoCache;
   } {
     if (opts.fake) return {};
-    const presets = config.models.presets;
     return {
       router: modelRouterOptions(config.models, opts.secrets ?? this.secretResolver()),
       // A router that may start a `llama-server` is kept until what it serves is not served (`keepRouter`).
@@ -19706,23 +19706,9 @@ export class AppService {
         secret: (name) => (opts.secrets ?? this.secretResolver()).lookup(name)?.value,
         mcpServers: this.mcpServersFor(config, opts.secrets ?? this.secretResolver()),
       }),
-      // The presets, and what choosing a preset's model asks: which models this machine can run — every
-      // CONFIGURED route, judged by the last check (a route the check found signed out is named as the
-      // reason rather than silently missing) — and, for a resumed session, what it recorded.
-      ...(presets !== undefined
-        ? {
-            presets: {
-              presets,
-              available: this.modelAvailabilityFor(config, opts.secrets ?? this.secretResolver()),
-              // What each candidate's account has left — the limits board, for a `most-left` preset.
-              left: (model: string, route: string) => {
-                const reading = this.limits.board.state(accountOfRoute(route)).reading;
-                return reading === null ? null : remainingPercent(reading, model);
-              },
-              ...(opts.recorded !== undefined ? { recorded: opts.recorded } : {}),
-            },
-          }
-        : {}),
+      // The names a model field may hold, and what a family's lines may ask: which models this machine can
+      // run — every CONFIGURED route, judged by the last check — and what each account has left.
+      names: { names: () => namesIn(config), facts: () => this.factsFor(config, opts.secrets ?? this.secretResolver(), opts.askedBy) },
       // The named stacks. Each becomes a route keyed by its name, so a state naming `review/…` gets
       // the executor this project built rather than whatever the prefix would otherwise have meant.
       ...(Object.keys(config.executors).length > 0 ? { definitions: config.executors } : {}),
