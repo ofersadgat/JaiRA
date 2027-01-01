@@ -45,11 +45,13 @@ export function standIn({ port = 0, asked = () => undefined, slow = 0 } = {}) {
       const body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString("utf8"));
       asked({ path: request.url, body });
       const json = (value, status = 200) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
-      if (request.url.endsWith("/images")) {
+      // OpenRouter's address, and OpenAI's, which says no cost.
+      const openai = request.url.endsWith("/images/generations");
+      if (request.url.endsWith("/images") || openai) {
         if (slow > 0) await new Promise((done) => setTimeout(done, slow));
         if (/forbidden/.test(body.prompt)) return json({ error: { code: 400, message: "This request was refused by the provider's safety system." } }, 400);
         made += 1;
-        return json({ created: 1, data: [{ b64_json: drawn(480, 320, { night: /night/i.test(body.prompt), shade: made * 6 }).toString("base64"), media_type: "image/png" }], usage: { prompt_tokens: 12, completion_tokens: 1290, total_tokens: 1302, cost: 0.039 } });
+        return json({ created: 1, data: [{ b64_json: drawn(480, 320, { night: /night/i.test(body.prompt), shade: made * 6 }).toString("base64"), media_type: "image/png" }], usage: openai ? { input_tokens: 12, output_tokens: 272, total_tokens: 284 } : { prompt_tokens: 12, completion_tokens: 1290, total_tokens: 1302, cost: 0.039 } });
       }
       if (request.url.endsWith("/chat/completions")) {
         const last = body.messages.at(-1);

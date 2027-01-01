@@ -441,6 +441,9 @@ Walked through with the person on 2027-01-01, then asked for: "Do step 12, then 
   name for a picture it was making. One that came back is not.
 - **Found on the way.** The thread showed a message without the @name it was sent with. OpenAI had no row in Sources,
   and so nowhere for its key.
+- Script: `pictures.mts`, in both windows and at a phone's width, over a stand-in for the provider. One real picture was
+  asked of each on 2027-01-01, in a chat in Electron: OpenRouter's (`gemini-nano-banana-3`) said it charged $0.040, and
+  OpenAI's (`gpt-image-2.6-sunburst`, at low quality) came to $0.025 by the price list. No real picture was changed.
 
 ### 13. Pictures made on this machine
 
