@@ -75,7 +75,7 @@ export function ExecutorRoutes({ resolved, overlay, locked, onOverlay }: Omit<Ex
   return (
     <Stack card>
       {routes.length === 0 ? (
-        <Hint color="warn">Nothing can answer a prompt here yet — no provider key, no local server, and no agent that runs. Set one up under Connections and a route appears.</Hint>
+        <Hint color="warn">Nothing can answer a prompt here yet — no provider key, no local server, and no agent that runs. Set an agent up under Connections, or a key under Sources, and a route appears.</Hint>
       ) : null}
       {routes.map(([prefix, child]) => (
         <RouteCard key={prefix} prefix={prefix} node={child} path={`prompt.routes.${prefix}`} ctx={ctx} />
@@ -168,7 +168,7 @@ function RouterNode({ node, path, ctx }: { node: JairaRouterNode; path: string; 
       {top ? null : (
         <Level title={`Routes (${routes.length})`} depth={2} hint="Derived from everything available, so a provider or agent you set up appears here by itself. Configuring one pins only what you changed.">
           <Stack>
-            {routes.length === 0 ? <Hint color="warn">Nothing can answer a prompt here yet — no provider key, no local server, and no agent that runs. Set one up under Connections and a route appears.</Hint> : null}
+            {routes.length === 0 ? <Hint color="warn">Nothing can answer a prompt here yet — no provider key, no local server, and no agent that runs. Set an agent up under Connections, or a key under Sources, and a route appears.</Hint> : null}
             {routes.map(([prefix, child]) => (
               <RouteCard key={prefix} prefix={prefix} node={child} path={`${path}.routes.${prefix}`} ctx={ctx} />
             ))}

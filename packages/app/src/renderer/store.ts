@@ -4773,7 +4773,7 @@ export function useApp() {
        * rest"): its log is the download's, under `subject` (the page's `model:<repo>:<quant>`), kept until
        * Hide as an install's is. Answers with the machine looked at again once it ends.
        */
-      downloadModel: async (request: { repo: string; revision: string; quant: string }, subject: string): Promise<EnginesView | undefined> => {
+      downloadModel: async (request: { repo: string; revision: string; quant: string; into?: string }, subject: string): Promise<EnginesView | undefined> => {
         const key = installLogKey({ kind: "model", name: subject });
         if (ref.current.installLogs[key]?.running === true) return undefined;
         patch({ installLogs: { ...ref.current.installLogs, [key]: { ...startedInstallLog(undefined), update: false } }, error: null });
@@ -4841,14 +4841,14 @@ export function useApp() {
        * job under its subject (`speech-engine:<kind>`, `speech-model:<entry>`): its log is kept until Hide
        * as an install's is. Answers with the speech part looked at again once it ends.
        */
-      speechJob: async (act: { type: "install"; build: string; subject: string } | { type: "download"; entry: string; subject: string }): Promise<SpeechView | undefined> => {
+      speechJob: async (act: { type: "install"; build: string; subject: string } | { type: "download"; entry: string; into?: string; subject: string }): Promise<SpeechView | undefined> => {
         const key = installLogKey({ kind: "speech", name: act.subject });
         if (ref.current.installLogs[key]?.running === true) return undefined;
         patch({ installLogs: { ...ref.current.installLogs, [key]: { ...startedInstallLog(undefined), update: false } }, error: null });
         let outcome: InstallLog["outcome"];
         let view: SpeechView | undefined;
         try {
-          const answered = act.type === "install" ? await invoke("speech:install", { build: act.build }) : await invoke("speech:download", { entry: act.entry });
+          const answered = act.type === "install" ? await invoke("speech:install", { build: act.build }) : await invoke("speech:download", { entry: act.entry, ...(act.into !== undefined ? { into: act.into } : {}) });
           outcome = answered.ok ? { ok: true } : { ok: false, reason: answered.reason };
           view = answered.view;
         } catch (e) {

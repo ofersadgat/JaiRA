@@ -224,17 +224,17 @@ describe("installing a speech engine and downloading a speech model", () => {
 
   it("downloads a catalog model as an install job under its subject, cancellable, and refuses one not offered", async () => {
     await service.probeSpeech();
-    const outcome = await service.downloadSpeech("whisper:base.en-q8_0");
+    const outcome = await service.downloadSpeech({ entry: "whisper:base.en-q8_0" });
     expect(outcome).toMatchObject({ ok: true });
     expect(fake.downloads[0]).toMatchObject({ entry: "whisper:base.en-q8_0", env: process.env });
     expect(said("speech-model:whisper:base.en-q8_0")).toContain(`Whisper base.en (q8_0) is in ${fake.HUB}`);
-    await expect(service.downloadSpeech("whisper:huge")).rejects.toThrow(/is not a speech model JaiRA offers/);
+    await expect(service.downloadSpeech({ entry: "whisper:huge" })).rejects.toThrow(/is not a speech model JaiRA offers/);
 
     let release!: () => void;
     fake.job.hold = new Promise((resolve) => (release = resolve));
-    const running = service.downloadSpeech(fake.kokoro.id);
+    const running = service.downloadSpeech({ entry: fake.kokoro.id });
     await vi.waitFor(() => expect(fake.downloads).toHaveLength(2));
-    await expect(service.downloadSpeech(fake.kokoro.id)).resolves.toMatchObject({ ok: false, reason: "Kokoro 82M is already being downloaded" });
+    await expect(service.downloadSpeech({ entry: fake.kokoro.id })).resolves.toMatchObject({ ok: false, reason: "Kokoro 82M is already being downloaded" });
     service.cancelSpeechDownload(fake.kokoro.id);
     release();
     await expect(running).resolves.toMatchObject({ ok: false, reason: "the download was cancelled" });
@@ -281,7 +281,7 @@ describe("serving dictation and reading aloud", () => {
     expect(fake.used).toEqual([{ kind: "audiocpp", inUse: { kind: "external", path: fake.STUDIO_AUDIO } }]);
     // Only reading aloud is audio.cpp's: it is written again, its voice kept.
     expect(fake.routes.slice(routesBefore)).toEqual([{ path: fake.KOKORO, task: "speak", port: 50200, voice: "am_adam", directory: SPEECH_DIR() }]);
-    await expect(service.useSpeechEngine({ engine: "path:C:/nowhere/audiocpp_server.exe", layer: "project" })).rejects.toThrow(/is not among the speech engines found here/);
+    await expect(service.useSpeechEngine({ engine: "path:C:/nowhere/audiocpp_server.exe", layer: "project" })).rejects.toThrow("C:/nowhere/audiocpp_server.exe cannot be used: it is not there any more.");
 
     await expect(service.removeSpeechEngine({ engine: `path:${fake.STUDIO_AUDIO}` })).rejects.toThrow(/was not installed by JaiRA/);
     // The route's command is not under the store's folder here (the fake's engine path), so it goes.
@@ -316,8 +316,8 @@ describe("dictation and reading aloud through the kept speech router", () => {
   const WAV = Buffer.from([82, 73, 70, 70, 9, 9, 9, 9]).toString("base64");
 
   it("refuses with no route set, and says where to set one", async () => {
-    await expect(service.transcribe({ wav: WAV })).rejects.toThrow("no dictation model is set: choose one in Settings → Connections → Local engines");
-    await expect(service.speak({ text: "hello" })).rejects.toThrow("no reading-aloud voice is set: choose one in Settings → Connections → Local engines");
+    await expect(service.transcribe({ wav: WAV })).rejects.toThrow("no dictation model is set: choose one in Settings → Models → Library");
+    await expect(service.speak({ text: "hello" })).rejects.toThrow("no reading-aloud voice is set: choose one in Settings → Models → Library");
     await expect(service.speak({ text: " " })).rejects.toThrow(/the text to read/);
     await expect(service.transcribe({ wav: "" })).rejects.toThrow(/a WAV, as base64/);
     expect(service.speechOffer({})).toEqual({ transcribe: false, speak: false });

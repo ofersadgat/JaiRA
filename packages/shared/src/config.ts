@@ -31,7 +31,7 @@ import { parseSandbox, type JairaSandboxConfig } from "./sandbox";
 import { RESOURCE_PERMISSIONS, resourceAccessOf } from "./resourceVocabulary";
 import { mergeDocuments, type MergeRules } from "@mist-weaver-framework/settings";
 import { restartAliases, type AliasDoc, type FamilyDoc } from "@declarative-ai/llm/names";
-import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type RouteSettings } from "@declarative-ai/llm/models-config";
+import { MODEL_ROUTE_KEYS, parseModelsConfig, type EmbeddedWeights, type LocalServerSpec, type ModelFoldersSetting, type RouteSettings } from "@declarative-ai/llm/models-config";
 import type { SpeechConfig } from "@declarative-ai/llm/engines";
 import { defaultAppearanceConfig, parseAppearanceConfig, type JairaAppearanceConfig } from "./appearanceConfig";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./updates";
@@ -69,13 +69,15 @@ export interface JairaModelConfig {
   /** Names that choose: lines of "when x, then y". The one called `text` answers a call that names nothing. */
   families?: Record<string, FamilyDoc>;
   /**
-   * Speech on this machine (Settings → Connections → Local engines' Speech part): the server that turns
+   * Speech on this machine (Settings → Models → Library): the server that turns
    * speech into text (`transcribe`, dictation) and the one that reads text aloud (`speak`), each a
    * `SpeechRoute` as the framework's `speechRouteForModel` writes it. Read by declarative-ai's
    * `parseModelsConfig`, field by field; called through its `createSpeechRouter` (`speech:transcribe`,
    * `speech:speak`).
    */
   speech?: SpeechConfig;
+  /** Folders of models besides the ones found by themselves, each layer's added to the others', and the one new models go in. */
+  folders?: ModelFoldersSetting;
 }
 
 /**

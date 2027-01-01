@@ -117,7 +117,7 @@ export class HealthBoard {
       this.items.set(id, {
         id,
         level: "error",
-        page: "connections",
+        page: kind === "route" ? "models" : "connections",
         title,
         detail: result.detail,
         ...(result.fix !== undefined ? { fix: result.fix } : {}),

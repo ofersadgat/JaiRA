@@ -340,6 +340,7 @@ export function buildDownloadBytes(family: PluginFamily, build: PluginRow): numb
 /** The pages problems are listed under, in the card's order: where a fix is. */
 export const HEALTH_PAGES: ReadonlyArray<{ page: HealthPage; label: string }> = [
   { page: "connections", label: "Connections" },
+  { page: "models", label: "Models" },
   { page: "machines", label: "Machines" },
   { page: "logs", label: "Logs" },
   { page: "about", label: "About" },
@@ -397,7 +398,7 @@ export function healthFixLabel(action: HealthAction): string {
  */
 export function healthDismissWords(item: Pick<HealthItem, "id" | "page">): string {
   if (item.id === LOG_ERRORS_ID || item.id === LOG_WARNINGS_ID) return "Dismiss: clears the count";
-  if (item.page === "connections") return "Dismiss: shown again only if it works and then stops again";
+  if (item.page === "connections" || item.page === "models") return "Dismiss: shown again only if it works and then stops again";
   return "Dismiss: hide until it happens again";
 }
 

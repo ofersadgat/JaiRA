@@ -70,10 +70,9 @@ import { useTokens } from "@mist-weaver-framework/ui";
 const ROW_FONT = { voice: "app", scale: 11.5 / 12.5 } as const;
 
 /**
- * The provider rows of Connections: one row per model API and local model, closed to a line as an
- * agent's is (`ProviderRow`), and, opened, its key, its servers or weights, and its own form. The agents' rows are `AgentRows.tsx`'s, built of the pieces
- * exported here (the login and key boxes, the install panel, the form). What each says and writes is
- * `connectionsModel.ts`'s.
+ * What a provider's settings are made of: the login and key boxes, the install panel, the form — for the
+ * agents' rows (`AgentRows.tsx`) — and, of a model API or a local server, all of them as its source under
+ * Settings → Models opens to (`RouteSettings`). What each says and writes is `connectionsModel.ts`'s.
  */
 
 /** The providers drawn in the layer view being shown: on Just you, only those whose block the layer states. */
@@ -83,68 +82,6 @@ export function useShownSpecs(specs: ProviderSpec[]): ProviderSpec[] {
     const blockPath = providerBlockPath(spec);
     return !layerRowOf(at, blockPath !== null ? [blockPath.join(".")] : ["agents.genericCli"]).hidden;
   });
-}
-
-/** One group of provider rows, as the card of a Connections section. */
-export function ProviderRows(props: ProvidersPaneProps & { specs: ProviderSpec[] }): JSX.Element {
-  const { config, routeProbes, executorProbes, layer, specs } = props;
-  const shown = useShownSpecs(specs);
-  if (config === null) return <Hint card>The configuration could not be read.</Hint>;
-  const layerDoc = config[layer];
-  return (
-    <ConnRows>
-      {shown.map((spec, i) => (
-        <ProviderRow
-          key={`${layer}:${spec.id}`}
-          {...props}
-          first={i === 0}
-          spec={spec}
-          probe={spec.family === "model" ? routeProbes[spec.id] : executorProbes[spec.id]}
-          layerDoc={layerDoc}
-          effective={config.effective}
-        />
-      ))}
-    </ConnRows>
-  );
-}
-
-/**
- * Connections → Model APIs: the card of the APIs that have a key, then the shelf `More model APIs` of
- * the ones that have none (`routePlaceOf`) — a tile each, `Add a key` opening the key's entry across
- * the shelf, as the agents' shelf does for an agent waiting on its key. Stored, the check runs again
- * and the API is a row. With every API on the shelf, no card is drawn.
- */
-export function ApiRows(props: ProvidersPaneProps & { specs: ProviderSpec[] }): JSX.Element | null {
-  const { config, routeProbes, busy, editable, layer, specs } = props;
-  const shown = useShownSpecs(specs);
-  const [keyFor, setKeyFor] = useState<string | null>(null);
-  if (config === null) {
-    return (
-      <SettingsGroup>
-        <Hint card>The configuration could not be read.</Hint>
-      </SettingsGroup>
-    );
-  }
-  const rows = shown.filter((spec) => routePlaceOf(routeProbes[spec.id]) === "row");
-  const shelf = shown.filter((spec) => routePlaceOf(routeProbes[spec.id]) === "shelf");
-  // Stored, the check runs again and the API leaves the shelf — and its entry with it.
-  const keyOf = shelf.find((spec) => spec.id === keyFor);
-  return (
-    <>
-      {rows.length > 0 ? (
-        <SettingsGroup>
-          <ProviderRows {...props} specs={rows} />
-        </SettingsGroup>
-      ) : null}
-      {shelf.length > 0 ? (
-        <Shelf title="More model APIs" sub="none is used until it has its key" across={keyOf !== undefined ? <KeyShelfCard {...props} spec={keyOf} onClose={() => setKeyFor(null)} /> : null}>
-          {shelf.map((spec) => (
-            <KeyTile key={`${layer}:${spec.id}`} spec={spec} probe={routeProbes[spec.id]} chosen={keyFor === spec.id} disabled={busy || !editable} onPress={() => setKeyFor(spec.id)} />
-          ))}
-        </Shelf>
-      ) : null}
-    </>
-  );
 }
 
 /** A tile on a shelf for an agent or a model API waiting on its key: its name, `needs an API key`, and `Add a key`. */
@@ -349,112 +286,46 @@ function LoginCard({
 }
 
 /**
- * One model API or local model route, closed to a line (the person, 2026-11-17): what it serves or what
- * the check found, the one button that would make it work — the key it needs, the local server that
- * answers, the weights it has none of — or the chip of the key it calls with; the switch, the chevron.
- * Opened: the sentence whole, its key boxes and the key's entry, the local servers or the weights, and
+ * What a model API or a local server's source holds when its row is opened (Settings → Models → Sources):
+ * whether the route is used and what its last check found, its key, the local servers or the weights, and
  * its settings folded.
  */
-function ProviderRow(
-  props: ProvidersPaneProps & {
-    first: boolean;
-    spec: ProviderSpec;
-    probe: ProbeResult | undefined;
-    layerDoc: unknown;
-    effective: unknown;
-  },
-): JSX.Element {
-  const { first, spec, probe, layer, secrets, config, onRemove, onSaveCredential, localServers, onScanLocal, scanningLocal, weights } = props;
-  const [open, setOpen] = useState(false);
-  const row = useProviderRow(props);
+export function RouteSettings(props: ProvidersPaneProps & { spec: ProviderSpec }): JSX.Element {
+  const { config, routeProbes, spec, layer, secrets, onRemove, onSaveCredential, localServers, onScanLocal, scanningLocal, weights } = props;
+  const probe = routeProbes[spec.id];
+  const row = useProviderRow({ ...props, probe, layerDoc: config?.[layer], effective: config?.effective });
   const { merged, locked, enabled, state, write } = row;
-  // The key's store form, across the opened row — from its + box, or from the closed row's Add a key.
-  const [keyOpen, setKeyOpen] = useState(false);
-  const line = routeLineOf(spec, probe, state);
   const action = routeActionOf(spec, probe, state, merged, localServers);
-  const chip = routeChipOf(spec, probe, state, merged);
-
-  const act = (one: RouteAction): void => {
-    if (one.kind === "use") {
-      write({ baseURL: one.baseURL });
-      return;
-    }
-    setOpen(true);
-    if (one.kind === "key") setKeyOpen(true);
-  };
-  // Closed, the one thing beside the switch; opened, the row's body has it whole.
-  const slot = open ? null : action !== undefined ? <ActionSlot key="action" action={action} waiting={undefined} disabled={locked} onPress={() => act(action)} /> : chip !== undefined ? <RunsAs key="chip" chip={chip} /> : null;
+  // One that has no key opens on its box: that is what it was opened for.
+  const [keyOpen, setKeyOpen] = useState(action?.kind === "key");
   const keyBoxes = KeyBoxes({ spec, probe, merged, busy: locked, open: keyOpen, warn: false, onOpen: () => setKeyOpen(true) });
-
-  const wide = open
-    ? [
-        keyBoxes.length > 0 ? (
-          <Wide key="boxes">
-            <LabelledBoxes label="Key">{keyBoxes}</LabelledBoxes>
-          </Wide>
-        ) : null,
-        keyOpen ? (
-          <Wide key="key">
-            <KeyEntry spec={spec} merged={merged} layer={layer} busy={locked} secrets={secrets} hasProject={config !== null && config.projectFile.length > 0} onSave={onSaveCredential} onClose={() => setKeyOpen(false)} />
-          </Wide>
-        ) : null,
-        spec.id === "local" && localServers !== undefined ? (
-          <Wide key="local">
-            <LocalServers found={localServers} locked={locked} scanning={scanningLocal === true} onScan={onScanLocal} onUse={(baseURL) => write({ baseURL })} />
-          </Wide>
-        ) : null,
-        spec.id === "embedded" ? (
-          <Wide key="weights">
-            <EmbeddedWeights weights={weights} merged={merged} locked={locked} write={write} />
-          </Wide>
-        ) : null,
-        // The form is the provider's own, drawn whole once its fold is open.
-        <SettingsFold key="form" gist={settingsGistOf(spec)}>
-          <Stack>
-            <ProviderForm spec={spec} row={row} layer={layer} onRemove={onRemove} />
-          </Stack>
-        </SettingsFold>,
-      ]
-    : [];
-
+  const found = probe !== undefined && state !== "off" ? { ...(probe.detail ? { detail: probe.detail } : {}), ...(probe.fix ? { fix: probe.fix } : {}) } : {};
   return (
-    <ConnRow
-      first={first}
-      state={state}
-      main={
-        <>
-          <RowHead brand={spec.id} state={state} title={spec.title} />
-          {open ? (
-            <Say state={state} word={providerSayState(probe, state)} detail={probe && state !== "off" && probe.detail ? probe.detail : undefined} fix={probe && state !== "off" && probe.fix ? probe.fix : undefined} />
-          ) : (
-            <RowLine state={state} word={line.word} rest={line.rest} />
-          )}
-        </>
-      }
-      // An empty slot where there is nothing, so the switch keeps one column down the card.
-      boxes={[slot ?? <View key="none" />]}
-      controls={
-        <>
-          <Switch
-            on={enabled}
-            label={enabled ? `stop using ${spec.title} in this project` : `use ${spec.title} again`}
-            disabled={locked}
-            // `undefined` REMOVES the key rather than writing `true`: on is the default.
-            onChange={(next) => write({ enabled: next ? undefined : false })}
-          />
-          <Chevron
-            open={open}
-            label={open ? `close ${spec.title}` : `open ${spec.title}`}
-            tips={["Show more", "Show less"]}
-            onPress={() => {
-              if (open) setKeyOpen(false);
-              setOpen(!open);
-            }}
-          />
-        </>
-      }
-      wide={wide}
-    />
+    <View flexDirection="column" gap={10}>
+      <View flexDirection="row" alignItems="center" flexWrap="wrap" gap={10}>
+        <View flexGrow={1} flexShrink={1} flexBasis={220} minWidth={0}>
+          {/* One with no key yet is not a failing one: its row says it is not set up. */}
+          {action?.kind === "key" ? <Hint marginLeft={30}>Used as soon as it has its key.</Hint> : <Say state={state} word={providerSayState(probe, state)} {...found} />}
+        </View>
+        {action?.kind === "use" ? <ActionSlot action={action} waiting={undefined} disabled={locked} onPress={() => write({ baseURL: action.baseURL })} /> : null}
+        <Switch
+          on={enabled}
+          label={enabled ? `stop using ${spec.title} in this project` : `use ${spec.title} again`}
+          disabled={locked}
+          // `undefined` REMOVES the key rather than writing `true`: on is the default.
+          onChange={(next) => write({ enabled: next ? undefined : false })}
+        />
+      </View>
+      {keyBoxes.length > 0 ? <LabelledBoxes label="Key">{keyBoxes}</LabelledBoxes> : null}
+      {keyOpen ? <KeyEntry spec={spec} merged={merged} layer={layer} busy={locked} secrets={secrets} hasProject={config !== null && config.projectFile.length > 0} onSave={onSaveCredential} onClose={() => setKeyOpen(false)} /> : null}
+      {spec.id === "local" && localServers !== undefined ? <LocalServers found={localServers} locked={locked} scanning={scanningLocal === true} onScan={onScanLocal} onUse={(baseURL) => write({ baseURL })} /> : null}
+      {spec.id === "embedded" ? <EmbeddedWeights weights={weights} merged={merged} locked={locked} write={write} /> : null}
+      <SettingsFold gist={settingsGistOf(spec)}>
+        <Stack>
+          <ProviderForm spec={spec} row={row} layer={layer} onRemove={onRemove} />
+        </Stack>
+      </SettingsFold>
+    </View>
   );
 }
 

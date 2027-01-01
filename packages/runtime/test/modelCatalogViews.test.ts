@@ -120,7 +120,7 @@ describe("catalogStatusView — the Catalog section", () => {
       { id: "gpt-5.5", levels: "no thinking level", hidden: true },
     ]);
     const anthropic = view.sources.find((s) => s.name === "anthropic-models")!;
-    expect(anthropic).toMatchObject({ error: "HTTP 401", fix: "replace the Anthropic key under Connections, then Refresh", nextAt: 1000 + 60 * 60 * 1000 });
+    expect(anthropic).toMatchObject({ error: "HTTP 401", fix: "replace its key here, then Refresh", nextAt: 1000 + 60 * 60 * 1000 });
     expect(view.sources.find((s) => s.name === "local-models")?.error).toBe("no local server URL is set");
   });
 });

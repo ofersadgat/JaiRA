@@ -376,7 +376,7 @@ function localHandlers(service: AppService): Record<ServiceChannel, Handler> {
     "speech:cancelInstall": ((request: { kind: Parameters<typeof service.cancelSpeechInstall>[0] }) => service.cancelSpeechInstall(request.kind)) as Handler,
     "speech:useEngine": ((request: Parameters<typeof service.useSpeechEngine>[0]) => service.useSpeechEngine(request)) as Handler,
     "speech:removeEngine": ((request: Parameters<typeof service.removeSpeechEngine>[0]) => service.removeSpeechEngine(request)) as Handler,
-    "speech:download": ((request: { entry: string }) => service.downloadSpeech(request.entry)) as Handler,
+    "speech:download": ((request: Parameters<typeof service.downloadSpeech>[0]) => service.downloadSpeech(request)) as Handler,
     "speech:cancelDownload": ((request: { entry: string }) => service.cancelSpeechDownload(request.entry)) as Handler,
     "speech:removeModel": ((request: Parameters<typeof service.removeSpeechModel>[0]) => service.removeSpeechModel(request)) as Handler,
     "speech:use": ((request: Parameters<typeof service.useSpeech>[0]) => service.useSpeech(request)) as Handler,

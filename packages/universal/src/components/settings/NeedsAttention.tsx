@@ -47,7 +47,7 @@ export function NeedsAttention({ page }: { page: HealthPage }): JSX.Element | nu
         id="attention"
         title="Needs attention"
         info={
-          page === "connections"
+          page === "connections" || page === "models"
             ? "What was working here and stopped. Each goes away by itself once its check passes again; dismissed, it is shown again only if it works and then stops again."
             : "What was working and stopped, and what failed and can be tried again. Each goes away by itself once the check that raised it passes, or when you dismiss it."
         }

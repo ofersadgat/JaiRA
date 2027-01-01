@@ -2,40 +2,40 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { View } from "@tamagui/core";
 import { DEFAULT_EXECUTOR, type CatalogStatusView, type ChatNamesView, type ConfigLayer, type ConfigView } from "@jaira/shared/browser";
 import { aboutModelOf, Aliases, CANNOT, Families, NAMES_INFO, type NamesPort } from "@mist-weaver-framework/settings-ui/names";
-import { SOURCE_BRAND, catalogLastLine, catalogRowOf, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
+import { Folders, FOLDERS_INFO, Library, LIBRARY_INFO, SOURCES_INFO, type FoldersSetting } from "@mist-weaver-framework/settings-ui/library";
+import { catalogLastLine, useCatalogStatus, type CatalogState } from "@jaira/ui/catalogModel";
 import { modelFactsOf } from "@jaira/ui/llmConfigModel";
 import { useModelParameters } from "@jaira/ui/modelParameters";
 import { defaultOverlayOf, layerWordOf } from "@jaira/ui/modelsPageModel";
 import { modelOptionsOf, namesBlockOf, namesHere, namesPatch, othersOf, routesForOf, standingOf } from "@jaira/ui/namesModel";
+import { routesServed } from "@jaira/ui/sourcesModel";
+import { useMachines } from "@jaira/ui/machinesModel";
 import { useShell } from "../../app/shell";
-import { Press, Txt, edge, lengthToken } from "@mist-weaver-framework/ui";
-import { useTokens } from "@mist-weaver-framework/ui";
-import { Pill } from "../Pill";
-import { Icon } from "../panel/Icon";
+import { Txt } from "@mist-weaver-framework/ui";
+import { FolderBrowser } from "../floats/FolderBrowser";
 import { Disclosure } from "../form/Field";
-import { Hint, Mark } from "./bits";
+import { Hint } from "./bits";
+import { NeedsAttention } from "./NeedsAttention";
+import { goToPart, wantPart } from "./parts";
+import { SourceRows } from "./SourceRows";
+import { useEngines } from "./useEngines";
+import { useProviders } from "./useProviders";
 import { Button } from "@mist-weaver-framework/ui";
 import { ExecutorRoutes, ExecutorTree } from "./ExecutorTree";
-import { SettingsSection, useDrawnRow } from "./SettingsPage";
+import { SettingsGroup, SettingsSection } from "./SettingsPage";
 
 /**
- * Settings → Models: who answers by name (Families, Aliases), the routes a model id's prefix dispatches to,
- * the catalog the routes report, and — under Advanced — the executor tree. What each reads and writes is
- * `namesModel.ts`'s, `modelsPageModel.ts`'s and `catalogModel.ts`'s; the names are the framework's panes
- * (`@mist-weaver-framework/settings-ui/names`). What it adds to the page's look:
- *
- *   a catalog row               padding 13 16 in a card, a --line between; the hover wash
- *   its head                    row, centred, gap 8; the title app 600 at 13/12.5, growing
- *   its version                 data 10.5/12 --dim
- *   what it says                30 in, app 11.5/12.5, line 1.45, --dim; its state --text (--bad failed)
- *   its fix                     app 11/12.5, line 1.4, --accent, 2 above
- *   the catalog's aside         row, centred, gap 10
- *   a row's count               data-secondary, tabular, 8 before the pill
+ * Settings → Models: who answers by name (Families, Aliases), where models come from and are kept
+ * (Sources, Folders), every model there is (Library), and, under Advanced, the routes a model id's prefix
+ * dispatches to and the executor tree. What each reads and writes is `namesModel.ts`'s,
+ * `sourcesModel.ts`'s and `modelsPageModel.ts`'s; the panes are the framework's
+ * (`@mist-weaver-framework/settings-ui/names`, `/library`).
  */
 export function ModelsPage(): JSX.Element {
   const { state, actions } = useShell();
   const catalog = useCatalogStatus(state.availability.checkedAt);
   const config = state.settingsConfig;
+  const [show, setShow] = useState<ShownAlias | undefined>(undefined);
   if (config === null) {
     return (
       <Txt spec={{ voice: "app", scale: 13 / 12.5, color: "dim" }} paddingVertical={8}>
@@ -51,26 +51,34 @@ export function ModelsPage(): JSX.Element {
   const notYet = <Hint card>Not resolved yet — the startup check has not finished.</Hint>;
   return (
     <>
-      <ModelNames key={layer} config={config} layer={layer} catalog={catalog.view} />
-      <SettingsSection
-        id="routes"
-        title="Routes"
-        info="Where a model id's prefix sends a call — claude-cli/… to the CLI agent, anthropic/… to the API. Derived from everything available, so a provider or agent you set up appears here by itself; configuring one pins only what you changed."
-      >
-        {tree === undefined ? notYet : <ExecutorRoutes resolved={tree} overlay={overlay} locked={locked} onOverlay={onOverlay} />}
-      </SettingsSection>
-      <CatalogSection catalog={catalog} />
+      <NeedsAttention page="models" />
+      <ModelNames key={`names:${layer}`} config={config} layer={layer} catalog={catalog.view} show={show} />
+      <ModelsHere
+        key={`here:${layer}`}
+        config={config}
+        layer={layer}
+        catalog={catalog}
+        onEditAlias={(name) => {
+          setShow((was) => ({ name, at: (was?.at ?? 0) + 1 }));
+          goToPart("aliases");
+        }}
+      />
       <SettingsSection
         id="advanced"
         title="Advanced"
-        info="The default executor as the tree it is: an operation executor over a function executor and a router, and the layers wrapped around each. What every UI-initiated operation uses — starting a task, proposing workflow changes, summarizing a conversation. Nothing here has to be configured: what is shown is derived from what is available, and a change pins only the field you changed."
+        info="Where a model id's prefix sends a call: claude-cli/… to the CLI agent, anthropic/… to the API. Derived from everything available, so an agent or a key you set up appears here by itself. Under it, the default executor as the tree it is: an operation executor over a function executor and a router, and the layers wrapped around each. What every UI-initiated operation uses — starting a task, proposing workflow changes, summarizing a conversation. Nothing here has to be configured: what is shown is derived from what is available, and a change pins only the field you changed."
       >
         {tree === undefined ? (
           notYet
         ) : (
-          <Disclosure card summary="How a call is dispatched" desc="the executor tree, and the layers around each level">
-            <ExecutorTree resolved={tree} overlay={overlay} locked={locked} agents={state.executors.map((e) => e.name)} onOverlay={onOverlay} split />
-          </Disclosure>
+          <>
+            <Disclosure card summary="Routes" desc="where a model id's prefix sends a call">
+              <ExecutorRoutes resolved={tree} overlay={overlay} locked={locked} onOverlay={onOverlay} />
+            </Disclosure>
+            <Disclosure card summary="How a call is dispatched" desc="the executor tree, and the layers around each level">
+              <ExecutorTree resolved={tree} overlay={overlay} locked={locked} agents={state.executors.map((e) => e.name)} onOverlay={onOverlay} split />
+            </Disclosure>
+          </>
         )}
       </SettingsSection>
     </>
@@ -87,7 +95,14 @@ export const SECTION_FONT = { scale: 1.1, weight: 450, lineHeight: 1.3 } as cons
  * Families and Aliases (decision 0041): the framework's panes over this layer. Each edit is written by
  * itself, so nothing is locked while one is: a box would lose the cursor.
  */
-function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: ConfigLayer; catalog: CatalogStatusView | null }): JSX.Element {
+function ModelNames({ show, ...of }: { config: ConfigView; layer: ConfigLayer; catalog: CatalogStatusView | null; show: ShownAlias | undefined }): JSX.Element {
+  return <NamesSections {...useNamesPort(of)} show={show} />;
+}
+
+/** An alias to open, asked for from the library; `at` moves with each asking. */
+type ShownAlias = { name: string; at: number };
+
+function useNamesPort({ config, layer, catalog }: { config: ConfigView; layer: ConfigLayer; catalog: CatalogStatusView | null }): NamesPort {
   const { state, actions } = useShell();
   const { availability } = state;
   const saves = useRef(actions);
@@ -102,7 +117,7 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
   }, [state.settingsPath, state.at]);
   const sets = view === undefined ? undefined : JSON.stringify(view.permissionSets);
   const workflows = useMemo(() => view?.workflows?.flatMap((one) => (one.signature === undefined ? [] : [{ id: one.id, signature: one.signature }])), [view]);
-  const port = useMemo<NamesPort>(() => {
+  return useMemo<NamesPort>(() => {
     const models = modelOptionsOf(availability, catalog);
     const names = { ...namesHere(config, availability, models), ...(sets !== undefined ? { permissionSets: JSON.parse(sets) as string[] } : {}) };
     const standing = standingOf(availability);
@@ -125,13 +140,12 @@ function ModelNames({ config, layer, catalog }: { config: ConfigView; layer: Con
       layerWord: layerWordOf(layer),
     };
   }, [config, layer, catalog, availability, sets, workflows]);
-  return <NamesSections {...port} />;
 }
 
 const useFactsOf: NonNullable<NamesPort["useModelFacts"]> = (written) => modelFactsOf(useModelParameters(written));
 
 /** The two sections, from the port alone, so a specimen draws them too. */
-export function NamesSections(port: NamesPort): JSX.Element {
+export function NamesSections({ show, ...port }: NamesPort & { show?: ShownAlias | undefined }): JSX.Element {
   const [adding, setAdding] = useState<"family" | "alias" | undefined>(undefined);
   const add = (what: "family" | "alias"): JSX.Element => (
     <Button kind="ghost" disabled={port.locked === true || adding === what} onPress={() => setAdding(what)} font={SECTION_FONT}>
@@ -158,132 +172,121 @@ export function NamesSections(port: NamesPort): JSX.Element {
         plain
         holds={Object.keys(port.here.aliases ?? {}).length > 0}
       >
-        <Aliases {...port} adding={adding === "alias"} onAdding={(next) => setAdding(next ? "alias" : undefined)} />
+        <Aliases {...port} {...(show !== undefined ? { show } : {})} adding={adding === "alias"} onAdding={(next) => setAdding(next ? "alias" : undefined)} />
       </SettingsSection>
     </>
   );
 }
 
-/** Settings → Models → Catalog: what this machine's routes say they serve. */
-function CatalogSection({ catalog }: { catalog: CatalogState }): JSX.Element {
-  const { view, now, busy, refresh } = catalog;
-  const last = catalogLastLine(view, now);
+/** When the catalog was last asked, and Refresh: in the Sources heading, in its font (450 at 1.1×, line 1.3). */
+function CatalogAside({ catalog }: { catalog: CatalogState }): JSX.Element {
+  const last = catalogLastLine(catalog.view, catalog.now);
   return (
-    <SettingsSection
-      id="catalog"
-      title="Catalog"
-      info="What this machine's routes say they serve — each model's levels, limits and price. Refreshed by itself after every availability check and hourly; press Refresh after installing a model or updating an agent."
-      action={
-        <View flexDirection="row" alignItems="center" gap={10}>
-          {/* In the heading: the words take its line and tracking, the button its font (450 at 1.1×, line 1.3). */}
-          {last !== undefined ? <Txt register="app-secondary" spec={{ lineHeight: 1.3, ls: -0.005 }}>{last}</Txt> : null}
-          <Button kind="ghost" disabled={busy} onPress={refresh} font={SECTION_FONT}>
-            {busy ? "Refreshing…" : "Refresh"}
-          </Button>
-        </View>
-      }
-    >
-      {view === null ? (
-        <Hint card>Reading the catalog…</Hint>
-      ) : (
-        // The sources: a column, 2 between rows.
-        <View flexDirection="column" gap={2}>
-          {view.sources.map((source, i) => (
-            <CatalogRow key={source.name} source={source} now={now} first={i === 0} />
-          ))}
-        </View>
-      )}
-    </SettingsSection>
+    <View flexDirection="row" alignItems="center" gap={10}>
+      {last !== undefined ? <Txt register="app-secondary" spec={{ lineHeight: 1.3, ls: -0.005 }}>{last}</Txt> : null}
+      <Button kind="ghost" disabled={catalog.busy} onPress={catalog.refresh} font={SECTION_FONT}>
+        {catalog.busy ? "Refreshing…" : "Refresh"}
+      </Button>
+    </View>
   );
 }
 
-function CatalogRow({ source, now, first }: { source: NonNullable<CatalogState["view"]>["sources"][number]; now: number; first: boolean }): JSX.Element {
-  const t = useTokens();
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const row = catalogRowOf(source, now);
-  // A source is a row that is always drawn: under "What you changed" the catalog and its Refresh stay.
-  useDrawnRow(true);
+/**
+ * Sources, Folders and Library: the framework's panes (`settings-ui/library`) over the catalog and over one
+ * look at this machine's engines and models (`useEngines`), which Connections' Engines draws too.
+ */
+function ModelsHere({ catalog, layer, config, onEditAlias }: { catalog: CatalogState; layer: ConfigLayer; config: ConfigView; onEditAlias: (name: string) => void }): JSX.Element {
+  const { state, actions } = useShell();
+  const engines = useEngines();
+  const providers = useProviders();
+  const names = useNamesPort({ config, layer, catalog: catalog.view });
+  const { view } = engines;
+  const [adding, setAdding] = useState(false);
+  const [browsing, setBrowsing] = useState<((dir: string | undefined) => void) | undefined>(undefined);
+  const self = useMachines()[0]?.self;
+  const setting = ((config[layer] as { models?: { folders?: FoldersSetting } } | null)?.models?.folders ?? {}) as FoldersSetting;
+  const { modelProbes } = state;
+  const routes = useMemo(() => routesServed(catalog.view, (route) => modelProbes[route] === undefined || modelProbes[route]!.status === "ok"), [catalog.view, modelProbes]);
+  const looking = (
+    <SettingsGroup>
+      <Hint card>{engines.problem !== undefined ? `This machine could not be looked at: ${engines.problem}` : "Looking at this machine…"}</Hint>
+    </SettingsGroup>
+  );
   return (
-    <View
-      flexDirection="column"
-      gap={3}
-      paddingVertical={13}
-      paddingHorizontal={16}
-      // The row's radius, which rounds the ends of the rule above it too.
-      borderRadius={lengthToken(t, "control-radius", 7)}
-      {...(first ? {} : (edge(t, { top: 1 }) as object))}
-      backgroundColor={hovered ? (t.v("fill-ghost-hover") as never) : "transparent"}
-      {...({ onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } as object)}
-    >
-      <View flexDirection="row" alignItems="center" gap={8}>
-        <Mark brand={SOURCE_BRAND[source.name] ?? source.name} state={row.state} />
-        <Txt spec={{ voice: "app", scale: 13 / 12.5, weight: 600 }} flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} numberOfLines={1}>
-          {source.name}
-        </Txt>
-        {source.version !== undefined ? (
-          <Txt spec={{ voice: "data", scale: 10.5 / 12, color: "dim" }} flexShrink={0}>
-            {source.version}
-          </Txt>
-        ) : null}
-        <View flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} />
-        {source.fetched !== undefined && source.state === "ok" ? (
-          <Txt register="data-secondary" spec={{ tabular: true }} marginRight={8}>{`${source.fetched} rows`}</Txt>
-        ) : null}
-        {source.state === "failed" && source.models.length > 0 ? (
-          <Txt register="data-secondary" spec={{ tabular: true }} marginRight={8}>{`${source.models.length} rows, kept`}</Txt>
-        ) : null}
-        {source.state === "ok" ? <Pill kind="success" word="ok" /> : source.state === "failed" ? <Pill kind="error" word="failed" /> : null}
-        {source.models.length > 0 ? (
-          <Press
-            onPress={() => setOpen((v) => !v)}
-            label={open ? `hide ${source.name}'s models` : `show ${source.name}'s models`}
-            title={open ? "Hide the models" : "Show the models"}
-            {...({ "aria-expanded": open } as object)}
-            padding={2}
-            // A quiet button: its ring is there, transparent.
-            borderWidth={1}
-            borderStyle="solid"
-            borderColor="transparent"
-            borderRadius={lengthToken(t, "control-radius", 7)}
-            box={({ hovered: over }) => ({ backgroundColor: over ? t.v("fill-ghost-hover") : "transparent" })}
-          >
-            <View transform={[{ rotate: open ? "180deg" : "0deg" }]}>
-              <Icon name="chevron" size={14} color={String(t.v("dim"))} />
-            </View>
-          </Press>
-        ) : null}
-      </View>
-      <Txt spec={{ voice: "app", scale: 11.5 / 12.5, lineHeight: 1.45, color: "dim" }} paddingLeft={30}>
-        <Txt spec={{ voice: "app", scale: 11.5 / 12.5, lineHeight: 1.45, color: row.state === "unavailable" ? "bad" : "text" }}>{source.state}</Txt>
-        {row.say}
-      </Txt>
-      {source.fix !== undefined ? (
-        <Txt spec={{ voice: "app", scale: 11 / 12.5, lineHeight: 1.4, color: "accent" }} paddingLeft={30} marginTop={2}>{`→ ${source.fix}`}</Txt>
+    <>
+      <SettingsSection id="sources" title="Sources" info={SOURCES_INFO} action={<CatalogAside catalog={catalog} />} plain holds={false}>
+        {catalog.view === null ? (
+          <SettingsGroup>
+            <Hint card>Reading the catalog…</Hint>
+          </SettingsGroup>
+        ) : (
+          <SourceRows catalog={catalog} providers={providers} engines={view} onConnections={() => actions.setSection("connections")} onFolders={() => goToPart("folders")} onToken={() => engines.look()} />
+        )}
+      </SettingsSection>
+      <SettingsSection
+        id="folders"
+        title="Folders"
+        info={FOLDERS_INFO}
+        plain
+        holds={setting.load !== undefined || setting.install !== undefined}
+      >
+        {view?.folders === undefined ? (
+          looking
+        ) : (
+          <Folders
+            folders={view.folders}
+            setting={setting}
+            locked={state.busy}
+            adding={adding}
+            onAdding={setAdding}
+            onWrite={async (next) => {
+              await actions.saveModels({ folders: next.load === undefined && next.install === undefined ? undefined : next }, layer);
+              engines.look();
+            }}
+            {...(self !== undefined ? { onBrowse: () => new Promise<string | undefined>((resolve) => setBrowsing(() => resolve)) } : {})}
+          />
+        )}
+      </SettingsSection>
+      <SettingsSection id="library" title="Library" info={LIBRARY_INFO} action={view === undefined ? undefined : <Txt register="app-secondary" spec={{ lineHeight: 1.3, ls: -0.005 }}>{view.machine}</Txt>} plain holds={false}>
+        {view === undefined ? (
+          looking
+        ) : (
+          <Library
+            engines={view}
+            speech={engines.speech}
+            routes={routes}
+            names={names}
+            jobFor={engines.jobFor}
+            hide={engines.hide}
+            onConnect={engines.onConnect}
+            busy={engines.busy}
+            onHub={actions.askHub}
+            onTrySpeak={engines.onTrySpeak}
+            onShowEngine={() => {
+              wantPart("engines");
+              actions.setSection("connections");
+            }}
+            onEditAlias={onEditAlias}
+          />
+        )}
+        {engines.speechProblem !== undefined ? <Hint>{`The speech models could not be looked at: ${engines.speechProblem}`}</Hint> : null}
+        {engines.speech !== undefined && engines.onTrySpeak === undefined ? <Hint>This window cannot play sound, so a voice is not tried from here.</Hint> : null}
+      </SettingsSection>
+      {browsing !== undefined && self !== undefined ? (
+        <FolderBrowser
+          machines={[{ id: self.id, label: self.label }]}
+          initial={self.id}
+          mode="folder"
+          onClose={() => {
+            browsing(undefined);
+            setBrowsing(undefined);
+          }}
+          onChosen={(_, dir) => {
+            browsing(dir);
+            setBrowsing(undefined);
+          }}
+        />
       ) : null}
-      {open ? (
-        <View flexDirection="row" gap={18} marginTop={8} paddingLeft={30}>
-          {(["id", "levels", "hidden"] as const).map((col) => (
-            <View key={col} flexDirection="column" gap={3}>
-              {source.models.map((model) =>
-                col === "id" ? (
-                  <Txt key={model.id} register="data-text">
-                    {model.id}
-                  </Txt>
-                ) : col === "levels" ? (
-                  <Txt key={model.id} register="app-secondary">
-                    {model.alias ?? model.levels ?? ""}
-                  </Txt>
-                ) : (
-                  <Txt key={model.id} spec={{ voice: "data", scale: 0.76, weight: 600, lineHeight: 1.45, color: "tok-hint" }}>
-                    {model.hidden === true ? "hidden" : ""}
-                  </Txt>
-                ),
-              )}
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </View>
+    </>
   );
 }

@@ -405,6 +405,9 @@ function budgetRange(reasoning: JsonValue | undefined): { minimum?: number; maxi
   };
 }
 
+const dollars = (amount: number): string => `$${Number(amount.toFixed(amount < 1 ? 3 : 2))}`;
+const priceOf = (input: number, output: number): string => (input === 0 && output === 0 ? "free" : `${dollars(input)} in, ${dollars(output)} out`);
+
 /** Every source this machine could ask, in the order they merge — the Catalog section's rows. */
 export const CATALOG_SOURCE_NAMES = [
   "openrouter-models",
@@ -429,7 +432,7 @@ const SOURCE_TEXT: Record<(typeof CATALOG_SOURCE_NAMES)[number], { asks: string;
     asks: "Anthropic's /v1/models with the anthropic route's key",
     changesWith: "the key changes",
     missing: "no Anthropic key is set",
-    fix: "replace the Anthropic key under Connections, then Refresh",
+    fix: "replace its key here, then Refresh",
   },
   "claude-cli-models": {
     asks: "the installed claude for its model menu",
@@ -462,7 +465,7 @@ const SOURCE_TEXT: Record<(typeof CATALOG_SOURCE_NAMES)[number], { asks: string;
     asks: "each configured weights file's header",
     changesWith: "its weights change",
     missing: "no weights paths are set",
-    fix: "check the weights paths under Models",
+    fix: "check its files' paths here",
   },
 };
 
@@ -517,6 +520,7 @@ export function catalogStatusView(opts: {
           id: key.slice(key.indexOf("/") + 1),
           ...(levels !== undefined ? { levels } : {}),
           ...(alias !== undefined ? { alias } : {}),
+          ...(typeof row?.inputPerMillion === "number" && typeof row.outputPerMillion === "number" ? { price: priceOf(row.inputPerMillion, row.outputPerMillion) } : {}),
           ...(row?.available === false ? { hidden: true } : {}),
         };
       }),

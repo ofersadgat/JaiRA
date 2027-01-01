@@ -2632,10 +2632,10 @@ export interface IpcContract {
   /** Give up on a git program's install still running: the installer is killed, or the wait for Apple's ends. */
   "gitCli:cancelInstall": { request: { name: GitCliName }; response: void };
   /**
-   * Settings → Connections → Local engines: llama.cpp's `llama-server`s on this machine (JaiRA's own
+   * Settings → Connections → Engines, and Models → Library: llama.cpp's `llama-server`s on this machine (JaiRA's own
    * installs in `<base>/system/engines`, Unsloth Studio's, the PATH's), the prebuilt builds that run
    * here, and the GGUFs in Hugging Face's cache — looked at with the framework's
-   * `@mist-weaver-framework/connections/engines` and drawn by settings-ui's `EnginesSection`. `refresh`
+   * `@mist-weaver-framework/connections/engines` and drawn from settings-ui's `enginesModel` and `library`. `refresh`
    * reads the releases again even within the hour they are kept. Never refused: what could not be asked
    * is said in the view. This machine's.
    */
@@ -2674,20 +2674,21 @@ export interface IpcContract {
    */
   "localEngines:options": { request: { model: string; profile: ServeProfile; layer: ConfigLayer; project?: ProjectRef }; response: EnginesView };
   /**
-   * The Local engines part's Hugging Face browser (settings-ui's `onHub`): a search, or a repo's quants
+   * The Library's Hugging Face part (settings-ui's `onHub`): a search, or a repo's quants
    * with their size, whether each fits this machine (the machine of the last `localEngines:look`) and
    * what the cache already holds of it — the framework's `answerHub`. Never refused: a failure is a
    * `hub-error` answer, in a sentence. This machine's.
    */
   "localEngines:hub": { request: HubRequest; response: HubAnswer };
   /**
-   * Download a quant (`HubQuantView.download`, `EngineModelView.rest`) into Hugging Face's cache, the
-   * framework's `downloadModel`: resumable, checked, over several connections. What it says as it goes is
+   * Download a quant (`HubQuantView.download`, `EngineModelView.rest`) into the folder new models go in
+   * (`models.folders.install`, else Hugging Face's cache), or `into`, one of the view's `folders` that is
+   * `installable`: the framework's `downloadModel`, resumable, checked, over several connections. What it says as it goes is
    * `install:output` of target `{ kind: "model", name: <its download subject> }` (`model:<repo>:<quant>`,
    * `downloadSubjectOf`); answers when it is whole (or failed, or was cancelled), with the machine looked
    * at again. One at a time per quant.
    */
-  "localEngines:download": { request: { repo: string; revision: string; quant: string }; response: LocalModelDownloadOutcome };
+  "localEngines:download": { request: { repo: string; revision: string; quant: string; into?: string }; response: LocalModelDownloadOutcome };
   /** Give up on a download still running (by its subject, `model:<repo>:<quant>`): what it fetched stays, for the next to resume. */
   "localEngines:cancelDownload": { request: { subject: string }; response: void };
   /**
@@ -2698,12 +2699,12 @@ export interface IpcContract {
    */
   "localEngines:removeModel": { request: { model: string; project?: ProjectRef }; response: EnginesView };
   /**
-   * Settings → Connections → Local engines' Speech part (phase 4): whisper.cpp's `whisper-server` and
+   * Settings → Connections → Engines, and Models → Library, for speech: whisper.cpp's `whisper-server` and
    * audio.cpp's `audiocpp_server` on this machine (JaiRA's own installs in `<base>/system/engines/speech`,
    * Unsloth Studio's, the PATH's), the builds that run here, the curated speech models with what of each
    * Hugging Face's cache holds, and what serves dictation and reading aloud (`models.speech` in
    * `project`'s settings, else the focused one's) — the framework's `lookAtSpeech` and `speechViewOf`,
-   * drawn by settings-ui's `SpeechSection`. `refresh` reads the releases again even within the hour they
+   * drawn from the same models. `refresh` reads the releases again even within the hour they
    * are kept. Never refused: what could not be asked is said in the view. This machine's.
    */
   "speech:look": { request: { refresh?: boolean; project?: ProjectRef } | void; response: SpeechView };
@@ -2724,12 +2725,12 @@ export interface IpcContract {
   /** Remove a speech engine JaiRA installed (`store:<id>` keys only), refused while a speech route serves with it. */
   "speech:removeEngine": { request: { engine: string; project?: ProjectRef }; response: SpeechView };
   /**
-   * Download a catalog speech model (`SpeechModelView.entry`) into Hugging Face's cache, the framework's
+   * Download a catalog speech model (`SpeechModelView.entry`), into a folder as `localEngines:download`, the framework's
    * `downloadSpeechModelJob`. What it says as it goes is `install:output` of target `{ kind: "speech",
    * name: "speech-model:<entry>" }`; answers when it is whole (or failed, or was cancelled), with the
    * speech part looked at again. One at a time per model.
    */
-  "speech:download": { request: { entry: string }; response: SpeechJobOutcome };
+  "speech:download": { request: { entry: string; into?: string }; response: SpeechJobOutcome };
   /** Give up on a speech model's download still running (by its entry): what it fetched stays, for the next to resume. */
   "speech:cancelDownload": { request: { entry: string }; response: void };
   /** Delete a speech model (by its entry) from Hugging Face's cache, whole or in part; refused, in the framework's sentence, while a route of `project`'s settings serves it. */

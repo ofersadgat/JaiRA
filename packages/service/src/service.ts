@@ -1007,7 +1007,7 @@ import {
   answerHub,
   downloadModel,
   downloadSubjectOf,
-  engineInUseOfKey,
+  engineToUse,
   engineProgressSayer,
   enginesViewOf,
   localRouteForModel,
@@ -1019,7 +1019,7 @@ import {
   installSpeechEngine,
   lookAtSpeech,
   removeSpeechModelOf,
-  speechEngineInUseOfKey,
+  speechEngineToUse,
   speechEngineSubjectOf,
   speechModelSubjectOf,
   speechRouteForModel,
@@ -16182,7 +16182,7 @@ export class AppService {
     return checkEmbeddedWeights(request?.weights ?? this.effectiveConfig().models.routes?.embedded?.weights);
   }
 
-  // --- local engines: llama.cpp on this machine (Settings → Connections → Local engines) -------------
+  // --- local engines: llama.cpp on this machine (Settings → Connections → Engines) -------------
   //
   // What is here, what to install, which engine serves and the route that serves a model are all the
   // framework's (`@mist-weaver-framework/connections/engines`, over `@declarative-ai/llm/engines`), the
@@ -16197,6 +16197,27 @@ export class AppService {
   /** Where JaiRA keeps the llama.cpp builds it installs: this machine's, generated, under `<base>/system/engines`. */
   private enginesDirectory(): string {
     return join(jairaBasePaths(this.baseDir).systemDir, "engines");
+  }
+
+  /** Where models are read from and put (`models.folders`): every layer's folders together, and the strongest's place for new ones. */
+  private modelFoldersOf(project?: string): { load: string[]; install?: string } {
+    const view = this.readConfig(project);
+    const stated = CONFIG_LAYERS.flatMap((layer) => (view[layer] as { models?: { folders?: { load?: string[] } } } | null)?.models?.folders?.load ?? []);
+    const install = (view.effective as unknown as JairaConfigOf).models.folders?.install;
+    return { load: [...new Set(stated)], ...(install !== undefined ? { install } : {}) };
+  }
+
+  /** The Hugging Face token JaiRA keeps, for models behind their maker's terms. */
+  private keptHubToken(): string | undefined {
+    const hit = this.secretResolverAt(undefined).lookup("HF_TOKEN");
+    // One in the environment is the machine's own, which the framework finds by itself.
+    return hit === undefined || hit.source === "environment" ? undefined : hit.value;
+  }
+
+  /** What the framework's looks, questions and downloads take of this machine. */
+  private hubContext(project?: string): { env: NodeJS.ProcessEnv; home: string; folders: { load: string[]; install?: string }; token?: string } {
+    const token = this.keptHubToken();
+    return { env: process.env, home: homedir(), folders: this.modelFoldersOf(project), ...(token !== undefined ? { token } : {}) };
   }
 
   /** The `local` route a project's settings say (the focused project's when none is named). */
@@ -16218,7 +16239,8 @@ export class AppService {
   async probeEngines(request?: { refresh?: boolean; project?: string }): Promise<EnginesView> {
     let found: EnginesFound;
     try {
-      found = await lookAtEngines({ directory: this.enginesDirectory(), home: homedir(), env: process.env, ...(request?.refresh === true ? { refreshBuilds: true } : {}) });
+      const { token, ...at } = this.hubContext(request?.project);
+      found = await lookAtEngines({ directory: this.enginesDirectory(), ...at, ...(token !== undefined ? { hubToken: token } : {}), ...(request?.refresh === true ? { refreshBuilds: true } : {}) });
     } catch (e) {
       // It says what it could not ask rather than throwing; should it throw, the last look stands.
       if (this.enginesFound === undefined) throw e;
@@ -16270,8 +16292,9 @@ export class AppService {
    * from now on. A model the `local` route serves from here is served again with it, in `layer`.
    */
   async useEngine(request: { engine: string; layer: ConfigLayer; project?: string }): Promise<EnginesView> {
-    const inUse = this.enginesFound !== undefined ? engineInUseOfKey(this.enginesFound, request.engine) : undefined;
-    if (inUse === undefined) throw this.refusal("config", `${request.engine} is not an engine found here: check again`);
+    const inUse = await engineToUse(this.enginesFound ?? (await this.lookedAtEngines()), request.engine).catch((e: unknown) => {
+      throw this.refusal("config", e instanceof Error ? e.message : String(e));
+    });
     await new EngineStore({ directory: this.enginesDirectory() }).use(inUse);
     const view = await this.probeEngines(request.project !== undefined ? { project: request.project } : {});
     const serving = servingOf(this.localRouteOf(request.project))?.model;
@@ -16337,7 +16360,7 @@ export class AppService {
     return this.serveEngine({ model: request.model, layer: request.layer, ...project }, request.profile);
   }
 
-  // --- models from Hugging Face: the Local engines part's "Get a model", its downloads and removals ---
+  // --- models from Hugging Face: the Library's downloads and removals ---
   //
   // The questions, a download and a removal are the framework's (`answerHub`, `downloadModel`,
   // `removeModel`): JaiRA asks them for this machine, runs a download as one of its install jobs, and
@@ -16352,7 +16375,7 @@ export class AppService {
    * answer's `hub-error`.
    */
   askHub(request: EnginesHubRequest): Promise<HubAnswer> {
-    return answerHub(request, { env: process.env, home: homedir(), ...(this.enginesFound !== undefined ? { machine: this.enginesFound.machine } : {}) });
+    return answerHub(request, { ...this.hubContext(), ...(this.enginesFound !== undefined ? { machine: this.enginesFound.machine } : {}) });
   }
 
   /**
@@ -16362,7 +16385,7 @@ export class AppService {
    * One at a time per quant; the machine is looked at again once it ends. A download cancelled leaves
    * what it fetched, for the next to resume from.
    */
-  async downloadHubModel(request: { repo: string; revision: string; quant: string }): Promise<LocalModelDownloadOutcome> {
+  async downloadHubModel(request: { repo: string; revision: string; quant: string; into?: string }): Promise<LocalModelDownloadOutcome> {
     for (const field of ["repo", "revision", "quant"] as const) {
       if (typeof request[field] !== "string" || request[field].trim() === "") throw this.refusal("config", `a model's download names its ${field}`);
     }
@@ -16375,7 +16398,7 @@ export class AppService {
     try {
       // No `fetch` of JaiRA's: the framework's own HTTP/1.1 agent, since Node's HTTP/2 fetch to the CDN is
       // a twentieth of the speed.
-      const model = await downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant, env: process.env, home: homedir(), say: output.say, signal: controller.signal });
+      const model = await downloadModel({ repo: request.repo, revision: request.revision, quant: request.quant, ...this.hubContext(), ...(request.into !== undefined ? { into: request.into } : {}), say: output.say, signal: controller.signal });
       outcome = { ok: true, model: model.path };
     } catch (e) {
       outcome = { ok: false, reason: controller.signal.aborted ? "the download was cancelled" : e instanceof Error ? e.message : String(e) };
@@ -16419,7 +16442,7 @@ export class AppService {
     return this.enginesFound!;
   }
 
-  // --- speech: dictation and reading aloud (Local engines' Speech part, phase 4) ----------------------
+  // --- speech: dictation and reading aloud (Settings → Models → Library) ----------------------
   //
   // whisper.cpp's and audio.cpp's servers here, the builds to install, the curated speech models in
   // Hugging Face's cache and the routes that serve each task are the framework's (`lookAtSpeech`,
@@ -16470,6 +16493,7 @@ export class AppService {
         directory: this.speechDirectory(),
         home: homedir(),
         env: process.env,
+        folders: this.modelFoldersOf(request?.project),
         ...(this.enginesFound !== undefined ? { machine: this.enginesFound.machine } : {}),
         ...(request?.refresh === true ? { refreshBuilds: true } : {}),
       });
@@ -16525,13 +16549,13 @@ export class AppService {
   }
 
   /** Download a catalog speech model into Hugging Face's cache (`speech-model:<entry>`'s job); a download cancelled leaves what it fetched, to resume from. */
-  async downloadSpeech(entry: string): Promise<SpeechJobOutcome> {
+  async downloadSpeech({ entry, into }: { entry: string; into?: string }): Promise<SpeechJobOutcome> {
     if (typeof entry !== "string" || entry.trim() === "") throw this.refusal("speech", "a speech model's download names its entry");
     const found = this.lookedAtSpeech();
     const model = found.catalog.find((one) => one.id === entry);
     if (model === undefined) throw this.refusal("speech", `${entry} is not a speech model JaiRA offers`);
     return this.speechJob(speechModelSubjectOf(entry), `${model.label} is already being downloaded`, "the download was cancelled", (say, signal) =>
-      downloadSpeechModelJob({ entry, found, env: process.env, home: homedir(), say, signal }),
+      downloadSpeechModelJob({ entry, found, ...this.hubContext(), ...(into !== undefined ? { into } : {}), say, signal }),
     );
   }
 
@@ -16588,8 +16612,9 @@ export class AppService {
    * `layer`, so its next call starts the engine chosen.
    */
   async useSpeechEngine(request: { engine: string; layer: ConfigLayer; project?: string }): Promise<SpeechView> {
-    const chosen = speechEngineInUseOfKey(this.lookedAtSpeech(), request.engine);
-    if (chosen === undefined) throw this.refusal("speech", `${request.engine} is not among the speech engines found here: check again`);
+    const chosen = await speechEngineToUse(this.lookedAtSpeech(), request.engine).catch((e: unknown) => {
+      throw this.refusal("speech", e instanceof Error ? e.message : String(e));
+    });
     await new SpeechEngineStore({ directory: this.speechDirectory() }).use(chosen.kind, chosen.inUse);
     const project = request.project !== undefined ? { project: request.project } : {};
     let view = await this.probeSpeech(project);
@@ -16658,7 +16683,7 @@ export class AppService {
     if (typeof request.wav !== "string" || request.wav === "") throw this.refusal("speech", "dictation is given a WAV, as base64");
     const audio = new Uint8Array(Buffer.from(request.wav, "base64"));
     const router = await this.speechRouterFor(this.speechConfigOf(request.project));
-    if (router === undefined || !router.tasks.includes("transcribe")) throw this.refusal("speech", "no dictation model is set: choose one in Settings → Connections → Local engines");
+    if (router === undefined || !router.tasks.includes("transcribe")) throw this.refusal("speech", "no dictation model is set: choose one in Settings → Models → Library");
     try {
       const said = await router.transcribe(audio, typeof request.language === "string" && request.language !== "" ? { language: request.language } : {});
       return { text: said.text, ...(said.language !== undefined ? { language: said.language } : {}) };
@@ -16683,7 +16708,7 @@ export class AppService {
   async speak(request: { text: string; voice?: string; project?: string }): Promise<{ wav: string }> {
     if (typeof request.text !== "string" || request.text.trim() === "") throw this.refusal("speech", "reading aloud is given the text to read");
     const router = await this.speechRouterFor(this.speechConfigOf(request.project));
-    if (router === undefined || !router.tasks.includes("speak")) throw this.refusal("speech", "no reading-aloud voice is set: choose one in Settings → Connections → Local engines");
+    if (router === undefined || !router.tasks.includes("speak")) throw this.refusal("speech", "no reading-aloud voice is set: choose one in Settings → Models → Library");
     try {
       const wav = await router.speak(request.text, typeof request.voice === "string" && request.voice !== "" ? { voice: request.voice } : {});
       return { wav: Buffer.from(wav).toString("base64") };

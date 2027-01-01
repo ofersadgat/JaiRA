@@ -19,7 +19,7 @@
 export type HealthLevel = "error" | "warning";
 
 /** The Settings page an item belongs to, where its fix is. `logs` is the Logs panel. */
-export type HealthPage = "connections" | "machines" | "about" | "logs";
+export type HealthPage = "connections" | "models" | "machines" | "about" | "logs";
 
 /** What the item's button does. */
 export type HealthAction =

@@ -37,6 +37,7 @@ describe("a settings layer cut into pieces", () => {
         routes: { local: { baseURL: "http://127.0.0.1:11434/v1" }, embedded: { weights: {} }, openrouter: { enabled: true } },
         // Dictation and reading aloud: a server on this machine, by its paths.
         speech: { transcribe: { kind: "whisper", model: "C:/hf/hub/ggml-base.en-q8_0.bin", baseURL: "http://127.0.0.1:50200/abc", serve: { command: "C:/jaira/whisper-server.exe", args: [] } } },
+        folders: { load: ["D:/models"] },
       },
       mcp: {
         servers: {

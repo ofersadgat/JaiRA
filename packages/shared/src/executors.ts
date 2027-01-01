@@ -472,6 +472,8 @@ export interface CatalogModelView {
   levels?: string;
   /** What an alias resolves to — `→ gpt-5.6-sol`. */
   alias?: string;
+  /** What a million tokens in, and out, cost: `$3 in, $15 out`. Absent: a plan pays, or nobody said. */
+  price?: string;
   hidden?: boolean;
 }
 

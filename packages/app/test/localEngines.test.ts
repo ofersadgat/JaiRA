@@ -280,7 +280,8 @@ describe("serving a model", () => {
     expect(fake.used).toEqual([{ kind: "external", path: "C:/unsloth/llama-server.exe" }]);
     // Served again on its own port, with the engine now in use.
     expect(fake.routes.at(-1)).toEqual({ path: fake.BIG, port: 50123 });
-    await expect(service.useEngine({ engine: "path:C:/nowhere/llama-server.exe", layer: "project" })).rejects.toThrow(/is not an engine found here/);
+    await expect(service.useEngine({ engine: "path:C:/nowhere/llama-server.exe", layer: "project" })).rejects.toThrow("C:/nowhere/llama-server.exe cannot be used: it is not there any more.");
+    await expect(service.useEngine({ engine: "path:C:/nowhere/ollama.exe", layer: "project" })).rejects.toThrow("is not a llama-server");
 
     await service.removeEngine("store:b13526");
     expect(fake.removed).toEqual(["b13526"]);
@@ -352,6 +353,19 @@ describe("models from Hugging Face", () => {
     await service.probeEngines();
     await expect(service.askHub({ type: "hub-repo", repo: "nobody/nothing" })).resolves.toEqual({ type: "hub-error", error: "nobody/nothing is not on Hugging Face" });
     expect(fake.hubAsked[1]!.context["machine"]).toEqual(fake.found().machine);
+  });
+
+  it("reads every layer's model folders, and puts a download in the one asked for", async () => {
+    service.writeConfig({ layer: "base", config: { models: { folders: { load: ["D:/models"], install: "D:/models" } } } as never });
+    service.writeConfig({ layer: "project", config: { models: { folders: { load: ["E:/more"] } } } as never });
+    service.setSecret({ name: "HF_TOKEN", value: "hf_kept", target: "base-env-local" });
+    await service.probeEngines();
+    const folders = { load: ["D:/models", "E:/more"], install: "D:/models" };
+    expect(fake.looks.at(-1)).toMatchObject({ folders, hubToken: "hf_kept" });
+    await service.askHub({ type: "hub-search", query: "qwen" });
+    expect(fake.hubAsked.at(-1)!.context).toMatchObject({ folders, token: "hf_kept" });
+    await service.downloadHubModel({ repo: "unsloth/Qwen3-0.6B-GGUF", revision: "ghi", quant: "UD-IQ1_S", into: "E:/more" });
+    expect(fake.downloads.at(-1)).toMatchObject({ folders, token: "hf_kept", into: "E:/more" });
   });
 
   it("downloads as an install job under its subject, then looks at the machine again", async () => {

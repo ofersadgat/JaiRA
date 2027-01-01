@@ -342,6 +342,26 @@ Steps 1, 4 and 10 depend on nothing and can go at the same time.
 - New in `llm/src/engines`: folders besides Hugging Face's cache, and models other apps already have (Unsloth
   Studio, ComfyUI's `extra_model_paths.yaml`), read and never written.
 - **Done when** every job in today's `Engines`, `Hub`, `EngineOptions` and `Speech` has a place, checked one by one.
+- **As built.** The framework holds what both apps draw: `settings-ui/library` (Sources, Folders, Library),
+  `enginesModel.ts` (an engine's row or tile) and, for an app in the panels' look, `EngineRows.tsx` and
+  `ConnectionSources.tsx`. JaiRA draws its own `EngineRows` and `SourceRows` from the same models.
+- Where each job went:
+
+  | Was | Is |
+  | --- | --- |
+  | Install llama.cpp, whisper.cpp or audio.cpp; a particular build; use, remove | Connections → Engines: the tile's Install and ▾, the row's builds |
+  | Use a program somewhere else | Connections → Engines → Another engine: its whole path, started once to see that it answers |
+  | Serve and stop a model; its launch options | Models → Library: the model's row, "How it starts…" |
+  | Dictate or read aloud with a model, its voice, "Try it" | Models → Library: the model's row |
+  | Search Hugging Face, a repo's files, its gate, its page; download, resume, cancel | Models → Library → Can be installed here |
+  | Delete a model | Models → Library: the model's row, for one in a folder the app may write |
+  | Keys, a local server, the weights | Models → Sources |
+- `models.folders` keeps the folders: `load` is added up over the layers, `install` is the nearest one's. Another
+  app's folder and a folder of a person's own are read and never written, so what is in them gets no Delete.
+- Hugging Face takes a token the app keeps (`HF_TOKEN`), else the machine's own.
+- One local model is served at a time, as before. An alias of one that is not being served says so.
+- A route that fails its check is reported on Models, where its key is. Routes are under Advanced.
+- Script: `engines-library.mts`, in both windows. Inklings was pressed through in a browser.
 
 ### 11. Speech by name (declarative-ai, JaiRA, Inklings)
 

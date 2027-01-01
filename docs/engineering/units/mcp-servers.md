@@ -118,7 +118,7 @@ tool of it no line names.
   `registerAgentRuntimes`; the CLI's prompt routes get the same.
 - The renderer: `mcpData.ts` asks both channels while Connections or Tools is open, again on a
   configuration change, and on Re-check; a stored secret goes to `secret:set` and re-checks.
-  `McpServerRows.tsx` (`@jaira/universal`) is Connections → MCP servers (the section `mcp-servers`, after Local models): a
+  `McpServerRows.tsx` (`@jaira/universal`) is Connections → MCP servers (the section `mcp-servers`, after Engines): a
   row per server — `ready — HTTP · <url> · answered with N tools`, `ready — stdio · <command> · N
   tools`, `failed — <reason>` with its `cfg-fix`, `not started — …` — a key box per secret it names, the
   enabled switch and the chevron onto its fields through the schema form (`env` and `headers` values are
